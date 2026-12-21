@@ -1434,6 +1434,7 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
         thumbnail: String? = null,
     ): ArtifactInfo {
         val canonical = artifactHttpsUrl(url)
+        val browser = canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) }
         return entry(
             id,
             title,
@@ -1441,7 +1442,7 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
             created,
             source,
             canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
-            null,
+            browser,
             canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
             },

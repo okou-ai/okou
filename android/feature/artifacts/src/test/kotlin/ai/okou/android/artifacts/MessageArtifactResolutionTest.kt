@@ -420,6 +420,38 @@ class MessageArtifactResolutionTest {
         }
 
     @Test
+    fun catalogLegacyHostedWebsiteSkipsSitePreviewAndPreservesBrowserUrl() =
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
+            val legacyId = "10000000-1000-4000-8000-000000000505"
+            val catalogCover = api.server.url("/artifact-bytes/legacy-cover.png").toString()
+            val coverBytes = pngBytes(8)
+            val previewCalls = AtomicInteger()
+            api.commandResponse = { req ->
+                val path = req.requestUrl?.encodedPath.orEmpty()
+                when {
+                    path == "/api/artifacts/catalog/$legacyId" ->
+                        artifactJsonResponse(
+                            """{"id":"$legacyId","title":"Legacy Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$catalogCover"},"sourceChatThreadId":null,"site":{"id":"$legacyId","slug":"legacy-site","publicSlug":"legacy-site","url":"https://legacy-site.sites.vm0.io/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        )
+                    path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
+                        previewCalls.incrementAndGet()
+                        MockResponse().setResponseCode(404)
+                    }
+                    path == "/artifact-bytes/legacy-cover.png" -> pngResponse(coverBytes)
+                    else -> null
+                }
+            }
+
+            model.select(legacyId)
+            val loaded =
+                model.observePreview(legacyId).first { it?.content is ArtifactContent.WebsiteCover }
+            assertEquals(0, previewCalls.get())
+            assertEquals("https://legacy-site.sites.vm0.io/", loaded?.info?.browserUrl?.toString())
+            assertEquals(catalogCover, loaded?.info?.item?.thumbnail)
+        }
+
+    @Test
     fun catalogHostedPresentationResolvesSignedPreviewBrowserUrlOnceAndRefreshesInForeground() =
         withArtifactCatalogModel { api, model, _ ->
             model.setActive(true, showCatalog = false)
