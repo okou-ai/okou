@@ -89,10 +89,20 @@ impl GcCacheEntry {
     }
 }
 
-#[derive(Default)]
-struct GcInventory {
+pub(super) struct GcInventory {
     pre_cleanup_freed_bytes: u64,
-    candidates: Vec<GcCandidate>,
+    pub(super) candidates: Vec<GcCandidate>,
+    pub(super) revocations_at_start: usize,
+}
+
+impl GcInventory {
+    fn begin(cache: &HomeImageCache) -> Self {
+        Self {
+            pre_cleanup_freed_bytes: 0,
+            candidates: Vec::new(),
+            revocations_at_start: cache.checkout_revocations(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -170,6 +180,12 @@ fn removal_observation(
 }
 
 impl HomeImageCache {
+    pub(super) fn checkout_revocations(&self) -> usize {
+        self.inner
+            .checkout_revocations
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(super) fn observe_removal(
         &self,
         key: &str,
@@ -267,7 +283,7 @@ impl HomeImageCache {
             .then_some(pressure.high_free_bytes);
         let budget_gc = entry_count > MAX_HELD_HOME_STATES || required.is_some();
         if budget_gc {
-            let mut continuation = GcContinuation::background(self, inventory.candidates);
+            let mut continuation = GcContinuation::background(self, inventory);
             let reason = if required.is_some() {
                 "filesystem_pressure"
             } else {
@@ -390,8 +406,8 @@ impl HomeImageCache {
         } else {
             "entry_count"
         };
-        let mut continuation = GcContinuation::new(inventory.candidates, prospective);
         let mut removed = inventory.pre_cleanup_freed_bytes;
+        let mut continuation = GcContinuation::new(inventory, prospective);
         loop {
             let outcome = self
                 .reclaim_gc_turn(
@@ -444,13 +460,13 @@ impl HomeImageCache {
         dry_run: bool,
         active: impl Fn() -> bool,
     ) -> LifecycleResult<GcInventory> {
+        let mut inventory = GcInventory::begin(self);
         if !active() {
-            return Ok(GcInventory::default());
+            return Ok(inventory);
         }
         let Some(mut entries) = self.gc_cache_entry_reader().await? else {
-            return Ok(GcInventory::default());
+            return Ok(inventory);
         };
-        let mut inventory = GcInventory::default();
         #[cfg(test)]
         let mut entries_seen = 0;
         while let Some(entry) =
@@ -809,14 +825,14 @@ impl HomeImageCache {
     pub(super) async fn gc_candidates(
         &self,
         active: impl Fn() -> bool,
-    ) -> LifecycleResult<Option<Vec<GcCandidate>>> {
+    ) -> LifecycleResult<Option<GcInventory>> {
         if !active() {
             return Ok(None);
         }
+        let mut inventory = GcInventory::begin(self);
         let Some(mut entries) = self.gc_cache_entry_reader().await? else {
-            return Ok(Some(Vec::new()));
+            return Ok(Some(inventory));
         };
-        let mut candidates = Vec::new();
         #[cfg(test)]
         let mut entries_seen = 0;
         while let Some(entry) =
@@ -830,7 +846,7 @@ impl HomeImageCache {
                 return Ok(None);
             }
             if let Some((candidate, _)) = entry.observe().await {
-                candidates.push(candidate);
+                inventory.candidates.push(candidate);
             }
             #[cfg(test)]
             {
@@ -838,7 +854,7 @@ impl HomeImageCache {
                 self.pause_gc_inventory_for_test(entries_seen).await;
             }
         }
-        Ok(Some(candidates))
+        Ok(Some(inventory))
     }
 
     pub(super) async fn gc_candidate_metadata(&self, candidate: &GcCandidate) -> Option<Vec<u8>> {

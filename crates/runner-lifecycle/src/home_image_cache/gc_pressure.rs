@@ -10,7 +10,7 @@ use runner_host::lock::{TryLock, try_acquire_or_busy, try_acquire_or_busy_blocki
 use runner_types::types::MAX_HELD_HOME_STATES;
 
 use super::backup::{BackupJob, BackupPolicy, BackupResult};
-use super::gc::GcCandidate;
+use super::gc::{GcCandidate, GcInventory};
 use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
 
@@ -82,12 +82,14 @@ pub(super) struct GcContinuation {
     backup_attempts: usize,
     backup_failures: usize,
     entry_count: usize,
+    revocations_at_start: usize,
     recheck_count: bool,
     prospective_released_bytes: u64,
 }
 
 impl GcContinuation {
-    pub(super) fn new(mut candidates: Vec<GcCandidate>, prospective_released_bytes: u64) -> Self {
+    pub(super) fn new(inventory: GcInventory, prospective_released_bytes: u64) -> Self {
+        let mut candidates = inventory.candidates;
         candidates.sort_unstable_by(|left, right| {
             left.last_completed_at
                 .cmp(&right.last_completed_at)
@@ -111,6 +113,7 @@ impl GcContinuation {
         }
         Self {
             entry_count: candidates.len(),
+            revocations_at_start: inventory.revocations_at_start,
             recheck_count: false,
             candidates: candidates.into(),
             pending: None,
@@ -121,8 +124,8 @@ impl GcContinuation {
         }
     }
 
-    pub(super) fn background(cache: &HomeImageCache, candidates: Vec<GcCandidate>) -> Self {
-        let mut batch = Self::new(candidates, 0);
+    pub(super) fn background(cache: &HomeImageCache, inventory: GcInventory) -> Self {
+        let mut batch = Self::new(inventory, 0);
         // Routine GC can run less often than the retry backoff. Resume a
         // stalled sweep only if its first deferred generation is still present.
         if let Some(policy) = &cache.session_backup
@@ -182,6 +185,7 @@ impl GcContinuation {
 
     fn stop_status(
         &self,
+        cache: &HomeImageCache,
         target: GcTarget,
         available: u64,
         capacity: u64,
@@ -197,9 +201,21 @@ impl GcContinuation {
             }
             GcTarget::FreeBytes(required) => Some(required),
         };
-        (self.entry_count <= MAX_HELD_HOME_STATES
-            && required.is_none_or(|required| available >= required))
-        .then_some(HomeCacheReclaimStatus::TargetSatisfied)
+        if required.is_some_and(|required| available < required) {
+            return None;
+        }
+        // Checkout can revoke a different commit without taking the collector.
+        // Discount local handoffs conservatively. A revocation already missed by
+        // the scan can defer count-only cleanup until the next inventory.
+        if self.entry_count > MAX_HELD_HOME_STATES {
+            let revoked = cache
+                .checkout_revocations()
+                .wrapping_sub(self.revocations_at_start);
+            if revoked < self.entry_count - MAX_HELD_HOME_STATES {
+                return None;
+            }
+        }
+        Some(HomeCacheReclaimStatus::TargetSatisfied)
     }
 }
 
@@ -234,7 +250,8 @@ impl HomeImageCache {
                 .gc_candidates(|| !matches!(target(), GcTarget::Inactive))
                 .await?
         {
-            continuation.entry_count = live.len();
+            continuation.entry_count = live.candidates.len();
+            continuation.revocations_at_start = live.revocations_at_start;
             continuation.recheck_count = false;
         }
         let started = Instant::now();
@@ -251,7 +268,7 @@ impl HomeImageCache {
                 .min(stats.total_bytes);
             let turn_target = target();
             if let Some(status) =
-                continuation.stop_status(turn_target, available, stats.total_bytes)
+                continuation.stop_status(self, turn_target, available, stats.total_bytes)
             {
                 outcome.status = status;
                 return Ok(outcome);
@@ -354,7 +371,7 @@ impl HomeImageCache {
             }
             let live_target = target();
             if let Some(status) =
-                continuation.stop_status(live_target, final_available, stats.total_bytes)
+                continuation.stop_status(self, live_target, final_available, stats.total_bytes)
             {
                 outcome.status = status;
                 return Ok(outcome);

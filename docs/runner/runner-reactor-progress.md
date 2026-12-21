@@ -216,8 +216,16 @@ generation, inode and last-use; cooperative continuations try the collector owne
 again. Count limits and observed free-space targets are independent. When an
 over-limit collection releases the collector lock, it recounts committed Homes
 on reacquisition, even if no backup ran. Foreground allocations that only
-require free space skip this recount. Unlocked candidates alone never
-authorize eviction.
+require free space skip this recount.
+
+Checkout can revoke a commit while GC still owns the collector lock. Each
+inventory samples the Runner's local count of successful checkout revocations
+before scanning. GC discounts subsequent revocations from count pressure,
+including at the last check before deletion. This takes no additional locks
+or filesystem reads. A scan that already missed a revoked commit can defer
+some count-only cleanup until the next inventory. Separate processes do not
+share the counter. Handoffs never count as recovered disk space. Unlocked
+candidates alone never authorize eviction.
 
 Cheap pressure probes and completed invalid/temp maintenance have independent
 cadences. A probe or cooperative reclaim turn never advances the maintenance

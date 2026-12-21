@@ -162,10 +162,10 @@ async fn byte_pressure_prefers_cold_large_images_but_keeps_recent_ones() {
     let _collector = runner_host::lock::acquire(f.cache.routine_gc_lock_path())
         .await
         .unwrap();
-    let mut candidates = f.cache.gc_candidates(|| true).await.unwrap().unwrap();
+    let mut inventory = f.cache.gc_candidates(|| true).await.unwrap().unwrap();
     // Scale only the discovery hints. Each victim still has to pass the real
     // entry lock, generation, inode, timestamp and allocation checks.
-    for candidate in &mut candidates {
+    for candidate in &mut inventory.candidates {
         if candidate.cache_key == f.key("small") {
             assert_eq!(
                 candidate.image_bytes,
@@ -175,7 +175,7 @@ async fn byte_pressure_prefers_cold_large_images_but_keeps_recent_ones() {
             candidate.image_bytes = GIB;
         }
     }
-    let mut batch = GcContinuation::new(candidates, 0);
+    let mut batch = GcContinuation::new(inventory, 0);
     for victim in [&cold, &small] {
         let outcome = f
             .cache

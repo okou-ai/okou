@@ -372,7 +372,7 @@ impl HomeImageCache {
                     }
                     // Discovery owns no mutation authority. Entry acquisition
                     // revalidates every candidate before eviction.
-                    let Some(candidates) = self.gc_candidates(|| work.required().is_some()).await?
+                    let Some(inventory) = self.gc_candidates(|| work.required().is_some()).await?
                     else {
                         // Expiry can race a new foreground request. A partial
                         // inventory cannot establish complete LRU/no-progress;
@@ -380,9 +380,9 @@ impl HomeImageCache {
                         continue;
                     };
                     empty.insert(if urgent {
-                        GcContinuation::new(candidates, 0)
+                        GcContinuation::new(inventory, 0)
                     } else {
-                        GcContinuation::background(self, candidates)
+                        GcContinuation::background(self, inventory)
                     })
                 }
             };

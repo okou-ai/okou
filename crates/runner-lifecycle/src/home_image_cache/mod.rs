@@ -15,7 +15,6 @@ use runner_host::paths::{HomePaths, RunnerPaths};
 use runner_storage::SandboxOpReporter;
 use std::collections::HashMap;
 use std::path::PathBuf;
-#[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -190,6 +189,7 @@ struct HomeImageCacheInner {
     cache_dir: PathBuf,
     lock_dir: PathBuf,
     cache_scope: String,
+    checkout_revocations: AtomicUsize,
     entry_lock_owners: Mutex<HashMap<String, HomeCacheLockRegistration>>,
     publication_admission: Semaphore,
     checkout_io: TaskTracker,
@@ -279,6 +279,7 @@ impl HomeImageCache {
                 cache_dir,
                 lock_dir,
                 cache_scope: scope.to_owned(),
+                checkout_revocations: AtomicUsize::new(0),
                 entry_lock_owners: Mutex::new(HashMap::new()),
                 publication_admission: Semaphore::new(HOME_PUBLICATION_IO_SLOTS),
                 checkout_io: TaskTracker::new(),
