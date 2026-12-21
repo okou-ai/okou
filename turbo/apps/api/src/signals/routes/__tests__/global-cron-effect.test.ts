@@ -7,6 +7,7 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { connectorCheckContract } from "@okouai/api-contracts/contracts/connector-check";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -96,6 +97,7 @@ import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
+import { connectorCheckRoutes } from "../connector-check";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
@@ -1493,6 +1495,30 @@ describe("connector catalog preparation", () => {
       await flushWaitUntilForTest();
       expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
+      const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
+        connectorCheckContract,
+      );
+      async function checkReapBinding() {
+        createRouteMocks(context).clerk.session(
+          actor.userId,
+          actor.orgId,
+          actor.orgRole,
+        );
+        return (
+          await accept(
+            diagnostics.check({
+              headers,
+              body: { mode: "environment", environmentName: "REAP_API_KEY" },
+            }),
+            [200],
+          )
+        ).body;
+      }
+      await expect(checkReapBinding()).resolves.toMatchObject({
+        outcome: "resolved",
+        connector: { target: { kind: "builtin", connectorSlug: "reap" } },
+      });
+
       // Rotate catalog to delist Reap while retaining Slack metadata dependency.
       const rotatedVersion = `20261207-${randomUUID().slice(0, 8)}`;
       const rotatedArtifact = {
@@ -1532,6 +1558,9 @@ describe("connector catalog preparation", () => {
         absentSlugs: ["reap"],
       });
 
+      await expect(checkReapBinding()).resolves.toStrictEqual({
+        outcome: "unknown-environment",
+      });
       const secondExecution = await launchAndComplete(
         "Run 2 after delisting Reap on rotated generation",
       );
