@@ -97,6 +97,10 @@ final class ApprovalCardRegistry {
   let mailBatchEnabled: Computed<Bool>
   let mailBounceEnabled: Computed<Bool>
   private let gmailReviewEnabled: Computed<Bool>
+  private let mailIconLifetime = CCState.State(true)
+  private let mailIconTasks = LifecycleTasks()
+  private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
+  private let outlookIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -138,6 +142,7 @@ final class ApprovalCardRegistry {
     self.remoteDevices = remoteDevices
     self.didFail = didFail
     self.client = commands.approvalClient
+    let catalog = ChatComposerAccess(client: commands.approvalClient)
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
     remoteBatchEnabled = Computed { get in
@@ -156,6 +161,28 @@ final class ApprovalCardRegistry {
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("mailBounceStatus") == true
     }
+
+    // Cards share one catalog read per provider until this conversation closes.
+    let lifetime = mailIconLifetime
+    let tasks = mailIconTasks
+    func mailIcon(_ slug: String) -> Computed<Task<ChatConnectorIcon?, Error>> {
+      Computed { get, options in
+        guard try get(lifetime) else { throw CancellationError() }
+        let signal = options.signal
+        let task = Task { @MainActor in
+          try Task.checkCancellation()
+          let connector = try await catalog.catalogConnector(slug: slug)
+          try Task.checkCancellation()
+          try signal.checkCancellation()
+          return connector.icon
+        }
+        tasks.track(task)
+        signal.onCancel { task.cancel() }
+        return task
+      }
+    }
+    gmailIcon = mailIcon("gmail")
+    outlookIcon = mailIcon("outlook-mail")
   }
 
   var isBusy: Bool {
@@ -191,6 +218,17 @@ final class ApprovalCardRegistry {
   private var lifecycleState: LifecycleState {
     if closed { return .closed }
     return active ? .active : .inactive
+  }
+
+  func mailBatchIcon(for batch: ChatMailDraftBatch?) -> Computed<Task<ChatConnectorIcon?, Error>>? {
+    guard let members = batch?.drafts, let provider = members.first?.provider,
+      members.allSatisfy({ $0.provider == provider })
+    else { return nil }
+    switch provider {
+    case "gmail": return gmailIcon
+    case "outlook": return outlookIcon
+    default: return nil
+    }
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {
@@ -405,7 +443,10 @@ final class ApprovalCardRegistry {
   }
 
   func close() {
+    guard !closed else { return }
     closed = true
+    mailIconTasks.close()
+    do { try graph.set(mailIconLifetime, false) } catch { didFail(error) }
     active = false
     deviceApprovals.closeAll { $0.deactivate() }
     mailDraftBatchLinks.closeAll { $0.close() }

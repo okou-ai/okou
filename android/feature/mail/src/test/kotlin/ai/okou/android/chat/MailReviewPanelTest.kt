@@ -98,6 +98,24 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun batchCardOffersOneReviewActionUntilSendingStarts() {
+        withMailFixture(true, configure = { it.includeUnavailable = false }) { fixture ->
+            waitDisplayed(campaignCard and hasText("Review 2 drafts"))
+            node(campaignCard and hasText("0 of 2 sent")).assertDoesNotExist()
+            onIdle {
+                assertTrue(fixture.batchReviewStreams.isEmpty())
+                fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.SENT))
+                fixture.resync()
+            }
+            waitDisplayed(campaignCard and hasText("1 of 2 sent"))
+            node(campaignCard and hasText("Review 2 drafts")).assertDoesNotExist()
+            node(campaignCard).performClick()
+            waitText("Quarterly follow-up")
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun mailPlacementAndBatchNavigationShareReviewAndKeepInlineLinks() =
         withMailFixture(true, keyboard = true) { fixture ->
