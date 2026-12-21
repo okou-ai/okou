@@ -726,6 +726,13 @@ test("APNs signs in the API Worker and sends only through its private service bi
   t.after(() => {
     return runtime.dispose();
   });
+  const transportWorker = await runtime.getWorker(transport.name);
+  const http = await transportWorker.fetch("https://transport.test/send", {
+    method: "POST",
+  });
+  assert.equal(http.status, 404);
+  assert.equal(await http.text(), "");
+  assert.equal(calls.length, 0);
   const send = async (path = "/") => {
     const response = await runtime.dispatchFetch("https://worker.test" + path);
     return response.json();
