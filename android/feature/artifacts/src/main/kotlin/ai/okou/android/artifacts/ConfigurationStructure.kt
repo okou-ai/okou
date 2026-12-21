@@ -1,14 +1,15 @@
 package ai.okou.android.artifacts
 
+import kotlinx.serialization.json.JsonPrimitive
 import org.snakeyaml.engine.v2.api.LoadSettings
 import org.snakeyaml.engine.v2.api.lowlevel.Parse
 import org.snakeyaml.engine.v2.common.Anchor
 import org.snakeyaml.engine.v2.events.AliasEvent
+import org.snakeyaml.engine.v2.events.CollectionStartEvent
 import org.snakeyaml.engine.v2.events.DocumentEndEvent
 import org.snakeyaml.engine.v2.events.DocumentStartEvent
 import org.snakeyaml.engine.v2.events.Event
 import org.snakeyaml.engine.v2.events.MappingEndEvent
-import org.snakeyaml.engine.v2.events.MappingStartEvent
 import org.snakeyaml.engine.v2.events.NodeEvent
 import org.snakeyaml.engine.v2.events.ScalarEvent
 import org.snakeyaml.engine.v2.events.SequenceEndEvent
@@ -45,12 +46,14 @@ internal fun StructureBuilder.yaml() {
 
     fun children(parent: DocumentNode?, container: Event) {
         val array = container is SequenceStartEvent
-        require(array || container is MappingStartEvent)
+        require(container is CollectionStartEvent)
         var index = 0
         while (true) {
             val first = next()
             if (first is MappingEndEvent || first is SequenceEndEvent) {
-                mark(first.endMark.get().index)
+                // Block end marks point past the following indentation. Keep the last
+                // token's end so block scalars retain their significant final newlines.
+                if (container.isFlow) mark(first.endMark.get().index)
                 return
             }
             require(array || first is ScalarEvent)
@@ -78,7 +81,7 @@ internal fun StructureBuilder.yaml() {
                 ) {
                     val raw = source.substring(from, until)
                     if (scalar != null) raw.ifEmpty { scalar }
-                    else raw.trimEnd().replace("\n" + " ".repeat(indent), "\n")
+                    else raw.replace("\n" + " ".repeat(indent), "\n")
                 }
             if (scalar == null) {
                 children(node, event)
@@ -106,7 +109,7 @@ internal fun StructureBuilder.toml() {
             when (value) {
                 is TomlTable -> if (value.isEmpty) "{}" else null
                 is TomlArray -> if (value.isEmpty) "[]" else null
-                is String -> "\"${Toml.tomlEscape(value)}\""
+                is String -> JsonPrimitive(value).toString().replace("\u007f", "\\u007f")
                 else -> {
                     // Keep the parsed number, boolean or date token. JVM toString() loses
                     // TOML spelling for infinities, grouped integers and zero seconds.

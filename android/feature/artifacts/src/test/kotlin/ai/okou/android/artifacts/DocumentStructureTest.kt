@@ -105,6 +105,19 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun yamlBlockScalarLineBreaksSurviveParentCopyAndTomlValuesRemainSearchable() {
+        val raw = "a:\n  notes: |+\n    First\n    Last\n\nb: OK"
+        val yaml = checkNotNull(documentStructure("yaml", raw))
+        val copied = checkNotNull(documentStructure("yaml", yaml.nodes.first().copy()))
+        assertEquals("First\nLast\n\n", copied.nodes.single().value)
+        val list = checkNotNull(documentStructure("yaml", "jobs: [a, {b: c}]"))
+        assertEquals("[a, {b: c}]", list.nodes.first().copy())
+        val toml = checkNotNull(documentStructure("toml", "name = '预览 🚀'"))
+        assertTrue(toml.searchText.contains("预览 🚀"))
+        assertEquals("\"预览 🚀\"", toml.nodes.single().copy())
+    }
+
+    @Test
     fun truncatedCompleteLookingPrefixesNeverOfferStructure() {
         val json = """{"a": 1}"""
         val prepared =
