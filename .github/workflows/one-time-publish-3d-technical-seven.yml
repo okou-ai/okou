@@ -1,0 +1,111 @@
+name: One-time publication of seven 3D & Technical styles
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/one-time-publish-3d-technical-seven.yml"
+      - ".github/scripts/release/publish-3d-technical-seven.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-3d-technical-seven-5beaa491
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'okou-ai/okou' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'chore/3d-technical-seven-archives' &&
+      github.event.pull_request.user.login == 'bingjiez666'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: okou-ai/okou-skills
+          ref: 5beaa49175013b9f0a5e4d3e77947ccee04e1918
+          path: .technical-source
+          sparse-checkout: |
+            illustration-template/point-cloud
+            illustration-template/clay-render
+            illustration-template/x-ray-view
+            illustration-template/parametric-design
+            illustration-template/low-poly
+            illustration-template/voxel-art
+            illustration-template/topographic-map
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 24.22.1
+      - name: Check the seven source folders and immutable pins
+        run: node .github/scripts/release/publish-3d-technical-seven.mjs verify .technical-source
+
+  publish:
+    # Opening or editing the draft only verifies the source. Production
+    # also requires a deliberate ready transition and environment review.
+    if: github.event.action == 'ready_for_review' && github.actor == 'bingjiez666'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the main-owned reader floor and release tooling
+        run: |
+          set -euo pipefail
+          git diff --exit-code 664a6acc78ae7fdf275d21a9d94d931e1441026a HEAD -- \
+            .github/scripts/release/presentation-template-release \
+            .github/scripts/release/verify-registry-publisher-cutover.sh
+          bash .github/scripts/release/verify-registry-publisher-cutover.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: okou-ai/okou-skills
+          ref: 5beaa49175013b9f0a5e4d3e77947ccee04e1918
+          path: .technical-source
+          sparse-checkout: |
+            illustration-template/point-cloud
+            illustration-template/clay-render
+            illustration-template/x-ray-view
+            illustration-template/parametric-design
+            illustration-template/low-poly
+            illustration-template/voxel-art
+            illustration-template/topographic-map
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 24.22.1
+      - name: Prepare the existing registry publisher
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/3d-technical-seven"
+          mkdir -p "$tools"
+          cp .github/scripts/release/publish-3d-technical-seven.mjs "$tools/"
+          cp -R .github/scripts/release/presentation-template-release "$tools/"
+          cd "$tools"
+          npm init --yes >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund @aws-sdk/client-s3@3.1116.0 postgres@3.4.9
+      - name: Rebuild, verify, publish and read back only the seven packages
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: ${{ vars.R2_PRIVATE_ARTIFACTS_BUCKET_NAME }}
+          R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: ${{ secrets.R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID }}
+          R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY }}
+        run: node "$RUNNER_TEMP/3d-technical-seven/publish-3d-technical-seven.mjs" publish .technical-source
