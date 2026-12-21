@@ -169,7 +169,7 @@ the directory loads to keep card layout stable.
   state (`Allowing access…`) active across post-approval refresh until
   confirmed, then show `Access allowed` or send the optional follow-up. If an
   active grant already exists with no recorded follow-up, offer `Continue`.
-- **Batch requests:** When `remoteBatchApproval` is enabled, show the device and
+- **Batch requests:** Show the device and
   permission counts with the `250ms` skeleton while loading, then a filled
   `Review` button opening the
   [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -177,7 +177,7 @@ the directory loads to keep card layout stable.
   device headings, `titleSmall` operation scopes, reasons, granted badges,
   in-body `Access duration`, and a pinned `Cancel` / `Allow` or `Continue`
   footer with reserved status height and focus restoration on close).
-- Show `Action unavailable` for missing devices, disabled batch capability,
+- Show `Action unavailable` for missing devices,
   denied/unsupported scopes, mismatched connection vs. per-service vs. unified
   Mac policies, invalid parameters, or retired legacy Desktop Shell / Computer
   Use links (explaining that retired links are no longer valid and keeping them

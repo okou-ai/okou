@@ -32,7 +32,7 @@ import {
   publicStatusItem,
   mockOAuthCompletions,
 } from "./connector-page-test-helpers.ts";
-import { findButton, queryButton } from "./chat-run-test-fixtures.ts";
+import { findButton } from "./chat-run-test-fixtures.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { DetachedBrowserContext } from "happy-dom";
 import { findAction } from "./connector-integrations-test-helpers.ts";
@@ -504,25 +504,6 @@ test("connectors-directory-custom-004 a member can inspect the empty Custom scop
   await findButton("New custom connector");
 });
 
-test("connectors-directory-custom-007 Back from the custom catalog returns to the remote directory", async () => {
-  reports();
-  await setupPage({ context, path: "/connectors" });
-  await findButton("Connect GitHub");
-  await selectScope("Remote access");
-  await screen.findByRole("textbox", { name: "Search devices" });
-  await selectScope("Custom");
-  await screen.findByText("Acme Reports");
-  expect(window.location.search).toBe("?scope=custom");
-  window.history.back();
-  await waitFor(() => {
-    return expect(new URL(window.location.href).searchParams.get("scope")).toBe(
-      "remote-control",
-    );
-  });
-  await screen.findByRole("textbox", { name: "Search devices" });
-  expect(screen.queryByText("Acme Reports")).not.toBeInTheDocument();
-});
-
 test("connectors-directory-custom-008 failed custom search reports its service failure", async () => {
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(500, {
@@ -554,23 +535,6 @@ test("connectors-directory-custom-002 searching Acme groups both connectors by s
       within(section).findByText("Acme Reports"),
     ).resolves.toBeInTheDocument();
   }
-});
-test("connectors-directory-custom-009 Remote access keeps the custom directory off both surfaces", async () => {
-  reports();
-  await setupPage({ context, path: "/connectors" });
-  await findButton("Connect GitHub");
-  const customHeading = () => {
-    return screen.queryByRole("heading", { name: "Custom" });
-  };
-  expect(customHeading()).not.toBeInTheDocument();
-  expect(queryButton("New custom connector")).toBeNull();
-  await selectScope("Remote access");
-  await screen.findByRole("textbox", { name: "Search devices" });
-  expect(new URL(location.href).searchParams.get("scope")).toBe(
-    "remote-control",
-  );
-  expect(customHeading()).not.toBeInTheDocument();
-  expect(queryButton("New custom connector")).toBeNull();
 });
 test("connectors-directory-custom-010 cancelling keeps the search and creating reveals the new service", async () => {
   mockCustomConnectorStory(context);

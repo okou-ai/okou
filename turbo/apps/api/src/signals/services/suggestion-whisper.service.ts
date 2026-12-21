@@ -1,5 +1,4 @@
 import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import { computed, type Computed } from "ccstate";
@@ -8,7 +7,6 @@ import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import { suggestionOwner } from "./agent-suggestion-read.service";
 import { liveSuggestion } from "./agent-suggestions-lifecycle";
-import { memberFeatureRollout } from "./member-feature-rollout";
 
 interface RunOwner {
   readonly runId: string;
@@ -40,7 +38,6 @@ export function createSuggestionWhisper(owner$: Computed<RunOwner>) {
             isNull(activeAgentRuns.triggerSource),
             ne(activeAgentRuns.triggerSource, "proactive"),
           ),
-          memberFeatureRollout(owner, FeatureSwitchKey.ForYouInnerVoice),
         ),
       );
 

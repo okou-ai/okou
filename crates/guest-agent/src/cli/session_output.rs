@@ -14,11 +14,9 @@ pub(super) use runner_rpc_proto::SESSION_OUTPUT_DELTA_MAX_BYTES;
 use runner_rpc_proto::{
     Response, SESSION_OUTPUT_METHOD, SESSION_OUTPUT_TIMEOUT, SessionOutputDelta,
 };
-use serde::Serialize;
 use tokio::sync::mpsc;
 
 use crate::error::AgentError;
-use crate::http::HttpClient;
 use crate::timing;
 use guest_telemetry::log_warn;
 use guest_telemetry::telemetry::record_sandbox_op;
@@ -28,34 +26,6 @@ use super::LOG_TAG;
 const MAX_STREAM_CONTENT_INDEX: usize = 1024;
 const SESSION_OUTPUT_QUEUE_CAPACITY: usize = 256;
 const SESSION_OUTPUT_INTERVAL: Duration = Duration::from_millis(50);
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionOutputRequest<'a> {
-    run_id: &'a str,
-    thread_id: &'a str,
-    #[serde(flatten)]
-    chunk: SessionOutputDelta,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Transport {
-    Webhook,
-    Runner,
-    Disabled,
-}
-
-impl Transport {
-    pub(super) fn from_flags(flags: &HashMap<String, bool>) -> Self {
-        if flags.get("skipSessionOutput") == Some(&true) {
-            Self::Disabled
-        } else if flags.get("sessionOutputRpc") == Some(&true) {
-            Self::Runner
-        } else {
-            Self::Webhook
-        }
-    }
-}
 
 async fn publish_rpc<F: std::future::Future<Output = std::io::Result<tokio::net::UnixStream>>>(
     chunk: &SessionOutputDelta,
@@ -210,17 +180,12 @@ pub(super) fn test_channel(
 }
 
 pub(super) fn start(
-    transport: Transport,
-    http: HttpClient,
+    skip: bool,
     run_id: &str,
     thread_id: &str,
     first_output: FirstSessionOutputTiming,
 ) -> Option<SessionOutputSender> {
-    if transport == Transport::Disabled
-        || !http.has_api()
-        || uuid::Uuid::parse_str(run_id).is_err()
-        || uuid::Uuid::parse_str(thread_id).is_err()
-    {
+    if skip || uuid::Uuid::parse_str(run_id).is_err() || uuid::Uuid::parse_str(thread_id).is_err() {
         return None;
     }
 
@@ -232,21 +197,33 @@ pub(super) fn start(
         run_id: Arc::from(run_id),
     };
     let run_id = run_id.to_string();
-    let thread_id = thread_id.to_string();
+    #[cfg(feature = "test-support")]
+    let capture = super::test_support::SESSION_OUTPUT_CAPTURE
+        .try_with(Clone::clone)
+        .ok();
     tokio::spawn(async move {
-        run_worker(transport, http, run_id, thread_id, rx, state, first_output).await;
+        #[cfg(feature = "test-support")]
+        let capture = capture.as_ref();
+        run_worker(run_id, rx, state, first_output, |chunk| async move {
+            #[cfg(feature = "test-support")]
+            if let Some(tx) = capture {
+                return tx
+                    .send(chunk)
+                    .map_err(|_| AgentError::Execution("closed session output capture".into()));
+            }
+            publish_rpc(&chunk, runner_rpc_client::connect_vsock).await
+        })
+        .await;
     });
     Some(sender)
 }
 
-async fn run_worker(
-    transport: Transport,
-    http: HttpClient,
+async fn run_worker<F: std::future::Future<Output = Result<(), AgentError>>>(
     run_id: String,
-    thread_id: String,
     mut rx: mpsc::Receiver<SessionOutputChunk>,
     state: Arc<SessionOutputState>,
     first_output: FirstSessionOutputTiming,
+    mut publish: impl FnMut(SessionOutputDelta) -> F,
 ) {
     let mut first_output = Some(first_output);
     let mut carried = None;
@@ -285,50 +262,31 @@ async fn run_worker(
             .get(&chunk.run_event_id)
             .copied()
             .unwrap_or(0);
-        let body = SessionOutputRequest {
-            run_id: &run_id,
-            thread_id: &thread_id,
-            chunk: SessionOutputDelta {
-                run_event_id: chunk.run_event_id.clone(),
-                chunk_index,
-                delta: chunk.delta,
-            },
+        let body = SessionOutputDelta {
+            run_event_id: chunk.run_event_id.clone(),
+            chunk_index,
+            delta: chunk.delta,
         };
         let sent_at = Instant::now();
         let sent_at_epoch_ms = timing::current_epoch_ms();
-        let posted = match transport {
-            Transport::Webhook => http.post_session_output(&body).await,
-            Transport::Runner => {
-                let result = publish_rpc(&body.chunk, runner_rpc_client::connect_vsock).await;
-                if chunk_index == 0 {
-                    record_sandbox_op(
-                        "session_output_first_chunk_publish",
-                        sent_at.elapsed(),
-                        result.is_ok(),
-                        None,
-                    );
-                }
-                result
-            }
-            Transport::Disabled => return,
-        };
+        let posted = publish(body).await;
+        if chunk_index == 0 {
+            record_sandbox_op(
+                "session_output_first_chunk_publish",
+                sent_at.elapsed(),
+                posted.is_ok(),
+                None,
+            );
+        }
         if let Some(first_output) = first_output.take() {
             first_output.record(sent_at, sent_at_epoch_ms, posted.is_ok());
         }
         if let Err(error) = posted {
             state.fail_block(&chunk.run_event_id);
-            let status = match error {
-                AgentError::HttpStatus { status, .. } => Some(status),
-                _ => None,
-            };
-            if status.is_some_and(|status| (400..500).contains(&status)) {
-                state.disable();
-            }
             log_warn!(
                 LOG_TAG,
-                "Session output publication failed; stopped preview: run_id={run_id} run_event_id={} transport={transport:?} http_status={}",
+                "Session output publication failed; stopped preview: run_id={run_id} run_event_id={} error={error}",
                 chunk.run_event_id,
-                status.map_or_else(|| "unknown".to_string(), |status| status.to_string())
             );
             tokio::time::sleep(SESSION_OUTPUT_INTERVAL).await;
             continue;
@@ -340,11 +298,7 @@ async fn run_worker(
         }
 
         // For RPC the publish itself counts toward the coalescing interval.
-        let delay = if transport == Transport::Runner {
-            SESSION_OUTPUT_INTERVAL.saturating_sub(sent_at.elapsed())
-        } else {
-            SESSION_OUTPUT_INTERVAL
-        };
+        let delay = SESSION_OUTPUT_INTERVAL.saturating_sub(sent_at.elapsed());
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }

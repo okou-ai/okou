@@ -9,14 +9,16 @@ import {
   mockOAuthCompletions,
   mockSavedConnectorAccounts,
 } from "./connector-page-test-helpers.ts";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import {
+  connectorCatalogContract,
+  type PublicConnectorCatalogAuthMethodDetail,
+} from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   browserAuthMethod,
   catalogConnector,
   connectedConnectorResponse,
   connectorActionUrl,
 } from "./chat-capability-connector-test-helpers.ts";
-import { manualAuthMethod } from "./chat-composer-connectors-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -1408,7 +1410,23 @@ async function submitManualReconnect(relative: boolean, other: boolean) {
     displayName: "Personal GitHub",
     isDefault: true,
   };
-  const method = manualAuthMethod();
+  const method: PublicConnectorCatalogAuthMethodDetail = {
+    id: "api-token",
+    label: "API Token",
+    description: "Enter the API token.",
+    grantKind: "manual",
+    supportsRefresh: false,
+    manualFields: [
+      {
+        id: "apiToken",
+        label: "API Token",
+        required: true,
+        placeholder: null,
+        inputType: "password",
+      },
+    ],
+    startOptions: [],
+  };
   const connector = catalogConnector({
     slug: "github",
     label: "GitHub",

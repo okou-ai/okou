@@ -1,6 +1,5 @@
 import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
@@ -3552,38 +3551,9 @@ function ThinkingLabel({
   thinkingLabel: string;
   serverThinkingLabel?: ServerThinkingLabel;
 }) {
-  const { t } = useTranslation();
-  const openQueueDrawer = useSet(openQueueDrawer$);
-  const computers = useLastResolved(computersEnabled$);
-
-  // The server holds input without a run. The queue drawer shows the org's
-  // slot usage by member and how to add slots.
-  if (isQueued && computers) {
+  if (isQueued) {
     return <ComputerQueueLabel />;
   }
-  if (isQueued) {
-    const waitingIn = t(($) => {
-      return $.chat.run.waitingIn;
-    });
-    const queueEllipsis = t(($) => {
-      return $.chat.run.queueEllipsis;
-    });
-    return (
-      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-        {waitingIn}{" "}
-        <button
-          type="button"
-          onClick={() => {
-            openQueueDrawer();
-          }}
-          className="underline underline-offset-2"
-        >
-          {queueEllipsis}
-        </button>
-      </ShimmerText>
-    );
-  }
-
   return (
     <ShimmerText
       as="span"

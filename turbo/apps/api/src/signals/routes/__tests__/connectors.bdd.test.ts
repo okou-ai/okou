@@ -21,7 +21,6 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import type { ExecutionFirewallEntry } from "@okouai/connectors/firewall-types";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -4173,17 +4172,6 @@ function findInlineCustomFirewall(
   return entry;
 }
 
-function findCustomSkillBundle(
-  execution: RunnerExecutionInput,
-  connectorSlug: string,
-  connectorId: string,
-) {
-  const skillName = getCustomConnectorSkillName(connectorSlug, connectorId);
-  return execution.startupInputs?.contentBundles?.skills.find((skill) => {
-    return skill.name === skillName;
-  });
-}
-
 describe("connectors BDD Run flows", () => {
   const runsApi = createRunsApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
@@ -5082,14 +5070,11 @@ describe("connectors BDD Run flows", () => {
   );
 
   it(
-    "connectors.bdd-087 publishes exact skill versions and removes fresh mounts after clearing and deletion",
+    "connectors.bdd-087 updates and clears connector skills and validates permission bundles",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
-      await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-      });
       const prefix = `https://skill-versions-${randomUUID().slice(0, 8)}.example.test/v1`;
       const initialMarkdown = "# Initial Connector Skill\nUse v1 endpoint.";
       const updatedMarkdown = "# Updated Connector Skill\nUse v2 endpoint.";
@@ -5119,15 +5104,6 @@ describe("connectors BDD Run flows", () => {
       await connectors.setCustomConnectorValues(actor, created.id, [
         { key: "api_key", kind: "secret", value: "skill-secret" },
       ]);
-
-      const run1 = await envSetup.startRun("Observe initial skill mount");
-      const skill1 = findCustomSkillBundle(
-        run1.execution,
-        created.slug,
-        created.id,
-      );
-      expect(skill1?.bundle.sha256).toBeTruthy();
-      await envSetup.cancelAndAcknowledge(run1);
 
       const updated = await connectors.updateCustomConnector(
         actor,
@@ -5160,16 +5136,6 @@ describe("connectors BDD Run flows", () => {
         permissionBundleRef: "builtin:slack@1",
         skillMarkdown: updatedMarkdown,
       });
-
-      const run2 = await envSetup.startRun("Observe updated skill mount");
-      const skill2 = findCustomSkillBundle(
-        run2.execution,
-        created.slug,
-        created.id,
-      );
-      expect(skill2?.bundle.sha256).toBeTruthy();
-      expect(skill2?.bundle.sha256).not.toBe(skill1?.bundle.sha256);
-      await envSetup.cancelAndAcknowledge(run2);
 
       const [clearedBundle, unknownBundleRes] = await Promise.all([
         connectors.updateCustomConnector(actor, created.id, {
@@ -5261,12 +5227,6 @@ describe("connectors BDD Run flows", () => {
       );
       expect(clearedSkill.skillMarkdown).toBeNull();
 
-      const run3 = await envSetup.startRun("Observe cleared skill mount");
-      expect(
-        findCustomSkillBundle(run3.execution, created.slug, created.id),
-      ).toBeUndefined();
-      await envSetup.cancelAndAcknowledge(run3);
-
       const restoredSkill = await connectors.updateCustomConnector(
         actor,
         created.id,
@@ -5296,15 +5256,6 @@ describe("connectors BDD Run flows", () => {
       );
       expect(restoredSkill.skillMarkdown).toBe(updatedMarkdown);
 
-      const run4 = await envSetup.startRun("Observe restored skill mount");
-      const skill4 = findCustomSkillBundle(
-        run4.execution,
-        created.slug,
-        created.id,
-      );
-      expect(skill4?.bundle.sha256).toBe(skill2?.bundle.sha256);
-      await envSetup.cancelAndAcknowledge(run4);
-
       await accept(
         runCustomConnectorByIdApi.delete({
           headers: signInRunActor(actor),
@@ -5313,13 +5264,7 @@ describe("connectors BDD Run flows", () => {
         [204],
       );
 
-      const [run5, listedAfterDelete] = await Promise.all([
-        envSetup.startRun("Observe deleted connector skill mount"),
-        connectors.listCustomConnectors(actor),
-      ]);
-      expect(
-        findCustomSkillBundle(run5.execution, created.slug, created.id),
-      ).toBeUndefined();
+      const listedAfterDelete = await connectors.listCustomConnectors(actor);
       expect(
         listedAfterDelete.some((item) => {
           return item.id === created.id;

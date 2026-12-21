@@ -178,22 +178,8 @@ describe("builtin MCP Run admission", () => {
         "MCP_API_KEY",
       );
 
-      const mountedSkillNames =
-        execution.startupInputs.contentBundles.skills.map((skill) => {
-          return skill.name;
-        });
-      expect(mountedSkillNames).not.toContain("public-mcp");
-      expect(mountedSkillNames).not.toContain("manual-mcp");
-
-      expect(execution.appendSystemPrompt).not.toContain(
-        "okou mcp list --json",
-      );
       const hint = await connectorWhisper(context, sandboxHeaders);
       expect(hint).toContain("okou mcp list --json");
-      expect(hint).not.toContain("public-mcp");
-      expect(hint).not.toContain("manual-mcp");
-      expect(execution.appendSystemPrompt).not.toContain("- `public-mcp`");
-      expect(execution.appendSystemPrompt).not.toContain("- `manual-mcp`");
       expect(execution.networkPolicies?.["manual-mcp"]).toMatchObject({
         unknownPolicy: "allow",
       });

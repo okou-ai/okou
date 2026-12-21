@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -15,8 +14,6 @@ import {
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished, test } from "vitest";
 import { object, string } from "zod";
@@ -25,7 +22,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -161,41 +157,6 @@ function acceptRunAblyBatchPublish(): void {
       });
     }),
   );
-}
-
-function codexAuthJson(accountId = randomUUID()): string {
-  const jwt = (payload: Record<string, unknown>) => {
-    return `${Buffer.from('{"alg":"RS256","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
-  };
-  const token = jwt({
-    exp: Math.floor(now() / 1000) + 7200,
-    jti: randomUUID(),
-  });
-  return JSON.stringify({
-    tokens: {
-      access_token: token,
-      refresh_token: `refresh-${randomUUID()}`,
-      account_id: accountId,
-      id_token: jwt({
-        email: "codex-bdd@example.test",
-        "https://api.openai.com/auth": {
-          chatgpt_account_id: accountId,
-          chatgpt_plan_type: "plus",
-        },
-      }),
-    },
-  });
-}
-
-function findCustomSkillBundle(
-  execution: RunnerExecutionInput,
-  connectorSlug: string,
-  connectorId: string,
-) {
-  const skillName = getCustomConnectorSkillName(connectorSlug, connectorId);
-  return execution.startupInputs?.contentBundles?.skills.find((skill) => {
-    return skill.name === skillName;
-  });
 }
 
 interface TrackedCatalogRun {
@@ -591,125 +552,6 @@ describe("connector catalog valid lifecycle Run flows", () => {
       expect(resolved.body.headers).toStrictEqual({
         "PRIVATE-TOKEN": "manual-gitlab-secret",
       });
-    },
-  );
-
-  it(
-    "cron-connector-catalog-006 loads the current published connector skill when a queued Run is prepared",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const envSetup = prepareCatalogRunEnv({ plan: "pro" });
-      const { actor } = envSetup;
-      const prefix = `https://queued-skill-${randomUUID().slice(0, 8)}.example.test/v1`;
-      const initialMarkdown = "# Queued Skill v1\nInitial connector guidance.";
-      const updatedMarkdown = "# Queued Skill v2\nUpdated connector guidance.";
-
-      await envSetup.awaitBootstrap();
-      await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-      });
-      const [connector] = await Promise.all([
-        connectors.createCustomConnector(actor, {
-          displayName: "Queued Skill Connector",
-          prefixTemplates: [prefix],
-          authMode: "manual",
-          skillMarkdown: initialMarkdown,
-          fields: [
-            {
-              key: "api_key",
-              label: "API key",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.api_key}}",
-            },
-          ],
-          queryInjections: [],
-        }),
-        accept(
-          personalModelProvidersApi.upsert({
-            headers: signInRunActor(actor),
-            body: {
-              type: "codex-oauth-token",
-              authMethod: "auth_json",
-              secrets: { CODEX_AUTH_JSON: codexAuthJson() },
-            },
-          }),
-          [200, 201],
-        ),
-      ]);
-
-      await connectors.setCustomConnectorValues(actor, connector.id, [
-        { key: "api_key", kind: "secret", value: "queued-skill-secret" },
-      ]);
-
-      const run1 = await envSetup.startRun({
-        prompt: "Hold thread slot while next run queues",
-        model: "gpt-6-luna",
-      });
-      const initialSkill = findCustomSkillBundle(
-        run1.execution,
-        connector.slug,
-        connector.id,
-      );
-      expect(initialSkill?.bundle.sha256).toBeTruthy();
-
-      await envSetup.sendChatEvent({
-        threadId: run1.threadId,
-        prompt: "Queued run should load updated skill",
-        model: "gpt-6-luna",
-      });
-
-      await connectors.updateCustomConnector(actor, connector.id, {
-        displayName: "Queued Skill Connector",
-        prefixTemplates: [prefix],
-        authMode: "manual",
-        skillMarkdown: updatedMarkdown,
-        fields: [
-          { key: "api_key", label: "API key", kind: "secret", required: true },
-        ],
-        headerInjections: [
-          {
-            name: "Authorization",
-            valueTemplate: "Bearer {{secrets.api_key}}",
-          },
-        ],
-        queryInjections: [],
-        storageVersion: connector.storageVersion,
-      });
-
-      await envSetup.completeRunOk(run1);
-      const queuedRun = await envSetup.nextDispatchedRun(run1.threadId);
-      const queuedSkill = findCustomSkillBundle(
-        queuedRun.execution,
-        connector.slug,
-        connector.id,
-      );
-      expect(queuedSkill?.bundle.sha256).toBeTruthy();
-      expect(queuedSkill?.bundle.sha256).not.toBe(initialSkill?.bundle.sha256);
-      expect(queuedSkill?.bundle.archiveBytes).toBeGreaterThan(0);
-      expect(queuedSkill?.bundle.downloadUrl).toBeTruthy();
-
-      await envSetup.completeRunOk(queuedRun);
-      const laterRun = await envSetup.startRun({
-        threadId: run1.threadId,
-        prompt: "Later run reuses updated skill",
-        model: "gpt-6-luna",
-      });
-      const laterSkill = findCustomSkillBundle(
-        laterRun.execution,
-        connector.slug,
-        connector.id,
-      );
-      expect(laterSkill?.bundle.sha256).toBe(queuedSkill?.bundle.sha256);
-      expect(laterSkill?.bundle.archiveBytes).toBe(
-        queuedSkill?.bundle.archiveBytes,
-      );
-      expect(laterSkill?.bundle.downloadUrl).toBeTruthy();
     },
   );
 

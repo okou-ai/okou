@@ -979,7 +979,7 @@ describe("connector catalog preparation", () => {
     createCatalogPublicationFixture(context);
 
   it(
-    "cron-connector-catalog-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
+    "cron-connector-catalog-011 preserves connector policies across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const [app] = await joinAll([
@@ -998,9 +998,6 @@ describe("connector catalog preparation", () => {
       const runs = createRunsApi(context);
       const actor = fixture.bdd.user();
       const owner = publicRunOwner(context, actor);
-      await fixture.connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-      });
       fixture.chatCallbacks.acceptChatObjectStorage();
       runs.acceptStorageDownloads();
       runs.acceptTelemetryIngest();
@@ -1197,11 +1194,6 @@ describe("connector catalog preparation", () => {
       expect(thirdExecution.networkPolicies?.reap).toStrictEqual(
         secondExecution.networkPolicies?.reap,
       );
-      expect(
-        thirdExecution.startupInputs.contentBundles.skills.map((skill) => {
-          return skill.name;
-        }),
-      ).not.toContain("figma");
       await flushWaitUntilForTest();
       expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
@@ -1345,17 +1337,6 @@ describe("connector catalog preparation", () => {
         ask: [],
         unknownPolicy: "allow",
       });
-      expect(fourthExecution.startupInputs.contentBundles.skills).toStrictEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: "figma",
-            bundle: expect.objectContaining({
-              sha256: rotatedFigmaBundleSha,
-              archiveBytes: 256,
-            }),
-          }),
-        ]),
-      );
     },
   );
 

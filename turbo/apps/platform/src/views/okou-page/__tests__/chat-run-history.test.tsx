@@ -1164,7 +1164,7 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   const queued = crypto.randomUUID();
   events.push(promptEvent({ id: queued, seqId: 4, text: prompt }));
   publishRunUpdate();
-  await screen.findByText("Waiting in");
+  await screen.findByText("Waiting for an Okou Computer");
   expect(node.activeConnections()).toBe(0);
   events.push({ ...input(run, 5, prompt), revokesEventId: queued });
   publishRunUpdate();

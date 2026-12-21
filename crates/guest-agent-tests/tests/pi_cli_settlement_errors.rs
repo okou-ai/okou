@@ -345,7 +345,7 @@ fi
     }
 
     let mut delivered_events = Vec::new();
-    for request in server.requests()? {
+    for request in common::webhook_event_requests(&server.into_requests()?) {
         let body: Value = serde_json::from_str(&request.body)?;
         delivered_events.extend(
             body.get("events")

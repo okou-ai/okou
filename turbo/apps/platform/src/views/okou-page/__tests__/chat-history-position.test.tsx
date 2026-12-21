@@ -657,5 +657,7 @@ test("chat-message-history-001 reopening the claimed prompt presents one active 
   await expect(findAction("button", "Stop")).resolves.toBeEnabled();
   expect(screen.getByText(text)).toBeInTheDocument();
   expect(screen.queryByLabelText("Queued message")).not.toBeInTheDocument();
-  expect(screen.queryByText("Waiting in")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Waiting for an Okou Computer"),
+  ).not.toBeInTheDocument();
 });

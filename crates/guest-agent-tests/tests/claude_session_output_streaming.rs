@@ -142,27 +142,20 @@ async fn claude_streams_text_deltas_and_links_durable_run_event_id()
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
     let execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
+        guest_agent::cli::test_support::capture_session_output(common::execute_cli_for_runtime(
+            &runtime,
+            common::spawn_dummy_heartbeat(),
+        ))
+        .await
     });
 
     let mut preview_by_id = BTreeMap::<String, String>::new();
     let mut durable_text_id: Option<String> = None;
     let mut saw_result = false;
-    while !saw_result || preview_by_id.values().all(|text| text != "Hello world!") {
+    while !saw_result {
         let request = server.next_request(Duration::from_secs(5)).await?;
         let body: Value = serde_json::from_str(&request.request.body)?;
         match request.request.path.as_str() {
-            "/api/webhooks/run/session-output" => {
-                assert_eq!(body["runId"], RUN_ID);
-                assert_eq!(body["threadId"], THREAD_ID);
-                let id = body["runEventId"].as_str().ok_or("missing runEventId")?;
-                let delta = body["delta"].as_str().ok_or("missing delta")?;
-                preview_by_id
-                    .entry(id.to_string())
-                    .or_default()
-                    .push_str(delta);
-                request.respond(204)?;
-            }
             "/api/webhooks/run/events" => {
                 let events = body["events"].as_array().ok_or("missing events")?;
                 for data in events {
@@ -181,12 +174,19 @@ async fn claude_streams_text_deltas_and_links_durable_run_event_id()
         }
     }
 
-    let result = tokio::time::timeout(Duration::from_secs(5), execution)
+    let (result, previews) = tokio::time::timeout(Duration::from_secs(5), execution)
         .await
-        .expect("Claude run should finish promptly")??;
+        .expect("Claude run should finish promptly")?;
+    let result = result?;
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
 
+    for chunk in previews {
+        preview_by_id
+            .entry(chunk.run_event_id)
+            .or_default()
+            .push_str(&chunk.delta);
+    }
     let durable_id = durable_text_id.expect("durable assistant event should carry runEventId");
     assert_eq!(preview_by_id.len(), 1);
     assert_eq!(

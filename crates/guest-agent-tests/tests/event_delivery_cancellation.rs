@@ -4,7 +4,7 @@ use guest_agent_tests as common;
 
 use serde_json::json;
 use std::time::Duration;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpListener;
 
 #[tokio::test]
@@ -30,12 +30,17 @@ async fn dropping_execution_during_drain_closes_active_upload()
     let execution = tokio::spawn(async move {
         common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
-    let (mut upload, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await??;
-    let mut request_started = [0u8; 1];
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        upload.read_exact(&mut request_started),
-    )
+    let mut upload = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (socket, _) = listener.accept().await?;
+            let mut peer = BufReader::new(socket);
+            let mut line = String::new();
+            peer.read_line(&mut line).await?;
+            if line.starts_with("POST /api/webhooks/run/events ") {
+                return Ok::<_, std::io::Error>(peer);
+            }
+        }
+    })
     .await??;
     common::wait_for_file_contains(
         &system_log,

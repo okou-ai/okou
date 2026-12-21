@@ -433,6 +433,7 @@ test("chat-capability-workflows-003 completed, legacy and pending triggers rende
   click(text);
   expect(window.location.pathname).toBe(RUN_PATH);
   await expect(screen.findByText(old)).resolves.toBeInTheDocument();
+  click(await findButton("1 event waiting"));
   const pending = await screen.findByRole("listitem", {
     name: "Pending automation event",
   });

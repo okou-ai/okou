@@ -2,7 +2,6 @@ import { pricingManagement$ } from "../../../../signals/okou-page/settings/billi
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
-import { computersEnabled$ } from "../../../../signals/computers.ts";
 import { ArrowLeft, ArrowUpRight, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
@@ -972,7 +971,6 @@ function PlanPrice({
 /* Team also highlights inherited collaboration capabilities. Its label avoids
    presenting shared workflows, member management, or permissions as exclusive. */
 function planHighlights(
-  computers: boolean,
   plan: UsagePackPlanDisplay,
   numberFormat: Intl.NumberFormat,
 ): readonly (string | null)[] {
@@ -980,18 +978,14 @@ function planHighlights(
   const { tier } = plan;
   if (tier === "team") {
     const addComputers = i18n.t(($) => {
-      return computers
-        ? $.computers.increase
-        : $.billing.plans.highlights.addOnConcurrency;
+      return $.computers.increase;
     });
     const teamComputers =
       slots === null
         ? null
         : `${i18n.t(
             ($) => {
-              return computers
-                ? $.computers.plan
-                : $.billing.plans.highlights.teamCloudComputers;
+              return $.computers.plan;
             },
             { slots },
           )} · ${addComputers}`;
@@ -1013,9 +1007,7 @@ function planHighlights(
       ? null
       : i18n.t(
           ($) => {
-            return computers
-              ? $.computers.plan
-              : $.billing.plans.highlights.cloudComputers;
+            return $.computers.plan;
           },
           { slots },
         ),
@@ -1078,10 +1070,9 @@ function PlanHighlights({
   readonly plan: UsagePackPlanDisplay;
   readonly entryPoint: string | undefined;
 }) {
-  const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
   const { tier } = plan;
-  const baseHighlights = planHighlights(computers, plan, numberFormat);
+  const baseHighlights = planHighlights(plan, numberFormat);
   const connectedComputers = i18n.t(
     ($) => {
       return $.billing.plans.highlights.connectedComputers;
@@ -2006,7 +1997,6 @@ function ManagedSubscriptionSummaryDetails({
 }) {
   const usdFormat = useGet(usdFormat$);
   const dateFormat = useGet(monthDayYearFormat$);
-  const computers = useLastResolved(computersEnabled$) === true;
   const monthlyTotalUsd =
     monthlyTotalCents === undefined
       ? plan.basePriceUsd + totals.totalUsd
@@ -2040,9 +2030,7 @@ function ManagedSubscriptionSummaryDetails({
         )}
         meta={i18n.t(
           ($) => {
-            return computers
-              ? $.computers.quantity
-              : $.billing.concurrency.concurrentRun;
+            return $.computers.quantity;
           },
           {
             count: concurrentSlots,
@@ -2112,7 +2100,6 @@ interface SubscriptionComparisonRow {
 }
 
 function buildSubscriptionComparisonRows({
-  computers,
   currentBonusCredits,
   currentMemberPackagesUsd,
   currentMonthlyTotalUsd,
@@ -2125,7 +2112,6 @@ function buildSubscriptionComparisonRows({
   nextSlots,
   nextTotals,
 }: {
-  readonly computers: boolean;
   readonly currentBonusCredits: number;
   readonly currentMemberPackagesUsd: number;
   readonly currentMonthlyTotalUsd: number;
@@ -2155,9 +2141,7 @@ function buildSubscriptionComparisonRows({
     },
     {
       label: i18n.t(($) => {
-        return computers
-          ? $.computers.limit
-          : $.billing.plans.usagePacks.concurrentSlots;
+        return $.computers.limit;
       }),
       current: formats.number.format(currentSlots),
       next: formats.number.format(nextSlots),
@@ -2199,14 +2183,12 @@ function buildSubscriptionComparisonRows({
 }
 
 function managedSubscriptionComparisonRows({
-  computers,
   currentPlan,
   currentTotals,
   formats,
   plan,
   totals,
 }: {
-  readonly computers: boolean;
   readonly currentPlan: UsagePackPlan;
   readonly currentTotals: MemberUsageTotals;
   readonly formats: UsagePackFormats;
@@ -2214,7 +2196,6 @@ function managedSubscriptionComparisonRows({
   readonly totals: MemberUsageTotals;
 }): readonly SubscriptionComparisonRow[] {
   return buildSubscriptionComparisonRows({
-    computers,
     currentBonusCredits: currentTotals.bonusCredits,
     currentMemberPackagesUsd: currentTotals.totalUsd,
     currentMonthlyTotalUsd: currentPlan.basePriceUsd + currentTotals.totalUsd,
@@ -2865,7 +2846,6 @@ function PackageConfigurationStep({
   readonly plan: UsagePackPlan;
   readonly preview: UsagePackSubscriptionChangePreviewResponse | null;
 }) {
-  const computers = useLastResolved(computersEnabled$) === true;
   const selections = useGet(memberUsageSelections$);
   const allMembers = useUsagePackMembers();
   const dataReady = useUsagePackDataReady();
@@ -2899,7 +2879,6 @@ function PackageConfigurationStep({
     isResolvedUsagePackPlan(currentPlan) &&
     managementAnalysis?.hasConfigurationChange
       ? managedSubscriptionComparisonRows({
-          computers,
           currentPlan,
           currentTotals: sumUsagePackTotals(
             managementAnalysis.allocations.map(managedUsagePackSelection),
@@ -3175,7 +3154,6 @@ interface MigrationConfigurationViewState {
 }
 
 function migrationConfigurationViewState({
-  computers,
   plans,
   catalog,
   configuration,
@@ -3188,7 +3166,6 @@ function migrationConfigurationViewState({
   sourceTier,
   totals,
 }: {
-  readonly computers: boolean;
   readonly plans: readonly [UsagePackPlan, UsagePackPlan];
   readonly catalog: readonly MemberUsagePackOption[];
   readonly configuration: UsagePackMigrationConfiguration | null;
@@ -3207,7 +3184,6 @@ function migrationConfigurationViewState({
   if (!configuration || !migrationId) {
     return {
       comparisonRows: buildSubscriptionComparisonRows({
-        computers,
         currentBonusCredits: 0,
         currentMemberPackagesUsd: 0,
         currentMonthlyTotalUsd: sourceTier === "pro" ? 20 : 200,
@@ -3238,7 +3214,6 @@ function migrationConfigurationViewState({
     members !== undefined &&
     migrationConfigurationChanged(configuration, plan.tier, requested);
   const revisionRows = managedSubscriptionComparisonRows({
-    computers,
     currentPlan: usagePackPlan(plans, configuration.tier),
     currentTotals: sumUsagePackTotals(
       configuration.memberUsagePacks.map((selection) => {
@@ -3273,7 +3248,6 @@ function UsagePackMigrationPage({
   readonly sourceTier: UsagePackPlanTier;
   readonly targetTier: UsagePackPlanTier;
 }) {
-  const computers = useLastResolved(computersEnabled$) === true;
   const selections = useGet(memberUsageSelections$);
   const members = useUsagePackMembers();
   const migrationPreview = useGet(usagePackMigrationPreview$);
@@ -3317,7 +3291,6 @@ function UsagePackMigrationPage({
       ? (() => {
           const plan = usagePackPlan(resolvedPlans, targetTier);
           const viewState = migrationConfigurationViewState({
-            computers,
             plans: resolvedPlans,
             catalog,
             configuration,

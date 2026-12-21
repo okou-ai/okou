@@ -1,5 +1,5 @@
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -53,7 +53,6 @@ async function openComputers(
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   return await findFastControl("button", "Connect device");
 }

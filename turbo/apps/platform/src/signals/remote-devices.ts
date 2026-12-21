@@ -50,12 +50,6 @@ export const mountComposerRemoteDeviceExpiry$ = onRef(
   }),
 );
 
-export const focusDeviceMenuControl$ = onRef(
-  command((_context, element: HTMLElement, _signal: AbortSignal) => {
-    element.focus({ preventScroll: true });
-  }),
-);
-
 const renameDraft$ = state<{
   readonly deviceId: string;
   readonly name: string | null;
@@ -180,7 +174,6 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   params.delete("connectionSearch");
   if (params.get("computerUseGuide") === "remote-device") {
     params.delete("computerUseGuide");
-    params.delete("computerUseStep");
   }
   set(updateSearchParams$, params);
 });

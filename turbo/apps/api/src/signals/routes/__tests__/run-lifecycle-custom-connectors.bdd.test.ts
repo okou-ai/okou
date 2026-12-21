@@ -39,8 +39,6 @@ import {
   UNKNOWN_PERMISSION_GRANT,
   type ExecutionFirewallEntry,
 } from "@okouai/connectors/firewall-types";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -81,8 +79,6 @@ import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { connectorWhisper } from "./helpers/connector-inner-voice";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
@@ -337,18 +333,6 @@ function findInlineCustomFirewall(
     );
   }
   return entry;
-}
-
-function extractPromptSection(prompt: string, heading: string): string {
-  const start = prompt.indexOf(heading);
-  if (start === -1) {
-    throw new Error(`Missing prompt heading ${heading}`);
-  }
-  const rest = prompt.slice(start + heading.length);
-  const nextHeading = rest.search(/\n# [^\n]+/u);
-  return nextHeading === -1
-    ? prompt.slice(start)
-    : prompt.slice(start, start + heading.length + nextHeading);
 }
 
 function expectCustomSyncAvailable(
@@ -805,13 +789,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const mcpToken = "mcp-runtime-token";
 
       await envSetup.awaitBootstrap();
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId: envSetup.orgId },
-        {
-          [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-        },
-      );
 
       const [mcpCreated, httpCreated] = await Promise.all([
         accept(
@@ -932,18 +909,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         }),
       );
 
-      const mcpPromptSection = extractPromptSection(
-        firstRun.execution.appendSystemPrompt ?? "",
-        "# MCP Connectors",
-      );
-      expect(mcpPromptSection).toContain("okou mcp list --json");
-      expect(mcpPromptSection).not.toContain(mcpCreated.body.slug);
-      expect(mcpPromptSection).not.toContain(httpCreated.body.slug);
-      expect(mcpPromptSection).not.toContain("Unique Runtime MCP Display");
-      expect(mcpPromptSection).not.toContain(mcpHost);
-      expect(mcpPromptSection).not.toContain("Runtime MCP Skill");
-      expect(mcpPromptSection).not.toContain(mcpToken);
-
       const mcpFirewall = findInlineCustomFirewall(
         firstRun.execution.firewalls,
         mcpCreated.body.id,
@@ -962,14 +927,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         firstRun.execution.networkPolicies?.[mcpFirewall.firewall.name]
           ?.unknownPolicy,
       ).toBe("allow");
-
-      const expectedSkillName = getCustomConnectorSkillName(
-        mcpCreated.body.slug,
-        mcpCreated.body.id,
-      );
-      expect(
-        firstRun.execution.startupInputs.contentBundles.skills,
-      ).toContainEqual(expect.objectContaining({ name: expectedSkillName }));
 
       const [authResolved, syncExact, syncNoSource, syncWrongSource] =
         await Promise.all([
@@ -2204,210 +2161,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       expect(replSynced.firewall.sourceId).toBe(
         replacementConn.body.connectionId,
       );
-    },
-  );
-
-  it(
-    "run-lifecycle-custom-connectors.bdd-008 directs MCP discovery to the CLI without disclosing the inventory for an initial Claude run",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const envSetup = prepareRunEnvironment({ nativeClaude: true });
-      const { actor } = envSetup;
-      await envSetup.awaitBootstrap();
-
-      const totalConnected = 21;
-      const connectedIndices = Array.from(
-        { length: totalConnected },
-        (_, idx) => {
-          return String(idx + 1).padStart(2, "0");
-        },
-      );
-      const headers = signIn(actor);
-
-      const allCreated = await Promise.all([
-        ...connectedIndices.map((label, idx) => {
-          const isManual = idx === 0;
-          return accept(
-            customConnectorsApi.create({
-              headers,
-              body: {
-                kind: "mcp",
-                slug: `_bound-mcp-${label}`,
-                displayName: `BoundedDisplayName-${label}`,
-                endpoint: `https://bound-mcp-${label}.example.test/mcp`,
-                transport: "streamable-http",
-                authMode: isManual ? "manual" : "none",
-                fields: isManual
-                  ? [
-                      {
-                        key: "token",
-                        label: "Token",
-                        kind: "secret",
-                        required: true,
-                      },
-                    ]
-                  : [],
-                headerInjections: isManual
-                  ? [
-                      {
-                        name: "Authorization",
-                        valueTemplate: "Bearer {{secrets.token}}",
-                      },
-                    ]
-                  : [],
-                queryInjections: [],
-              },
-            }),
-            [201],
-          );
-        }),
-        accept(
-          customConnectorsApi.create({
-            headers,
-            body: {
-              kind: "mcp",
-              slug: "_bound-unconnected-mcp",
-              displayName: "UnconnectedDisplayName",
-              endpoint: "https://bound-unconnected.example.test/mcp",
-              transport: "streamable-http",
-              authMode: "manual",
-              fields: [
-                {
-                  key: "token",
-                  label: "Token",
-                  kind: "secret",
-                  required: true,
-                },
-              ],
-              headerInjections: [
-                {
-                  name: "Authorization",
-                  valueTemplate: "Bearer {{secrets.token}}",
-                },
-              ],
-              queryInjections: [],
-            },
-          }),
-          [201],
-        ),
-        accept(
-          customConnectorsApi.create({
-            headers,
-            body: {
-              kind: "mcp",
-              slug: "_bound-disabled-mcp",
-              displayName: "DisabledDisplayName",
-              endpoint: "https://bound-disabled.example.test/mcp",
-              transport: "streamable-http",
-              authMode: "manual",
-              fields: [
-                {
-                  key: "token",
-                  label: "Token",
-                  kind: "secret",
-                  required: true,
-                },
-              ],
-              headerInjections: [
-                {
-                  name: "Authorization",
-                  valueTemplate: "Bearer {{secrets.token}}",
-                },
-              ],
-              queryInjections: [],
-            },
-          }),
-          [201],
-        ),
-      ]);
-      const createdConnected = allCreated.slice(0, totalConnected);
-      const unconnectedCreated = allCreated[totalConnected];
-      const disabledCreated = allCreated[totalConnected + 1];
-      if (!unconnectedCreated || !disabledCreated) {
-        throw new Error("Expected unconnected and disabled MCP connectors");
-      }
-
-      const [disabledConn] = await Promise.all([
-        accept(
-          customConnectorValuesApi.set({
-            headers,
-            params: { id: disabledCreated.body.id },
-            body: {
-              values: [
-                {
-                  key: "token",
-                  kind: "secret",
-                  value: "bound-disabled-secret-val",
-                },
-              ],
-              account: { intent: "add" },
-            },
-          }),
-          [200],
-        ),
-        ...createdConnected.map((created, idx) => {
-          return accept(
-            customConnectorValuesApi.set({
-              headers,
-              params: { id: created.body.id },
-              body: {
-                values:
-                  idx === 0
-                    ? [
-                        {
-                          key: "token",
-                          kind: "secret",
-                          value: `bound-secret-val-${idx}`,
-                        },
-                      ]
-                    : [],
-                account: { intent: "add" },
-              },
-            }),
-            [200],
-          );
-        }),
-      ]);
-
-      await accept(
-        accessApi.updateAccountPolicy({
-          headers,
-          params: { connectionId: disabledConn.body.connectionId },
-          body: {
-            target: {
-              kind: "custom",
-              customConnectorId: disabledCreated.body.id,
-            },
-            policy: "deny",
-          },
-        }),
-        [200],
-      );
-
-      const started = await envSetup.startRun({
-        prompt: "Check bounded MCP prompt inventory",
-        model: CLAUDE_MODEL,
-      });
-
-      expect(started.execution.cliAgentType).toBe("claude-code");
-      const prompt = started.execution.appendSystemPrompt ?? "";
-      expect(prompt).toContain("# Agent Tools");
-      expect(prompt).toContain("okou connector custom share");
-      expect(prompt).not.toContain("# MCP Connectors");
-      const mcpSection = await connectorWhisper(
-        context,
-        bearerHeaders(started.execution.sandboxToken),
-      );
-
-      expect(mcpSection).toContain("okou mcp list --json");
-      for (const entry of createdConnected) {
-        expect(mcpSection).not.toContain(entry.body.slug);
-      }
-      expect(mcpSection).not.toContain(unconnectedCreated.body.slug);
-      expect(mcpSection).not.toContain(disabledCreated.body.slug);
-      expect(mcpSection).not.toContain("BoundedDisplayName-");
-      expect(mcpSection).not.toContain("example.test");
-      expect(mcpSection).not.toContain("bound-secret-val-");
     },
   );
 
