@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { httpInstrumentationMiddleware } from "@hono/otel";
 import { DISCORD_OAUTH_CALLBACK_PATH } from "./lib/discord-oauth-telemetry";
 import { isTelegramAuthTelemetryUrl } from "./lib/telegram-auth-telemetry";
-import * as Sentry from "@sentry/node";
 import {
   CLIENT_DISTRIBUTION_HEADER,
   CLIENT_FORCE_UPGRADE_STATUS,
@@ -117,16 +116,6 @@ interface AxiomRequestLogFields
 }
 
 type ErrorWithCode = Error & { readonly code?: unknown };
-
-function shouldCaptureError(error: unknown): boolean {
-  return !(error instanceof HTTPException) || error.status >= 500;
-}
-
-function captureError(error: unknown): void {
-  if (shouldCaptureError(error)) {
-    Sentry.captureException(error);
-  }
-}
 
 function redirectToApp(context: Context): Response {
   const incoming = new URL(context.req.url);
@@ -629,7 +618,11 @@ function unhandledRequestErrorLogFields(
   };
 }
 
-function handleError(error: unknown, context: Context): Response {
+function handleError(
+  error: unknown,
+  context: Context,
+  captureException?: (error: unknown) => void,
+): Response {
   if (isAbortError(error)) {
     return context.json({ error: "Internal server error" }, 500);
   }
@@ -654,7 +647,9 @@ function handleError(error: unknown, context: Context): Response {
     });
   }
 
-  captureError(error);
+  if (!(error instanceof HTTPException) || error.status >= 500) {
+    captureException?.(error);
+  }
 
   if (error instanceof HTTPException) {
     return error.getResponse();
@@ -666,16 +661,20 @@ function handleError(error: unknown, context: Context): Response {
 }
 
 export interface CreateAppWithRoutesOptions {
+  readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
 }
 
 export function createAppWithRoutes({
+  captureException,
   routes,
   signal,
 }: CreateAppWithRoutesOptions): Hono {
   const app = new Hono();
-  app.onError(handleError);
+  app.onError((error, context) => {
+    return handleError(error, context, captureException);
+  });
 
   app.use("*", (_context, next) => {
     return normalizeThrown(next);

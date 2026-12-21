@@ -163,6 +163,4 @@ function scheduled(
   }
 }
 
-// Workers Logs and traces observe this entry natively; Sentry is not
-// initialized here, so shared captureException calls are no-ops.
 export default { fetch: workerFetch, scheduled };

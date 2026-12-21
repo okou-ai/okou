@@ -1,4 +1,5 @@
 import "./instrument";
+import { captureException } from "@sentry/node";
 import { singleton } from "./lib/singleton";
 import { createRunnerDispatchPool } from "./runner-dispatch-pool.node";
 import { withRunnerDispatchTransport } from "./signals/external/runner-dispatch-transport";
@@ -21,7 +22,7 @@ const app = (() => {
     instanceAbortController.abort(error);
   });
 
-  return createProductionApp(instanceAbortController.signal);
+  return createProductionApp(instanceAbortController.signal, captureException);
 })();
 
 const runnerDispatchTransport = singleton(() => {

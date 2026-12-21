@@ -3,6 +3,7 @@
 // entry built by `@hono/vite-build/vercel`.
 
 import "./instrument";
+import { captureException } from "@sentry/node";
 
 import { logger } from "./lib/log";
 import { serveWithShutdown } from "./node-server";
@@ -12,7 +13,10 @@ function main(): void {
   const L = logger("Server");
   const instanceAbortController = new AbortController();
 
-  const app = createProductionApp(instanceAbortController.signal);
+  const app = createProductionApp(
+    instanceAbortController.signal,
+    captureException,
+  );
 
   serveWithShutdown(
     {
