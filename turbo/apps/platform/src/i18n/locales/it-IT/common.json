@@ -2365,8 +2365,9 @@
       "commentLabel": "Commento aggiuntivo (facoltativo)",
       "commentPlaceholder": "Dicci cosa ti aspettavi (facoltativo)",
       "description": "Scegli un motivo o aggiungi un commento. Puoi anche inviare senza compilare nulla.",
-      "goodResponse": "Buona risposta",
       "label": "Valuta la risposta",
+      "like": "Mi piace",
+      "liked": "Ti piace",
       "reasons": {
         "formatting": "Formattazione poco curata",
         "inaccurate": "Risultato inesatto",
@@ -2378,7 +2379,6 @@
       "reasonsLabel": "Motivi (facoltativi)",
       "submit": "Invia feedback",
       "submitFailed": "Non è stato possibile inviare il feedback. Riprova.",
-      "thanks": "Grazie per il tuo feedback",
       "title": "Cosa si potrebbe migliorare?"
     },
     "run": {

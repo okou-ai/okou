@@ -2365,8 +2365,9 @@
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
-      "goodResponse": "Bonne réponse",
       "label": "Évaluer la réponse",
+      "like": "J’aime",
+      "liked": "Aimé",
       "reasons": {
         "formatting": "Mise en forme peu soignée",
         "inaccurate": "Résultat inexact",
@@ -2378,7 +2379,6 @@
       "reasonsLabel": "Motifs (facultatifs)",
       "submit": "Envoyer mon avis",
       "submitFailed": "Impossible d’envoyer votre avis. Réessayez.",
-      "thanks": "Merci pour votre avis",
       "title": "Que pourrait-on améliorer ?"
     },
     "run": {

@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ThumbsDown, ThumbsUp, type LucideIcon } from "lucide-react";
+import { Heart, ThumbsDown, ThumbsUp } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  OkouAvatar,
   Textarea,
   Tooltip,
   TooltipContent,
@@ -45,28 +44,6 @@ function FeedbackTooltip({
         <TooltipContent side="bottom">{label}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
-  );
-}
-
-function FeedbackThanks() {
-  const { t } = useTranslation();
-  return (
-    <span
-      role="status"
-      className="pointer-events-none absolute inset-0 z-10 grid place-items-center"
-    >
-      <OkouAvatar
-        size={28}
-        mood="happy"
-        background={false}
-        className="origin-bottom motion-safe:animate-response-feedback-thanks"
-      />
-      <span className="sr-only">
-        {t(($) => {
-          return $.chat.responseFeedback.thanks;
-        })}
-      </span>
-    </span>
   );
 }
 
@@ -283,73 +260,63 @@ const RATED_CUFF_GAP = {
   down: "[mask-image:linear-gradient(to_right,#000_68.75%,transparent_68.75%_75%,#000_75%)]",
 } as const;
 
-function RatingButton({
-  triggerId,
-  icon: Icon,
-  cuff,
-  label,
-  rated,
+function LikeButton({
+  liked,
+  celebrating,
   disabled,
-  pending,
-  focusableWhenDisabled,
-  hideIcon = false,
   onClick,
 }: {
-  readonly triggerId?: string;
-  readonly icon: LucideIcon;
-  readonly cuff: keyof typeof RATED_CUFF_GAP;
-  readonly label: string;
-  readonly rated: boolean;
+  readonly liked: boolean;
+  readonly celebrating: boolean;
   readonly disabled: boolean;
-  readonly pending: boolean;
-  readonly focusableWhenDisabled: boolean;
-  readonly hideIcon?: boolean;
   readonly onClick: () => void;
 }) {
-  const button = (
+  const { t } = useTranslation();
+  const like = t(($) => {
+    return $.chat.responseFeedback.like;
+  });
+  const likedLabel = t(($) => {
+    return $.chat.responseFeedback.liked;
+  });
+  const label = liked ? likedLabel : like;
+  return (
     <Button
       type="button"
       variant="quiet"
-      size="icon-xs"
-      iconSize="sm"
+      size="xs"
       disabled={disabled}
-      focusableWhenDisabled={focusableWhenDisabled}
-      pending={pending}
       aria-label={label}
-      aria-pressed={rated}
-      className="group/feedback text-muted-foreground/60"
+      aria-pressed={liked}
+      className="group/feedback gap-1.25 px-1.5"
       onClick={onClick}
     >
-      {!hideIcon && (
-        // A saved rating fills the library glyph; dimming the whole
-        // glyph once keeps the fill and outline in the toolbar's single
-        // muted tone.
-        <Icon
-          aria-hidden
-          fill={rated ? "currentColor" : "none"}
+      <span aria-hidden className="relative inline-flex size-4">
+        <ThumbsUp
+          fill={liked ? "currentColor" : "none"}
           className={cn(
-            "text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100",
-            rated && RATED_CUFF_GAP[cuff],
+            liked
+              ? RATED_CUFF_GAP.up
+              : "opacity-60 group-hover/feedback:opacity-100",
+            celebrating && "motion-safe:animate-response-like",
           )}
         />
-      )}
-    </Button>
-  );
-  return (
-    <FeedbackTooltip
-      label={label}
-      render={
-        triggerId ? (
-          <DialogTrigger
-            id={triggerId}
-            aria-haspopup={rated ? undefined : "dialog"}
-            render={button}
+        {celebrating && (
+          <Heart
+            data-slot="response-like-heart"
+            fill="currentColor"
+            stroke="none"
+            className="pointer-events-none absolute inset-0 hidden text-rose-500 motion-safe:block motion-safe:animate-response-like-heart"
           />
-        ) : (
-          button
-        )
-      }
-    />
+        )}
+      </span>
+      {/* Size to the wider translation so the next action never moves. */}
+      <span
+        data-alternate={liked ? like : likedLabel}
+        className="text-action text-start after:invisible after:block after:h-0 after:content-[attr(data-alternate)]"
+      >
+        {label}
+      </span>
+    </Button>
   );
 }
 
@@ -371,12 +338,47 @@ export function ChatResponseFeedbackActions({
   const mutation = useLoadable(signals.mutation$);
   const activeMutation = useGet(signals.mutation$);
   const celebrating = useGet(signals.celebratingRunId$) === runId;
-  const [liking, like] = useLoadableSet(signals.like$);
+  const choice = useGet(signals.likeChoice$);
+  const like = useSet(signals.like$);
   const [removing, remove] = useLoadableSet(signals.remove$);
   const open = useSet(signals.open$);
   const rating = feedback?.get(runId)?.rating;
   const pending = activeMutation !== undefined && mutation.state === "loading";
-  const disabled = feedback === undefined || pending;
+  const pendingLike = pending && choice?.runId === runId ? choice : undefined;
+  const liked = pendingLike?.liked ?? rating === "up";
+  const disliked = !pendingLike && rating === "down";
+  const badResponse = t(($) => {
+    return $.chat.responseFeedback.badResponse;
+  });
+  const dislikeButton = (
+    <Button
+      type="button"
+      variant="quiet"
+      size="icon-xs"
+      disabled={feedback === undefined || pending}
+      focusableWhenDisabled={pending}
+      pending={removing.state === "loading"}
+      aria-label={badResponse}
+      aria-pressed={disliked}
+      className="group/feedback text-muted-foreground/60"
+      onClick={() => {
+        if (disliked) {
+          detach(remove(runId, pageSignal), Reason.DomCallback);
+        } else {
+          open(runId);
+        }
+      }}
+    >
+      <ThumbsDown
+        aria-hidden
+        fill={disliked ? "currentColor" : "none"}
+        className={cn(
+          "text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100",
+          disliked && RATED_CUFF_GAP.down,
+        )}
+      />
+    </Button>
+  );
   return (
     <span
       role="group"
@@ -385,42 +387,23 @@ export function ChatResponseFeedbackActions({
       })}
       className="inline-flex items-center gap-1"
     >
-      <span className="relative inline-flex">
-        <RatingButton
-          icon={ThumbsUp}
-          cuff="up"
-          label={t(($) => {
-            return $.chat.responseFeedback.goodResponse;
-          })}
-          rated={rating === "up"}
-          disabled={disabled}
-          pending={liking.state === "loading"}
-          focusableWhenDisabled={pending}
-          hideIcon={celebrating}
-          onClick={() => {
-            detach(like(runId, pageSignal), Reason.DomCallback);
-          }}
-        />
-        {celebrating && <FeedbackThanks />}
-      </span>
-      <RatingButton
-        triggerId={`chat-response-feedback-${runId}`}
-        icon={ThumbsDown}
-        cuff="down"
-        label={t(($) => {
-          return $.chat.responseFeedback.badResponse;
-        })}
-        rated={rating === "down"}
-        disabled={disabled}
-        pending={removing.state === "loading"}
-        focusableWhenDisabled={pending}
+      <LikeButton
+        liked={liked}
+        celebrating={liked && celebrating}
+        disabled={feedback === undefined || (pending && !pendingLike)}
         onClick={() => {
-          if (rating === "down") {
-            detach(remove(runId, pageSignal), Reason.DomCallback);
-          } else {
-            open(runId);
-          }
+          detach(like(runId, !liked, pageSignal), Reason.DomCallback);
         }}
+      />
+      <FeedbackTooltip
+        label={badResponse}
+        render={
+          <DialogTrigger
+            id={`chat-response-feedback-${runId}`}
+            aria-haspopup={disliked ? undefined : "dialog"}
+            render={dislikeButton}
+          />
+        }
       />
     </span>
   );

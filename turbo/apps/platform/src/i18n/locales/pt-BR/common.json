@@ -2365,8 +2365,9 @@
       "commentLabel": "Comentário adicional (opcional)",
       "commentPlaceholder": "Conte o que você esperava (opcional)",
       "description": "Escolha um motivo ou adicione um comentário. Você também pode enviar sem preencher nada.",
-      "goodResponse": "Boa resposta",
       "label": "Feedback da resposta",
+      "like": "Curtir",
+      "liked": "Curtido",
       "reasons": {
         "formatting": "Formatação ruim",
         "inaccurate": "Resultado incorreto",
@@ -2378,7 +2379,6 @@
       "reasonsLabel": "Motivos (opcionais)",
       "submit": "Enviar feedback",
       "submitFailed": "Não foi possível enviar seu feedback. Tente novamente.",
-      "thanks": "Agradecemos seu feedback",
       "title": "O que poderia melhorar?"
     },
     "run": {
