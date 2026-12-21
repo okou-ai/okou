@@ -4,6 +4,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 else -> false
             }
     val context = LocalContext.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val onBrowserUnavailable = LocalConversationBrowserUnavailable.current
     val callback = stringResource(R.string.handoff_wallet_callback)
     val title =
@@ -51,6 +53,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             is ConversationHandoff.Spend -> R.string.handoff_wallet_spend_title
             is ConversationHandoff.Hosted -> R.string.handoff_wallet_hosted_title
         }
+    val cardTitle = stringResource(title)
     val notice =
         when {
             entry.busy && entry.followup != FollowupState.Sending ->
@@ -123,7 +126,9 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                                 request is ConversationHandoff.Consent
                         ) {
                             model.continueConsent(request, callback)
-                        } else if (!openWebLink(context, request.url)) {
+                        } else if (
+                            !openWebLink(context, request.url, authenticatedWebOpener, cardTitle)
+                        ) {
                             onBrowserUnavailable?.invoke()
                         }
                     },

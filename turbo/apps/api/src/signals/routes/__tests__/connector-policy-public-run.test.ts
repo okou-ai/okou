@@ -126,18 +126,33 @@ test(
     );
     const scene = await launch(owner, "Read the current Reap account policy");
     await grant(actor, reap, [{ permission: "read", action: "deny" }]);
-    function check(base: string) {
+    function check(base: string, connectorSlug = "reap") {
       return scene.check({
         mode: "url",
         url: `${base}/users`,
         method: "GET",
-        connectorSlug: "reap",
+        connectorSlug,
       });
     }
     expect((await check(first)).body).toMatchObject({
       outcome: "resolved",
       base: first,
+      connector: { target: reap, visibility: "available" },
+      environmentNames: ["REAP_API_KEY"],
       permission: matchPermission("read", "deny"),
+    });
+    expect((await check(first, "not-a-real-connector")).body).toStrictEqual({
+      outcome: "unknown-connector",
+    });
+    expect((await check(first, "github")).body).toMatchObject({
+      outcome: "connector-mismatch",
+      connector: { target: reap },
+    });
+    expect(
+      (await check("https://api.github.com", "github")).body,
+    ).toStrictEqual({
+      outcome: "no-match",
+      scope: "run",
     });
     await connectors.connectManualGrant(
       actor,

@@ -141,6 +141,21 @@ describe("Chat template validation and personal subscription admission", () => {
             template: {
               type: "illustration",
               selection: {
+                illustrationStyleId: "social-image:solar-veil",
+              },
+            },
+          },
+        ],
+        expectedMessage: "Categorized image templates are unavailable",
+      },
+      {
+        parts: [
+          {
+            type: "template",
+            titleSnapshot: "Solar Veil",
+            template: {
+              type: "illustration",
+              selection: {
                 illustrationStyleId: "social-image:solar-veil:X:header",
               },
             },

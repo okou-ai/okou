@@ -26,12 +26,14 @@ export function planChatEventBody(
   body: {
     readonly content: string;
     readonly streaming: boolean;
+    readonly chatFormsEnabled: boolean;
   },
   eventId: string,
   chatActionContext: ChatActionContext,
 ) {
   return eventBodyPlan(body.content, {
     requireUrlTerminator: body.streaming,
+    optionsFences: body.chatFormsEnabled,
     chatActionContext: { ...chatActionContext, eventId },
   });
 }
@@ -39,6 +41,7 @@ export function planChatEventBody(
 export function chatEventTreePlan(
   event: ChatEvent,
   chatActionContext: ChatActionContext,
+  chatFormsEnabled = false,
 ) {
   const content = chatEventTreeContent(event);
   if (content === null) {
@@ -47,6 +50,7 @@ export function chatEventTreePlan(
   const body = {
     content,
     streaming: isTransientOutputMessage(event),
+    chatFormsEnabled,
   };
   return { content, ...planChatEventBody(body, event.id, chatActionContext) };
 }

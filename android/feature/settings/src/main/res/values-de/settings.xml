@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">Keine Modellkonten verbunden</string>
     <string name="settings_accounts_empty_help">Verbinde ein Abo, um Kontingente anzuzeigen und ein Konto auszuwählen.</string>
     <string name="settings_account_connect">Konto verbinden</string>
-    <string name="settings_account_add">Konto hinzufügen</string>
+    <string name="settings_account_limit_reached">Du hast das Limit von %1$d Konten erreicht.</string>
     <string name="settings_account_more">Weitere Aktionen für %1$s, %2$s</string>
     <string name="settings_account_disconnect">Trennen</string>
     <string name="settings_account_disconnect_title">%1$s-Konto trennen?</string>

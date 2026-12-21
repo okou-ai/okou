@@ -611,7 +611,9 @@
     "current": {
       "empty": "暂无生效中的权限",
       "error": "无法加载权限",
-      "noActions": "所有操作均需批准或已被禁止"
+      "noActions": "所有操作均需批准或已被禁止",
+      "noResults": "没有匹配的连接器或设备",
+      "search": "搜索"
     },
     "dates": {
       "today": "今天，{{date}}",
@@ -1704,6 +1706,8 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
+        "imageSize": "图片尺寸",
+        "imageSizeAuto": "自动尺寸",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
@@ -2310,8 +2314,9 @@
       "commentLabel": "补充反馈（可选）",
       "commentPlaceholder": "说说你期望的结果（可选）",
       "description": "可以选择原因或补充留言，也可以直接提交",
-      "goodResponse": "回复优秀",
       "label": "回复反馈",
+      "like": "赞",
+      "liked": "已赞",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "结果不准确",
@@ -2323,7 +2328,6 @@
       "reasonsLabel": "原因（可选）",
       "submit": "提交反馈",
       "submitFailed": "反馈提交失败，请重试",
-      "thanks": "谢谢你的反馈",
       "title": "哪里没做好？"
     },
     "run": {

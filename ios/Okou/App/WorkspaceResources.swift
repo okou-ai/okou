@@ -201,7 +201,7 @@ final class WorkspaceResources {
 final class RemoteDeviceResources {
   enum Mutation: Sendable {
     case control(ChatRemoteDevices.Policy?, UUID)
-    case computerAccess(ChatRemoteDevices.Policy?, UUID, unified: Bool)
+    case stopNetwork(UUID)
     case rename(UUID, String)
     case delete(UUID)
   }
@@ -211,6 +211,7 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
+  let viewer = ComputerViewer()
   let computersEnabled: Computed<Bool>
   let computers: Computed<Task<ChatComputerDirectory, Error>>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
@@ -298,8 +299,7 @@ final class RemoteDeviceResources {
     let task = Task { @MainActor [service] in
       switch mutation {
       case .control(let policy, let id): try await service.setControl(policy, deviceID: id)
-      case .computerAccess(let policy, let id, let unified):
-        try await service.setControl(policy, deviceID: id, unified: unified)
+      case .stopNetwork(let id): try await service.stopNetworkAccess(deviceID: id)
       case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
       case .delete(let id): try await service.delete(deviceID: id)
       }
@@ -308,6 +308,9 @@ final class RemoteDeviceResources {
     do {
       try await task.value
       guard !closed else { return false }
+      if case .delete(let id) = mutation, viewer.current?.selection.id == id {
+        viewer.close()
+      }
       try graph.set(read.reload)
       try graph.set(write, WriteState())
       return true
@@ -344,6 +347,7 @@ final class RemoteDeviceResources {
 
   func close() {
     closed = true
+    viewer.close()
     read.close()
   }
 }

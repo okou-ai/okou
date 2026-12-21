@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.116.0](https://github.com/okou-ai/okou/compare/ios-v0.115.3...ios-v0.116.0) (2026-12-21)
+
+
+### Features
+
+* **ios:** review gmail draft sends and resume google approvals ([#58107](https://github.com/okou-ai/okou/issues/58107)) ([f4d5207](https://github.com/okou-ai/okou/commit/f4d520790106864fcdd3ae0173e2fb63c2a275da))
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
+
+### Performance Improvements
+
+* **ios:** prepare sidebar chat rows on demand and localize status updates ([#58147](https://github.com/okou-ai/okou/issues/58147)) ([fdd7962](https://github.com/okou-ai/okou/commit/fdd7962b8199c1659862cd8be728234afd15b4b4))
+* **ios:** reuse the ordered chat list within a single sync ([#58149](https://github.com/okou-ai/okou/issues/58149)) ([30ff5e3](https://github.com/okou-ai/okou/commit/30ff5e3f0816a0f67afe1d6a79620db8ce569de5)) [#58142](https://github.com/okou-ai/okou/issues/58142)
+* **ios:** skip unused widget snapshots and format only selected chats ([#58126](https://github.com/okou-ai/okou/issues/58126)) ([f795c65](https://github.com/okou-ai/okou/commit/f795c65bf02046cb37e1bfd0a023effd17fce188)) [#58114](https://github.com/okou-ai/okou/issues/58114)
+
 ## [0.115.3](https://github.com/okou-ai/okou/compare/ios-v0.115.2...ios-v0.115.3) (2026-12-21)
 
 

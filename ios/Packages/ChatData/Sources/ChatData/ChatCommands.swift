@@ -97,7 +97,8 @@ public actor ChatCommands {
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
     computerAccess: ChatComputerAccess? = nil,
-    sourceRunID: String? = nil
+    sourceRunID: String? = nil,
+    reconciling: Bool = false
   )
     async throws -> SendReceipt
   {
@@ -105,7 +106,7 @@ public actor ChatCommands {
       threadID: thread.id, text: text, attachments: attachments, document: document,
       clientEventID: clientEventID, chatThreadSortEventID: chatThreadSortEventID,
       computerAccess: computerAccess,
-      sourceRunID: sourceRunID)
+      sourceRunID: sourceRunID, reconciling: reconciling)
   }
 
   /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
@@ -118,7 +119,8 @@ public actor ChatCommands {
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
     computerAccess: ChatComputerAccess? = nil,
-    sourceRunID: String? = nil
+    sourceRunID: String? = nil,
+    reconciling: Bool = false
   )
     async throws -> SendReceipt
   {
@@ -135,6 +137,26 @@ public actor ChatCommands {
     }
     defer { sendingThreads.remove(threadID) }
 
+    if reconciling {
+      let history = try await sync.eventHistory(threadID: threadID)
+      try Task.checkCancellation()
+      if history.messages.contains(where: { $0.id == clientEventID }) {
+        return SendReceipt(threadID: threadID, clientEventID: clientEventID)
+      }
+    }
+
+    var message =
+      document
+      ?? ChatDraftDocument(
+        parts: prompt.isEmpty ? [] : [.object(["type": .string("text"), "text": .string(prompt)])])
+    let existingFiles = Set(
+      message.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
+    message.parts += attachments.filter { !existingFiles.contains($0.id) }.map {
+      .object([
+        "type": .string("file"), "fileId": .string($0.id),
+        "filenameSnapshot": .string($0.filename), "contentType": .string($0.contentType)
+      ])
+    }
     let body = SendBody(
       threadId: threadID,
       prompt: prompt.isEmpty
@@ -143,16 +165,7 @@ public actor ChatCommands {
           : (document?.hasTextContent == true ? "(see references)" : "(see attached files)"))
         : prompt,
       clientEventId: clientEventID, chatThreadSortEventId: chatThreadSortEventID,
-      userMessage: document
-        ?? ChatDraftDocument(
-          parts: (prompt.isEmpty
-            ? [] : [.object(["type": .string("text"), "text": .string(prompt)])])
-            + attachments.map {
-              .object([
-                "type": .string("file"), "fileId": .string($0.id),
-                "filenameSnapshot": .string($0.filename), "contentType": .string($0.contentType)
-              ])
-            }),
+      userMessage: message,
       hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
       sourceRunId: sourceRunID,
       computerAccess: computerAccess)

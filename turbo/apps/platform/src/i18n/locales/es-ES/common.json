@@ -616,7 +616,9 @@
     "current": {
       "empty": "No hay permisos activos",
       "error": "No se pudieron cargar los permisos",
-      "noActions": "No se permiten acciones sin aprobación"
+      "noActions": "No se permiten acciones sin aprobación",
+      "noResults": "No hay conectores ni dispositivos que coincidan",
+      "search": "Buscar"
     },
     "dates": {
       "today": "Hoy, {{date}}",
@@ -1727,6 +1729,8 @@
       "add": "Añadir",
       "configureModel": "Configurar modelo",
       "create": {
+        "imageSize": "Tamaño de imagen",
+        "imageSizeAuto": "Tamaño automático",
         "slideCount": "Número de diapositivas",
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} diapositivas"
@@ -2365,8 +2369,9 @@
       "commentLabel": "Comentario adicional (opcional)",
       "commentPlaceholder": "Cuéntanos qué esperabas (opcional)",
       "description": "Puedes elegir un motivo, añadir un comentario o enviar sin completar nada.",
-      "goodResponse": "Buena respuesta",
       "label": "Valorar respuesta",
+      "like": "Me gusta",
+      "liked": "Te gusta",
       "reasons": {
         "formatting": "Formato deficiente",
         "inaccurate": "Resultado incorrecto",
@@ -2378,7 +2383,6 @@
       "reasonsLabel": "Motivos (opcionales)",
       "submit": "Enviar comentarios",
       "submitFailed": "No se pudieron enviar tus comentarios. Inténtalo de nuevo.",
-      "thanks": "Gracias por tus comentarios",
       "title": "¿Qué se podría mejorar?"
     },
     "run": {

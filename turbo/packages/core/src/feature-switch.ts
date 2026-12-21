@@ -206,6 +206,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show current connector and device permissions in Settings under Access history.",
     enabled: true,
   },
+  [FeatureSwitchKey.AuditPermissionSearch]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Search connectors and devices on the Current permissions tab in Settings > Audit Logs.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:

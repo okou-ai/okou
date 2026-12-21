@@ -1,6 +1,5 @@
 import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
 import { createFirewallApi, secretTemplate } from "./api-bdd-firewall";
-import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import {
   mcpConnectorsContract,
   type ToolRequest,
@@ -12,14 +11,16 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
-import { connectorPermissionsRoutes } from "../../connector-permissions";
+import { joinAll } from "../../../utils";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
-import { createBddApi } from "./api-bdd";
+import { createBddApi, type ApiTestUser } from "./api-bdd";
 import {
   createConnectorBddApi,
   mockDatadogConnectorOAuth,
   mockGmailConnectorOAuth,
 } from "./api-bdd-connectors";
+import { createChatFilesBddApi } from "./api-bdd-chat-files";
+import { createChatCallbacksApi } from "./api-bdd-chat-callbacks";
 import { createRunsApi } from "./api-bdd-runs";
 import {
   createWorkflowsBddApi,
@@ -27,11 +28,10 @@ import {
   mockNotionConnectorOAuth,
 } from "./api-bdd-workflows";
 import {
-  createChatEventsFixture,
   executionEnvironment,
   okouTokenFromExecution,
 } from "./chat-events-fixture";
-import { publicRunOwner } from "./public-run-owner";
+import { createFixtureOperationOwner } from "./fixture-operation-owner";
 import { purchaseUsagePacks } from "./public-usage-pack-checkout";
 
 export function createWorkspaceToolsFixture(context: TestContext) {
@@ -40,7 +40,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
   const sharedBySignal = new WeakMap<
     AbortSignal,
     {
-      fixture: ReturnType<typeof createChatEventsFixture>;
+      runs: ReturnType<typeof createRunsApi>;
       runnerGroup: Promise<string>;
       verifiedReplaySources: Set<string>;
     }
@@ -50,14 +50,13 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     const signal = context.signal;
     let state = sharedBySignal.get(signal);
     if (!state) {
-      const fixture = createChatEventsFixture(context);
-      fixture.chatCallbacks.acceptChatObjectStorage();
-      fixture.api.acceptStorageDownloads();
-      fixture.api.acceptTelemetryIngest();
-      fixture.chatCallbacks.disableVapid();
+      const runs = createRunsApi(context);
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      createChatCallbacksApi(context).disableVapid();
       state = {
-        fixture,
-        runnerGroup: fixture.api.configureRunnerGroup({ maxConcurrent: 8 }),
+        runs,
+        runnerGroup: runs.configureRunnerGroup({ maxConcurrent: 8 }),
         verifiedReplaySources: new Set(),
       };
       sharedBySignal.set(signal, state);
@@ -65,21 +64,75 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     return state;
   }
 
-  async function prepareWorkspace({
-    tier = "free",
-    httpGrant = false,
-  }: {
-    tier?: "free" | "team";
-    httpGrant?: boolean;
-  } = {}) {
+  async function connectDatadog(
+    actor: ApiTestUser,
+    domain: "us3.datadoghq.com" | "us5.datadoghq.com",
+  ) {
+    mockDatadogConnectorOAuth(domain);
+    const connectors = createConnectorBddApi(context);
+    const started = await connectors.startOauth(actor, "datadog", "oauth");
+    const state = new URL(started.authorizationUrl).searchParams.get("state");
+    if (!state) {
+      throw new Error("Missing Datadog OAuth state");
+    }
+    const callback = await connectors.completeOauthCallbackResult("datadog", {
+      code: "dd-auth-code",
+      state,
+      domain,
+    });
+    expect(callback.body).toMatchObject({
+      status: "success",
+      username: domain,
+    });
+  }
+
+  async function connectLegacyAccounts(actor: ApiTestUser) {
+    const connectors = createConnectorBddApi(context);
+    await joinAll([
+      connectDatadog(actor, "us5.datadoghq.com"),
+      connectors.requestManualGrant(
+        actor,
+        "jira",
+        "api-token",
+        {
+          apiToken: "jira-token",
+          domain: "acme.atlassian.net",
+          email: "jira@example.test",
+        },
+        { statuses: [200] },
+      ),
+      connectors.requestManualGrant(
+        actor,
+        "figma",
+        "api-token",
+        {
+          accessToken: "figma-token",
+        },
+        { statuses: [200] },
+      ),
+    ]);
+  }
+
+  async function prepareWorkspace(
+    scenario?: "mixed" | "team" | "legacy-accounts",
+  ) {
     const bdd = createBddApi(context);
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
-    const owner = publicRunOwner(context, actor);
-    const { fixture, runnerGroup: runnerGroupPromise } = sharedState();
-    const [runnerGroup] = await Promise.all([
+    // The Runner is an HTTP fixture. Drain its work before the isolated
+    // database is discarded. No shared queue needs to reclaim these Runs.
+    const owner = createFixtureOperationOwner(flushWaitUntilForTest);
+    const { runs, runnerGroup: runnerGroupPromise } = sharedState();
+    mockGmailConnectorOAuth({
+      subject: actor.userId,
+      email: actor.userId + "@example.test",
+    });
+    const connectGmail = () => {
+      return createWorkflowsBddApi(context).connectConnector(actor, "gmail");
+    };
+    const [runnerGroup] = await joinAll([
       runnerGroupPromise,
       owner.run(async () => {
-        if (tier === "team") {
+        if (scenario === "team") {
           mockEnv("ENV", "development");
           await purchaseUsagePacks(
             context,
@@ -88,102 +141,43 @@ export function createWorkspaceToolsFixture(context: TestContext) {
             { tier: "team", stripeTransport: "http" },
           );
           await bdd.requestReadOrg(actor, [200]);
+          await connectGmail();
           return;
         }
-        await bdd.provisionWorkspace(actor);
+        // These requests use the same member and independent providers.
+        await joinAll([
+          bdd.provisionWorkspace(actor),
+          connectGmail(),
+          scenario === "legacy-accounts" && connectLegacyAccounts(actor),
+        ]);
       }),
     ]);
-    mockGmailConnectorOAuth({
-      subject: actor.userId,
-      email: actor.userId + "@example.test",
-    });
-    await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    if (httpGrant) {
-      const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
-        connectorPermissionsContract,
-      );
-      await accept(
-        grants.apply({
-          headers,
-          body: {
-            target,
-            mode: "patch",
-            grants: [
-              { permission: "__unknown__", action: "allow" },
-              { permission: "create_filter", action: "allow" },
-              { permission: "messages.read", action: "allow" },
-            ],
-          },
-        }),
-        [200],
-      );
-    }
-    return { actor, owner, fixture, runnerGroup };
+    return { actor, owner, runs, runnerGroup, scenario };
   }
 
-  async function startTools(
-    {
-      actor,
-      owner,
-      fixture,
-      runnerGroup,
-    }: Awaited<ReturnType<typeof prepareWorkspace>>,
-    {
-      mixedConnectors = false,
-      datadogDomain,
-    }: {
-      mixedConnectors?: boolean;
-      datadogDomain?: "us3.datadoghq.com" | "us5.datadoghq.com";
-    } = {},
-  ) {
+  async function startTools({
+    actor,
+    owner,
+    runs,
+    runnerGroup,
+    scenario,
+  }: Awaited<ReturnType<typeof prepareWorkspace>>) {
+    const mixedConnectors = scenario === "mixed";
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
-    // Restore the active member for Clerk reads after the membership cache expires.
-    await createBddApi(context).requestReadOrg(actor, [200]);
-    const effectiveDatadogDomain =
-      datadogDomain ?? (mixedConnectors ? "us3.datadoghq.com" : undefined);
-    const connects: Promise<void>[] = [];
+    // Restore both the Clerk session and directory after a workspace switch.
+    createBddApi(context).authenticate(actor);
     if (mixedConnectors) {
+      const workflows = createWorkflowsBddApi(context);
       mockGoogleCalendarConnectorOAuth();
-      connects.push(
-        createWorkflowsBddApi(context).connectConnector(
-          actor,
-          "google-calendar",
-        ),
-      );
       mockNotionConnectorOAuth();
-      connects.push(
-        createWorkflowsBddApi(context).connectConnector(actor, "notion"),
-      );
-    }
-    if (effectiveDatadogDomain) {
-      mockDatadogConnectorOAuth(effectiveDatadogDomain);
-      connects.push(
-        (async () => {
-          const connectors = createConnectorBddApi(context);
-          const started = await connectors.startOauth(
-            actor,
-            "datadog",
-            "oauth",
-          );
-          const state = new URL(started.authorizationUrl).searchParams.get(
-            "state",
-          );
-          if (!state) {
-            throw new Error("Missing Datadog OAuth state");
-          }
-          await connectors.completeOauthCallback("datadog", {
-            code: "dd-auth-code",
-            state,
-            domain: effectiveDatadogDomain,
-          });
-        })(),
-      );
-    }
-    if (connects.length > 0) {
-      await Promise.all(connects);
+      await joinAll([
+        workflows.connectConnector(actor, "google-calendar"),
+        workflows.connectConnector(actor, "notion"),
+        connectDatadog(actor, "us3.datadoghq.com"),
+      ]);
     }
     const sent = await owner.run(() => {
-      return fixture.chat.requestSendEvent(
+      return createChatFilesBddApi(context).requestSendEvent(
         actor,
         {
           prompt: "Use the Gmail tool",
@@ -197,10 +191,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     if (sent.status !== 201) {
       throw new Error("Expected the entitled chat send to create a run");
     }
-    await flushWaitUntilForTest();
-    const execution =
-      await createRunsApi(context).nextReceivedExecution(runnerGroup);
-    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    const execution = await runs.nextReceivedExecution(runnerGroup);
     const run = { runId: execution.runId, threadId: sent.body.threadId };
     expect(executionEnvironment(execution)).not.toHaveProperty("GMAIL_TOKEN");
     if (mixedConnectors) {

@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">Nessun account di modello collegato</string>
     <string name="settings_accounts_empty_help">Collega un abbonamento per vedere le quote e scegliere un account.</string>
     <string name="settings_account_connect">Collega account</string>
-    <string name="settings_account_add">Aggiungi account</string>
+    <string name="settings_account_limit_reached">Hai raggiunto il limite di %1$d account.</string>
     <string name="settings_account_more">Altre azioni per %1$s, %2$s</string>
     <string name="settings_account_disconnect">Scollega</string>
     <string name="settings_account_disconnect_title">Scollegare l’account %1$s?</string>

@@ -916,6 +916,10 @@ class ArtifactPdfDetectionTest {
                                 """{"id":"$siteConvertedId","title":"Deck Site","kind":"hosted-site","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:05:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"site":{"id":"$siteConvertedId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
                             )
                         }
+                    "/api/host/sites/fixture/preview" ->
+                        jsonResponse(
+                            """{"url":"https://fixture.okou.app/","expiresAt":null,"previewImageUrl":null}""",
+                        )
                     "/artifact-bytes/closed-v1.pdf" -> MockResponse().setBody("%PDF-v1")
                     "/artifact-bytes/closed-v2.pdf" -> MockResponse().setBody("%PDF-v2")
                     "/artifact-bytes/closed.png" -> MockResponse().setBody("PNG")

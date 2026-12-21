@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
@@ -27,7 +28,7 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
-async function conversation() {
+async function conversation(chatForms = false) {
   const user = { id: "harbor-reader", fullName: "Harbor Reader" };
   const org = { id: "org_harbor", name: "Harbor" };
   const run = crypto.randomUUID(),
@@ -50,6 +51,7 @@ async function conversation() {
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: chatForms },
     auth: {
       user,
       organization: { activeOrg: org, memberships: [{ id: org.id }] },
@@ -688,4 +690,40 @@ test("chat-runless-delivery-003 only the earlier completed response offers its w
     response.querySelector('[aria-label*="work history" i]'),
   ).toBeInTheDocument();
   expect(followup.querySelector('[aria-label*="work history" i]')).toBeNull();
+});
+
+test("An options fence hides incomplete JSON and becomes a card before the reply is persisted", async () => {
+  const api = await conversation(true);
+  const source = [
+    "Pick a direction.",
+    "",
+    "```okou-options",
+    JSON.stringify({
+      title: "Report plan",
+      options: [
+        { id: "short", label: "Summary", preview: "Start with {{results}}." },
+        { id: "full", label: "Detailed plan", preview: "Explain the methods." },
+      ],
+      actions: [{ type: "confirm", label: "Generate report" }],
+    }),
+  ].join("\n");
+  api.chunk(source);
+  await screen.findByText("Pick a direction.");
+  expect(document.body).not.toHaveTextContent("Report plan");
+  expect(document.body).not.toHaveTextContent("okou-options");
+  expect(screen.queryByTestId("options-action-card")).toBeNull();
+  api.chunk("\n```");
+  const live = await screen.findByTestId("options-action-card");
+  expect(live).toHaveTextContent("Start with results.");
+  await findEnabledButton("Generate report", live);
+  click(screen.getByRole("combobox", { name: "Report plan" }));
+  click(await screen.findByText("Detailed plan"));
+  await screen.findByText("Explain the methods.");
+  api.persist(source + "\n```\n\nNext steps.");
+  api.finish();
+  await screen.findByText("Next steps.");
+  expect(screen.getAllByTestId("options-action-card")).toHaveLength(1);
+  expect(screen.getByTestId("options-action-card")).toHaveTextContent(
+    "Explain the methods.",
+  );
 });

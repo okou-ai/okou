@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.141.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.3...guest-agent-v0.141.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
 ## [0.141.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.2...guest-agent-v0.141.3) (2026-12-21)
 
 

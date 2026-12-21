@@ -1,4 +1,5 @@
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
+import { isClosedFence } from "../../lib/markdown/pipeline.ts";
 import { Lexer, Marked, type Token, type Tokens } from "marked";
 import {
   createBareUrlExtension,
@@ -81,6 +82,7 @@ import {
 } from "./elicitation-action-block.ts";
 import {
   parseOptionsActionUrl,
+  parseOptionsFence,
   type OptionsActionDescriptor,
 } from "./options-action-block.ts";
 
@@ -185,6 +187,7 @@ interface EventBodyPlanOptions {
   /** A streaming bare URL needs a following boundary before becoming a card. */
   readonly requireUrlTerminator?: boolean;
   readonly chatActionContext?: ChatActionContext;
+  readonly optionsFences?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1124,28 +1127,59 @@ function hasMultilineCodeSpan(tokens: readonly Token[]): boolean {
   });
 }
 
-function markdownCodeBoundaries(content: string): {
-  readonly rows: ReadonlySet<number>;
-  readonly inlineBlockEndRows: ReadonlyMap<number, number>;
-} {
+interface OptionsFence {
+  readonly endRow: number;
+  readonly descriptor: OptionsActionDescriptor | undefined;
+}
+
+function markdownCodeBoundaries(
+  content: string,
+  options: EventBodyPlanOptions,
+) {
+  const fences = new Map<number, OptionsFence>();
+  const context =
+    options.optionsFences && content.includes("okou-options")
+      ? options.chatActionContext
+      : undefined;
+  let fenceIndex = 0;
   const rows = new Set<number>();
   const inlineBlockEndRows = new Map<number, number>();
   if (
-    (!/^(?: {4}| {0,3}[\t>])/mu.test(content) &&
+    !context &&
+    ((!/^(?: {4}| {0,3}[\t>])/mu.test(content) &&
       !(content.includes("`") && content.includes("\n"))) ||
-    !new RegExp(URL_TOKEN_PATTERN).test(content)
+      !new RegExp(URL_TOKEN_PATTERN).test(content))
   ) {
-    return { rows, inlineBlockEndRows };
+    return { rows, inlineBlockEndRows, fences };
   }
 
   // Indentation alone cannot distinguish nested list prose from code. Block
   // tokens retain line breaks even when a container removes its line prefixes.
+  const topLevel = lexMarkdownBlocks(content);
   const visit = (tokens: readonly Token[], firstRow: number): void => {
     let row = firstRow;
     for (const token of tokens) {
       const lineBreaks = token.raw.split("\n").length - 1;
       if (token.type === "code") {
         const count = lineBreaks + (token.raw.endsWith("\n") ? 0 : 1);
+        if (
+          context &&
+          tokens === topLevel &&
+          token.lang === "okou-options" &&
+          typeof token.text === "string"
+        ) {
+          const index = fenceIndex++;
+          const closed = isClosedFence(token.raw);
+          const descriptor = closed
+            ? parseOptionsFence(token.text, index, context)
+            : undefined;
+          // Hide partial live JSON only. Invalid final blocks stay readable as code.
+          if (descriptor || (!closed && options.requireUrlTerminator)) {
+            fences.set(row, { endRow: row + count - 1, descriptor });
+            row += lineBreaks;
+            continue;
+          }
+        }
         for (let index = 0; index < count; index += 1) {
           rows.add(row + index);
         }
@@ -1175,8 +1209,8 @@ function markdownCodeBoundaries(content: string): {
       row += lineBreaks;
     }
   };
-  visit(lexMarkdownBlocks(content), 0);
-  return { rows, inlineBlockEndRows };
+  visit(topLevel, 0);
+  return { rows, inlineBlockEndRows, fences };
 }
 
 function splitMarkdownTableRow(line: string): string[] | null {
@@ -1269,6 +1303,13 @@ export function cardSlotUrl(block: CardDescriptorBlock): string {
   if (block.type === "plan-upgrade" || block.type === "browser-session") {
     return block.descriptor.href;
   }
+  if (block.type === "options-action") {
+    // A local Markdown slot only. The transcript keeps the original JSON.
+    return (
+      block.descriptor.originalUrl ??
+      `#okou-options-${block.descriptor.requestId}`
+    );
+  }
   return block.descriptor.originalUrl;
 }
 
@@ -1300,7 +1341,7 @@ export function eventBodyPlan(
   const parts: string[] = [];
   const lines = content.split("\n");
   const tableRowIndexes = markdownTableRowIndexes(lines);
-  const codeBoundaries = markdownCodeBoundaries(content);
+  const codeBoundaries = markdownCodeBoundaries(content, options);
   const mailDraftRows = standaloneMailDraftRows(content);
   const markdownBuffer: string[] = [];
   let firstMarkdownLineIsCode: boolean | null = null;
@@ -1328,6 +1369,20 @@ export function eventBodyPlan(
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
     const line = lines[lineIndex]!;
+    const fence = codeBoundaries.fences.get(lineIndex);
+    if (fence) {
+      if (fence.descriptor) {
+        flushMarkdownBuffer();
+        const block = {
+          type: "options-action",
+          descriptor: fence.descriptor,
+        } as const;
+        descriptors.push(block);
+        parts.push(cardSlotMarkdown(cardSlotUrl(block)));
+      }
+      lineIndex = fence.endRow;
+      continue;
+    }
     if (codeBoundaries.rows.has(lineIndex)) {
       pushMarkdownLine(line, true);
       continue;

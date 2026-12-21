@@ -4748,6 +4748,7 @@ const providerTimeout = recoveryCard(
 const failureCards = Object.freeze({
   unknown: genericFailure,
   finalization_failed: genericFailure,
+  heartbeat_failed: genericFailure,
   provider_stream_error: genericFailure,
   session_history_limit: recoveryCard(
     AlertCircle,

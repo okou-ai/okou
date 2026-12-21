@@ -83,6 +83,7 @@ data class ConversationSwitches(
     val usageSubscriptionTokens: Boolean = false,
     val markdownHtmlPreview: Boolean = false,
     val googleAi: Boolean = false,
+    val chatForms: Boolean = false,
 )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -91,6 +92,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
         markdownHtmlPreview = "markdownHtmlPreview" in enabled,
         googleAi = "_geminiAntigravity" in enabled,
+        chatForms = "chatForms" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -358,10 +360,11 @@ class WorkspaceSettingsModel(
                             it["usageSubscriptionTokens"],
                             it["markdownHtmlPreview"],
                             it["_geminiAntigravity"],
+                            it["chatForms"],
                         )
                     }
                     .distinctUntilChanged()
-                    .collect { (debug, usage, htmlPreview, googleAi) ->
+                    .collect { (debug, usage, htmlPreview, googleAi, chatForms) ->
                         if (
                             !authorized() ||
                                 !debugRestored ||
@@ -375,7 +378,8 @@ class WorkspaceSettingsModel(
                             debug == null &&
                                 usage == null &&
                                 htmlPreview == null &&
-                                googleAi == null
+                                googleAi == null &&
+                                chatForms == null
                         )
                             return@collect
                         val current = mutable.value.conversationOptions
@@ -389,6 +393,7 @@ class WorkspaceSettingsModel(
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
                                 markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
                                 googleAi = googleAi ?: base.googleAi,
+                                chatForms = chatForms ?: base.chatForms,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect

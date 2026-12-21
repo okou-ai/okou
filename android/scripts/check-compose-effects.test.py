@@ -656,11 +656,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/MainActivity.kt",
-                "fun install() = Intent(Intent.ACTION_VIEW)\n",
-            )
-            self.write_source(
-                root,
                 "feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt",
                 "fun strava(uri: Uri) = Intent(Intent.ACTION_VIEW, uri)\n",
             )

@@ -67,6 +67,7 @@ struct ImportBoundariesRule: NativeRule {
         "Okou/Features/SignIn/NativeAuthView.swift",
         "Okou/Features/SignIn/SignInView.swift",
         "Push/NotificationExtensionSession.swift",
+        "Push/ExtensionAuthentication.swift",
         "Push/PushConfiguration.swift",
         "OkouTests/AuthenticationHTTPFixture.swift",
         "OkouTests/AuthenticationScopeTests.swift",

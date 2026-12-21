@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "3.95.2",
+  "version": "3.95.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -57,6 +57,7 @@
     "@sentry/cloudflare": "^10.76.2",
     "@sentry/node": "^11.18.0",
     "@slack/web-api": "^7.13.0",
+    "@smithy/fetch-http-handler": "^5.8.1",
     "@stripe/link-sdk": "^0.13.2",
     "@t3-oss/env-core": "^0.13.11",
     "@vercel/functions": "^3.4.4",

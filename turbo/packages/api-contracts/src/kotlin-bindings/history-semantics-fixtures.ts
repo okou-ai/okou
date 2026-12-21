@@ -110,6 +110,13 @@ const histories: Readonly<Record<string, readonly ChatEventRow[]>> = {
     prompt("request"),
     completed("completed"),
   ],
+  "follow-up-confirmed-after-final-reply": [
+    prompt("start"),
+    prompt("pending", null),
+    reply("answer"),
+    row("delivered", "input.prompt", runA, userMessage("pending"), "pending"),
+    completed("done"),
+  ],
   "replacement-chain": [
     automation("scheduled"),
     row(

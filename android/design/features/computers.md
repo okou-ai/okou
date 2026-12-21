@@ -49,8 +49,9 @@ unfiltered `Computers` tab when the search query is empty:
   admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
   an `open_in_new` icon (hidden while failed or when workspace concurrency is
   unlimited) that opens the workspace Computers web page via
-  [External links](../shared/layout-and-navigation.md#external-links) (showing
-  `Couldn’t open a browser.` on launch failure).
+  [Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  (falling back to Custom Tabs and showing `Couldn’t open a browser.` on launch
+  failure).
 - **Concurrency summary:** Top-aligned tabular-digit KPIs (`headlineSmall`
   `Medium` `OnSurface` numerals, or `titleMedium` `Medium` when stacked, paired
   with `8dp` legend dots matching the 3-segment bar for `Working for you`,

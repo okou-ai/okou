@@ -611,7 +611,9 @@
     "current": {
       "empty": "目前沒有生效的權限",
       "error": "無法載入權限",
-      "noActions": "所有操作都需要核准或已被禁止"
+      "noActions": "所有操作都需要核准或已被禁止",
+      "noResults": "沒有符合的連接器或裝置",
+      "search": "搜尋"
     },
     "dates": {
       "today": "今天，{{date}}",
@@ -1704,6 +1706,8 @@
       "add": "新增",
       "configureModel": "配置模型",
       "create": {
+        "imageSize": "圖片尺寸",
+        "imageSizeAuto": "自動尺寸",
         "slideCount": "投影片數量",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}} 頁"
@@ -2310,8 +2314,9 @@
       "commentLabel": "補充回饋（可選）",
       "commentPlaceholder": "說說你期望的結果（可選）",
       "description": "可以選擇原因或補充留言，也可以直接提交",
-      "goodResponse": "回覆優秀",
       "label": "回覆意見回饋",
+      "like": "讚",
+      "liked": "已讚",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "結果不準確",
@@ -2323,7 +2328,6 @@
       "reasonsLabel": "原因（可選）",
       "submit": "提交回饋",
       "submitFailed": "回饋提交失敗，請重試",
-      "thanks": "謝謝你的回饋",
       "title": "哪裡沒做好？"
     },
     "run": {

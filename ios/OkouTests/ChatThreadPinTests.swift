@@ -57,7 +57,7 @@ final class ChatThreadPinTests: XCTestCase {
 
     store.projects.toggle(project)
     let opened = try XCTUnwrap(group.expandedSection(in: store.projects.currentPresentation))
-    XCTAssertEqual(opened.rows.map(\.id), [first, second])
+    XCTAssertEqual(opened.threadIDs, [first, second])
     store.selectChat(second)
     store.projects.toggle(project)
     await store.list.movePinned(second, beside: first, placement: .before, projectID: project)
@@ -70,13 +70,13 @@ final class ChatThreadPinTests: XCTestCase {
     store.projects.toggle(project)
     let reopened = try XCTUnwrap(
       updated.projects.first?.expandedSection(in: store.projects.currentPresentation))
-    XCTAssertEqual(reopened.rows.map(\.id), [second, first])
+    XCTAssertEqual(reopened.threadIDs, [second, first])
     XCTAssertEqual(store.selectedThreadID, second)
   }
 
   private func pinnedRows(_ store: WorkspaceStore) throws -> [String] {
-    try store.sidebar.stateStore.get(store.sidebar.presentation).chats.rows
-      .filter(\.isPinned).map(\.id)
+    try store.sidebar.stateStore.get(store.sidebar.presentation).chats.threads
+      .filter { store.sidebar.row(for: $0).marks.isPinned }.map(\.id)
   }
 }
 

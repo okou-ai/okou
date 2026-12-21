@@ -1141,7 +1141,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
-      hasChatFormLink(event, content) ||
+      hasChatFormContent(event, content) ||
       content.includes("#gmail-attachment") ||
       content.includes("[^") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
@@ -1169,9 +1169,10 @@ function pendingEventTree(
   return { ...body, tree: plainTree ?? undefined };
 }
 
-function hasChatFormLink(event: ChatEvent, content: string) {
+function hasChatFormContent(event: ChatEvent, content: string) {
   return (
-    event.eventType === "output.message" && content.includes("/elicitation/")
+    event.eventType === "output.message" &&
+    (content.includes("/elicitation/") || content.includes("okou-options"))
   );
 }
 
@@ -1211,7 +1212,7 @@ function planEventTreeUpdates(
       streaming,
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
-        hasChatFormLink(event, content),
+        hasChatFormContent(event, content),
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
       htmlPreview:
         features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&

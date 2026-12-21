@@ -26,6 +26,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -673,6 +674,7 @@ fun MailReviewPanel(
             else -> stringResource(MailR.string.mail_review_draft)
         }
     val context = LocalContext.current
+    val opener = LocalAuthenticatedWebOpener.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val cannotOpenBrowser = stringResource(UiR.string.browser_unavailable)
@@ -685,7 +687,7 @@ fun MailReviewPanel(
                     cannotOpenMail.takeUnless { openMailLink(context, url) }
                 url.startsWith("tel:") ->
                     cannotOpenDialer.takeUnless { openMailDialer(context, url) }
-                else -> cannotOpenBrowser.takeUnless { openWebLink(context, url) }
+                else -> cannotOpenBrowser.takeUnless { openWebLink(context, url, opener) }
             }
         if (failure != null) {
             scope.launch { snackbar.showFeedbackResult(failure) }

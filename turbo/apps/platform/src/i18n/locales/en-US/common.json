@@ -612,7 +612,9 @@
     "current": {
       "empty": "No active permissions",
       "error": "Couldn’t load permissions",
-      "noActions": "No actions allowed without approval"
+      "noActions": "No actions allowed without approval",
+      "noResults": "No matching connectors or devices",
+      "search": "Search"
     },
     "dates": {
       "today": "Today, {{date}}",
@@ -1710,6 +1712,8 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
+        "imageSize": "Image size",
+        "imageSizeAuto": "Auto size",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
@@ -2329,8 +2333,9 @@
       "commentLabel": "Additional feedback (optional)",
       "commentPlaceholder": "Tell us what you expected (optional)",
       "description": "Choose a reason or add a note. Both are optional.",
-      "goodResponse": "Good response",
       "label": "Response feedback",
+      "like": "Like",
+      "liked": "Liked",
       "reasons": {
         "formatting": "Poor formatting",
         "inaccurate": "Inaccurate result",
@@ -2342,7 +2347,6 @@
       "reasonsLabel": "Reasons (optional)",
       "submit": "Submit feedback",
       "submitFailed": "Could not submit your feedback. Try again.",
-      "thanks": "Thanks for your feedback",
       "title": "What could be better?"
     },
     "run": {

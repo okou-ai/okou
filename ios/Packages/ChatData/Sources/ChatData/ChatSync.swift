@@ -69,7 +69,7 @@ public actor ChatSync {
   public func cachedThreadList(
     newerThan sequence: Int? = nil, excluding cursor: ChatCacheCursor? = nil
   ) async -> ThreadList? {
-    guard let cached = await readCachedThreadList(newerThan: sequence, excluding: cursor) else {
+    guard var cached = await readCachedThreadList(newerThan: sequence, excluding: cursor) else {
       return nil
     }
     let unavailable = await threadAbsences(confirmed: true)
@@ -137,7 +137,7 @@ extension ChatSync {
       baseline = try? await cache?.threadListCursor()
       state = try await fetchThreadSnapshot()
     }
-    let previousIDs = Set(state.threads.map(\.id))
+    let previousIDs = state.projection().ids
     state = try await catchUpThreadEvents(state)
     // A snapshot rebase can compact events observed during this catch-up.
     var eventIDs = Set(state.events.map(\.id))
@@ -162,7 +162,7 @@ extension ChatSync {
     var persisted = false
     do {
       persisted = try await persistThreadList(
-        state, startingAt: baseline ?? ChatCacheCursor(eventID: nil, seqID: 0),
+        &state, startingAt: baseline ?? ChatCacheCursor(eventID: nil, seqID: 0),
         previouslyListed: previousIDs, deletions: deletedIDs)
       if let durable = await readCachedThreadList(newerThan: persisted ? state.cursor.seqID : nil) {
         state = durable
@@ -313,17 +313,7 @@ extension ChatSync {
     guard let cache else { return }
     let ids = Array(Set(threadIDs)).sorted()
     guard !ids.isEmpty else { return }
-    var cursors: [String: EventCursor] = [:]
-    for id in ids {
-      try Task.checkCancellation()
-      if let memory = histories[id] {
-        cursors[id] = memory.cursor
-      } else if let cursor = try await cache.loadHistoryCursor(
-        threadID: id, schemaVersion: chatEventSchemaVersion)
-      {
-        cursors[id] = EventCursor(lastEventId: cursor.eventID, lastSeqId: cursor.seqID)
-      }
-    }
+    let cursors = try await warmingCursors(for: ids, cache: cache)
     let body = try JSONSerialization.data(
       withJSONObject: ids.map { [$0, cursors[$0]?.lastSeqId ?? 0] as [Any] })
     let data = try await client.data("/api/chat/events/catch-up", method: "POST", body: body).data
@@ -389,6 +379,35 @@ extension ChatSync {
       // An unsuccessful speculative write must not fill memory with unopened conversations.
       if histories[id] != nil { histories[id] = next }
     }
+  }
+
+  private func warmingCursors(for ids: [String], cache: ChatCache) async throws
+    -> [String: EventCursor]
+  {
+    var cursors = [String: EventCursor](minimumCapacity: ids.count)
+    var missing: [String] = []
+    for id in ids {
+      try Task.checkCancellation()
+      if let cursor = histories[id]?.cursor {
+        cursors[id] = cursor
+      } else {
+        missing.append(id)
+      }
+    }
+
+    // Release the cache actor between batches so foreground reads can overtake warming.
+    var remaining = missing[...]
+    while !remaining.isEmpty {
+      let batch = remaining.prefix(100)
+      let stored = try await cache.loadHistoryCursorBatch(
+        threadIDs: batch, schemaVersion: chatEventSchemaVersion)
+      try Task.checkCancellation()
+      for (id, cursor) in stored {
+        cursors[id] = EventCursor(lastEventId: cursor.eventID, lastSeqId: cursor.seqID)
+      }
+      remaining = remaining.dropFirst(batch.count)
+    }
+    return cursors
   }
 
   public func activitySummary(threadID: String, runID: String) async throws -> ChatActivitySummary {

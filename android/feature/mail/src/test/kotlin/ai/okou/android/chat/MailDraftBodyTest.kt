@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.assert
@@ -17,6 +19,8 @@ import androidx.compose.ui.unit.height
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -209,6 +213,51 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             val dialIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(Intent.ACTION_DIAL, dialIntent.action)
             assertEquals(phone, dialIntent.dataString)
+        }
+    }
+
+    @Test
+    fun nativeReviewRoutesFirstPartyLinksToAuthenticatedWebAndThirdPartyToCustomTabs() {
+        val firstPartyUrl = "https://app.okou.ai/workflows"
+        val externalUrl = "https://example.com/docs"
+        val draft =
+            mailDraft()
+                .copy(
+                    bodyHtml =
+                        """
+                    <p><a href="$firstPartyUrl">Open Okou</a> and <a href="$externalUrl">Read docs</a></p>
+                    """
+                            .trimIndent(),
+                )
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+        withMailFixture(draft = draft, mount = false) { fixture ->
+            content(
+                fixture,
+                standalone = true,
+                extraProviders = listOf(LocalAuthenticatedWebOpener provides opener),
+            )
+            waitText(draft.subject)
+            openDraft()
+            val expected = "Open Okou and Read docs"
+            waitNode(hasText(expected, substring = true))
+            val body = text(expected, substring = true)
+            body.performScrollTo().assertIsDisplayed()
+
+            val activity = shadowOf(compose.activity)
+            body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == firstPartyUrl }
+            assertEquals(listOf(firstPartyUrl.toHttpUrl() to ""), openedInApp)
+            assertNull(activity.nextStartedActivity)
+
+            body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == externalUrl }
+            val intent = checkNotNull(activity.nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(externalUrl, intent.dataString)
+            assertTrue(intent.hasExtra("android.support.customtabs.extra.SESSION"))
         }
     }
 

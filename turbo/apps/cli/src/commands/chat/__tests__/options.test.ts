@@ -79,6 +79,25 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("checks direct options support without generating a link or request ID", async () => {
+  mockForms(true);
+  await runOptions(["--json"]);
+  expect(console.log).toHaveBeenCalledOnce();
+  expect(
+    JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])),
+  ).toStrictEqual({
+    status: "ok",
+    format: "okou-options",
+    nextStep: expect.stringContaining("okou-options"),
+  });
+});
+
+it("rejects a direct options check when chat forms are disabled", async () => {
+  mockForms(false);
+  await expect(runOptions([])).rejects.toThrow("command exited");
+  expect(console.log).not.toHaveBeenCalled();
+});
+
 it("prints a validated options card link bound to the current chat with --spec --json", async () => {
   mockForms(true);
   await runOptions(["--spec", JSON.stringify(spec), "--json"]);

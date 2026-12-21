@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
@@ -4094,33 +4096,64 @@ function ComposerConnectorDialogsSlot({
 function ComposerIdleControls({
   signals,
   actions,
+  imageOptions,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  imageOptions: boolean;
 }) {
   const computers = useLastResolved(computersEnabled$);
   const picker = computers === true;
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
+  const task = (
+    <ComposerTaskControls
+      projectPicker={picker}
+      signals={signals}
+      imageOptions={imageOptions}
+    >
+      <ComposerTools signals={signals} />
+    </ComposerTaskControls>
+  );
   return (
     <>
-      {/* A narrow composer lays these out as the footer's own items, at the
-          footer's 4px gap, so the task row can order itself above them. */}
       <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
-        <ComposerAddMenuSlot signals={signals} />
+        {/* Keep the image controls and Add together on phones. On wide
+            composers the task follows the other icons and project as usual. */}
+        <div
+          className={
+            imageOptions
+              ? "flex min-w-0 flex-1 items-center gap-1 @max-[22rem]/composer:gap-0 composer-wide:contents"
+              : "contents"
+          }
+        >
+          <ComposerAddMenuSlot signals={signals} />
+          {imageOptions && task}
+        </div>
         <ComposerTemplatePreviewSlot signals={signals} />
         {computers === false && <ComposerConnectorsSlot signals={signals} />}
         <ComposerComputerDialog signals={signals} />
-        {picker ? (
-          <ComposerProjectRow project={active} signals={signals} />
-        ) : (
-          <ComposerProjectControl signals={signals} />
-        )}
-        <ComposerTaskControls projectPicker={picker} signals={signals}>
-          <ComposerTools signals={signals} />
-        </ComposerTaskControls>
+        <div
+          className={
+            imageOptions
+              ? "order-first flex min-w-0 basis-full items-center gap-1 empty:hidden composer-wide:contents"
+              : "contents"
+          }
+        >
+          {picker ? (
+            <ComposerProjectRow project={active} signals={signals} />
+          ) : (
+            <ComposerProjectControl signals={signals} />
+          )}
+        </div>
+        {!imageOptions && task}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
+      <div
+        className={cn(
+          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+          imageOptions && "@max-[22rem]/composer:gap-0",
+        )}
+      >
         <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
         <MicButton signals={signals} />
         <ComposerSendControl signals={signals} actions={actions} />
@@ -4131,11 +4164,15 @@ function ComposerIdleControls({
 
 function ComposerFooter({
   signals,
-  children,
+  actions,
 }: {
   signals: ComposerSignals;
-  children: ReactNode;
+  actions: ComposerActions;
 }) {
+  const imageMode = useGet(signals.create.mode$) === "image";
+  const switches = useLastResolved(featureSwitches$);
+  const imageOptions =
+    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   const { t } = useTranslation();
   const voiceDraftLoadable = useLastLoadable(signals.voice.state$);
   const voiceDraft =
@@ -4161,13 +4198,16 @@ function ComposerFooter({
   return (
     <div
       className={cn(
-        // One row that wraps. A control that does not fit takes the next line
-        // instead of pressing on the one beside it, so the footer has no width
-        // at which it has to be told to squeeze its gaps and padding shut.
+        // The Image controls share a line with Add and shrink to icons before
+        // the other actions would wrap. Projects keep a separate line.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
-        activeVoiceDraftStatus ? "p-3" : "px-4 pb-4 pt-1",
+        activeVoiceDraftStatus
+          ? "p-3"
+          : imageOptions
+            ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
+            : "px-4 pb-4 pt-1",
       )}
     >
       <VoiceDraftFooter
@@ -4187,7 +4227,11 @@ function ComposerFooter({
             : voiceDraft?.message
         }
       >
-        {children}
+        <ComposerIdleControls
+          signals={signals}
+          actions={actions}
+          imageOptions={imageOptions}
+        />
       </VoiceDraftFooter>
     </div>
   );
@@ -4307,9 +4351,11 @@ function ComposerCard({
           {/* Voice trays share 8px/12px outer spacing so their surfaces stay
               aligned through handoff; the live tray's discard button sits in
               its own 4px start padding. */}
-          <ComposerFooter key={signals.voice.key} signals={signals}>
-            <ComposerIdleControls signals={signals} actions={actions} />
-          </ComposerFooter>
+          <ComposerFooter
+            key={signals.voice.key}
+            signals={signals}
+            actions={actions}
+          />
         </div>
       </CardContent>
     </Card>

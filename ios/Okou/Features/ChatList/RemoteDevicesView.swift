@@ -94,6 +94,12 @@ private struct RemoteDevicePolicyMenu: View {
           Task { await resources.apply(.control(policy, device.id)) }
         }
       }
+      if device.hasNetworkAccess(at: now) {
+        Divider()
+        Button(computerText("Stop network access")) {
+          Task { await resources.apply(.stopNetwork(device.id)) }
+        }
+      }
     } label: {
       label.font(.okou(.subheadline)).monospacedDigit()
     }
@@ -101,11 +107,14 @@ private struct RemoteDevicePolicyMenu: View {
     .disabled(write?.saving == true || device.services?.isEmpty != false)
     .accessibilityLabel("Access for \(device.displayName)")
     .accessibilityValue(label)
-    .task(id: deadline) {
-      guard let expiry = deadline else { return }
-      let remaining = expiry.timeIntervalSinceNow
-      if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
-      if !Task.isCancelled { now = .now }
+    .task(id: device) {
+      now = .now
+      let deadlines = ((device.services ?? []) + device.control).compactMap(\.expiresAt)
+      for expiry in Set(deadlines).sorted() where expiry > now {
+        try? await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+        guard !Task.isCancelled else { return }
+        now = .now
+      }
     }
   }
 
