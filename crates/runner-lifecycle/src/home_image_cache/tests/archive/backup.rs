@@ -17,12 +17,16 @@ const THREAD: &str = "thread:41ccddda-2c9d-401c-98a8-333a83bbc5ef";
 const COLLECTOR: &str = "b503a0ca-0b2c-44cb-b545-b42950b45cdf";
 const ROUTE: &str = "/api/runners/session-backups";
 
-fn space(cache: &HomeImageCache, gib: u64) {
-    cache.set_fs_stats_for_test(FsStats {
+fn disk_stats(gib: u64) -> FsStats {
+    FsStats {
         total_bytes: 1024 * GIB,
         available_bytes: gib * GIB,
         ..FsStats::default()
-    });
+    }
+}
+
+fn space(cache: &HomeImageCache, gib: u64) {
+    cache.set_fs_stats_for_test(disk_stats(gib));
 }
 
 fn collector(cache: &HomeImageCache, api_url: String) -> HomeImageCache {

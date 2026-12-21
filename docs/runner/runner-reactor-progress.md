@@ -221,10 +221,10 @@ maintenance offers its completed inventory before releasing the collector
 lock, then waits for the task with no locks held. A probe queued behind the
 scan uses that inventory even if cleanup has already raised free space
 above the low watermark. A sweep that already started keeps its original
-order and high watermark. With the usual thresholds, a sweep started below
-75 GiB continues through 94 GiB toward 100 GiB. A new probe at 94 GiB does
-no work. A sweep ends when space recovers, candidates run out, or the task
-loses authority. Each deletion depends on a fresh space observation.
+order and high watermark. Between the two watermarks an active sweep keeps
+reclaiming space, while a new probe leaves the cache alone. A sweep ends
+when space recovers, candidates run out, or the task loses authority.
+Each deletion depends on a fresh space observation.
 
 Space recovery skips all count corrections, even when the initial inventory
 exceeds 4,096 Homes. A subsequent routine pass checks the cap against a fresh
@@ -270,7 +270,10 @@ Session extraction. Checkout bypasses this turn. The host collector and entry
 locks remain try-only for GC. After physical eviction, the pressure I/O tracker
 owns [bounded publication](session-archive-format.md#7-pressure-eviction)
 through cleanup. GC completion is independent of packing and network progress.
-Teardown joins accepted deliveries before provider shutdown.
+During normal teardown the reactor shuts down the provider and sends the
+final `stopping` heartbeat. It waits for accepted deliveries and scratch
+cleanup after the sandbox factories stop. Once the API observes `stopping`,
+it rejects initial grants for queued jobs and renewals after uncertain PUTs.
 
 An interrupted pressure inventory is discarded. Later accepted demand restarts
 complete discovery. Expiring a background request removes only that target.

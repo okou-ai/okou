@@ -3,6 +3,10 @@ use raw_http_test_support::clock::advance_timer_phase;
 use runner_types::types::MAX_HELD_HOME_STATES;
 use std::time::Duration;
 
+fn high_water_gib() -> u64 {
+    HomeCachePressureThresholds::from_fs_stats(disk_stats(0)).high_free_bytes / GIB
+}
+
 async fn seed_recent_homes(fixture: &Fixture, count: usize) {
     let mut metadata = fixture
         .commit("recent", b"home", "2026-12-19T00:00:00Z")
@@ -102,20 +106,20 @@ async fn pressure_keeps_the_high_watermark_across_evictions_and_stops_before_cou
             seed_recent_homes(&fixture, MAX_HELD_HOME_STATES).await;
         }
         cache.reset_gc_root_scan_count();
-        let cache = recovering_space(&cache, 74, 5);
+        // Start below the trigger and reach the target on the sixth removal.
+        let high = high_water_gib();
+        let cache = recovering_space(&cache, high - 6 * 5, 5);
         if routine {
             cache.try_routine_gc(Duration::ZERO).await.unwrap().unwrap();
         } else {
             cache.probe_home_cache_pressure().await.unwrap();
         }
-        // Four successes leave 94 GiB. Keep the fifth candidate and stop
-        // after the sixth, without a count scan after each upload.
-        assert_eq!(cache.fs_stats().await.unwrap().available_bytes, 104 * GIB);
+        assert_eq!(cache.fs_stats().await.unwrap().available_bytes, high * GIB);
         assert!(paths[..6].iter().all(|path| !path.exists()));
         assert!(paths[6..].iter().all(|path| path.exists()));
         cache.drain_pressure_reclamation().await;
         grants.assert_calls(6);
-        space(&cache, 94);
+        space(&cache, high - 1);
         cache.probe_home_cache_pressure().await.unwrap();
         assert_eq!(cache.gc_root_scan_count(), 1);
         if routine {
@@ -131,12 +135,13 @@ async fn pressure_keeps_the_high_watermark_across_evictions_and_stops_before_cou
 async fn a_probe_arriving_during_routine_inventory_reuses_the_completed_scan() {
     // By the end of discovery free space can still be low, be between the
     // watermarks, or already satisfy the probe's target.
-    for available in [65, 94, 100] {
-        check_queued_probe(available).await;
+    let high = high_water_gib();
+    for (available, needs_space) in [(65, true), (high - 1, true), (high, false)] {
+        check_queued_probe(available, needs_space).await;
     }
 }
 
-async fn check_queued_probe(available: u64) {
+async fn check_queued_probe(available: u64, needs_space: bool) {
     let fixture = Fixture::new().await;
     let server = MockServer::start();
     let grant = server.mock(|when, then| {
@@ -167,7 +172,6 @@ async fn check_queued_probe(available: u64) {
     release.add_permits(1);
     probe.await.unwrap();
     let freed = worker.await.unwrap().unwrap().unwrap();
-    let needs_space = available < 100;
     let cold_key = cache.scoped_cache_key(PROFILE, &cold, EXT4_SIZE);
     assert_eq!(
         cache.entry_paths(&cold_key).metadata().exists(),

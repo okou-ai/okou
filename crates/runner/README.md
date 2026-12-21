@@ -58,7 +58,9 @@ from transfer failures. Alert on `evicted home session backup was not confirmed`
 and `home cache pressure eviction without a confirmed session backup`.
 
 To stop uploads, drain the Runners and roll back to a version without the
-writer. Drain stops new work and joins accepted operations.
+writer. Drain stops new work. The API can still issue grants while the
+Runner is `draining`. Once it observes `stopping`, it rejects new grants.
+Teardown waits for pending jobs to finish and records any delivery failures.
 Keep Thread deletion, access checks and expiry active. Disable
 `sessionRestore` separately if downloads also need to stop.
 
