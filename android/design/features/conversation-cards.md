@@ -373,8 +373,9 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - **Workspace plan card:** Displays current plan name, refreshes on billing
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and
   opens plan comparison via
-  [External links](../shared/layout-and-navigation.md#external-links) when
-  upgrades are available. Trusted `/?settings=billing&billingView=plans` links
+  [Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  (falling back to Custom Tabs) when upgrades are available. Trusted
+  `/?settings=billing&billingView=plans` links
   with a valid UUID `presentationPaywallRun` parameter promote to the same card
   preserving their destination URL and keep `Compare plans` available on
   `limited-free-1` workspaces (while absent or malformed values follow standard

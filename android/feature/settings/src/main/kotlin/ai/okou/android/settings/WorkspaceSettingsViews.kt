@@ -33,6 +33,7 @@ import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.icu.util.Calendar
 import android.icu.util.TimeZone as IcuTimeZone
 import androidx.activity.compose.LocalActivity
@@ -506,21 +507,27 @@ fun settingsWebClick(
     webOrigin: String,
     section: String,
     snackbar: SnackbarHostState,
+    title: String = "",
 ): () -> Unit {
     val url =
         remember(webOrigin, section) {
             webOrigin.toHttpUrl().newBuilder().addQueryParameter("settings", section).build()
         }
-    return settingsWebClick(url, snackbar)
+    return settingsWebClick(url, snackbar, title)
 }
 
 @Composable
-fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
+fun settingsWebClick(
+    url: HttpUrl,
+    snackbar: SnackbarHostState,
+    title: String = "",
+): () -> Unit {
     val context = LocalContext.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val scope = rememberCoroutineScope()
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
-        if (!openWebLink(context, url)) {
+        if (!openWebLink(context, url, authenticatedWebOpener, title)) {
             scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
         }
     }

@@ -274,6 +274,10 @@ open class TestOkouApplication : OkouApplication() {
             save()
         }
     var workspaceRole = OrganizationRole.MEMBER
+    var workspaceComputerLimit: Long? = null
+    var remoteDeviceDirectoryService:
+        ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
+        null
     var connectorService: ConnectorService? = null
     var searchService: ai.okou.android.chat.WorkspaceSearchService = EmptyWorkspaceSearchService
     var realtimeService: RealtimeService = TestRealtimeService()
@@ -337,6 +341,7 @@ open class TestOkouApplication : OkouApplication() {
             override val bankingActions = fixture?.bankingActions
             override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
+            override val remoteDeviceDirectory = remoteDeviceDirectoryService
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
@@ -415,7 +420,8 @@ open class TestOkouApplication : OkouApplication() {
                 checkNotNull(instructionsService).updatePersonalInstructions(content, ifVersion)
 
             override suspend fun organization() =
-                testOrganization(identity.workspaceId).copy(role = workspaceRole)
+                testOrganization(identity.workspaceId)
+                    .copy(role = workspaceRole, computerLimit = workspaceComputerLimit)
 
             override suspend fun preferences() = stored()
 

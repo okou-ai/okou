@@ -12,7 +12,6 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationResumed
@@ -103,7 +102,7 @@ internal fun AuthenticatedWebScreen(
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val backgroundArgb = colors.background.toArgb()
-    val fallbackTitle = stringResource(BrowserR.string.conversation_browser_session_title)
+    val fallbackTitle = stringResource(UiR.string.app_name)
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     val mailUnavailable = stringResource(UiR.string.mail_app_unavailable)
     val snackbar = remember { SnackbarHostState() }

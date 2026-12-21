@@ -946,4 +946,11 @@ class AuthenticatedWebScreenTest {
         compose.onNodeWithTag("browser-session-card").performClick()
         assertEquals(previewUrl, shadowOf(compose.activity).nextStartedActivity.dataString)
     }
+
+    @Test
+    fun blankInitialTitleFallsBackToOkou() {
+        renderScreen(initialTitle = "")
+        compose.waitUntilAtLeastOneExists(hasText("Okou"), 5_000)
+        compose.onNodeWithText("Cloud Browser").assertDoesNotExist()
+    }
 }

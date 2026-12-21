@@ -63,15 +63,13 @@ platform Back/IME behavior. Announce step changes and material status updates.
 ## External links
 
 Open external web transitions from the app in Android Custom Tabs, including
-conversation links and external action cards, provider and platform
-authorization, account management, terms links, and Web workspace setup.
-Preserve the destination URL and parameters. Android resolves App Links and
-falls back to a full browser when Custom Tabs are unavailable; the browser owns
-loading and page errors. Always verify authorization outcomes against the
-original attempt on return.
+third-party conversation/document/PDF/mail links, external action cards,
+provider authorization, terms links, debug run links, and hosted website or
+presentation `Open in browser` actions. Preserve the destination URL and
+parameters. Android resolves App Links and falls back to a full browser when
+Custom Tabs are unavailable; the browser owns loading and page errors. Always
+verify authorization outcomes against the original attempt on return.
 
-- **Published website previews:** The explicit `Open in browser` action hands
-  off directly to the system browser.
 - **Email links:** Open `mailto:` links via Android's email send-to intent. If
   no email app is available, show `Couldn’t open an email app.` in the
   originating conversation Snackbar.
@@ -85,14 +83,20 @@ original attempt on return.
 
 ### Authenticated first-party in-app WebView
 
-Approved first-party interactive web surfaces that require the active Okou
-session and workspace (such as Cloud Browser sessions at `/browsers/<threadId>`)
-open in a private full-screen authenticated WebView activity
-(`AuthenticatedWebActivity`) above the workspace when Android WebView supports
-`MULTI_PROFILE` and Chromium `>= 138`. Devices that do not meet both checks fall
-back directly to [External links](#external-links) (Custom Tabs). The activity
-is transient: it does not restore after process death (returning to the
-underlying conversation instead).
+First-party `WEB_ORIGIN` destinations that use the signed-in Okou session
+(including Cloud Browser sessions at `/browsers/<threadId>`, Settings
+`Manage account on Web` at `/?settings=preference`, Okou Cloud Computers
+`Manage limit` at `/computers`, workspace plan upgrades at
+`/?settings=billing&billingView=plans`, shared conversation artifacts at
+`/share/threads/<id>`, and same-origin `WEB_ORIGIN` links in conversations,
+documents, local Markdown files, PDFs, or mail review) open in a private
+full-screen authenticated WebView activity (`AuthenticatedWebActivity`) above
+the workspace when Android WebView supports `MULTI_PROFILE` and Chromium
+`>= 138`. Devices that do not meet both checks fall back directly to
+[External links](#external-links) (Custom Tabs). Generated hosted sites and
+presentations on `*.okou.app` are distinct origins and never open in
+`AuthenticatedWebActivity`. The activity is transient: it does not restore
+after process death (returning to the underlying screen instead).
 
 - **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
   WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
@@ -107,13 +111,14 @@ underlying conversation instead).
   Web login forms or logging/persisting transfer URLs. Route external links and
   popups to Custom Tabs (and `mailto:` to email apps).
 - **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
-  page title, `more_horiz` overflow menu with `Open in browser` using only an
-  allowed destination URL), an overlay `LinearProgressIndicator` while loading
-  with no layout shift, and a theme-matched WebView background to avoid white
-  flashes. Honor `safeDrawing`/IME `adjustResize`, file chooser intents,
-  render-process crash recovery, and Back precedence `IME → WebView history →
-  close activity`. Sign-out, workspace switch, or required updates close the
-  activity immediately.
+  page title defaulting to `Okou` when no caller title is supplied, `more_horiz`
+  overflow menu with `Open in browser` using only an allowed destination URL),
+  an overlay `LinearProgressIndicator` while loading with no layout shift, and
+  a theme-matched WebView background to avoid white flashes. Honor
+  `safeDrawing`/IME `adjustResize`, file chooser intents, render-process crash
+  recovery, and Back precedence `IME → WebView history → close activity`.
+  Sign-out, workspace switch, or required updates close the activity
+  immediately.
 
 ## Back and restoration
 

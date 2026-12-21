@@ -36,6 +36,7 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -3770,6 +3771,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     private fun assertExternalBrowserLaunched(expectedUrl: String? = null) {
         val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, launch.action)
+        assertTrue(launch.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         if (expectedUrl != null) assertEquals(expectedUrl, launch.dataString)
     }
 
@@ -3861,7 +3863,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
         assertEquals(64.dp, tag("artifact_image_toolbar").bounds().height)
         assertNull(websiteView())
-        assertTrue(fixture.requestedSiteGrants.isEmpty())
+        assertEquals(1, fixture.requestedSiteGrants.size)
         val open = text("Open in browser").assertHeightIsAtLeast(48.dp)
         open.performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
@@ -3894,7 +3896,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertNull(websiteView())
         text("Open in browser").assertIsEnabled().performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
-        assertTrue(fixture.requestedSiteGrants.isEmpty())
+        assertEquals(1, fixture.requestedSiteGrants.size)
     }
 
     @Test

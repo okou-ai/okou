@@ -62,6 +62,7 @@ import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
@@ -774,6 +775,7 @@ internal fun rememberReadOnlyMarkdownActions(
     onFeedback: (CopyFeedbackNotice) -> Unit,
 ): ArtifactDocumentActions {
     val context = LocalContext.current
+    val latestWebOpener by rememberUpdatedState(LocalAuthenticatedWebOpener.current)
     val latestInteractive by rememberUpdatedState(active && LocalDestinationInteractive.current)
     val latestFeedback by rememberUpdatedState(onFeedback)
     fun reportError(@StringRes message: Int) {
@@ -797,7 +799,7 @@ internal fun rememberReadOnlyMarkdownActions(
                         if (!latestInteractive) return@ConversationLinkActions
                         when (link) {
                             is ConversationLink.Web ->
-                                if (!openWebLink(context, link.url)) {
+                                if (!openWebLink(context, link.url, latestWebOpener)) {
                                     reportError(UiR.string.browser_unavailable)
                                 }
                             is ConversationLink.Mail ->
