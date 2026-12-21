@@ -117,7 +117,11 @@ class CaptureScenario {
         val dx = bounds.width() / 4
         val left = Point(x - dx, y)
         val right = Point(x + dx, y)
+        // The label belongs to the icon. Its parent button owns the enabled state.
+        fun fitButton(enabled: Boolean) =
+            nav.await(By.enabled(enabled).hasChild(By.desc("Fit to screen")))
 
+        fitButton(false)
         // Both fingers lift before crossing touch slop. Neither contact is a remote click.
         check(display.performTwoPointerGesture(left, right, left, right, 5))
         check(
@@ -129,8 +133,8 @@ class CaptureScenario {
                 15,
             ),
         )
-        nav.await(By.desc("Fit to screen").enabled(true)).click()
-        nav.await(By.desc("Fit to screen").enabled(false))
+        fitButton(true).click()
+        fitButton(false)
         check(device.click(x, y))
         withTimeout(10_000) { displayClick.await() }
         nav.await(By.desc("Remote desktop"))
