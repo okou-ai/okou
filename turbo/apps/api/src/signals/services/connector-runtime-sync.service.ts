@@ -1,4 +1,5 @@
 import { workspaceMcpOnly } from "./google-workspace-access";
+import { isGmailConnector } from "./connector-tool-policy";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import { resolveBuiltinRuntimeConfiguration } from "./builtin-connector-runtime-configuration";
@@ -724,7 +725,7 @@ const refreshGmailPolicy$ = command(
     slugs: readonly string[],
   ) => {
     return (
-      slugs.includes("gmail") &&
+      slugs.some(isGmailConnector) &&
       workspaceMcpOnly(
         await set(loadUserFeatureSwitchContext$, scope.orgId, scope.userId),
       )

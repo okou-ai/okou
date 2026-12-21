@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">Nuova chat</string>
+    <string name="computer_chat_failed">Impossibile aprire una nuova chat. Riprova.</string>
+    <string name="computer_usage">Utilizzo del sistema</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Memoria utilizzata</string>
+    <string name="computer_disk">Spazio usato sul disco della cartella personale</string>
+    <string name="computer_download">Download</string>
+    <string name="computer_upload">Upload</string>
+    <string name="computer_rate">%1$s/s</string>
+    <string name="computer_resolution">Risoluzione</string>
+    <string name="computer_resolution_hint">Modificando il limite di acquisizione, il desktop si riconnette. Lo schermo del computer rimane invariato.</string>
+    <string name="computer_auto">Automatica</string>
+    <string name="computer_retry_hd">Riconnetti a 1080p</string>
+    <string name="computer_stats">Statistiche di connessione</string>
+    <string name="computer_fps">Fotogrammi al secondo</string>
+    <string name="computer_path">Connessione</string>
+    <string name="computer_direct">Diretta</string>
+    <string name="computer_relay">Tramite relay</string>
+    <string name="computer_rtt">Tempo di andata e ritorno</string>
+    <string name="computer_ms">%1$d ms</string>
+    <string name="computer_clipboard">Appunti</string>
+    <string name="computer_clip_hint">Invia un elemento copiato. Testo fino a 1 MiB, PNG fino a 16 MiB o un file fino a 64 MiB. Incollalo sul computer quando vuoi.</string>
+    <string name="computer_clip_send">Invia al computer</string>
+    <string name="computer_clip_receive">Copia sul telefono</string>
+    <string name="computer_clip_text">Testo</string>
+    <string name="computer_clip_waiting">In attesa degli appunti. Sblocca il computer per continuare.</string>
+    <string name="computer_clip_empty">Copia un nuovo elemento sul computer per riceverlo qui.</string>
+    <string name="computer_clip_sent">Copiato sul computer.</string>
+    <string name="computer_clip_failed">Trasferimento non riuscito. Controlla gli appunti e riprova.</string>
+</resources>

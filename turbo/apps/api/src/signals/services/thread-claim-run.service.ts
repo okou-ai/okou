@@ -97,7 +97,7 @@ import {
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
 import { joinAll, safeSync, settle, tapError } from "../utils";
 import {
-  warmCapturedDirectRunCandidates,
+  rankCapturedDirectRunCandidates,
   prepareDirectRunInputs$,
   type DirectRunCandidateSnapshotRead,
   type DirectRunDispatchResult,
@@ -2719,7 +2719,7 @@ export function createThreadClaimRunObjects(
       if (!pickedEvent || runnerCandidates === null) {
         return null;
       }
-      return warmCapturedDirectRunCandidates(
+      return rankCapturedDirectRunCandidates(
         runnerCandidates,
         pickedEvent.thread.predecessorRunId,
       );

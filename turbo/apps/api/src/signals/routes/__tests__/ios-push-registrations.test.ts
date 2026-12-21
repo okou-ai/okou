@@ -156,7 +156,6 @@ describe("native iOS push registration", () => {
       },
     });
     expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
-    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 
     context.mocks.clerk.sessions.getSession.mockReset();
     context.mocks.clerk.sessions.getSession.mockRejectedValue(

@@ -1,0 +1,189 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%lld bounced": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已退信 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已退信 %lld 封" }
+        }
+      }
+    },
+    "%lld check status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 封待确认" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 封待確認" }
+        }
+      }
+    },
+    "%lld emails": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 封邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 封郵件" }
+        }
+      }
+    },
+    "%lld failed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "发送失败 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "傳送失敗 %lld 封" }
+        }
+      }
+    },
+    "%lld not sent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "未发 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "未寄 %lld 封" }
+        }
+      }
+    },
+    "%lld queued": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 封排队中" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 封排隊中" }
+        }
+      }
+    },
+    "%lld sent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已发 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已寄 %lld 封" }
+        }
+      }
+    },
+    "%lld skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已跳过 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已略過 %lld 封" }
+        }
+      }
+    },
+    "Review %lld drafts": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld Entwurf prüfen" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld Entwürfe prüfen" }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Review %lld draft" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Review %lld drafts" }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld borrador" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld borradores" }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Vérifier %lld brouillon" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Vérifier %lld brouillons" }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld ड्राफ़्ट की समीक्षा करें" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld ड्राफ़्ट की समीक्षा करें" }
+              }
+            }
+          }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau %lld draf" }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Rivedi %lld bozza" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Rivedi %lld bozze" }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書き %lld 件を確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "임시보관 메일 %lld개 검토" }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld rascunho" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld rascunhos" }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "审阅 %lld 封草稿" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檢閱 %lld 封草稿" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

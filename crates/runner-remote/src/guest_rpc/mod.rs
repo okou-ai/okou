@@ -90,6 +90,19 @@ pub(crate) struct Request {
 }
 
 #[derive(Clone)]
+struct Cancellation {
+    work: CancellationToken,
+    transport: CancellationToken,
+}
+
+impl Cancellation {
+    fn close(&self) {
+        self.work.cancel();
+        self.transport.cancel();
+    }
+}
+
+#[derive(Clone)]
 struct Consumers {
     browser: Option<Arc<browser::Run>>,
     usage: Option<Arc<run_usage::Run>>,
@@ -137,6 +150,7 @@ impl Runtime {
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         cancel: &CancellationToken,
+        hard_cancel: &CancellationToken,
     ) -> Option<Run> {
         let run_id = context.run_id.to_string();
         let acceptor = sandbox.guest_rpc(&run_id)?;
@@ -164,6 +178,7 @@ impl Runtime {
             sandbox.id().to_owned(),
             context.run_id,
             cancel,
+            hard_cancel,
             RunServices {
                 usage,
                 telemetry,
@@ -199,6 +214,7 @@ impl Runtime {
             sandbox,
             run,
             cancel,
+            cancel,
             RunServices {
                 usage,
                 ..RunServices::default()
@@ -212,6 +228,7 @@ impl Runtime {
         sandbox: String,
         run: RunId,
         cancel: &CancellationToken,
+        hard_cancel: &CancellationToken,
         services: RunServices,
     ) -> Run {
         let RunServices {
@@ -221,12 +238,17 @@ impl Runtime {
             output,
             browser_endpoint,
         } = services;
-        let cancel = cancel.child_token();
+        let cancel = Cancellation {
+            work: cancel.child_token(),
+            transport: hard_cancel.child_token(),
+        };
         let browser = self
             .browser
             .as_ref()
             .zip(browser_endpoint)
-            .map(|(runtime, endpoint)| runtime.for_run(run, sandbox.clone(), &cancel, endpoint));
+            .map(|(runtime, endpoint)| {
+                runtime.for_run(run, sandbox.clone(), &cancel.work, endpoint)
+            });
         let telemetry_enabled = telemetry.is_some();
         let task = tokio::spawn(serve(
             acceptor,
@@ -255,37 +277,47 @@ async fn serve(
     acceptor: Arc<dyn GuestRpcAcceptor>,
     sandbox: String,
     run: RunId,
-    cancel: CancellationToken,
-    consumers: Consumers,
+    cancel: Cancellation,
+    mut consumers: Consumers,
 ) {
     let browser = consumers.browser.clone();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
     let mut tasks = JoinSet::new();
+    // Firecracker can own a socket while awaiting Guest admission. Keep that
+    // accept alive across cooperative cancellation and completed request joins.
+    let mut pending = acceptor.accept();
     loop {
         let accepted = tokio::select! {
             biased;
-            () = cancel.cancelled() => break,
+            () = cancel.transport.cancelled() => break,
+            () = cancel.work.cancelled(), if consumers.browser.is_some() => {
+                if let Some(browser) = consumers.browser.take() {
+                    browser.close();
+                }
+                continue;
+            }
             result = tasks.join_next(), if !tasks.is_empty() => {
                 if result.is_some_and(|result| result.is_err()) {
                     tracing::warn!(run_id = %run, "Guest RPC request task failed");
                 }
                 continue;
             }
-            result = acceptor.accept() => match result {
+            result = &mut pending => match result {
                 Ok(accepted) => accepted,
                 Err(_) => break,
             },
         };
+        pending = acceptor.accept();
         if accepted.sandbox_id != sandbox {
             continue;
         }
         let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
             tracing::info!(run_id = %run, sandbox_id = %sandbox, outcome = "resource_exhausted", "Guest RPC admission rejected");
-            reject(accepted, &cancel).await;
+            reject(accepted, &cancel.transport).await;
             continue;
         };
         let scope = Scope {
-            cancelled: cancel.child_token(),
+            cancelled: cancel.transport.clone(),
             sandbox_cancelled: accepted.cancelled,
             deadline: Instant::now() + REQUEST_TIMEOUT,
         };
@@ -294,10 +326,12 @@ async fn serve(
             Arc::new(permit),
             run,
             scope,
+            cancel.work.clone(),
             consumers.clone(),
         ));
     }
-    cancel.cancel();
+    drop(pending);
+    cancel.close();
     if let Some(browser) = &browser {
         browser.close();
     }
@@ -312,6 +346,7 @@ async fn dispatch(
     lease: Arc<OwnedSemaphorePermit>,
     run: RunId,
     scope: Scope,
+    work: CancellationToken,
     consumers: Consumers,
 ) {
     let Consumers {
@@ -322,7 +357,6 @@ async fn dispatch(
         telemetry,
         connectors,
     } = consumers;
-    let _cancel_on_drop = scope.cancelled.clone().drop_guard();
     let started = Instant::now();
     let request = match scope.wait(runner_rpc_proto::read_request(&mut input)).await {
         Some(Ok(request)) => request,
@@ -331,13 +365,25 @@ async fn dispatch(
             return;
         }
     };
+    // The Guest waits for final telemetry receipts before exiting on cooperative cancel.
     if request.method == runner_rpc_proto::TELEMETRY_METHOD {
         if let Some(sink) = telemetry {
             sink.dispatch(input, request, started, scope).await;
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }
-    } else if request.method == runner_rpc_proto::SESSION_OUTPUT_METHOD {
+        return;
+    }
+    if work.is_cancelled() {
+        scope.error(input, ErrorCode::Unavailable).await;
+        return;
+    }
+    let scope = Scope {
+        cancelled: work.child_token(),
+        ..scope
+    };
+    let _cancel_on_drop = scope.cancelled.clone().drop_guard();
+    if request.method == runner_rpc_proto::SESSION_OUTPUT_METHOD {
         if let Some(output) = output {
             let scope = Scope {
                 deadline: scope
@@ -453,7 +499,7 @@ async fn reject(accepted: AcceptedGuestRpc, cancel: &CancellationToken) {
 
 pub struct Run {
     telemetry_enabled: bool,
-    cancel: CancellationToken,
+    cancel: Cancellation,
     task: Option<JoinHandle<()>>,
     browser: Option<Arc<browser::Run>>,
 }
@@ -464,7 +510,7 @@ impl Run {
     }
 
     fn close(&self) {
-        self.cancel.cancel();
+        self.cancel.close();
         if let Some(browser) = &self.browser {
             browser.close();
         }

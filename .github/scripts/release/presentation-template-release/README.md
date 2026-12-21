@@ -22,8 +22,10 @@ The HTML configuration publishes 36 packages, including one shared by all eight
 Ambient scenes, the standalone Chalkboard presentation-lite package from
 `Template-Presentation-Lite/chalkboard/html`, and seven standalone locked-material
 CMF packages (`presentation-cmf`) under `Template-Presentation/cmf-*`. The native
-configuration publishes 27. Plain remains deferred
-in both formats. Existing hash namespaces and historical digest-pinned
+configuration lists 35 packages. The eight Ambient scenes share one native
+archive and use the same scene tokens as HTML. Each CMF material has its own
+native archive. Chalkboard stays HTML-only. Plain remains deferred in both
+formats. Existing hash namespaces and historical digest-pinned
 downloads are unchanged. Native hash namespaces are
 independent; their `storageId` values do not create or resolve Storage rows.
 The native build checks the generator, type declarations, locked npm manifests
@@ -51,6 +53,12 @@ the global rollback policy. Only approve the initial publication after verifying
 those prerequisites and the bundle's source commit.
 Subsequent native updates leave initialization disabled. Missing HEADs then fail
 for reconciliation instead of being silently reconstructed.
+
+The native reader floor predates the Ambient and CMF download IDs. For their
+first publication, verify that both serving API revisions and the Runner CLI
+recognize all eight IDs. Keep the 15 styles on HTML authoring until each native
+archive can be pulled and older readers have drained. Check the shared Ambient
+archive with the Soundings scene (`depth`) before enabling native selection.
 
 For example, after the publisher changes are merged to main:
 

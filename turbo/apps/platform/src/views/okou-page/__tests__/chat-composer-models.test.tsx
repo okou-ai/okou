@@ -96,7 +96,7 @@ function deviceSession(code: string) {
     status: "pending" as const,
     verificationCode: code,
     browserUrl: approvalUrl,
-    interval: 1,
+    interval: 5,
     expiresIn: 600,
   };
 }
@@ -115,7 +115,12 @@ test("chat-composer-model-recovery-001 restores the drafted chat after approving
   context.mocks.api(codexDeviceAuthContract.start, ({ respond }) => {
     return respond(200, deviceSession("ABCD-EFGH"));
   });
+  let pending = true;
   context.mocks.api(codexDeviceAuthContract.complete, async ({ respond }) => {
+    if (pending) {
+      pending = false;
+      return respond(200, { status: "pending", errorMessage: null });
+    }
     await approve.promise;
     context.mocks.data.personalModelProviders([account]);
     context.mocks.data.availableRunModels([
@@ -185,8 +190,8 @@ test("chat-composer-model-recovery-003 starts device authorization for the activ
       ),
     );
   });
-  context.mocks.api(codexDeviceAuthContract.complete, ({ respond }) => {
-    return respond(200, { status: "pending", errorMessage: null });
+  context.mocks.api(codexDeviceAuthContract.complete, ({ never }) => {
+    return never();
   });
   await setupPage({ context, path: "/" });
   await composerModelTrigger("GPT 5.6 Sol");

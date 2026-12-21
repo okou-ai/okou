@@ -1,3 +1,4 @@
+import { captureException } from "@sentry/node";
 import {
   initClient,
   type ApiFetcher,
@@ -85,7 +86,7 @@ function cachedApp({
   const key = rethrowErrors ? "rethrowApp" : "defaultApp";
   let app = node[key];
   if (!app) {
-    app = createAppWithRoutes({ signal, routes });
+    app = createAppWithRoutes({ signal, routes, captureException });
     if (rethrowErrors) {
       app.onError((error) => {
         throw error;
@@ -132,6 +133,7 @@ export function setupRawAppRequestWithRoutes({
     readonly headers: Headers;
   }> => {
     const app = createAppWithRoutes({
+      captureException,
       signal: signal ?? context.signal,
       routes,
     });

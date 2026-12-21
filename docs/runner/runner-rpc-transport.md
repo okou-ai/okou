@@ -205,6 +205,13 @@ ownership extraction does not enable local/PAT execution or a new public method.
 The dispatcher owns admission and cancellation. Each consumer validates its
 parameters and releases its resources on shutdown.
 
+On cooperative user cancellation, the Runner cancels ordinary work and disarms
+Browser CDP. The Guest still waits for final telemetry receipts before exit.
+The dispatcher keeps reading requests for this assignment and serves only
+`run.telemetry`. It rejects other methods with `unavailable` and
+`not_dispatched`. Hard cancellation or dispatcher shutdown also stops admission
+and cancels telemetry. The executor joins the dispatcher before sandbox cleanup.
+
 `Sandbox::guest_rpc(expected_run_id)` returns an assignment-bound
 `GuestRpcAcceptor`. `AcceptedGuestRpc` supplies a host-derived sandbox ID,
 a `GuestRpcStream` owning a normal-operation reservation, and lifecycle
@@ -227,9 +234,10 @@ endpoint. Rebinding precedes guest resume; old handles/backlog cannot follow a
 new assignment. There is no separate in-flight counter.
 
 The private RPC listener binds synchronously before fresh boot or snapshot restore
-in a 0700 vsock directory, with socket mode 0600. Startup/unpark own it locally
-until success. Failure, cancellation, runtime exit, stop, kill, Drop and
-successful park close it. Failed bind never unlinks another owner's socket.
+in a 0700 vsock directory, with socket mode 0600. Startup and unpark own it locally
+until success and close it on failure or cancellation. Runtime exit, stop, kill,
+Drop and successful park also close it. Failed bind never unlinks another owner's
+socket.
 
 `Sandbox::browser_cdp(expected_run_id)` exposes an assignment-bound
 `LazyGuestRpcEndpoint`. Its first `arm()` binds `vsock.sock_52002` with mode 0600

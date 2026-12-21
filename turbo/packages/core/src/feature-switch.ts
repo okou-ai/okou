@@ -93,17 +93,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WebsiteMotionPreviews]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Play muted previews of visible website templates in the composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse website examples by purpose and search them in the composer tray.",
+      "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -116,8 +109,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
-    description:
-      "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
+    description: "Let agents create inline forms and option cards in chat.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -168,13 +160,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.MarkdownFootnotes]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

@@ -272,14 +272,16 @@ function ForYouCover() {
                         })}
                       </span>
                     )}
-                    <Radio
-                      value={option.id}
-                      aria-label={t(
+                    <span className="sr-only">
+                      {t(
                         ($) => {
                           return $.chat.agentSuggestions.forYou.cover.option;
                         },
                         { index: index + 1 },
                       )}
+                    </span>
+                    <Radio
+                      value={option.id}
                       className="absolute top-1.5 right-1.5 focus-visible:ring-0"
                     />
                   </label>

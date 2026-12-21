@@ -1,7 +1,6 @@
 import AVKit
 import ChatData
 import SwiftUI
-import WebKit
 
 /// The authenticated workspace keeps the native viewer alive while the Settings
 /// presentation is gone. No conversation, agent permission or ticket lives here.
@@ -132,17 +131,9 @@ final class ComputerPictureInPicture: NSObject {
     activation = Task { [weak self, weak stream, weak view] in
       guard let self, let stream, let view else { return }
       do {
-        // An explicit read-only command also releases held keys and buttons.
-        // A toggle here could accidentally give a spectator control.
-        let result = try await view.callAsyncJavaScript(
-          """
-          if (!window.computerInput) return false;
-          await window.computerInput({action: 'watch'});
-          return true;
-          """,
-          arguments: [:], in: nil, contentWorld: .defaultClient)
+        await stream.watch()
         guard !Task.isCancelled, phase == .starting else { return }
-        guard result as? Bool == true, view === stream.input.view,
+        guard stream.frame.phase == "watching", view === stream.input.view,
           let layer = stream.viewport?.layerForVideo,
           view.window?.windowScene?.activationState == .foregroundActive
         else {

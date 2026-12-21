@@ -24,53 +24,20 @@ const options = {
   nodePaths: [resolve(app, "node_modules")],
 };
 
-const worker = await build({
-  ...options,
-  entryPoints: ["apps/platform/src/lib/desktop/desktop-video-worker.ts"],
-});
-
-// Inline the same worker Vite resolves on web. A file worker cannot load in
-// the opaque, navigation-free document used by the phone.
 const result = await build({
   ...options,
   entryPoints: [resolve(here, "client.ts")],
   metafile: true,
-  plugins: [
-    {
-      name: "desktop-worker",
-      setup(plugin) {
-        plugin.onLoad(
-          { filter: /remote-desktop-client\.ts$/ },
-          async ({ path }) => {
-            const source = await readFile(path, "utf8");
-            const specifier =
-              /new URL\("\.\.\/lib\/desktop\/desktop-video-worker\.ts",\s*import\.meta\.url\)/u;
-            if (!specifier.test(source))
-              throw new Error("Unexpected desktop worker URL");
-            const code = JSON.stringify(worker.outputFiles[0].text);
-            return {
-              contents: source.replace(
-                specifier,
-                () =>
-                  "URL.createObjectURL(new Blob([" +
-                  code +
-                  '], {type:"text/javascript"}))',
-              ),
-              loader: "ts",
-            };
-          },
-        );
-      },
-    },
-  ],
 });
 // A build against the pre-cutover web client could silently bundle the
 // previous transport when it only needs authenticated iroh streams.
-const legacyTransport = Object.keys(result.metafile.inputs).find((file) =>
-  /(?:@libp2p\/|node-tunnel\/(?:webrtc|trickle|links)\.ts$)/u.test(file),
+const unexpectedInput = Object.keys(result.metafile.inputs).find((file) =>
+  /(?:\/desktop\/|remote-desktop|@libp2p\/|node-tunnel\/(?:webrtc|trickle|links)\.ts$)/u.test(
+    file,
+  ),
 );
-if (legacyTransport) {
-  throw new Error("Expected the V3-only web client, found " + legacyTransport);
+if (unexpectedInput) {
+  throw new Error("Expected the V3 terminal only, found " + unexpectedInput);
 }
 const modules = new Set();
 for (const file of Object.keys(result.metafile.outputs).flatMap((key) =>

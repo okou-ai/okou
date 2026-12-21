@@ -12,7 +12,7 @@ struct ComputerSessionView: View {
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
   @State private var keyboard = false
-  @State private var zoom = false
+  private var zoom: Bool { stream.zoomed }
   @State private var sessions = false
   @State private var resume = ""
   @State private var end: String?
@@ -160,7 +160,6 @@ struct ComputerSessionView: View {
     if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
       Button {
         keyboard = false
-        zoom = false
         stream.pip.start(stream)
       } label: {
         Image(uiImage: AVPictureInPictureController.pictureInPictureButtonStartImage)
@@ -207,7 +206,6 @@ struct ComputerSessionView: View {
     HStack {
       tool(zoom ? "zoom-out" : "zoom-in", zoom ? computerText("Fit") : computerText("Zoom")) {
         input.send("zoom")
-        zoom.toggle()
       }
       tool("terminal", computerText("Keyboard")) { keyboard.toggle() }.disabled(
         !sessionState.canType)
@@ -312,12 +310,10 @@ struct ComputerSessionView: View {
 
   private func toggleControl() {
     input.send("control")
-    zoom = false
   }
 
   private func reconnect() {
     keyboard = false
-    zoom = false
     stream.close()
     stream = ComputerStream(
       resources: resources, selection: ComputerSelection(computer: computer, mode: mode),

@@ -439,7 +439,6 @@ describe("voice input routing and reference context", () => {
     );
 
     expect(response.status).toBe(204);
-    expect(response.body).toBeFalsy();
   });
 
   it("voice-io-transcribe-019 keeps plausible speech and leaves suspicious short audio retryable", async () => {

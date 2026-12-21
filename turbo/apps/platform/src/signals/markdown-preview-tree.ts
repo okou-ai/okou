@@ -48,7 +48,6 @@ export function createMarkdownPreviewTree(
     const tree = parseMarkdownTree(source, {
       math: true,
       mermaid: true,
-      footnotes: features[FeatureSwitchKey.MarkdownFootnotes],
       tableExportThreadId: threadId,
       htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "report",
     });

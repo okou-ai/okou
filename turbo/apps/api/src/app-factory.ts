@@ -1,13 +1,10 @@
 import type { Hono } from "hono";
 
-import { createAppWithRoutes } from "./app-factory-core";
-import type { RouteEntry } from "./signals/route-entry";
+import {
+  createAppWithRoutes,
+  type CreateAppWithRoutesOptions,
+} from "./app-factory-core";
 
-interface CreateAppOptions {
-  readonly signal: AbortSignal;
-  readonly routes: readonly RouteEntry[];
-}
-
-export function createApp({ routes, signal }: CreateAppOptions): Hono {
-  return createAppWithRoutes({ signal, routes });
+export function createApp(options: CreateAppWithRoutesOptions): Hono {
+  return createAppWithRoutes(options);
 }

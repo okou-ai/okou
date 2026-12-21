@@ -23,7 +23,7 @@ use sandbox_mock::MockSandbox;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf},
-    sync::{Mutex, mpsc, oneshot},
+    sync::{Mutex, Notify, mpsc, oneshot},
 };
 use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
 
@@ -92,6 +92,8 @@ impl AsyncWrite for Stream {
 struct Acceptor {
     input: Mutex<mpsc::Receiver<AcceptedGuestRpc>>,
     reservations: Arc<AtomicUsize>,
+    connected: Notify,
+    guest: Mutex<()>,
 }
 
 impl Acceptor {
@@ -102,6 +104,8 @@ impl Acceptor {
             Arc::new(Self {
                 input: Mutex::new(input),
                 reservations: Arc::default(),
+                connected: Notify::new(),
+                guest: Mutex::new(()),
             }),
         )
     }
@@ -127,12 +131,17 @@ impl Acceptor {
 #[async_trait]
 impl GuestRpcAcceptor for Acceptor {
     async fn accept(&self) -> io::Result<AcceptedGuestRpc> {
-        self.input
+        let connection = self
+            .input
             .lock()
             .await
             .recv()
             .await
-            .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))
+            .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        // Firecracker accepts the socket before locking the live Guest for admission.
+        self.connected.notify_one();
+        let _guest = self.guest.lock().await;
+        Ok(connection)
     }
 }
 
@@ -203,7 +212,12 @@ impl Harness {
         sandbox.bind_run_control(&run_id.to_string()).unwrap();
         let cancel = CancellationToken::new();
         let run = runtime
-            .install(&sandbox, &execution_context_for_test(run_id), &cancel)
+            .install(
+                &sandbox,
+                &execution_context_for_test(run_id),
+                &cancel,
+                &CancellationToken::new(),
+            )
             .unwrap();
         Self {
             api,
@@ -601,6 +615,21 @@ async fn use_and_create_reuse_one_proxy_and_restart_closes_its_peers_before_api_
 }
 
 #[tokio::test]
+async fn cooperative_cancel_keeps_the_pending_rpc_connection() {
+    let h = Harness::new().await;
+    let guest = h.rpc.guest.lock().await;
+    let pending = h.request("browser.use", json!({}), 6_000).await;
+    within(h.rpc.connected.notified()).await;
+    h.cancel.cancel();
+    drop(guest);
+    assert_eq!(
+        response(pending).await,
+        json!({"type":"error","code":"unavailable","delivery":"not_dispatched"})
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn changed_binding_replaces_proxy_and_run_cancellation_releases_peer_reservation() {
     let h = Harness::new().await;
     let old = h
@@ -627,11 +656,14 @@ async fn changed_binding_replaces_proxy_and_run_cancellation_releases_peer_reser
     let mut peer = h.dial().await;
     send_version(&mut peer, 29).await;
     assert_eq!(h.endpoint.acceptor.reservations.load(Ordering::SeqCst), 1);
-    let endpoint = Arc::clone(&h.endpoint);
     h.cancel.cancel();
-    h.finish().await;
+    assert_eq!(
+        h.use_browser().await,
+        json!({"type":"error","code":"unavailable","delivery":"not_dispatched"})
+    );
     within(second.closed).await.unwrap();
-    assert_eq!(endpoint.disarms.load(Ordering::SeqCst), 1);
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 1);
+    h.finish().await;
     assert!(
         within(peer.next())
             .await
@@ -911,7 +943,12 @@ async fn unaffiliated_transport_is_rejected_without_an_api_request() {
     sandbox.bind_run_control(&id.to_string()).unwrap();
     let run = h
         .runtime
-        .install(&sandbox, &execution_context_for_test(id), &h.cancel)
+        .install(
+            &sandbox,
+            &execution_context_for_test(id),
+            &h.cancel,
+            &h.cancel,
+        )
         .unwrap();
     let mut stream = acceptor.connect(&output, SANDBOX).await;
     let request = serde_json::from_str(

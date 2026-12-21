@@ -1,10 +1,15 @@
 use super::*;
 use httpmock::prelude::*;
+use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
 use runner_types::types::SubscriptionUsageIdentity;
 use sandbox::Sandbox;
 use sandbox_mock::MockSandbox;
 
 fn assigned(server: &MockServer) -> Harness {
+    assigned_at(&server.base_url(), &CancellationToken::new())
+}
+
+fn assigned_at(origin: &str, hard_cancel: &CancellationToken) -> Harness {
     let (incoming, receiver) = mpsc::channel(1);
     let cancelled = CancellationToken::new();
     let run_id = runner_types::ids::RunId::new_v4();
@@ -20,11 +25,11 @@ fn assigned(server: &MockServer) -> Harness {
         account_id: None,
     });
     let mut runtime = Runtime::new(None);
-    runtime.telemetry = Some(
-        crate::telemetry::Sink::new(&server.base_url(), "host-token", "dev", "session".into())
-            .unwrap(),
-    );
-    let run = runtime.install(&sandbox, &context, &cancelled).unwrap();
+    runtime.telemetry =
+        Some(crate::telemetry::Sink::new(origin, "host-token", "dev", "session".into()).unwrap());
+    let run = runtime
+        .install(&sandbox, &context, &cancelled, hard_cancel)
+        .unwrap();
     assert!(run.telemetry_enabled());
     Harness {
         run_id,
@@ -35,7 +40,7 @@ fn assigned(server: &MockServer) -> Harness {
     }
 }
 
-async fn submit(h: &Harness, params: Value) -> Vec<Value> {
+async fn request(h: &Harness, params: Value) -> DuplexStream {
     let mut guest = h.open("assigned-sandbox").await;
     send(
         &mut guest,
@@ -44,7 +49,11 @@ async fn submit(h: &Harness, params: Value) -> Vec<Value> {
             .as_bytes(),
     )
     .await;
-    frames(guest).await
+    guest
+}
+
+async fn submit(h: &Harness, params: Value) -> Vec<Value> {
+    frames(request(h, params).await).await
 }
 
 #[tokio::test]
@@ -105,6 +114,54 @@ async fn non_debug_assignment_stamps_identity_and_routes_only_known_fields() {
 }
 
 #[tokio::test]
+async fn cooperative_cancel_preserves_in_flight_evidence_and_final_logs() {
+    let (release, wait) = tokio::sync::oneshot::channel();
+    let mut server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::WaitThenRespond {
+            release: wait,
+            response: json_response("200 OK", r#"{"ingested":2,"failed":0}"#),
+        },
+        RawHttpAction::Respond(json_response("200 OK", r#"{"ingested":1,"failed":0}"#)),
+    ])
+    .await;
+    let h = assigned_at(&server.url(), &CancellationToken::new());
+    let pending = request(&h, json!({"oomEvidence":evidence()})).await;
+    server.next_request("evidence upload").await;
+    h.cancelled.cancel();
+    release.send(()).unwrap();
+    assert_eq!(
+        frames(pending).await,
+        [json!({"type":"result","data":{"oomEvidenceVersion":1}})]
+    );
+    assert_eq!(
+        submit(&h, json!({"systemLog":"final log"})).await,
+        [json!({"type":"result","data":{"ingested":true}})]
+    );
+    assert!(
+        server
+            .next_request("final log upload")
+            .await
+            .contains("final log")
+    );
+    server.assert_finished().await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn hard_cancel_interrupts_an_upload_during_cooperative_shutdown() {
+    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::WaitForDisconnect]).await;
+    let hard_cancel = CancellationToken::new();
+    let h = assigned_at(&server.url(), &hard_cancel);
+    h.cancelled.cancel();
+    let pending = request(&h, json!({"systemLog":"pending"})).await;
+    server.next_request("final log upload").await;
+    hard_cancel.cancel();
+    closed(pending).await;
+    server.assert_finished().await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
 async fn partial_receipt_does_not_acknowledge_system_logs() {
     let server = MockServer::start_async().await;
     let h = assigned(&server);
@@ -124,6 +181,13 @@ async fn partial_receipt_does_not_acknowledge_system_logs() {
     h.shutdown().await;
 }
 
+fn evidence() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../guest-contracts/tests/fixtures/oom-evidence-v1.json"
+    ))
+    .unwrap()
+}
+
 #[tokio::test]
 async fn oom_evidence_requires_an_ack_for_snapshot_and_incident() {
     let server = MockServer::start_async().await;
@@ -139,10 +203,7 @@ async fn oom_evidence_requires_an_ack_for_snapshot_and_incident() {
             then.status(200).json_body(json!({"ingested":2,"failed":0}));
         })
         .await;
-    let mut evidence: Value = serde_json::from_str(include_str!(
-        "../../../../guest-contracts/tests/fixtures/oom-evidence-v1.json"
-    ))
-    .unwrap();
+    let mut evidence = evidence();
     assert_eq!(
         submit(&h, json!({"oomEvidence":evidence})).await,
         [json!({"type":"result","data":{"oomEvidenceVersion":1}})]

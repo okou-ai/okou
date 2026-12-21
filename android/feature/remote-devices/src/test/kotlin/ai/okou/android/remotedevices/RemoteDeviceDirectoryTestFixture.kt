@@ -123,10 +123,11 @@ internal open class RemoteDeviceDirectoryFixture {
     ) {
         var mutations = 0
         val sessionFailures = mutableListOf<Exception>()
+        val switches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") })
         val model =
             RemoteDeviceDirectoryModel(
                 service = service,
-                featureSwitches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
+                featureSwitches = switches,
                 authorized = { authorized },
                 snapshotClock = clock,
                 realtimeInvalidations = invalidations,

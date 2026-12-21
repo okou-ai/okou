@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { androidPushRegistrationsContract } from "@okouai/api-contracts/contracts/android-push-registrations";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { stubTestVercelRuntimeToken } from "../../../__tests__/env-stub";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { workerHost } from "../../../__tests__/worker-host";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -15,23 +15,21 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
-import { createBddApi } from "./helpers/api-bdd";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import {
-  GOOGLE_IMPERSONATION_URL,
-  GOOGLE_STS_URL,
-  GOOGLE_FCM_PROVIDER,
-} from "./helpers/google-fcm";
+  createChatEventsFixture,
+  type EntitledChatActor,
+} from "./helpers/chat-events-fixture";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { publicRunOwner } from "./helpers/public-run-owner";
 
+const GOOGLE_IMPERSONATION_URL =
+  /^https:\/\/iamcredentials\.googleapis\.com\/v1\/projects\/-\/serviceAccounts\/[^/]+:generateAccessToken$/u;
+const GOOGLE_FCM_PROVIDER =
+  "projects/123456789/locations/global/workloadIdentityPools/api-workers/providers/mtls";
+
 const context = testContext();
-const bdd = createBddApi(context);
-const chat = createChatFilesBddApi(context);
-const runs = createRunsApi(context);
-const callbacks = createWebhookCallbackApi(context);
+const fixture = createChatEventsFixture(context);
+const { chat } = fixture;
 const pushRoutes = setupApp({
   context,
   routes: androidPushRegistrationsRoutes,
@@ -112,16 +110,17 @@ function setupGoogleFcmMocks() {
   const project = "android-fcm-test";
   const fcmAccount = `fcm-dev@${project}.iam.gserviceaccount.com`;
   mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
-  mockOptionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
+  mockOptionalEnv("GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
   mockOptionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL", fcmAccount);
   mockOptionalEnv("VAPID_PUBLIC_KEY", undefined);
   mockOptionalEnv("VAPID_PRIVATE_KEY", undefined);
-  stubTestVercelRuntimeToken("synthetic-vercel-oidc-token");
-  onTestFinished(() => {
-    stubTestVercelRuntimeToken(undefined);
-  });
+  const certificateChain = ["Y2VydC1sZWFm", "Y2VydC1yb290"];
+  mockOptionalEnv(
+    "GCP_MTLS_CERTIFICATE_CHAIN",
+    JSON.stringify(certificateChain),
+  );
 
-  const stsScopes: (string | null)[] = [];
+  const stsRequests: unknown[] = [];
   const impersonations: {
     readonly url: string;
     readonly authorization: string | null;
@@ -138,17 +137,22 @@ function setupGoogleFcmMocks() {
     }
   });
 
+  const host = workerHost({
+    gcpMtls: {
+      async fetch(url, init) {
+        expect(url).toBe("https://sts.mtls.googleapis.com/v1/token");
+        stsRequests.push(await new Request(url, init).json());
+        return HttpResponse.json({
+          access_token: "synthetic-sts-token",
+          token_type: "Bearer",
+          issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+          expires_in: 3600,
+        });
+      },
+    },
+  });
+
   server.use(
-    http.post(GOOGLE_STS_URL, async ({ request }) => {
-      const form = new URLSearchParams(await request.text());
-      stsScopes.push(form.get("scope"));
-      return HttpResponse.json({
-        access_token: "synthetic-sts-token",
-        token_type: "Bearer",
-        issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
-        expires_in: 3600,
-      });
-    }),
     http.post(GOOGLE_IMPERSONATION_URL, async ({ request }) => {
       const body = (await request.json()) as {
         readonly scope?: readonly string[];
@@ -191,9 +195,11 @@ function setupGoogleFcmMocks() {
   );
 
   return {
+    host,
     project,
+    certificateChain,
     fcmAccount,
-    stsScopes,
+    stsRequests,
     impersonations,
     fcmRequests,
     enqueueResponse(token: string, response: FcmMockResponse) {
@@ -218,14 +224,10 @@ function setupGoogleFcmMocks() {
   };
 }
 
-async function setupActor() {
-  bdd.acceptStorageWrites();
-  runs.acceptStorageDownloads();
-  runs.acceptTelemetryIngest();
-  context.mocks.ably.publish.mockResolvedValue(undefined);
-  await runs.configureRunnerGroup();
-
-  const user = bdd.user();
+function setupActor(
+  { actor: user }: EntitledChatActor,
+  host: ReturnType<typeof workerHost>,
+) {
   if (!user.orgId) {
     throw new Error("Expected a Chat member with an organization");
   }
@@ -233,26 +235,36 @@ async function setupActor() {
   const owner = publicRunOwner(context, actor, {
     continueAcceptedOperations: true,
   });
-  await owner.run(async () => {
-    await runs.grantProEntitlement(actor);
-    await runs.ensurePersonalSubscriptionModel(actor);
-  });
 
   async function launchRun(prompt: string, threadId?: string) {
     const sent = await owner.run(() => {
       return chat.sendAndLaunch(actor, { prompt, threadId });
     });
-    const execution = await owner.run(async () => {
-      const input = await runs.executionInput(sent.runId);
-      owner.rememberExecution(sent.runId, input.sandboxToken);
-      return input;
+    const execution = await owner.run(() => {
+      return owner.executionInput(sent.runId);
     });
     return {
       runId: sent.runId,
       threadId: sent.threadId,
-      execution,
       webhookHeaders: { authorization: `Bearer ${execution.sandboxToken}` },
     };
+  }
+
+  async function requestCompletion(
+    run: Awaited<ReturnType<typeof launchRun>>,
+    outcome: { readonly exitCode: 0 } | { readonly exitCode: 1; error: string },
+  ) {
+    const response = await host.request("/api/webhooks/run/complete", {
+      method: "POST",
+      headers: { ...run.webhookHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        runId: run.runId,
+        ...outcome,
+        ...(outcome.exitCode === 0 ? { completion: {} } : {}),
+      }),
+    });
+    expect(response.status).toBe(200);
+    return response;
   }
 
   async function completeRun(
@@ -260,38 +272,47 @@ async function setupActor() {
     outcome: { readonly exitCode: 0 } | { readonly exitCode: 1; error: string },
   ) {
     await owner.run(async () => {
-      await callbacks.requestAgentComplete(
-        outcome.exitCode === 0
-          ? {
-              runId: run.runId,
-              exitCode: 0,
-              completion: {},
-            }
-          : {
-              runId: run.runId,
-              exitCode: 1,
-              error: outcome.error,
-            },
-        run.webhookHeaders,
-        [200],
-      );
+      const response = await requestCompletion(run, outcome);
+      await response.text();
       await flushWaitUntilForTest();
     });
   }
 
-  return { actor, launchRun, completeRun };
+  return { actor, launchRun, completeRun, requestCompletion };
 }
 
 describe("Android FCM background push delivery", () => {
+  let member: EntitledChatActor;
+  beforeEach(async () => {
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    member = await fixture.entitledChatActor();
+  });
+
   it(
-    "android-push-delivery-001 caches the WIF token for FCM and delivers completed/failed data messages even when Web is foregrounded",
+    "android-push-delivery-001 delivers a completed notification with Worker mTLS before the caller reads the response, even with Web in the foreground",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, completeRun } = await setupActor();
-      const device = await registerAndroidDevice(actor, {
-        fcmToken: "android-fcm-token-primary",
-      });
+      const { actor, launchRun, requestCompletion } = setupActor(
+        member,
+        fcm.host,
+      );
+      authenticateAndroidSession(actor.userId, actor.orgId);
+      const registration = await fcm.host.request(
+        "/api/android-push-registrations",
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({
+            installationId: randomUUID(),
+            revision: 1,
+            fcmToken: "android-fcm-token-primary",
+            applicationId: "ai.okou.android",
+          }),
+        },
+      );
+      expect(registration.status).toBe(204);
+      await registration.text();
 
       // Simulate active Web presence; native Android push must not be suppressed.
       context.mocks.ably.presenceGet.mockResolvedValue({
@@ -301,14 +322,31 @@ describe("Android FCM background push delivery", () => {
       const promptPrefix = "Summarize the Android rollout ".padEnd(59, "x");
       const first = await launchRun(`${promptPrefix}🚀`);
       authenticateAndroidSession(actor.userId, actor.orgId);
-      await completeRun(first, { exitCode: 0 });
+      const response = await requestCompletion(first, { exitCode: 0 });
 
-      const second = await launchRun("Run release check", first.threadId);
-      authenticateAndroidSession(actor.userId, actor.orgId);
-      await completeRun(second, { exitCode: 1, error: "Build step failed" });
-
-      expect(fcm.stsScopes).toStrictEqual([
-        "https://www.googleapis.com/auth/cloud-platform",
+      // The caller may leave the response unread while waitUntil work finishes.
+      while (fcm.host.background.length > 0) {
+        const results = await Promise.allSettled(fcm.host.background.splice(0));
+        expect(
+          results.filter((result) => {
+            return result.status === "rejected";
+          }),
+        ).toStrictEqual([]);
+      }
+      expect(fcm.fcmRequests).toHaveLength(1);
+      await expect(response.json()).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
+      expect(fcm.stsRequests).toStrictEqual([
+        {
+          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+          audience: `//iam.googleapis.com/${GOOGLE_FCM_PROVIDER}`,
+          scope: "https://www.googleapis.com/auth/cloud-platform",
+          requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+          subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
+          subject_token: JSON.stringify(fcm.certificateChain),
+        },
       ]);
       expect(fcm.impersonations).toStrictEqual([
         {
@@ -320,10 +358,11 @@ describe("Android FCM background push delivery", () => {
           },
         },
       ]);
-      expect(fcm.fcmRequests).toHaveLength(2);
-      const [completedReq, failedReq] = fcm.fcmRequests;
+      const [completedReq] = fcm.fcmRequests;
       expect(completedReq?.authorization).toBe("Bearer synthetic-fcm-token");
-      expect(completedReq?.body.message.token).toBe(device.fcmToken);
+      expect(completedReq?.body.message.token).toBe(
+        "android-fcm-token-primary",
+      );
       expect(completedReq?.body.message.android).toStrictEqual({
         priority: "HIGH",
         ttl: "3600s",
@@ -341,21 +380,6 @@ describe("Android FCM background push delivery", () => {
         title: promptPrefix,
         body: "Your task is complete",
       });
-
-      expect(failedReq?.authorization).toBe("Bearer synthetic-fcm-token");
-      expect(
-        JSON.parse(failedReq?.body.message.data.okou ?? "{}"),
-      ).toMatchObject({
-        version: 1,
-        userId: actor.userId,
-        workspaceId: actor.orgId,
-        threadId: second.threadId,
-        runId: second.runId,
-        status: "failed",
-        notificationId: `${second.runId}:failed`,
-        title: "Run release check",
-        body: "Task failed: Oops, something went wrong. Please try again later.",
-      });
     },
   );
 
@@ -364,7 +388,10 @@ describe("Android FCM background push delivery", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, completeRun } = await setupActor();
+      const { actor, launchRun, completeRun, requestCompletion } = setupActor(
+        member,
+        fcm.host,
+      );
       const activeSessionId = `sess_active_${actor.userId}`;
       const revokedSessionId = `sess_revoked_${actor.userId}`;
       const signingOutSessionId = `sess_signing_out_${actor.userId}`;
@@ -437,16 +464,10 @@ describe("Android FCM background push delivery", () => {
       const activeRun = await launchRun("Active workspace prompt");
       pauseSigningOutLookup = true;
       configureSessionLookup(true);
-      const completeActive = callbacks.requestAgentComplete(
-        {
-          runId: activeRun.runId,
-          exitCode: 0,
-          completion: {},
-        },
-        activeRun.webhookHeaders,
-        [200],
-      );
-      await completeActive;
+      const activeResponse = await requestCompletion(activeRun, {
+        exitCode: 0,
+      });
+      await activeResponse.text();
       await signingOutLookupStarted.promise;
       context.mocks.clerk.authenticateRequest.mockResolvedValue({
         isAuthenticated: true,
@@ -481,7 +502,10 @@ describe("Android FCM background push delivery", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, completeRun } = await setupActor();
+      const { actor, launchRun, completeRun, requestCompletion } = setupActor(
+        member,
+        fcm.host,
+      );
       const deviceA = await registerAndroidDevice(actor, {
         fcmToken: "token-a-rev-1",
       });
@@ -562,15 +586,7 @@ describe("Android FCM background push delivery", () => {
       const first = await launchRun("Run 1 error classification");
       const tokenAArrived = fcm.waitForToken(deviceA.fcmToken);
       authenticateAndroidSession(actor.userId, actor.orgId);
-      const completeFirst = callbacks.requestAgentComplete(
-        {
-          runId: first.runId,
-          exitCode: 0,
-          completion: {},
-        },
-        first.webhookHeaders,
-        [200],
-      );
+      const completeFirst = requestCompletion(first, { exitCode: 0 });
       await tokenAArrived;
       const tokenARev2 = "token-a-rev-2";
       await registerAndroidDevice(actor, {
@@ -579,7 +595,8 @@ describe("Android FCM background push delivery", () => {
         fcmToken: tokenARev2,
       });
       fcm.releasePaused();
-      await completeFirst;
+      const firstResponse = await completeFirst;
+      await firstResponse.text();
       await flushWaitUntilForTest();
 
       // Run 2:
@@ -629,6 +646,9 @@ describe("Android FCM background push delivery", () => {
       const third = await launchRun("Run 3 survivors");
       authenticateAndroidSession(actor.userId, actor.orgId);
       await completeRun(third, { exitCode: 0 });
+      // Device errors must not invalidate the cached service-account token.
+      expect(fcm.stsRequests).toHaveLength(1);
+      expect(fcm.impersonations).toHaveLength(1);
       expect(
         fcm.fcmRequests
           .map((request) => {
@@ -640,7 +660,7 @@ describe("Android FCM background push delivery", () => {
   );
 
   it(
-    "android-push-delivery-004 skips Android FCM delivery without disabling the device when Clerk session verification is unavailable",
+    "android-push-delivery-004 skips delivery during a Clerk outage and delivers the next failed Run after recovery",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
@@ -648,7 +668,7 @@ describe("Android FCM background push delivery", () => {
         return Promise.resolve();
       });
       const fcm = setupGoogleFcmMocks();
-      const { actor, launchRun, completeRun } = await setupActor();
+      const { actor, launchRun, completeRun } = setupActor(member, fcm.host);
       const device = await registerAndroidDevice(actor, {
         fcmToken: "android-fcm-clerk-outage-token",
       });
@@ -662,11 +682,35 @@ describe("Android FCM background push delivery", () => {
       expect(fcm.fcmRequests).toHaveLength(0);
       expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
 
-      const afterRecovery = await launchRun("Run after Clerk recovery");
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [{ clientId: actor.userId }],
+      });
+      const afterRecovery = await launchRun(
+        "Run release check",
+        duringOutage.threadId,
+      );
       authenticateAndroidSession(actor.userId, actor.orgId);
-      await completeRun(afterRecovery, { exitCode: 0 });
+      await completeRun(afterRecovery, {
+        exitCode: 1,
+        error: "Build step failed",
+      });
       expect(fcm.fcmRequests).toHaveLength(1);
-      expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
+      const [failedReq] = fcm.fcmRequests;
+      expect(failedReq?.body.message.token).toBe(device.fcmToken);
+      expect(failedReq?.authorization).toBe("Bearer synthetic-fcm-token");
+      expect(
+        JSON.parse(failedReq?.body.message.data.okou ?? "{}"),
+      ).toMatchObject({
+        version: 1,
+        userId: actor.userId,
+        workspaceId: actor.orgId,
+        threadId: afterRecovery.threadId,
+        runId: afterRecovery.runId,
+        status: "failed",
+        notificationId: `${afterRecovery.runId}:failed`,
+        title: "Run release check",
+        body: "Task failed: Oops, something went wrong. Please try again later.",
+      });
     },
   );
 });

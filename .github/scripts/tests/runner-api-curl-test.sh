@@ -68,8 +68,7 @@ curl() {
     local request_url="${!#}"
     local fail_with_body_enabled=false
     local saw_fail_with_body=false
-    local saw_vercel_write_out=false
-    local write_out='' connect_timeout='' max_time=''
+    local connect_timeout='' max_time=''
     local attempt
     attempt="$(record_curl_attempt)"
 
@@ -83,13 +82,6 @@ curl() {
                 ;;
             --no-fail-with-body)
                 fail_with_body_enabled=false
-                ;;
-            --write-out)
-                shift
-                write_out="$1"
-                if [[ "$write_out" == "$MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT" ]]; then
-                    saw_vercel_write_out=true
-                fi
                 ;;
             --connect-timeout)
                 shift
@@ -106,10 +98,6 @@ curl() {
     [[ "$saw_fail_with_body" == true ]] || {
         echo "curl did not receive --fail-with-body" >&2
         return 90
-    }
-    [[ "$saw_vercel_write_out" == true ]] || {
-        echo "curl did not receive the Vercel log write-out" >&2
-        return 91
     }
     [[ "$request_url" == "$MOCK_CURL_EXPECTED_URL" ]] || {
         echo "curl received an unexpected request URL" >&2
@@ -129,7 +117,6 @@ curl() {
             }
             printf '{"error":"rate limited"}\n'
             echo "curl: (22) The requested URL returned error: 429" >&2
-            echo "Vercel logs: $MOCK_CURL_EXPECTED_VERCEL_URL" >&2
             return 22
             ;;
         no-response | no-response-then-success)
@@ -139,7 +126,6 @@ curl() {
                 return 0
             fi
             echo "curl: (28) Operation timed out with 0 bytes received" >&2
-            echo "Vercel logs: $MOCK_CURL_EXPECTED_VERCEL_URL" >&2
             return 28
             ;;
         *)
@@ -169,8 +155,6 @@ export E2E_API_URL="https://pr-27981-api.vm6.ai/"
 export E2E_API_TOKEN="sensitive-api-token"
 export VERCEL_AUTOMATION_BYPASS_SECRET="sensitive-bypass-secret"
 payload='{"secret":"sensitive-request-payload"}'
-MOCK_CURL_EXPECTED_VERCEL_URL='https://vercel.com/okou/vm0-api/logs?search=requestHost%3Apr-27981-api.vm6.ai+requestPath%3A%2Fapi%2Fchat%2Fevents+status%3A429&timeline=past12Hours'
-MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Fchat%%2Fevents+status%%3A%{http_code}&timeline=past12Hours\n'
 
 MOCK_CURL_MODE=failure
 MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/chat/events?cursor=sensitive-query-value"
@@ -178,7 +162,7 @@ run_request "/api/chat/events?cursor=sensitive-query-value" -X POST -d "$payload
 assert_status 22
 assert_file_equals $'{"error":"rate limited"}\n' "$stdout_file"
 assert_file_equals \
-    $'curl: (22) The requested URL returned error: 429\nVercel logs: '"$MOCK_CURL_EXPECTED_VERCEL_URL"$'\nrunner_api_curl failed: url=https://pr-27981-api.vm6.ai/api/chat/events curl_status=22\n' \
+    $'curl: (22) The requested URL returned error: 429\nrunner_api_curl failed: url=https://pr-27981-api.vm6.ai/api/chat/events curl_status=22\n' \
     "$stderr_file"
 assert_file_excludes "$stderr_file" "$E2E_API_TOKEN"
 assert_file_excludes "$stderr_file" "$VERCEL_AUTOMATION_BYPASS_SECRET"
@@ -188,21 +172,15 @@ assert_file_excludes "$stderr_file" "sensitive-query-value"
 # A stalled request produces no response at all, so a plain GET is sent again.
 # See the merge-group Turbo run 33464652878, where four runner shards gave up
 # on GET /api/runs/:id/context after 30s while the API answered 200 in 30-44s.
-context_vercel_logs_search='https://vercel.com/okou/vm0-api/logs?search=requestHost%3Apr-27981-api.vm6.ai+requestPath%3A%2Fapi%2Fruns%2Frun-1%2Fcontext'
 MOCK_CURL_EXPECTED_CONNECT_TIMEOUT=5
 MOCK_CURL_EXPECTED_MAX_TIME=5
 MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/runs/run-1/context"
-MOCK_CURL_EXPECTED_VERCEL_URL="${context_vercel_logs_search}+status%3A000&timeline=past12Hours"
-MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Fruns%%2Frun-1%%2Fcontext+status%%3A%{http_code}&timeline=past12Hours\n'
-stall_stderr=$'curl: (28) Operation timed out with 0 bytes received\nVercel logs: '"$MOCK_CURL_EXPECTED_VERCEL_URL"$'\n'
+stall_stderr=$'curl: (28) Operation timed out with 0 bytes received\n'
 retry_stderr=$'runner_api_curl retrying https://pr-27981-api.vm6.ai/api/runs/run-1/context after timeout (attempt 1 of 2)\n'
 
 # Polling helpers merge transport streams before parsing. A recovered timeout
 # must therefore be quiet so the successful response remains one JSON value.
-run_vercel_logs_search='https://vercel.com/okou/vm0-api/logs?search=requestHost%3Apr-27981-api.vm6.ai+requestPath%3A%2Fapi%2Fchat-threads%2Fthread-1%2Fevent-rows'
 MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/chat-threads/thread-1/event-rows?sinceSeqId=0&limit=50"
-MOCK_CURL_EXPECTED_VERCEL_URL="${run_vercel_logs_search}+status%3A000&timeline=past12Hours"
-MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Fchat-threads%%2Fthread-1%%2Fevent-rows+status%%3A%{http_code}&timeline=past12Hours\n'
 MOCK_CURL_MODE=no-response-then-success
 MOCK_CURL_RETRY_SUCCESS_BODY='{"rows":[{"id":"ev-1","seqId":1,"eventType":"run.completed","runId":"run-1"}]}'
 reset_curl_attempts
@@ -216,15 +194,13 @@ jq -e '.id == "run-1" and .status == "completed"' "$stdout_file" \
 
 MOCK_CURL_MODE=no-response
 MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/runs/run-1/context"
-MOCK_CURL_EXPECTED_VERCEL_URL="${context_vercel_logs_search}+status%3A000&timeline=past12Hours"
-MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Fruns%%2Frun-1%%2Fcontext+status%%3A%{http_code}&timeline=past12Hours\n'
 reset_curl_attempts
 run_request "/api/runs/run-1/context"
 assert_status 28
 assert_curl_attempts 2
 assert_file_equals '' "$stdout_file"
 assert_file_equals \
-    "${stall_stderr}${retry_stderr}${stall_stderr}"$'runner_api_curl failed: url=https://pr-27981-api.vm6.ai/api/runs/run-1/context curl_status=28\nrunner_api_curl timed out waiting for a complete response from https://pr-27981-api.vm6.ai/api/runs/run-1/context with a 5s per-attempt deadline across 2 attempt(s); the API may have answered after the client gave up: '"${context_vercel_logs_search}"$'&timeline=past12Hours\n' \
+    "${stall_stderr}${retry_stderr}${stall_stderr}"$'runner_api_curl failed: url=https://pr-27981-api.vm6.ai/api/runs/run-1/context curl_status=28\nrunner_api_curl timed out waiting for a complete response from https://pr-27981-api.vm6.ai/api/runs/run-1/context with a 5s per-attempt deadline across 2 attempt(s). The API may still complete the request.\n' \
     "$stderr_file"
 assert_file_excludes "$stderr_file" "$E2E_API_TOKEN"
 assert_file_excludes "$stderr_file" "$VERCEL_AUTOMATION_BYPASS_SECRET"
@@ -233,8 +209,6 @@ assert_file_excludes "$stderr_file" "$VERCEL_AUTOMATION_BYPASS_SECRET"
 MOCK_CURL_EXPECTED_CONNECT_TIMEOUT=10
 MOCK_CURL_EXPECTED_MAX_TIME=30
 MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/chat/events"
-MOCK_CURL_EXPECTED_VERCEL_URL='https://vercel.com/okou/vm0-api/logs?search=requestHost%3Apr-27981-api.vm6.ai+requestPath%3A%2Fapi%2Fchat%2Fevents+status%3A000&timeline=past12Hours'
-MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Fchat%%2Fevents+status%%3A%{http_code}&timeline=past12Hours\n'
 
 MOCK_CURL_MODE=no-response
 reset_curl_attempts

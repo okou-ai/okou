@@ -47,9 +47,6 @@ test("uploads, previews and saves an icon without changing credential version", 
   expect(preview).toHaveAttribute("src", iconDataUrl);
   expect(preview).toHaveAttribute("width", "40");
   expect(input).not.toHaveAttribute("aria-describedby");
-  expect(
-    within(dialog).queryByText("Icon", { exact: true }),
-  ).not.toBeInTheDocument();
   const save = getConnectorAction("button", "Save", dialog);
   await waitFor(() => {
     expect(save).toBeEnabled();

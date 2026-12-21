@@ -232,7 +232,10 @@ const MAX_LOOP_COUNT_IN_TEST = 100;
 // A round that fails before reaching its own wait must not retry in a spin.
 const FAILED_LOOP_ROUND_MIN_DELAY_MS = 1000;
 
-type LoopBody = (signal: AbortSignal) => Promise<boolean> | boolean;
+type LoopBody<Result = boolean> = (
+  signal: AbortSignal,
+) => Promise<Result> | Result;
+type WaitLoopResult = boolean | { readonly nextIntervalMs: number };
 
 interface LoopOptions {
   /** Keep an intentionally owner-lived loop paced in tests until its signal aborts. */
@@ -258,9 +261,13 @@ export function setLoop(
   );
 }
 
-/** Wait until the body returns true; propagate failures and cancellation. */
+/**
+ * Wait until the body returns true. A pending round can supply its next
+ * interval when the server changes the poll rate or the deadline is closer.
+ * Failures and cancellation propagate to the caller.
+ */
 export function waitLoopUntil(
-  loopBody: LoopBody,
+  loopBody: LoopBody<WaitLoopResult>,
   interval: number,
   signal: AbortSignal,
   options: LoopOptions = {},
@@ -269,7 +276,7 @@ export function waitLoopUntil(
 }
 
 async function internalSetLoop(
-  loopBody: LoopBody,
+  loopBody: LoopBody<WaitLoopResult>,
   interval: number,
   signal: AbortSignal,
   options: LoopOptions,
@@ -289,26 +296,25 @@ async function internalSetLoop(
 
     // Each round awaits its body exactly once, so a loop's ordering against
     // other work does not depend on how failures are handled.
-    let done = false;
-    let failed = false;
+    let result: WaitLoopResult;
     if (onFailure === "propagate") {
-      done = await loopBody(signal);
+      result = await loopBody(signal);
     } else {
       // eslint-disable-next-line no-restricted-syntax -- a failed round is reported like detached work; the loop continues on schedule
       try {
-        done = await loopBody(signal);
+        result = await loopBody(signal);
       } catch (error) {
         throwIfAbort(error);
         reportUnawaitedRejection(error, Reason.Daemon);
-        failed = true;
+        result = {
+          nextIntervalMs: Math.max(interval, FAILED_LOOP_ROUND_MIN_DELAY_MS),
+        };
       }
     }
-    if (done) {
+    if (result === true) {
       return;
     }
-    const nextInterval = failed
-      ? Math.max(interval, FAILED_LOOP_ROUND_MIN_DELAY_MS)
-      : interval;
+    const nextInterval = result === false ? interval : result.nextIntervalMs;
     // Yield in tests so observable UI updates can render between iterations.
     await delay(IN_VITEST ? (options.testIntervalMs ?? 0) : nextInterval, {
       signal,
@@ -614,7 +620,7 @@ export function throttleCommand<T, Args extends unknown[]>(
           ? 0
           : Math.max(0, lastStartedAt + intervalMs - now());
       if (remaining > 0) {
-        await delay(remaining, { signal });
+        await delay(IN_VITEST ? 0 : remaining, { signal });
       }
       signal.throwIfAborted();
       bucket.trailing = null;

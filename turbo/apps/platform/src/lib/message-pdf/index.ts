@@ -111,7 +111,6 @@ export async function generateMessagePdfBlob(
     readonly imageUrls: ReadonlyMap<string, string>;
     readonly fileCards?: ReadonlyMap<string, string>;
     readonly htmlPreview?: "chat" | "report" | false;
-    readonly footnotes?: boolean;
   },
   signal: AbortSignal,
   baseUrl = location.href,
@@ -121,11 +120,7 @@ export async function generateMessagePdfBlob(
   const tree: Root = {
     type: "root",
     children: contents.flatMap((content) => {
-      return parseMessagePdfTree(
-        content,
-        resources.htmlPreview,
-        resources.footnotes,
-      ).children;
+      return parseMessagePdfTree(content, resources.htmlPreview).children;
     }),
   };
   if (resources.fileCards?.size) {

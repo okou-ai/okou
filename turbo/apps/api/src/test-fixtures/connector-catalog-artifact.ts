@@ -1249,6 +1249,9 @@ const connectors = [
           permissions: [
             { name: "get_draft", defaultPolicy: "allow" },
             { name: "create_draft", defaultPolicy: "deny" },
+            { name: "trash_message", defaultPolicy: "deny" },
+            { name: "trash_thread", defaultPolicy: "deny" },
+            { name: "create_filter", defaultPolicy: "deny" },
           ],
         },
       ],
