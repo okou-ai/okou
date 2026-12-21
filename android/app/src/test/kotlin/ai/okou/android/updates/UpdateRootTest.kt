@@ -17,6 +17,8 @@ import ai.okou.android.withTestFontScale
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
@@ -42,6 +44,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -53,8 +56,11 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
@@ -66,8 +72,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowPackageInstaller
 
 class UpdateRootApplication : TestOkouApplication() {
+    val installs = ConcurrentLinkedQueue<CommittedUpdate>()
+    var requestedUserAction: Int? = null
+
     internal val fixture =
         ControlledUpdates().apply {
             response = AndroidUpdates(null, updateRelease("99.0.0"))
@@ -86,8 +98,42 @@ class UpdateRootApplication : TestOkouApplication() {
     override fun createAuthentication(): Authentication = TestAuthentication(AuthenticationState())
 }
 
+class CommittedUpdate(val payload: String, val status: IntentSender)
+
+@Implements(PackageInstaller.SessionParams::class)
+class UpdateSessionParamsShadow {
+    @Implementation
+    fun setRequireUserAction(action: Int) {
+        (RuntimeEnvironment.getApplication() as UpdateRootApplication).requestedUserAction = action
+    }
+}
+
+// The default Robolectric shadow immediately sends an empty success broadcast.
+@Implements(PackageInstaller.Session::class)
+class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
+    private val apk = ByteArrayOutputStream()
+
+    @Implementation
+    public override fun openWrite(
+        name: String,
+        offsetBytes: Long,
+        lengthBytes: Long,
+    ): OutputStream = apk
+
+    @Implementation
+    public override fun commit(statusReceiver: IntentSender) {
+        val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
+        app.installs.add(CommittedUpdate(apk.toString("UTF-8"), statusReceiver))
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = UpdateRootApplication::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS",
+    application = UpdateRootApplication::class,
+    shadows = [UpdateSessionShadow::class, UpdateSessionParamsShadow::class],
+)
 class UpdateRootTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val app
@@ -638,20 +684,19 @@ class UpdateRootTest {
         compose.activityRule.scenario.recreate()
         packageManager.setCanRequestPackageInstalls(true)
         returnFrom(granted.requestCode)
-        val install = nextLaunch()
-        val intent = install.intent
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("${app.packageName}.updates", intent.data!!.authority)
-        assertEquals("content", intent.data!!.scheme)
-        assertEquals(apkName, intent.data!!.lastPathSegment)
-        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
-        assertTrue(intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false))
-        returnFrom(install.requestCode, Activity.RESULT_FIRST_USER)
+        val install = nextInstall()
+        assertEquals(apkName, install.payload)
+        assertEquals(
+            PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
+            app.requestedUserAction,
+        )
+        install.finish(PackageInstaller.STATUS_FAILURE_STORAGE)
         compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
         compose.onNodeWithText("Continue installation").assertIsEnabled().performClick()
-        val retry = nextLaunch()
-        assertEquals(intent.data, retry.intent.data)
-        returnFrom(retry.requestCode)
+        val retry = nextInstall()
+        assertEquals(install.payload, retry.payload)
+        retry.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
+        compose.onNodeWithText("Android couldn’t install the update.").assertDoesNotExist()
         compose.onNodeWithText("Continue installation").assertIsDisplayed()
         assertNoPlatformLaunch()
         assertTrue(app.updates.state.value.required)
@@ -696,10 +741,9 @@ class UpdateRootTest {
             verification.complete(Unit)
             assertNoPlatformLaunch()
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-            val launched = nextLaunch()
-            assertEquals(Intent.ACTION_VIEW, launched.intent.action)
+            val launched = nextInstall()
             assertEquals(waitingFill, actionFill("Installing…"))
-            returnFrom(launched.requestCode)
+            launched.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
             install.assertIsDisplayed().assertIsEnabled()
             assertNoPlatformLaunch()
         } finally {
@@ -736,14 +780,13 @@ class UpdateRootTest {
             waitForState { it.candidate == replacement && it.canDownload }
             download.assertIsEnabled().performClick()
             finishDownload("replacement.apk")
-            val installer = nextLaunch()
-            assertEquals(Intent.ACTION_VIEW, installer.intent.action)
-            assertEquals("replacement.apk", installer.intent.data?.lastPathSegment)
+            val installer = nextInstall()
+            assertEquals("replacement.apk", installer.payload)
             assertFalse(obsolete.isCompleted)
 
             obsolete.complete(Unit)
             compose.onNodeWithText("Installing…").assertIsDisplayed()
-            returnFrom(installer.requestCode)
+            installer.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
             compose.onNodeWithText("Continue installation").assertIsDisplayed().assertIsEnabled()
             assertNoPlatformLaunch()
         } finally {
@@ -759,9 +802,29 @@ class UpdateRootTest {
         val install = updateDetailText("Continue installation")
         compose.onNodeWithText("Download update").clickAction()
         finishDownload()
-        val pending = nextLaunch()
+        val pending = nextInstall()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        val confirm = Intent("android.content.pm.action.CONFIRM_INSTALL")
+        pending.status.sendIntent(
+            app,
+            0,
+            Intent()
+                .putExtra(
+                    PackageInstaller.EXTRA_STATUS,
+                    PackageInstaller.STATUS_PENDING_USER_ACTION,
+                )
+                .putExtra(Intent.EXTRA_INTENT, confirm),
+            null,
+            null,
+        )
+        compose.activityRule.scenario.onActivity {
+            assertNull(shadowOf(it).peekNextStartedActivityForResult())
+        }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        assertEquals(confirm.action, nextLaunch().intent.action)
         compose.activityRule.scenario.recreate()
-        returnFrom(pending.requestCode)
+        assertNoPlatformLaunch()
+        pending.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
         title.assertIsDisplayed()
         install.assertIsDisplayed().assertIsEnabled()
         assertEquals(1, app.fixture.downloadedReleases.size)
@@ -775,7 +838,7 @@ class UpdateRootTest {
 
         updateDetailText("Download update").focusAndEnter()
         finishDownload()
-        returnFrom(nextLaunch().requestCode)
+        nextInstall().finish(PackageInstaller.STATUS_FAILURE_ABORTED)
         val install = updateDetailText("Continue installation").assertIsFocused()
 
         val verification = CompletableDeferred<Unit>()
@@ -787,7 +850,7 @@ class UpdateRootTest {
             }
             val close = updateDetailText("Close").assertIsFocused()
             verification.complete(Unit)
-            returnFrom(nextLaunch().requestCode)
+            nextInstall().finish(PackageInstaller.STATUS_FAILURE_ABORTED)
             install.assertIsEnabled()
             close.assertIsFocused()
         } finally {
@@ -804,16 +867,17 @@ class UpdateRootTest {
         compose.waitForIdle()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         finishDownload()
+        assertTrue(app.installs.isEmpty())
         compose.activityRule.scenario.onActivity {
             assertNull(shadowOf(it).peekNextStartedActivityForResult())
         }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        val pending = nextLaunch()
-        assertEquals(Intent.ACTION_VIEW, pending.intent.action)
-        returnFrom(pending.requestCode)
+        val pending = nextInstall()
         assertNoPlatformLaunch()
         updateSettingsRow().performScrollTo().performClick()
-        updateDetailText("Continue installation").assertIsEnabled()
+        updateDetailText("Installing…").assertIsDisplayed()
+        pending.finish(PackageInstaller.STATUS_SUCCESS)
+        assertNull(app.updates.state.value.problem)
         assertNoPlatformLaunch()
     }
 
@@ -893,9 +957,28 @@ class UpdateRootTest {
     private fun finishDownload(name: String = "install.apk") {
         val file = File(app.cacheDir, "updates/$name")
         file.parentFile!!.mkdirs()
-        file.writeText("verified external-service fixture")
+        file.writeText(name)
         app.fixture.transfer.complete(file)
         waitForState { it.canInstall }
+    }
+
+    private fun nextInstall(): CommittedUpdate {
+        val installs = app.installs
+        compose.waitUntil(10_000) { compose.runOnIdle { installs.isNotEmpty() } }
+        return installs.remove()
+    }
+
+    private fun CommittedUpdate.finish(result: Int) {
+        status.sendIntent(
+            app,
+            0,
+            Intent().putExtra(PackageInstaller.EXTRA_STATUS, result),
+            null,
+            null,
+        )
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Continue installation").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun nextLaunch(): org.robolectric.shadows.ShadowActivity.IntentForResult {
@@ -906,14 +989,21 @@ class UpdateRootTest {
         return checkNotNull(compose.runOnIdle { shadow.nextStartedActivityForResult })
     }
 
-    private fun returnFrom(requestCode: Int, resultCode: Int = Activity.RESULT_CANCELED) {
+    private fun returnFrom(requestCode: Int) {
         compose.activityRule.scenario.onActivity {
-            assertTrue(it.activityResultRegistry.dispatchResult(requestCode, resultCode, null))
+            assertTrue(
+                it.activityResultRegistry.dispatchResult(
+                    requestCode,
+                    Activity.RESULT_CANCELED,
+                    null,
+                ),
+            )
         }
     }
 
     private fun assertNoPlatformLaunch() {
         compose.runOnIdle {
+            assertTrue(app.installs.isEmpty())
             assertNull(shadowOf(compose.activity).peekNextStartedActivityForResult())
         }
     }

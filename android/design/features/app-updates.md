@@ -80,13 +80,16 @@ versions, and errors; short title below `13em` height). If compatibility
 requires a newer Android release or no suitable target exists, explain clearly
 (`A suitable update is not available yet.`) with `Check versions`.
 
-Once a download verifies while foregrounded (or on next foreground return),
-hand off automatically to Android's installer. Explain missing install-source
-permission in the shared confirmation dialog (`Later` / `Open Settings`),
-continuing installation automatically once granted. Cancellation, denial, or
-failure returns cleanly to the user's prior task with `Continue installation`
-retained; on first start after upgrade, clean up old APKs, show the new
-installed version, and start fresh check state.
+Once a download verifies, continue installation automatically in the foreground
+or on the next foreground return, even after the user closes the panel. Explain
+missing install-source permission in the shared confirmation dialog
+(`Later` / `Open Settings`) and continue automatically once granted. On Android 12
+and later, eligible updates can install without a second prompt. If Android
+requires confirmation, show its prompt when the app is in the foreground.
+
+Cancellation, denial, or failure returns to the user's prior task with
+`Continue installation` available. On first start after upgrade, clean up old
+APKs, show the new installed version, and start fresh check state.
 
 ## Verification
 
@@ -94,6 +97,8 @@ installed version, and start fresh check state.
   handling, and manual `Retry check` / `Retry download` takeover.
 - Verify Home toolbar slot stability across no-update, immediate `0%`, live
   percent, failed download, and ready-to-install states.
+- Verify automatic installation after returning to the app, both with and
+  without system confirmation. Rotation must not repeat the prompt.
 - Verify optional vs. required incompatible flows, install-source permission
   confirmation, continuation from a verified APK, and compact `< 480dp` +
   `200%` font layout in light and dark themes.

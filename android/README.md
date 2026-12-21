@@ -1159,14 +1159,15 @@ Each transfer and installer action stays bound to its presented package; a click
 during preparation is not queued against a later version or recovery result.
 
 Users initiate credential-free APK downloads inside Okou. The app streams into
-private files, validates byte count, SHA-256, package/version and signer, then
-continues automatically through a narrowly scoped FileProvider and Android's
-installer once the Activity is resumed. Android may require installation-source
-authorization. A cancellation leaves the verified package available to retry.
-Activity recreation retains work; OS process termination can interrupt it. A later launch
-discards partial files and offers explicit retry, or revalidates a completed APK.
-No resident service, DownloadManager, silent installation or range resumption is
-implied. Installation handoff does not establish package replacement.
+private files and validates byte count, SHA-256, package/version and signer.
+After installation-source authorization, the app stages the verified APK in a
+`PackageInstaller.Session` and commits it from the resumed Activity. Android 12
+and later can grant [self-updates without another prompt](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
+If Android requests confirmation, the resumed Activity opens the system prompt.
+Cancellation or failure leaves the verified package available to retry.
+Activity recreation retains work. OS process termination can interrupt it.
+A later launch checks the installed version, discards partial files and offers
+explicit retry or revalidates a completed APK.
 
 After validating the release tag against the checked-out source,
 `publish-android-update.py` publishes the verified APK bytes and a conditional,
