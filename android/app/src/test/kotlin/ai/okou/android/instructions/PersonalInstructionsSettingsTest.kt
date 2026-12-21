@@ -8,6 +8,9 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
+import ai.okou.android.releaseLatches
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withTestFontScale
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -34,7 +37,6 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -168,11 +170,8 @@ class PersonalInstructionsSettingsTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortWideSettingsWindowUsesAvailableWidth() = assertShortEditor(788.dp)
 
-    private fun assertShortEditor(editorWidth: Dp) {
-        val originalFontScale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
+    private fun assertShortEditor(editorWidth: Dp) =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             compose.onNodeWithContentDescription("Chats").assertExists()
             compose.openChatListSettings()
             compose
@@ -196,10 +195,7 @@ class PersonalInstructionsSettingsTest {
             save.assertIsDisplayed().performClick()
             awaitState(editor) { it.draft == null }
             assertEquals("Short window draft", app.fixture.saved.content)
-        } finally {
-            RuntimeEnvironment.setFontScale(originalFontScale)
         }
-    }
 
     @Test
     fun loadingLeavesSettingsUsableAndBackgroundUpdatesPreserveSelectionAndSave() {
@@ -234,13 +230,9 @@ class PersonalInstructionsSettingsTest {
         save.assertIsNotEnabled()
         input.performScrollTo().performTextReplacement("Keep **my** 中文 👋 draft")
         compose.waitUntil(10_000) {
-            val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            layouts.singleOrNull()?.layoutInput?.text?.spanStyles?.any {
+            input.textLayoutResult().layoutInput.text.spanStyles.any {
                 it.item.fontWeight == FontWeight.Bold
-            } == true
+            }
         }
         input.performTextInputSelection(TextRange(5, 8))
         input.assertIsFocused()
@@ -373,11 +365,7 @@ class PersonalInstructionsSettingsTest {
             stringNode(UiR.string.chat_list_first_load_failed)
                 .assertIsDisplayed()
                 .assertTextEquals(app.getString(UiR.string.chat_list_first_load_failed))
-        val failureLayouts = mutableListOf<TextLayoutResult>()
-        failureNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(failureLayouts))
-        }
-        val failureStyle = failureLayouts.single().layoutInput.style
+        val failureStyle = failureNode.textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.titleMedium.fontSize, failureStyle.fontSize)
         assertEquals(OkouTypography.titleMedium.lineHeight, failureStyle.lineHeight)
         assertEquals(OkouTypography.titleMedium.letterSpacing, failureStyle.letterSpacing)
@@ -471,20 +459,20 @@ class PersonalInstructionsSettingsTest {
             val backgroundGate = CountDownLatch(1)
             val reopenGate = CountDownLatch(1)
             try {
-                app.fixture.beforeRead = { backgroundGate.await() }
-                compose.runOnIdle { model.refresh() }
-                compose.onNodeWithText("Cancel").performClick()
-                compose.onNodeWithTag("instructions_editor").assertDoesNotExist()
-                backgroundGate.countDown()
-                awaitRead(model, InstructionsRead.RefreshFailed)
+                releaseLatches(backgroundGate, reopenGate) {
+                    app.fixture.beforeRead = { backgroundGate.await() }
+                    compose.runOnIdle { model.refresh() }
+                    compose.onNodeWithText("Cancel").performClick()
+                    compose.onNodeWithTag("instructions_editor").assertDoesNotExist()
+                    backgroundGate.countDown()
+                    awaitRead(model, InstructionsRead.RefreshFailed)
 
-                app.fixture.beforeRead = { reopenGate.await() }
-                openInstructionsRow()
-                compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
-                feedback.assertDoesNotExist()
+                    app.fixture.beforeRead = { reopenGate.await() }
+                    openInstructionsRow()
+                    compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
+                    feedback.assertDoesNotExist()
+                }
             } finally {
-                backgroundGate.countDown()
-                reopenGate.countDown()
                 app.fixture.beforeRead = {}
             }
         } finally {
@@ -553,11 +541,7 @@ class PersonalInstructionsSettingsTest {
     private fun holdSave(block: () -> Unit) {
         val gate = CountDownLatch(1)
         app.fixture.beforeSave = { gate.await() }
-        try {
-            block()
-        } finally {
-            gate.countDown()
-        }
+        releaseLatches(gate, block = block)
     }
 
     private fun runCleanups(failures: MutableList<Throwable>, vararg cleanups: () -> Unit) {

@@ -24,9 +24,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -185,7 +182,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertClipboard(original)
         text("Code copied").assertDoesNotExist()
 
-        pressBack()
+        back()
         try {
             compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 10_000)
         } catch (error: ComposeTimeoutException) {
@@ -221,11 +218,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             query.assertDoesNotExist()
             assertEquals(offset, fullSource.horizontalOffset(), 1f)
 
-            pressBack()
+            back()
             awaitText("Showing 12 / 18 lines")
             query.assertDoesNotExist()
             compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
-            pressBack()
+            back()
             query.assertTextContains("release")
         } finally {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
@@ -370,16 +367,6 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     private fun itemLines(range: IntRange = 1..16) =
         range.joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
 
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
-    private fun pressBack() = compose.runOnIdle {
-        compose.activity.onBackPressedDispatcher.onBackPressed()
-    }
-
     private fun SemanticsNodeInteraction.focusAndPress(key: Key) {
         performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         assertIsFocused().performKeyInput { pressKey(key) }
@@ -474,8 +461,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     private fun startChat(events: List<String>) {
         app.fixture.setHistoryEvents(CHAT_PERSONAL, events)
         app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
+        clickAfter("Personal chat")
     }
 
     private fun assertClipboard(expected: String) {

@@ -11,8 +11,12 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.scene.SceneStrategyScope
+import androidx.navigation3.scene.SinglePaneSceneStrategy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -394,6 +398,147 @@ internal class WorkspaceNavigationInvariantsTest {
         )
     }
 
+    @Test
+    fun buildWorkspacePaneBackStackBuildsCompactWideAndExpandedCodeStacks() {
+        val compactStart = listEntry(WorkspacePane.Start)
+        val compactDetail = detailEntry(WorkspacePane.Detail)
+        val wideStart = listEntry(WorkspacePane.Start, wide = true)
+        val wideDetail = detailEntry(WorkspacePane.Start, wide = true)
+
+        assertEquals(
+            listOf(compactStart, compactDetail),
+            paneBackStack(WorkspacePane.Detail, previous = WorkspacePane.Start),
+        )
+        val hubDetail = paneBackStack(WorkspacePane.HubDetail, previous = WorkspacePane.Start)
+        assertEquals(listOf(compactStart, detailEntry(WorkspacePane.HubDetail)), hubDetail)
+        assertEquals(listOf("list", "detail"), hubDetail.map { it.contentKey })
+        assertEquals(
+            listOf(compactStart, detailEntry(WorkspacePane.HubDetail)),
+            paneBackStack(WorkspacePane.HubDetail, previous = null),
+        )
+        assertEquals(
+            listOf(compactStart, detailEntry(WorkspacePane.ImagePreview)),
+            paneBackStack(WorkspacePane.ImagePreview, previous = null),
+        )
+        assertEquals(
+            listOf(wideStart, wideDetail),
+            paneBackStack(WorkspacePane.Start, listWidth = 320, previous = null),
+        )
+        assertEquals(
+            listOf(wideStart),
+            paneBackStack(
+                WorkspacePane.Start,
+                listWidth = 320,
+                showDetail = false,
+                previous = null,
+            ),
+        )
+        assertEquals(
+            listOf(wideStart, wideDetail, WorkspacePaneEntry.ExpandedCode("chat-1")),
+            paneBackStack(
+                WorkspacePane.ExpandedCode,
+                listWidth = 320,
+                previous = WorkspacePane.Start,
+            ),
+        )
+        assertEquals(
+            listOf(WorkspacePaneEntry.ExpandedCode("chat-1")),
+            paneBackStack(WorkspacePane.ExpandedCode, listWidth = 320, previous = null),
+        )
+    }
+
+    @Test
+    fun sceneStrategyPairsWideListAndDetailAndDeclinesCompactAndExpandedCode() {
+        val expandHost = WideDetailExpandHost()
+        val wideStrategy = WorkspaceTwoPaneSceneStrategy(listWidth = 320, expandHost = expandHost)
+        val compactStrategy =
+            WorkspaceTwoPaneSceneStrategy(listWidth = null, expandHost = expandHost)
+        val singlePane = SinglePaneSceneStrategy<WorkspacePaneEntry>()
+        val scope = SceneStrategyScope<WorkspacePaneEntry>()
+
+        val wideList = navEntry(listEntry(WorkspacePane.Start, wide = true, key = "c1"))
+        val wideDetail = navEntry(detailEntry(WorkspacePane.Start, wide = true, key = "c1"))
+        val expanded = navEntry(WorkspacePaneEntry.ExpandedCode("c1"))
+        val compactList = navEntry(listEntry(WorkspacePane.Start, key = "c1"))
+        val compactDetail = navEntry(detailEntry(WorkspacePane.Detail, key = "c1"))
+
+        val twoPane =
+            checkNotNull(
+                with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) }
+                    as? WorkspaceTwoPaneScene,
+            )
+        assertEquals(WorkspacePane.Start, twoPane.key)
+        assertEquals(320, twoPane.listWidth)
+        assertEquals(listOf(wideList, wideDetail), twoPane.entries)
+        assertTrue(twoPane.previousEntries.isEmpty())
+
+        val listOnlyScene =
+            checkNotNull(
+                with(wideStrategy) { scope.calculateScene(listOf(wideList)) }
+                    as? WorkspaceTwoPaneScene,
+            )
+        assertEquals(listOf(wideList), listOnlyScene.entries)
+
+        assertNull(
+            with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) },
+        )
+        val expandedScene =
+            with(singlePane) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) }
+        assertEquals(listOf(wideList, wideDetail), expandedScene.previousEntries)
+        assertTrue(
+            with(wideStrategy) { scope.calculateScene(expandedScene.previousEntries) }
+                is WorkspaceTwoPaneScene,
+        )
+
+        assertNull(with(compactStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) })
+        assertNull(with(wideStrategy) { scope.calculateScene(listOf(compactList, compactDetail)) })
+    }
+
+    @Test
+    fun contextualLinksPushAndPopAfterTheReturnHistoryReachesItsLimit() {
+        val original = WorkspaceTarget.Chat("original")
+        val peer = WorkspaceTarget.Chat("peer")
+        val origin = directionMain(original, linkDepth = 16)
+        assertDirectionPushPop(origin, directionMain(peer, linkDepth = 17), stackDriven = false)
+        assertDirectionInPlace(origin, directionMain(peer, linkGeneration = 1))
+        assertNull(
+            workspaceDetailTransition(
+                origin,
+                directionMain(peer, linkGeneration = 1),
+                WorkspacePageDirection.Pop,
+            ),
+        )
+    }
+
+    @Test
+    fun peerSelectionAnchorAndComposerHandoffUpdateInPlace() {
+        val original = WorkspaceTarget.Chat("original")
+        val peer = WorkspaceTarget.Chat("peer")
+        val origin = directionMain(original)
+        assertDirectionInPlace(origin, directionMain(peer), directionMain(original, linkDepth = 1))
+        assertNull(
+            workspaceDetailTransition(
+                origin,
+                directionMain(original, linkDepth = 1),
+                WorkspacePageDirection.Push,
+            ),
+        )
+        val draft = directionMain(WorkspaceTarget.NewChat(null), composerKey = "draft")
+        val confirmed = directionMain(original, composerKey = "draft")
+        assertEquals(draft.key, confirmed.key)
+        assertDirectionInPlace(draft, confirmed)
+    }
+
+    @Test
+    fun anImagePreviewUsesViewerMotionOnlyAgainstItsOpeningConversation() {
+        val original = WorkspaceTarget.Chat("original")
+        val peer = WorkspaceTarget.Chat("peer")
+        val chat = directionMain(original)
+        val image = chat.inlineArtifact("image", stateKey = "preview", opensImage = true)
+        assertDirectionPushPop(chat, image, WorkspacePageMotion.ImageViewer)
+        assertDirectionInPlace(image, directionMain(peer))
+    }
+
     private fun detailRoute(
         page: WorkspaceDetailPage,
         linkDepth: Int = 0,
@@ -554,4 +699,96 @@ internal class WorkspaceNavigationInvariantsTest {
         )
         assertEquals(before.last().contentKey, after[after.lastIndex - 1].contentKey)
     }
+
+    private fun listEntry(pane: WorkspacePane, wide: Boolean = false, key: String? = "chat-1") =
+        WorkspacePaneEntry.List(pane, key, wide = wide)
+
+    private fun detailEntry(
+        pane: WorkspacePane,
+        wide: Boolean = false,
+        key: String? = "chat-1",
+    ) = WorkspacePaneEntry.Detail(pane, key, wide = wide)
+
+    private fun paneBackStack(
+        pane: WorkspacePane,
+        listWidth: Int? = null,
+        showDetail: Boolean = true,
+        previous: WorkspacePane? = null,
+    ) =
+        buildWorkspacePaneBackStack(
+            listWidth = listWidth,
+            pane = pane,
+            showDetail = showDetail,
+            composerKey = "chat-1",
+            previousPane = previous,
+        )
+
+    private fun navEntry(route: WorkspacePaneEntry): NavEntry<WorkspacePaneEntry> =
+        NavEntry(
+            key = route,
+            contentKey = route.contentKey,
+            metadata = mapOf(OkouNavRouteMetadataKey to route),
+        ) {}
+
+    private fun assertDirectionPushPop(
+        from: WorkspaceDetailRoute,
+        to: WorkspaceDetailRoute,
+        motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
+        stackDriven: Boolean = true,
+    ) {
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push, motion),
+            workspaceDetailTransition(
+                from,
+                to,
+                if (stackDriven) WorkspacePageDirection.Push else null,
+            ),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop, motion),
+            workspaceDetailTransition(
+                to,
+                from,
+                if (stackDriven) WorkspacePageDirection.Pop else null,
+            ),
+        )
+    }
+
+    private fun assertDirectionInPlace(
+        from: WorkspaceDetailRoute,
+        vararg destinations: WorkspaceDetailRoute,
+    ) {
+        destinations.forEach { destination ->
+            assertNull(
+                "Expected in-place transition from $from to $destination",
+                workspaceDetailTransition(from, destination, null),
+            )
+        }
+    }
+
+    private fun WorkspaceDetailRoute.inlineArtifact(
+        link: String,
+        stateKey: String = "chat-artifact-link:$link",
+        opensImage: Boolean = false,
+    ) =
+        copy(
+            page =
+                WorkspaceDetailPage.InlineArtifact(
+                    stateKey = stateKey,
+                    link = link,
+                    opensImage = opensImage,
+                ),
+        )
+
+    private fun directionMain(
+        target: WorkspaceTarget,
+        linkDepth: Int = 0,
+        linkGeneration: Int = 0,
+        composerKey: String? = target.toString(),
+    ) =
+        WorkspaceDetailRoute(
+            WorkspaceDetailPage.Main(target, composerKey),
+            linkDepth,
+            linkGeneration,
+        )
 }

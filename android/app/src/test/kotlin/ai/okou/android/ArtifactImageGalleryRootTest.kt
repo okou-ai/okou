@@ -13,7 +13,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -26,9 +25,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -53,7 +49,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -631,44 +626,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun serverUrl(path: String) = app.fixture.server.url(path).toString()
 
-    private fun node(matcher: SemanticsMatcher) = compose.onNode(matcher)
-
-    private fun tag(tag: String) = compose.onNodeWithTag(tag)
-
-    private fun text(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, useUnmergedTree = useUnmergedTree)
-
-    private fun desc(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithContentDescription(label, useUnmergedTree = useUnmergedTree)
-
     private fun backToResources() = desc("Back to chat resources").performClick()
 
     private fun awaitThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) =
         compose.waitUntil(8_000) { cachedThumbnail(id, query) != null }
-
-    private fun clickAfter(title: String) {
-        awaitText(title)
-        text(title).performClick()
-    }
-
-    private fun CountDownLatch.waitOrFail() = check(await(10, TimeUnit.SECONDS))
-
-    private fun waitIdle(timeoutMillis: Long = 8_000, condition: () -> Boolean) =
-        compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
-
-    private fun waitExists(matcher: SemanticsMatcher, timeoutMillis: Long = 8_000) =
-        compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
-
-    private fun interceptCommands(
-        handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-    ) {
-        val previous = app.fixture.commandResponse
-        app.fixture.commandResponse = { request -> handler(request, previous) }
-    }
-
-    private fun failPath(path: String, code: Int) = interceptCommands { request, respond ->
-        if (request.requestUrl?.encodedPath == path) httpStatusResponse(code) else respond(request)
-    }
 
     private fun installImageFixture(
         thumbnail: String? = null,

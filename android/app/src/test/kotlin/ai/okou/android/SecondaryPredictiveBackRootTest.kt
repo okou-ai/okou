@@ -14,9 +14,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
@@ -41,7 +38,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     @Test
     fun resourcePreviewPopsThroughItsListBeforeReturningToConversation() {
         val fixture = installResourcesFixture()
-        awaitAndClick(fixture.summary.title)
+        clickAfter(fixture.summary.title)
         val previewBack = desc("Back to chat resources").assertIsDisplayed()
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         awaitText(body, partial = true)
@@ -211,7 +208,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackDefersThePresentationLoadUntilCommit() {
         val fixture = installResourcesFixture()
-        awaitAndClick(fixture.slides.title)
+        clickAfter(fixture.slides.title)
         compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
         val initialUrl = loadedWebsiteUrl()
         compose.openChatListSettings()
@@ -501,21 +498,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         }
     }
 
-    private fun tag(tag: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
-
-    private fun text(label: String, substring: Boolean = false, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
-
-    private fun desc(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithContentDescription(label, useUnmergedTree = useUnmergedTree)
-
     private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-    private fun awaitAndClick(label: String) {
-        awaitText(label)
-        text(label).performClick()
-    }
 
     private fun assertUnderlay(tag: String) {
         tag(tag, useUnmergedTree = true).assertExists()
@@ -544,7 +527,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     private fun openResourceVideo(): FakeMediaPlayerRegistry {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
-        awaitAndClick(installResourcesFixture(includeVideo = true).video.title)
+        clickAfter(installResourcesFixture(includeVideo = true).video.title)
         compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
         desc("Play").performClick()
         return players
@@ -565,7 +548,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         openArtifactsHub()
-        awaitAndClick(fixture.summary.title)
+        clickAfter(fixture.summary.title)
         awaitSource()
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         if (awaitBody) awaitText(body, partial = true)
@@ -581,14 +564,14 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     private fun openChat(title: String = "Personal chat") {
         app.responseGate.countDown()
-        awaitAndClick(title)
+        clickAfter(title)
     }
 
     private fun openFullCode(): SemanticsNodeInteraction {
         app.fixture.historyReply =
             "```kt\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n```"
         openChat()
-        awaitAndClick("View full code")
+        clickAfter("View full code")
         return tag("conversation_full_code").assertIsDisplayed()
     }
 }

@@ -406,17 +406,28 @@ private fun parseSavedGrant(raw: String): SavedGrantPayload {
     return SavedGrantPayload(accountIds, duration, purpose)
 }
 
-internal class BankingTestGate(count: Int = 1) {
+internal class BankingTestGate(count: Int = 1, private val timeoutSeconds: Long = 5) {
     private val remaining = AtomicInteger(count)
     private val entered = CompletableDeferred<Unit>()
+    private val enteredLatch = CountDownLatch(count)
     private val release = CountDownLatch(1)
 
     fun hold() {
+        enteredLatch.countDown()
         if (remaining.decrementAndGet() <= 0) entered.complete(Unit)
-        assertTrue("Gate was not released before timeout", release.await(5, TimeUnit.SECONDS))
+        assertTrue(
+            "Gate was not released before timeout",
+            release.await(timeoutSeconds, TimeUnit.SECONDS),
+        )
     }
 
     suspend fun awaitEntered() = entered.await()
+
+    fun awaitEnteredBlocking() {
+        assertTrue(enteredLatch.await(5, TimeUnit.SECONDS))
+    }
+
+    fun isEntered(): Boolean = enteredLatch.count == 0L
 
     fun open() = release.countDown()
 }

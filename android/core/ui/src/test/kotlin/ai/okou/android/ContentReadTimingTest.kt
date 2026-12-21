@@ -1,21 +1,48 @@
 package ai.okou.android
 
+import ai.okou.android.preferences.TimezoneOption
+import ai.okou.android.preferences.timezoneLabel
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -227,10 +254,149 @@ class ContentReadTimingTest {
         skeleton.assertExists()
     }
 
+    @Test
+    fun rememberExpiryClockTicksAtOneMinuteThenRemainingDurationAndStopsAfterExpiry() {
+        var fakeNow = Instant.fromEpochSeconds(1_000L)
+        val expiry = Instant.fromEpochSeconds(1_090L)
+        val observed = mutableListOf<Instant>()
+        compose.setContent {
+            val current = rememberExpiryClock(listOf(expiry), now = { fakeNow })
+            if (observed.lastOrNull() != current) observed += current
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(Instant.fromEpochSeconds(1_000L)), observed)
+
+        // First wake is capped at 1 minute (60s < 90s remaining).
+        fakeNow += 59.seconds
+        compose.mainClock.advanceTimeBy(59_000L)
+        compose.waitForIdle()
+        assertEquals(1, observed.size)
+
+        fakeNow += 1.seconds
+        compose.mainClock.advanceTimeBy(1_000L)
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(1_060L), observed.last())
+
+        // Second wake uses the exact remaining 30s to expiry.
+        fakeNow += 29.seconds
+        compose.mainClock.advanceTimeBy(29_000L)
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(1_060L), observed.last())
+
+        fakeNow += 1.seconds
+        compose.mainClock.advanceTimeBy(1_000L)
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(1_090L), observed.last())
+
+        // Once all expiries have elapsed, the clock stops ticking.
+        val countAtExpiry = observed.size
+        fakeNow += 120.seconds
+        compose.mainClock.advanceTimeBy(120_000L)
+        compose.waitForIdle()
+        assertEquals(countAtExpiry, observed.size)
+    }
+
+    @Test
+    fun rememberExpiryClockPausesBelowResumedAndRefreshesOnResume() {
+        val owner = MutableLifecycleOwner()
+        var fakeNow = Instant.fromEpochSeconds(2_000L)
+        val expiry = Instant.fromEpochSeconds(2_500L)
+        var latest: Instant? = null
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                latest = rememberExpiryClock(listOf(expiry), now = { fakeNow })
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(2_000L), latest)
+
+        fakeNow += 90.seconds
+        compose.mainClock.advanceTimeBy(90_000L)
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(2_000L), latest)
+
+        // STARTED remains paused so off-screen/background destinations do not tick.
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
+        fakeNow += 60.seconds
+        compose.mainClock.advanceTimeBy(60_000L)
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(2_000L), latest)
+
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(2_150L), latest)
+
+        // Dropping back to STARTED pauses ticking until RESUMED again.
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
+        fakeNow += 120.seconds
+        compose.mainClock.advanceTimeBy(120_000L)
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(2_150L), latest)
+
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(2_270L), latest)
+    }
+
+    @Test
+    fun rememberExpiryClockMemoizesEmptyExpiriesAndResetsOnChangeWithoutRedundantTick() {
+        var fakeNow = Instant.fromEpochSeconds(3_000L)
+        var reads = 0
+        val expiries = mutableStateOf<List<Instant>>(emptyList())
+        val recomposeTick = mutableIntStateOf(0)
+        var observed: Instant? = null
+        compose.setContent {
+            recomposeTick.intValue
+            observed =
+                rememberExpiryClock(expiries.value) {
+                    reads += 1
+                    fakeNow
+                }
+        }
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(3_000L), observed)
+        assertEquals(1, reads)
+
+        // Recomposition with empty expiries does not re-read the clock.
+        fakeNow += 30.seconds
+        compose.runOnIdle { recomposeTick.intValue += 1 }
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(3_000L), observed)
+        assertEquals(1, reads)
+
+        // Switching to non-empty expiries reads once synchronously with no redundant resume tick.
+        compose.runOnIdle { expiries.value = listOf(fakeNow + 10.minutes) }
+        compose.waitForIdle()
+        assertEquals(Instant.fromEpochSeconds(3_030L), observed)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun timezoneLabelFormatsHalfHourOffsetAndFallbackId() {
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    Text(timezoneLabel(TimezoneOption("Asia/Kolkata", "Kolkata", 330)))
+                    Text(timezoneLabel(TimezoneOption("Custom/Unknown", null, null)))
+                }
+            }
+        }
+        compose.onNodeWithText("Kolkata (UTC+5:30)").assertIsDisplayed()
+        compose.onNodeWithText("Custom/Unknown").assertIsDisplayed()
+    }
+
     private fun updateRead(change: () -> Unit) {
         // Publish the snapshot before advancing the clock with auto-advance disabled.
         compose.runOnIdle { Snapshot.withMutableSnapshot(change) }
         compose.mainClock.advanceTimeByFrame()
+    }
+
+    private class MutableLifecycleOwner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+
+        override val lifecycle: Lifecycle
+            get() = registry
     }
 }
 
@@ -248,5 +414,168 @@ class ContentReadFreshnessTest {
         val confirmedAt = 1_000_000L
         assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt - 1L))
         assertTrue(contentReadCacheIsStale(confirmedAt, 0L))
+    }
+
+    @Test
+    fun timedMemorySnapshotExpiresAtTenMinutesAndSelectsFreshestMark() {
+        val clock = TestTimeSource()
+        val first = TimedMemorySnapshot("one", clock.markNow())
+        clock += 5.minutes
+        val second = TimedMemorySnapshot("two", clock.markNow())
+
+        assertTrue(first.isFresh())
+        assertEquals(first, first.forEntry())
+        assertEquals(
+            second.confirmedAt,
+            freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt),
+        )
+
+        clock += 5.minutes
+        assertFalse(first.isFresh())
+        assertNull(first.forEntry())
+        assertTrue(second.isFresh())
+        assertEquals(
+            second.confirmedAt,
+            freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt),
+        )
+
+        clock += 5.minutes
+        assertNull(freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt))
+    }
+
+    @Test
+    fun timedLruSnapshotsEnforcesCapacityLruOrderAndEvictsExpiredEntries() {
+        val clock = TestTimeSource()
+        val cache = TimedLruSnapshots<String, String>(capacity = 2, clock = clock)
+        cache.put("a", "alpha")
+        clock += 1.minutes
+        cache.put("b", "beta")
+
+        // Touching "a" refreshes its LRU order so inserting "c" evicts "b".
+        assertEquals("alpha", cache.getFresh("a"))
+        cache.put("c", "gamma")
+        assertEquals("alpha", cache.getFresh("a"))
+        assertNull(cache.getFresh("b"))
+        assertEquals("gamma", cache.getFresh("c"))
+
+        // Updating values preserves original snapshot timestamps.
+        cache.updateValues { _, value -> value.uppercase() }
+        assertEquals("ALPHA", cache.getFresh("a"))
+
+        // Advancing 9 minutes expires "a" (10m old) while keeping "c" (9m old).
+        clock += 9.minutes
+        assertNull(cache.getFresh("a"))
+        assertEquals("GAMMA", cache.getFresh("c"))
+        assertEquals(setOf("c"), cache.keys)
+
+        // Expired entries are pruned before LRU eviction.
+        clock += 1.minutes
+        cache.put("d", "delta")
+        assertEquals(setOf("d"), cache.keys)
+        assertNotNull(cache.remove("d"))
+        assertTrue(cache.keys.isEmpty())
+    }
+
+    @Test
+    fun aReadOnlyRefreshUpdatesTheBaselineWithoutReplacingInput() {
+        val draft = RenameDraft("Original")
+        assertFalse(draft.receive("Remote", readOnly = true))
+        assertEquals("Original", draft.input.text.toString())
+        assertTrue(draft.form("Remote", true, null).canSave)
+
+        draft.receive("Original")
+        assertFalse(draft.form("Original", true, null).canSave)
+        assertTrue(draft.receive("Newest"))
+        assertEquals("Newest", draft.input.text.toString())
+    }
+
+    @Test
+    fun comparesTheNormalizedInputAgainstTheLatestConfirmedName() {
+        assertTrue(renameForm("  Original  ", "Remote", true, null).canSave)
+        assertFalse(renameForm("  Remote  ", "Remote", true, null).canSave)
+
+        val input = "  New  name  "
+        val form = renameForm(input, "Remote", true, null)
+        assertEquals("New  name", form.name)
+        assertTrue(form.canSave)
+        assertFalse(renameForm(input, "Remote", false, null).canSave)
+    }
+
+    @Test
+    fun confirmedReadsFillPristineNamesAndCompareEditsWithoutChangingTheirSelection() {
+        val draft = RenameDraft("Original")
+        assertFalse(draft.form("Remote", true, null).canSave)
+        draft.receive("Remote")
+        assertEquals("Remote", draft.input.text.toString())
+
+        draft.input.edit {
+            replace(0, length, "  Original  ")
+            selection = TextRange(3, 7)
+        }
+        draft.receive("Different")
+        assertEquals("  Original  ", draft.input.text.toString())
+        assertEquals(TextRange(3, 7), draft.input.selection)
+        assertTrue(draft.form("Different", true, null).canSave)
+
+        draft.receive("Original")
+        assertEquals(TextRange(3, 7), draft.input.selection)
+        assertFalse(draft.form("Original", true, null).canSave)
+        // Whitespace edits remain dirty against raw readbacks while Save compares trimmed values.
+        assertFalse(draft.receive("Newest"))
+        assertEquals("  Original  ", draft.input.text.toString())
+        assertEquals(TextRange(3, 7), draft.input.selection)
+        assertTrue(draft.form("Newest", true, null).canSave)
+
+        draft.input.edit { replace(0, length, "Newest") }
+        assertTrue(draft.receive("Fresh"))
+        assertEquals("Fresh", draft.input.text.toString())
+    }
+
+    @Test
+    fun validatesTheNormalizedValueAgainstTheResourceLimit() {
+        val blank = renameForm("  ", "Original", true, 10)
+        assertEquals(RenameFieldError.Required, blank.error)
+        assertFalse(blank.canSave)
+
+        val tooLong = renameForm(" 123456 ", "Old", true, 5)
+        assertEquals(RenameFieldError.TooLong, tooLong.error)
+        assertFalse(tooLong.canSave)
+        assertTrue(renameForm(" 12345 ", "Old", true, 5).canSave)
+        assertTrue(renameForm(" 123456 ", "Old", true, null).canSave)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun showFeedbackVisualsRequiresIndefiniteDurationAndPreservesVisualsIdentity() = runTest {
+        val snackbar = SnackbarHostState()
+        for (invalidDuration in listOf(SnackbarDuration.Short, SnackbarDuration.Long)) {
+            val invalid =
+                object : SnackbarVisuals {
+                    override val message = "Transient notice"
+                    override val actionLabel: String? = null
+                    override val withDismissAction = false
+                    override val duration = invalidDuration
+                }
+            var threw = false
+            try {
+                snackbar.showFeedbackVisuals(invalid)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected showFeedbackVisuals to reject $invalidDuration", threw)
+        }
+
+        val indefinite =
+            object : SnackbarVisuals {
+                override val message = "Managed notice"
+                override val actionLabel: String? = null
+                override val withDismissAction = false
+                override val duration = SnackbarDuration.Indefinite
+            }
+        val shown = async { snackbar.showFeedbackVisuals(indefinite) }
+        runCurrent()
+        assertSame(indefinite, snackbar.currentSnackbarData?.visuals)
+        snackbar.currentSnackbarData?.dismiss()
+        assertEquals(SnackbarResult.Dismissed, shown.await())
     }
 }

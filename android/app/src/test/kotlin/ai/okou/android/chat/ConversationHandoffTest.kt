@@ -9,8 +9,6 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.settings.WorkspaceBillingSummary
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -88,22 +86,17 @@ class ConversationHandoffTest {
         onPlanChanged: () -> Unit = {},
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         block: suspend Env.() -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    ) {
         val sent = mutableListOf<SendRequestVariant1>()
-        val baseComposer = TestChatComposerService()
-        val composer =
-            object : ChatComposerService by baseComposer {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    sent += request
-                    if (onSend == null) return baseComposer.sendInput(request)
-                    onSend(request)
-                    return AcceptedInput(thread)
-                }
-            }
-        val store = ViewModelStore()
-        val cards =
-            ConversationActionCards.forTesting(emptyFlow()) {
+        val composer = TestChatComposerService { request ->
+            sent += request
+            if (onSend == null) error("No command backend in this fixture")
+            onSend(request)
+            AcceptedInput(thread)
+        }
+        runActionCardModelTest(
+            key = "handoffs",
+            build = { scope ->
                 ConversationActionCardStores(
                     conversationHandoffs =
                         ConversationHandoffModel(
@@ -112,22 +105,14 @@ class ConversationHandoffTest {
                             onAccepted,
                             { throw it },
                             onPlanChanged,
-                            it,
+                            scope,
                             history,
                         ),
                 )
-            }
-        store.put("handoffs", cards)
-        val model = checkNotNull(cards.conversationHandoffs)
-        try {
-            Env(this, model, history, sent).block()
+            },
+        ) { cards ->
+            Env(this, checkNotNull(cards.conversationHandoffs), history, sent).block()
             if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
-        } finally {
-            val owner = cards.viewModelScope.coroutineContext[Job]
-            store.clear()
-            runCurrent()
-            if (owner != null) owner.join()
-            Dispatchers.resetMain()
         }
     }
 
@@ -528,36 +513,42 @@ class ConversationHandoffTest {
                 else -> HandoffResult(HandoffStatus.Open)
             }
         }) {
-            // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
-            activate(spendReq)
-            firstStarted.await()
-            assertTrue(entry(spendReq)?.busy == true)
-            deactivate(spendReq)
-            assertNull(entry(spendReq))
+            try {
+                // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
+                activate(spendReq)
+                firstStarted.await()
+                assertTrue(entry(spendReq)?.busy == true)
+                deactivate(spendReq)
+                assertNull(entry(spendReq))
 
-            activate(spendReq)
-            secondStarted.await()
-            assertTrue(entry(spendReq)?.busy == true)
-            release(releaseFirst)
-            assertTrue(entry(spendReq)?.busy == true)
-            assertFalse(entry(spendReq)?.failed == true)
-            release(releaseSecond)
-            assertEquals(HandoffResult(HandoffStatus.Pending), entry(spendReq)?.result)
-            assertFalse(entry(spendReq)?.busy == true)
+                activate(spendReq)
+                secondStarted.await()
+                assertTrue(entry(spendReq)?.busy == true)
+                release(releaseFirst)
+                assertTrue(entry(spendReq)?.busy == true)
+                assertFalse(entry(spendReq)?.failed == true)
+                release(releaseSecond)
+                assertEquals(HandoffResult(HandoffStatus.Pending), entry(spendReq)?.result)
+                assertFalse(entry(spendReq)?.busy == true)
 
-            // Refresh read on a retained Plan entry cancels and restores its prior snapshot.
-            activate(planReq)
-            assertEquals("free", entry(planReq)?.result?.tier)
-            model.refreshPlans()
-            scope.runCurrent()
-            planStarted.await()
-            assertTrue(entry(planReq)?.busy == true)
-            deactivate(planReq)
-            val restored = checkNotNull(entry(planReq))
-            assertFalse(restored.busy)
-            assertEquals("free", restored.result?.tier)
-            release(releasePlan)
-            assertEquals("free", entry(planReq)?.result?.tier)
+                // Refresh read on a retained Plan entry cancels and restores its prior snapshot.
+                activate(planReq)
+                assertEquals("free", entry(planReq)?.result?.tier)
+                model.refreshPlans()
+                scope.runCurrent()
+                planStarted.await()
+                assertTrue(entry(planReq)?.busy == true)
+                deactivate(planReq)
+                val restored = checkNotNull(entry(planReq))
+                assertFalse(restored.busy)
+                assertEquals("free", restored.result?.tier)
+                release(releasePlan)
+                assertEquals("free", entry(planReq)?.result?.tier)
+            } finally {
+                releaseFirst.complete(Unit)
+                releaseSecond.complete(Unit)
+                releasePlan.complete(Unit)
+            }
         }
     }
 

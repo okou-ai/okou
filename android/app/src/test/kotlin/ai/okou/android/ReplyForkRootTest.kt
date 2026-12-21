@@ -20,7 +20,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -64,8 +63,8 @@ class ReplyForkTestApplication : TestOkouApplication() {
     application = ReplyForkTestApplication::class,
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ReplyForkRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal class ReplyForkRootTest : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
 
     private val app
         get() = compose.activity.application as ReplyForkTestApplication
@@ -82,39 +81,39 @@ class ReplyForkRootTest {
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackPreviewsTheForkActionWithoutExposingItToInput() {
         app.readDrafts.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
-        compose.waitUntilExactlyOneExists(fork, 10_000)
+        waitExists(fork)
         val model = hasTestTag("chat-model-selector")
-        compose.waitUntilExactlyOneExists(model and isEnabled(), 10_000)
+        waitExists(model and isEnabled())
         compose.openChatListSettings()
-        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        val settings = text("Settings").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
-        compose.onNode(hasContentDescription("Copy reply"), useUnmergedTree = true).assertExists()
-        compose.onNode(fork, useUnmergedTree = true).assertExists()
-        compose.onNode(fork).assertDoesNotExist()
-        compose.onNode(model, useUnmergedTree = true).assertExists()
-        compose.onNode(model).assertDoesNotExist()
+        desc("Copy reply", useUnmergedTree = true).assertExists()
+        node(fork, useUnmergedTree = true).assertExists()
+        node(fork).assertDoesNotExist()
+        node(model, useUnmergedTree = true).assertExists()
+        node(model).assertDoesNotExist()
         back.cancel()
         settings.assertIsDisplayed()
         back.assertSlides(settings)
         back.commit()
-        compose.onNode(model).assertIsDisplayed()
-        compose.onNode(fork).assertIsDisplayed().performClick()
-        compose.onNodeWithText("Forked from Personal chat").assertIsDisplayed()
+        node(model).assertIsDisplayed()
+        node(fork).assertIsDisplayed().performClick()
+        text("Forked from Personal chat").assertIsDisplayed()
     }
 
     @Test
     fun forkVoiceDraftCanBePlayedInTheSheet() {
         app.readDrafts.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
-        compose.waitUntilExactlyOneExists(fork, 10_000)
-        compose.onNode(fork).performClick()
-        compose.onNodeWithText("Fork chat").assertIsDisplayed()
+        waitExists(fork)
+        node(fork).performClick()
+        text("Fork chat").assertIsDisplayed()
         compose.runOnIdle {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
             val composer = checkNotNull(session.uiState.value.ready).composer
@@ -122,148 +121,134 @@ class ReplyForkRootTest {
             checkNotNull(composer.addVoice(DraftInput(key), encodeVoiceWav(ShortArray(3200), 3200)))
         }
         val play =
-            hasContentDescription(app.getString(R.string.voice_play)) and
+            hasContentDescription(str(R.string.voice_play)) and
                 hasAnyAncestor(isDialog()) and
                 isEnabled()
-        compose.waitUntilExactlyOneExists(play, 10_000)
-        compose.onNode(play).assertIsDisplayed()
+        waitExists(play)
+        node(play).assertIsDisplayed()
     }
 
     @Test
     fun forkUsesSelectedReplyAndStaysWithOriginalDraftUntilOpen() {
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
-        compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
-        compose.onNode(fork).assertDoesNotExist()
+        waitDesc("Copy reply")
+        node(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
-        compose.onNode(editor).performTextInput("Keep my notes")
+        node(editor).performTextInput("Keep my notes")
         app.readDrafts.countDown()
-        compose.waitUntilExactlyOneExists(fork, 10_000)
+        waitExists(fork)
         val card = hasTestTag("chat_input_card")
-        val sourceBounds = compose.onNode(card).getUnclippedBoundsInRoot()
-        compose.onNode(fork).performClick()
+        val sourceBounds = node(card).getUnclippedBoundsInRoot()
+        node(fork).performClick()
         val sheet = hasAnyAncestor(isDialog())
-        compose.onNodeWithText("Fork chat").assertIsDisplayed()
-        compose.onNode(hasText("Forked from Personal chat") and sheet).assertIsDisplayed()
-        val forkBounds = compose.onNode(card and sheet).getUnclippedBoundsInRoot()
+        text("Fork chat").assertIsDisplayed()
+        node(hasText("Forked from Personal chat") and sheet).assertIsDisplayed()
+        val forkBounds = node(card and sheet).getUnclippedBoundsInRoot()
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
-        compose
-            .onNode(
-                hasContentDescription(app.getString(R.string.voice_record)) and
-                    sheet and
-                    isEnabled(),
-            )
+        node(hasContentDescription(str(R.string.voice_record)) and sheet and isEnabled())
             .assertIsDisplayed()
-        compose.onNode(editor and sheet).performTextInput("Try another approach")
-        compose.onNode(hasTestTag("chat-options-button") and sheet).performClick()
+        node(editor and sheet).performTextInput("Try another approach")
+        node(hasTestTag("chat-options-button") and sheet).performClick()
         val row = hasTestTag("chat-options-model") and isEnabled()
-        compose.waitUntilExactlyOneExists(row, 10_000)
-        compose.onNode(hasTestTag("chat-options-voice") and isEnabled()).assertIsDisplayed()
-        compose.onNode(row).performClick()
+        waitExists(row)
+        node(hasTestTag("chat-options-voice") and isEnabled()).assertIsDisplayed()
+        node(row).performClick()
         val picker = hasTestTag("model-picker")
         val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
-        compose.waitUntilExactlyOneExists(choice, 10_000)
-        compose.onNode(choice).performClick()
-        compose
-            .onNode(
+        waitExists(choice)
+        node(choice).performClick()
+        node(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                     hasAnyAncestor(hasAnyDescendant(picker)),
             )
             .performSemanticsAction(SemanticsActions.Dismiss)
-        compose.waitUntilDoesNotExist(picker, 10_000)
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(
-            editor and sheet and hasText("Try another approach"),
-            10_000,
-        )
+        waitGone(picker)
+        recreate()
+        waitExists(editor and sheet and hasText("Try another approach"))
         val releaseList = CountDownLatch(1)
         app.fixture.beforeListReturn = { if (it) releaseList.await() }
         val send = hasContentDescription("Send")
-        try {
-            compose.onNode(send and sheet).performClick()
-            compose.waitUntilExactlyOneExists(hasText("New chat created"), 10_000)
+        releaseLatches(releaseList) {
+            node(send and sheet).performClick()
+            waitExists(hasText("New chat created"))
             val wire = app.fixture.created.single()
             assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
             assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
             assertEquals(JsonPrimitive("Try another approach"), wire["prompt"])
             assertEquals(JsonPrimitive("claude-test"), wire["model"])
-            compose.onNode(editor).assertTextContains("Keep my notes")
-            compose.onNodeWithText("Native history reply").assertIsDisplayed()
-            compose.onNodeWithText("Open").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Try another approach"), 10_000)
-            val mic = hasContentDescription(app.getString(R.string.voice_record)) and isEnabled()
-            compose.onNode(mic).assertIsDisplayed()
-            compose.onNode(editor).performTextInput("Follow up")
-            compose.onNode(send).assertIsNotEnabled()
-        } finally {
-            releaseList.countDown()
+            node(editor).assertTextContains("Keep my notes")
+            text("Native history reply").assertIsDisplayed()
+            text("Open").performClick()
+            waitExists(hasText("Try another approach"))
+            val mic = hasContentDescription(str(R.string.voice_record)) and isEnabled()
+            node(mic).assertIsDisplayed()
+            node(editor).performTextInput("Follow up")
+            node(send).assertIsNotEnabled()
         }
-        compose.waitUntilExactlyOneExists(send and isEnabled(), 10_000)
-        compose.onNode(editor).assertTextContains("Follow up")
+        waitExists(send and isEnabled())
+        node(editor).assertTextContains("Follow up")
         assertEquals(1, app.fixture.inputs.size)
     }
 
     @Test
     fun phoneChatExitRetainsTopBarChromeAndReplyForkIcon() {
         app.readDrafts.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
         val model = hasTestTag("chat-model-selector")
         val modelSubtitle = hasContentDescription("Model, Okou")
         val actions = hasContentDescription("Chat actions")
-        compose.waitUntilExactlyOneExists(fork, 10_000)
-        compose.waitUntilExactlyOneExists(model and isEnabled(), 10_000)
-        compose.onNode(modelSubtitle, useUnmergedTree = true).assertExists()
-        compose.onNode(actions).assertIsDisplayed()
+        waitExists(fork)
+        waitExists(model and isEnabled())
+        node(modelSubtitle, useUnmergedTree = true).assertExists()
+        node(actions).assertIsDisplayed()
 
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNode(hasContentDescription("Back")).performClick()
-            compose.mainClock.advanceTimeBy(32)
+        compose.runWithManualClock {
+            desc("Back").performClick()
+            advance(32)
             compose.waitForIdle()
             // Keep top-bar chrome and reply fork action visually intact during exit,
             // while removing them from merged semantics so the exiting page stays inert.
-            compose.onNode(model, useUnmergedTree = true).assertExists()
-            compose.onNode(modelSubtitle, useUnmergedTree = true).assertExists()
-            compose.onNode(actions, useUnmergedTree = true).assertExists()
-            compose.onNode(fork, useUnmergedTree = true).assertExists()
-            compose.onNode(model).assertDoesNotExist()
-            compose.onNode(actions).assertDoesNotExist()
-            compose.onNode(fork).assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(300)
+            node(model, useUnmergedTree = true).assertExists()
+            node(modelSubtitle, useUnmergedTree = true).assertExists()
+            node(actions, useUnmergedTree = true).assertExists()
+            node(fork, useUnmergedTree = true).assertExists()
+            node(model).assertDoesNotExist()
+            node(actions).assertDoesNotExist()
+            node(fork).assertDoesNotExist()
+            advance(300)
             compose.waitForIdle()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
-        compose.onNode(hasTestTag("chat_list")).assertIsDisplayed()
-        compose.onNode(hasTestTag("conversation"), useUnmergedTree = true).assertDoesNotExist()
+        tag("chat_list").assertIsDisplayed()
+        tag("conversation", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
     fun outsideTapInForkSheetDismissesMentionSuggestionPopup() {
         app.readDrafts.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
-        compose.waitUntilExactlyOneExists(fork, 10_000)
-        compose.onNode(fork).performClick()
+        waitExists(fork)
+        node(fork).performClick()
 
         val sheet = hasAnyAncestor(isDialog())
         val editor = hasTestTag("message_input") and hasSetTextAction() and sheet
-        compose.waitUntilExactlyOneExists(editor, 10_000)
-        compose.onNode(editor).performTextInput("@")
+        waitExists(editor)
+        node(editor).performTextInput("@")
 
         val popup = hasTestTag("composer-mention-popup")
-        compose.waitUntilExactlyOneExists(popup, 10_000)
+        waitExists(popup)
 
         // Tapping the sheet header outside the composer card dismisses the suggestion popup.
-        compose.onNode(hasText("Forked from Personal chat") and sheet).performClick()
-        compose.waitUntilDoesNotExist(popup, 10_000)
-        compose.onNodeWithText("Fork chat").assertIsDisplayed()
-        compose.onNode(editor).assertTextContains("@")
+        node(hasText("Forked from Personal chat") and sheet).performClick()
+        waitGone(popup)
+        text("Fork chat").assertIsDisplayed()
+        node(editor).assertTextContains("@")
     }
 }

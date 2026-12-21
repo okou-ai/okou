@@ -1,72 +1,30 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.AudioArtifactPreview
-import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ComposerJournal
-import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.nio.file.Files
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -77,7 +35,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -300,7 +257,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val grant = AtomicInteger(0)
         val renewalEntered = CountDownLatch(1)
         val releaseRenewal = CountDownLatch(1)
-        try {
+        releaseLatches(releaseRenewal) {
             val (_, _, player) =
                 playCatalogVideo(autoReady = false) { server ->
                     val n = grant.incrementAndGet()
@@ -323,8 +280,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(4_000L, currentPosition)
                 assertTrue(!playWhenReady)
             }
-        } finally {
-            releaseRenewal.countDown()
         }
     }
 
@@ -479,22 +434,20 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         return Triple(players, fixture, clickPlay(players))
     }
 
-    private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
-        artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
-            signature
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
-internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
     fun widePaneExpandAndCollapsePreservesVideoPlaybackPosition() =
         verifyExpandCollapse(3_750L, audio = false)
 
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
     fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() =
         verifyExpandCollapse(4_500L, audio = true)
+
+    private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
+        artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
+            signature
+    }
 
     private fun verifyExpandCollapse(positionMs: Long, audio: Boolean) {
         val players = registerPlayers()
@@ -540,118 +493,12 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class ArtifactMediaNarrowLargeFontTest {
-    @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun narrowWindowAt200PercentFontScaleKeepsVideoAndAudioSlidersScrubbable() {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)
-        app.mediaPlayerFactory = players.factory()
-        val pauseLabel = app.getString(MediaR.string.artifact_pause)
-        val playLabel = app.getString(MediaR.string.artifact_play)
-        val sliderLabel = app.getString(MediaR.string.artifact_play_media)
-        val item = ArtifactItem("vid-1", "Long walkthrough", ArtifactKind.Video, null)
-        fun source(url: String, video: Boolean) =
-            ViewerMediaSource.Artifact(
-                ArtifactPreviewState(
-                    item.id,
-                    item,
-                    content = ArtifactContent.Media(url.toHttpUrl(), video),
-                ),
-                model = null,
-            )
-        val videoSource = source("https://cdn.example.test/walkthrough.mp4", video = true)
-        val audioSource = source("https://cdn.example.test/briefing.mp3", video = false)
-        val showAudio = mutableStateOf(false)
-        fun desc(label: String) = compose.onNodeWithContentDescription(label)
-        fun assertScrubbable(tag: String, kind: String, name: String, checkTouch: Boolean) {
-            desc(playLabel).performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasContentDescription(pauseLabel)).fetchSemanticsNodes().size ==
-                    1
-            }
-            val container = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-            val slider = desc(sliderLabel).getUnclippedBoundsInRoot()
-            val duration =
-                compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
-            assertTrue("Expected scrubbable $kind slider, got $slider", slider.width >= 96.dp)
-            if (checkTouch) {
-                val touch = desc(pauseLabel).fetchSemanticsNode().touchBoundsInRoot
-                with(compose.density) {
-                    assertTrue(touch.width.toDp() >= 48.dp && touch.height.toDp() >= 48.dp)
-                }
-            }
-            assertTrue(
-                "Expected $kind time inside $name ($duration vs $container)",
-                duration.bottom <= container.bottom + 1.dp &&
-                    duration.right <= container.right + 1.dp,
-            )
-        }
-        try {
-            compose.setContent {
-                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-                val baseDensity = LocalDensity.current
-                CompositionLocalProvider(
-                    LocalLifecycleOwner provides lifecycle,
-                    LocalDensity provides Density(baseDensity.density, fontScale = 2.0f),
-                ) {
-                    MaterialTheme {
-                        val size = Modifier.size(320.dp, 640.dp)
-                        Box(size) {
-                            if (!showAudio.value) {
-                                VideoViewerPage(
-                                    source = videoSource,
-                                    description = item.title,
-                                    modifier = size,
-                                    active = true,
-                                    paging = false,
-                                    autoPlay = false,
-                                    playerOpened = remember { mutableStateOf(false) },
-                                    playbackPosition = remember { mutableLongStateOf(0L) },
-                                )
-                            } else {
-                                Column(size.padding(horizontal = 20.dp)) {
-                                    AudioArtifactPreview(
-                                        source = audioSource,
-                                        active = true,
-                                        playerOpened = remember { mutableStateOf(false) },
-                                        playbackPosition = remember { mutableLongStateOf(0L) },
-                                        onPlaybackFailure = {},
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            assertScrubbable("artifact_video_controls", "video", "controls", checkTouch = true)
-            showAudio.value = true
-            assertScrubbable("artifact_audio_player", "audio", "player", checkTouch = false)
-        } finally {
-            app.mediaPlayerFactory = null
-        }
-    }
-}
-
-internal class ChatPendingMediaApplication : ChatListApplication() {
-    internal lateinit var directory: File
-    internal lateinit var store: ComposerJournalStore
+class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-media-") {
     internal lateinit var videoFile: File
     internal lateinit var audioFile: File
-    internal val pending = CountDownLatch(1)
-    internal val accept = CountDownLatch(1)
     internal val remoteMediaRequests = AtomicInteger()
-    private val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
 
-    override fun onCreate() {
-        super.onCreate()
-        composerService = fixture.service
-        directory = Files.createTempDirectory(cacheDir.toPath(), "pending-media-").toFile()
-        store = ComposerJournalStore(this, directory)
-        journalStore = store
+    override fun seedPendingAttachments() {
         val attachmentDir = store.attachmentDirectory(identity).apply { mkdirs() }
         val videoKey = UUID.randomUUID().toString()
         val audioKey = UUID.randomUUID().toString()
@@ -680,44 +527,18 @@ internal class ChatPendingMediaApplication : ChatListApplication() {
             )
         val journal = ComposerJournal(format = 4, drafts = mapOf("thread:$CHAT_PERSONAL" to draft))
         runBlocking { store.persist(identity, journal).await() }
-        val previous = fixture.commandResponse
-        fixture.commandResponse = { request ->
-            when {
-                request.requestUrl?.encodedPath == "/api/web/file-url" ->
-                    MockResponse().setResponseCode(503).also {
-                        remoteMediaRequests.incrementAndGet()
-                    }
-                request.method == "POST" &&
-                    request.requestUrl?.encodedPath == "/api/chat/events" -> {
-                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                    val event = body.getValue("clientEventId").jsonPrimitive.content
-                    val message = body.getValue("userMessage")
-                    pending.countDown()
-                    check(accept.await(10, TimeUnit.SECONDS))
-                    val prompt =
-                        historyEventWire(
-                            event,
-                            40,
-                            type = "input.prompt",
-                            payload = """{"userMessage":$message}""",
-                        )
-                    fixture.setHistoryEvents(
-                        CHAT_PERSONAL,
-                        listOf(prompt, historyEventWire(type = "run.completed", payload = "null")),
-                    )
-                    jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                        .setResponseCode(201)
-                }
-                else -> previous(request)
-            }
-        }
     }
 
-    internal fun closeJournal() {
-        runBlocking { store.close() }
+    override fun handleExtraCommand(request: RecordedRequest): MockResponse? =
+        if (request.requestUrl?.encodedPath == "/api/web/file-url") {
+            MockResponse().setResponseCode(503).also { remoteMediaRequests.incrementAndGet() }
+        } else {
+            null
+        }
+
+    override fun deleteStagedFiles() {
         videoFile.delete()
         audioFile.delete()
-        check(directory.deleteRecursively())
     }
 }
 
@@ -749,13 +570,11 @@ internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture
                 hasContentDescription("Demo clip.mp4") and
                     hasAnyAncestor(hasTestTag("chat-message-attachments"))
             waitExists(videoTile)
-            compose
-                .onNodeWithTag("chat_attachment_video_play_badge", useUnmergedTree = true)
-                .assertIsDisplayed()
+            tag("chat_attachment_video_play_badge", useUnmergedTree = true).assertIsDisplayed()
             text("Voice memo.mp3").assertIsDisplayed()
             compose.waitForIdle()
             assertEquals(0, pendingApp.remoteMediaRequests.get())
-            compose.onNode(videoTile).performClick()
+            node(videoTile).performClick()
             val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
             swipePager(left = true)
             waitExists(hasTestTag("artifact_audio_player"))
@@ -777,37 +596,13 @@ internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture
     }
 }
 
-private val ArtifactCatalogRootTestFixture.listApp
-    get() = compose.activity.application as ChatListApplication
-
-private fun ArtifactCatalogRootTestFixture.text(label: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithText(label, useUnmergedTree = useUnmergedTree)
-
-private fun ArtifactCatalogRootTestFixture.desc(label: String) =
-    compose.onNodeWithContentDescription(label)
-
 private fun ArtifactCatalogRootTestFixture.serverUrl(path: String) =
-    listApp.fixture.server.url(path).toString()
+    app.fixture.server.url(path).toString()
 
 private fun ArtifactCatalogRootTestFixture.registerPlayers(autoReady: Boolean = true) =
     FakeMediaPlayerRegistry(autoReady = autoReady).also {
-        listApp.mediaPlayerFactory = it.factory()
+        app.mediaPlayerFactory = it.factory()
     }
-
-private fun ArtifactCatalogRootTestFixture.waitIdle(
-    description: String? = null,
-    condition: () -> Boolean,
-) =
-    if (description == null) {
-        compose.waitUntil(10_000) { compose.runOnIdle(condition) }
-    } else {
-        compose.waitUntil(description, 10_000) { compose.runOnIdle(condition) }
-    }
-
-private fun ArtifactCatalogRootTestFixture.waitExists(
-    matcher: SemanticsMatcher,
-    useUnmergedTree: Boolean = false,
-) = compose.waitUntilExactlyOneExists(matcher, 10_000, useUnmergedTree = useUnmergedTree)
 
 private fun ArtifactCatalogRootTestFixture.awaitRenewed(
     player: FakeMediaPlayer,
@@ -835,9 +630,7 @@ private fun ArtifactCatalogRootTestFixture.swipePager(
     left: Boolean,
     awaitReleased: FakeMediaPlayer? = null,
 ) {
-    compose.onNodeWithTag("image_viewer_pager").performTouchInput {
-        if (left) swipeLeft() else swipeRight()
-    }
+    tag("image_viewer_pager").performTouchInput { if (left) swipeLeft() else swipeRight() }
     if (awaitReleased != null) waitIdle { awaitReleased.released }
 }
 
@@ -848,23 +641,6 @@ private fun ArtifactCatalogRootTestFixture.awaitPlayBadges(count: Int) =
             .fetchSemanticsNodes()
             .size == count
     }
-
-private fun ArtifactCatalogRootTestFixture.interceptCommands(
-    handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-) {
-    val previous = listApp.fixture.commandResponse
-    listApp.fixture.commandResponse = { request -> handler(request, previous) }
-}
-
-private fun ArtifactCatalogRootTestFixture.waitText(label: String) =
-    compose.waitUntil(10_000) {
-        compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-    }
-
-private fun ArtifactCatalogRootTestFixture.clickAfter(label: String) {
-    waitText(label)
-    text(label).performClick()
-}
 
 private fun ArtifactCatalogRootTestFixture.assertPausedAt(
     players: FakeMediaPlayerRegistry,
@@ -879,12 +655,10 @@ private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
     fixture: ArtifactApiFixture,
     awaitPlay: Boolean = true,
 ) {
-    listApp.responseGate.countDown()
-    waitText(fixture.sourceTitle)
-    compose.onNodeWithTag("workspace_search_entry").performClick()
-    compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
-    compose.onNodeWithTag("artifact_type_filter").performClick()
-    compose.onNode(hasText("Files") and hasAnyAncestor(isPopup())).performClick()
+    app.responseGate.countDown()
+    awaitText(fixture.sourceTitle)
+    openArtifactsHub()
+    selectArtifactFilter("Files")
     clickAfter(fixture.video.title)
     if (awaitPlay) waitExists(hasContentDescription("Play"))
 }
@@ -902,11 +676,5 @@ private fun referenceJson(
     )
 }
 
-private fun posterResponse(): MockResponse {
-    val png =
-        Base64.getDecoder()
-            .decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAZElEQVR4nO3PUQkAIBTAwBfMsBaxmyH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY8dgGMXi0e63sIfgAAAABJRU5ErkJggg==",
-            )
-    return MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png))
-}
+private fun posterResponse(): MockResponse =
+    MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(samplePngBytes()))

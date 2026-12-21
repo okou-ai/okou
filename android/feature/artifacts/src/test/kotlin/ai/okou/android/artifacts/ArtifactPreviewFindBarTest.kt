@@ -5,11 +5,12 @@ import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,83 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ArtifactPreviewFindBarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun renderFindPreview(
+        pageKey: String,
+        dark: Boolean = false,
+        fontScale: Float? = null,
+        rtl: Boolean = false,
+        scrollable: Boolean = false,
+        modifier: Modifier = Modifier,
+        toolbar: @Composable (onFind: (() -> Unit)?) -> Unit = {},
+        body: @Composable ColumnScope.(PreviewFindController) -> Unit,
+    ): PreviewFindController {
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            val baseDensity = LocalDensity.current
+            val locals = buildList {
+                if (fontScale != null) {
+                    add(LocalDensity provides Density(baseDensity.density, fontScale = fontScale))
+                }
+                if (rtl) add(LocalLayoutDirection provides LayoutDirection.Rtl)
+            }
+            CompositionLocalProvider(*locals.toTypedArray()) {
+                OkouTheme(dark = dark) {
+                    controller = rememberPreviewFindController(pageKey = pageKey)
+                    val columnModifier =
+                        Modifier.fillMaxSize().then(modifier).let {
+                            if (scrollable) it.verticalScroll(rememberScrollState()) else it
+                        }
+                    Column(columnModifier) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = true,
+                            toolbar = toolbar,
+                        )
+                        body(controller)
+                    }
+                }
+            }
+        }
+        return compose.runOnIdle { controller }
+    }
+
+    private fun renderTextFindPreview(
+        pageKey: String,
+        text: String,
+        dark: Boolean = false,
+        fontScale: Float? = null,
+        rtl: Boolean = false,
+        scrollable: Boolean = false,
+        structured: ArtifactStructuredText? = null,
+        truncation: ArtifactTextTruncation? = null,
+        canExport: Boolean = false,
+        modifier: Modifier = Modifier,
+        toolbar: @Composable (onFind: (() -> Unit)?) -> Unit = {},
+    ): PreviewFindController =
+        renderFindPreview(
+            pageKey = pageKey,
+            dark = dark,
+            fontScale = fontScale,
+            rtl = rtl,
+            scrollable = scrollable,
+            modifier = modifier,
+            toolbar = toolbar,
+        ) { controller ->
+            ArtifactTextPreviewBody(
+                text = text,
+                markdown = null,
+                interactiveActive = true,
+                documentActions = null,
+                structured = structured,
+                truncation = truncation,
+                canExport = canExport,
+                active = true,
+                find = controller,
+            )
+        }
 
     @Test
     fun replaceToolbarSwapsInPlaceAndBackPrecedenceClosesFindBeforeFullscreenAndExit() {
@@ -144,42 +222,26 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun singleRowAt412dp100PercentAndPrevNextNavigationControls() {
-        lateinit var controller: PreviewFindController
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "plain-1")
-                Column(Modifier.fillMaxSize()) {
-                    PreviewFindToolbarHost(
-                        find = controller,
+        val controller =
+            renderTextFindPreview(
+                pageKey = "plain-1",
+                text = "alpha one alpha two alpha",
+                toolbar = { onFind ->
+                    ImageViewerToolbar(
+                        backLabel = UiR.string.okou_back,
+                        onBack = {},
                         wide = false,
                         expanded = false,
-                        wideDetailInset = true,
-                    ) { onFind ->
-                        ImageViewerToolbar(
-                            backLabel = UiR.string.okou_back,
-                            onBack = {},
-                            wide = false,
-                            expanded = false,
-                            onExpand = null,
-                            saveEnabled = false,
-                            onSave = null,
-                            onShare = null,
-                            onSource = null,
-                            imageActions = false,
-                            onFind = onFind,
-                        )
-                    }
-                    ArtifactTextPreviewBody(
-                        text = "alpha one alpha two alpha",
-                        markdown = null,
-                        interactiveActive = true,
-                        documentActions = null,
-                        active = true,
-                        find = controller,
+                        onExpand = null,
+                        saveEnabled = false,
+                        onSave = null,
+                        onShare = null,
+                        onSource = null,
+                        imageActions = false,
+                        onFind = onFind,
                     )
-                }
-            }
-        }
+                },
+            )
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_single_row"), 5_000)
@@ -202,33 +264,13 @@ class ArtifactPreviewFindBarTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
     fun twoRowReflowAt320dp200PercentPreserves48dpTargets() {
-        lateinit var controller: PreviewFindController
-        compose.setContent {
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(baseDensity.density, fontScale = 2f),
-            ) {
-                OkouTheme(dark = true) {
-                    controller = rememberPreviewFindController(pageKey = "narrow-1")
-                    Column(Modifier.fillMaxSize()) {
-                        PreviewFindToolbarHost(
-                            find = controller,
-                            wide = false,
-                            expanded = false,
-                            wideDetailInset = true,
-                        ) {}
-                        ArtifactTextPreviewBody(
-                            text = "match one match two",
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            active = true,
-                            find = controller,
-                        )
-                    }
-                }
-            }
-        }
+        val controller =
+            renderTextFindPreview(
+                pageKey = "narrow-1",
+                text = "match one match two",
+                dark = true,
+                fontScale = 2f,
+            )
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_two_row"), 5_000)
@@ -251,7 +293,6 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun filterModeOmitsPrevNextButtonsAndClearResetsImmediately() {
-        lateinit var controller: PreviewFindController
         val entries =
             listOf(
                 ZipArchiveEntry(
@@ -294,25 +335,15 @@ class ArtifactPreviewFindBarTest {
                 charsetName = "UTF-8",
             )
         val opened = mutableListOf<Int>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "zip-1")
-                Column(Modifier.fillMaxSize()) {
-                    PreviewFindToolbarHost(
-                        find = controller,
-                        wide = false,
-                        expanded = false,
-                        wideDetailInset = true,
-                    ) {}
-                    ArtifactZipArchiveBody(
-                        index = index,
-                        active = true,
-                        onOpenEntry = { opened.add(it) },
-                        find = controller,
-                    )
-                }
+        val controller =
+            renderFindPreview(pageKey = "zip-1") { find ->
+                ArtifactZipArchiveBody(
+                    index = index,
+                    active = true,
+                    onOpenEntry = { opened.add(it) },
+                    find = find,
+                )
             }
-        }
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
@@ -339,7 +370,6 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun csvFilterKeepsHeaderStableWidthsFullTableCopyTruncationAndEmptyState() {
-        lateinit var controller: PreviewFindController
         val raw = "ID,Owner,Notes\n1,Ada,Long descriptive note that sets column width\n2,Bob,Short"
         val table =
             checkNotNull(
@@ -347,30 +377,15 @@ class ArtifactPreviewFindBarTest {
                     .structured as? ArtifactStructuredText.Table,
             )
         val truncation = ArtifactTextTruncation(displayedRows = 2, totalBytes = 4_096)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "csv-1")
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    PreviewFindToolbarHost(
-                        find = controller,
-                        wide = false,
-                        expanded = false,
-                        wideDetailInset = true,
-                    ) {}
-                    ArtifactTextPreviewBody(
-                        text = raw,
-                        markdown = null,
-                        interactiveActive = true,
-                        documentActions = null,
-                        structured = table,
-                        truncation = truncation,
-                        canExport = true,
-                        active = true,
-                        find = controller,
-                    )
-                }
-            }
-        }
+        val controller =
+            renderTextFindPreview(
+                pageKey = "csv-1",
+                text = raw,
+                scrollable = true,
+                structured = table,
+                truncation = truncation,
+                canExport = true,
+            )
 
         val initialWidth =
             compose.onNodeWithTag("artifact_csv_table_grid").getUnclippedBoundsInRoot().width
@@ -411,7 +426,6 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun codeAndJsonPreviewShowCappedMatchCountAndPreserveTruncationNotice() {
-        lateinit var controller: PreviewFindController
         val repeated = "val hit = 1\n".repeat(1_010)
         val structured =
             ArtifactStructuredText.Code(
@@ -420,30 +434,15 @@ class ArtifactPreviewFindBarTest {
                 displayText = repeated,
                 copyText = repeated,
             )
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "code-cap")
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    PreviewFindToolbarHost(
-                        find = controller,
-                        wide = false,
-                        expanded = false,
-                        wideDetailInset = true,
-                    ) {}
-                    ArtifactTextPreviewBody(
-                        text = repeated,
-                        markdown = null,
-                        interactiveActive = true,
-                        documentActions = null,
-                        structured = structured,
-                        truncation = ArtifactTextTruncation(previewBytes = 1024, totalBytes = 8192),
-                        canExport = true,
-                        active = true,
-                        find = controller,
-                    )
-                }
-            }
-        }
+        val controller =
+            renderTextFindPreview(
+                pageKey = "code-cap",
+                text = repeated,
+                scrollable = true,
+                structured = structured,
+                truncation = ArtifactTextTruncation(previewBytes = 1024, totalBytes = 8192),
+                canExport = true,
+            )
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
@@ -454,30 +453,7 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun rtlLayoutRendersFindBarWithoutOverlap() {
-        lateinit var controller: PreviewFindController
-        compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                OkouTheme(dark = false) {
-                    controller = rememberPreviewFindController(pageKey = "rtl-1")
-                    Column(Modifier.fillMaxSize()) {
-                        PreviewFindToolbarHost(
-                            find = controller,
-                            wide = false,
-                            expanded = false,
-                            wideDetailInset = true,
-                        ) {}
-                        ArtifactTextPreviewBody(
-                            text = "hello world",
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            active = true,
-                            find = controller,
-                        )
-                    }
-                }
-            }
-        }
+        val controller = renderTextFindPreview(pageKey = "rtl-1", text = "hello world", rtl = true)
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
@@ -490,37 +466,18 @@ class ArtifactPreviewFindBarTest {
     @Test
     fun escapeConsumesKeyDownAndKeyUpWithoutLeakingToParentAndImeSearchFlushesQuery() {
         var parentObservedEscape = false
-        lateinit var controller: PreviewFindController
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "keys-1")
-                Box(
-                    Modifier.fillMaxSize().onKeyEvent { event ->
+        val controller =
+            renderTextFindPreview(
+                pageKey = "keys-1",
+                text = "alpha one alpha two",
+                modifier =
+                    Modifier.onKeyEvent { event ->
                         if (event.key == Key.Escape) {
                             parentObservedEscape = true
                             true
                         } else false
                     },
-                ) {
-                    Column(Modifier.fillMaxSize()) {
-                        PreviewFindToolbarHost(
-                            find = controller,
-                            wide = false,
-                            expanded = false,
-                            wideDetailInset = true,
-                        ) {}
-                        ArtifactTextPreviewBody(
-                            text = "alpha one alpha two",
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            active = true,
-                            find = controller,
-                        )
-                    }
-                }
-            }
-        }
+            )
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
@@ -535,7 +492,6 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun codePreviewScrollsToOffscreenActiveMatch() {
-        lateinit var controller: PreviewFindController
         lateinit var scrollState: ScrollState
         val lines = buildString {
             repeat(120) { index ->
@@ -553,31 +509,21 @@ class ArtifactPreviewFindBarTest {
                 displayText = lines,
                 copyText = lines,
             )
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "code-scroll")
+        val controller =
+            renderFindPreview(pageKey = "code-scroll") { find ->
                 scrollState = rememberScrollState()
-                Column(Modifier.fillMaxSize()) {
-                    PreviewFindToolbarHost(
-                        find = controller,
-                        wide = false,
-                        expanded = false,
-                        wideDetailInset = true,
-                    ) {}
-                    Column(Modifier.weight(1f).verticalScroll(scrollState)) {
-                        ArtifactTextPreviewBody(
-                            text = lines,
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            structured = structured,
-                            active = true,
-                            find = controller,
-                        )
-                    }
+                Column(Modifier.weight(1f).verticalScroll(scrollState)) {
+                    ArtifactTextPreviewBody(
+                        text = lines,
+                        markdown = null,
+                        interactiveActive = true,
+                        documentActions = null,
+                        structured = structured,
+                        active = true,
+                        find = find,
+                    )
                 }
             }
-        }
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
@@ -594,28 +540,8 @@ class ArtifactPreviewFindBarTest {
 
     @Test
     fun imeSearchWithPendingEditSearchesNewQueryInsteadOfNavigatingStaleMatches() {
-        lateinit var controller: PreviewFindController
-        compose.setContent {
-            OkouTheme(dark = false) {
-                controller = rememberPreviewFindController(pageKey = "ime-pending")
-                Column(Modifier.fillMaxSize()) {
-                    PreviewFindToolbarHost(
-                        find = controller,
-                        wide = false,
-                        expanded = false,
-                        wideDetailInset = true,
-                    ) {}
-                    ArtifactTextPreviewBody(
-                        text = "alpha one alpha two beta",
-                        markdown = null,
-                        interactiveActive = true,
-                        documentActions = null,
-                        active = true,
-                        find = controller,
-                    )
-                }
-            }
-        }
+        val controller =
+            renderTextFindPreview(pageKey = "ime-pending", text = "alpha one alpha two beta")
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)

@@ -49,6 +49,8 @@ const val CONNECTOR_STRAVA_MOBILE_URL =
     "https://www.strava.com/oauth/mobile/authorize?client_id=strava-client&redirect_uri=https%3A%2F%2Fapp.okou.ai%2Fconnectors%2Fstrava%2Fcallback&response_type=code&scope=read%2Cactivity%3Aread_all%2Cprofile%3Aread_all&state=android-https-v1%3Afixture-strava-state"
 const val CONNECTOR_EXAMPLE_EXTERNAL_CODE = "fixture-authorization-code"
 const val CONNECTOR_EXAMPLE_DEVICE_CODE = "ABCD-1234"
+const val VALID_CUSTOM_CONNECTOR_PNG_DATA_URL =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAACYklEQVR42u3UMQEAAAQAQems+geQgwIauOEK/PBR2QP8FCKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgACKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgACKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgAEKAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAIABAAYAGABgAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAgAEABgAYAGAAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYACAAQAGABgAYADAZQFSnyUYBkQwewAAAABJRU5ErkJggg=="
 private const val DEVICE_POLL_PATH =
     "/api/connectors/$CONNECTOR_DEVICE_EXAMPLE/oauth/device/sessions/$CONNECTOR_OAUTH_ATTEMPT/poll"
 private const val EXTERNAL_START_PATH =
@@ -217,17 +219,9 @@ class ConnectorApiFixture(
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
-    @Volatile var failCustomConnectors = false
-    @Volatile var denyCustomConnectors = false
     @Volatile var customConnectorsReplyGate: CountDownLatch? = null
-    @Volatile var customCreateReplyGate: CountDownLatch? = null
-    @Volatile var customUpdateReplyGate: CountDownLatch? = null
-    @Volatile var customShareReplyGate: CountDownLatch? = null
-    @Volatile var customDeleteReplyGate: CountDownLatch? = null
     @Volatile var customCreateStatus: Int? = null
     @Volatile var customUpdateStatus: Int? = null
-    @Volatile var customCreateErrorMessage: String? = null
-    @Volatile var customUpdateErrorMessage: String? = null
     @Volatile var customOAuthStartError: Pair<Int, String?>? = null
     @Volatile var customShareStatus: Int? = null
     @Volatile var customDeleteStatus: Int? = null
@@ -271,7 +265,6 @@ class ConnectorApiFixture(
     @Volatile var unauthenticated = false
     @Volatile var onReverify: (suspend () -> Unit)? = null
     @Volatile var policyReadReplyGate: CountDownLatch? = null
-    val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
     @Volatile var onPolicyWriteReply: ((String) -> Unit)? = null
     @Volatile var rejectPolicyWrite: Int? = null
@@ -481,34 +474,6 @@ class ConnectorApiFixture(
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
                         customConnectorsReplyGate?.await()
                     }
-                    if (url.encodedPath == "/api/custom-connectors" && request.method == "POST") {
-                        customCreateReplyGate?.await()
-                    }
-                    if (
-                        url.pathSegments.size == 3 &&
-                            url.pathSegments[0] == "api" &&
-                            url.pathSegments[1] == "custom-connectors" &&
-                            request.method == "PUT"
-                    ) {
-                        customUpdateReplyGate?.await()
-                    }
-                    if (
-                        url.pathSegments.size == 4 &&
-                            url.pathSegments[0] == "api" &&
-                            url.pathSegments[1] == "custom-connectors" &&
-                            url.pathSegments[3] == "access" &&
-                            request.method == "PUT"
-                    ) {
-                        customShareReplyGate?.await()
-                    }
-                    if (
-                        url.pathSegments.size == 3 &&
-                            url.pathSegments[0] == "api" &&
-                            url.pathSegments[1] == "custom-connectors" &&
-                            request.method == "DELETE"
-                    ) {
-                        customDeleteReplyGate?.await()
-                    }
                     if (
                         request.method == "GET" &&
                             url.pathSegments.getOrNull(1) == "connector-catalog" &&
@@ -604,9 +569,7 @@ class ConnectorApiFixture(
                     if (url.encodedPath == "/api/connector-accounts/inspect")
                         inspectionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-account-access/policies") {
-                        val gate = policyReadReplyGate
-                        policyReadReplyStarted.countDown()
-                        gate?.await()
+                        policyReadReplyGate?.await()
                     }
                     if (url.pathSegments.size == 3 && url.pathSegments[1] == "connector-catalog")
                         detailReplyGate?.await()
@@ -900,8 +863,6 @@ class ConnectorApiFixture(
             path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/custom-connectors" && request.method == "GET" -> {
                 customConnectorRequests.incrementAndGet()
-                if (denyCustomConnectors) return rejected(403)
-                if (failCustomConnectors) return rejected(503).setHeader("Retry-After", 0)
                 val snapshot = customConnectors.values.toList()
                 json(
                     buildJsonObject {
@@ -915,61 +876,14 @@ class ConnectorApiFixture(
             path == "/api/custom-connectors" && request.method == "POST" -> {
                 val requestBody = body(request)
                 customCreateWrites += requestBody
-                customCreateErrorMessage?.let { message ->
-                    return rejectedWithError(customCreateStatus ?: 400, "BAD_REQUEST", message)
-                }
                 customCreateStatus?.let {
                     return rejected(it)
                 }
-                val kind = requestBody["kind"]?.jsonPrimitive?.contentOrNull ?: "http"
-                val displayName =
-                    requestBody["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (displayName.isEmpty()) return rejected(400)
-                val prefixes =
-                    requestBody["prefixTemplates"]?.jsonArray.orEmpty().map {
-                        it.jsonPrimitive.content
-                    }
-                if (kind == "http") {
-                    val badPrefix = prefixes.firstOrNull { !it.startsWith("https://") }
-                    if (badPrefix != null) {
-                        return rejectedWithError(
-                            400,
-                            "BAD_REQUEST",
-                            "Invalid prefix URL: $badPrefix",
-                        )
-                    }
-                }
-                val endpoint = requestBody["endpoint"]?.jsonPrimitive?.contentOrNull
-                val authMode = requestBody["authMode"]?.jsonPrimitive?.contentOrNull ?: "none"
-                val iconDataUrl =
-                    requestBody["iconDataUrl"]
-                        ?.takeUnless { it is JsonNull }
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                val fields = parseFixtureFields(requestBody)
-                val headers = parseFixtureHeaders(requestBody)
-                val queries = parseFixtureQueries(requestBody)
-                val oauthConfig = parseFixtureOAuthConfig(requestBody)
+                val parsed = parseCustomConnectorPayload(requestBody, existing = null)
+                if (parsed.error != null) return parsed.error
                 val seq = nextCustomConnectorSequence.getAndIncrement()
                 val newId = "60000000-0000-4000-8000-%012d".format(seq)
-                val created =
-                    FixtureCustomConnector(
-                        id = newId,
-                        slug = "_custom_$seq",
-                        displayName = displayName,
-                        kind = kind,
-                        endpoint = endpoint,
-                        prefixTemplates = if (kind == "http") prefixes else emptyList(),
-                        authMode = authMode,
-                        providerAdapter = oauthConfig?.providerAdapter,
-                        iconDataUrl = iconDataUrl,
-                        accessMode = "private",
-                        accessOwner = true,
-                        fields = fields,
-                        headerInjections = headers,
-                        queryInjections = queries,
-                        oauthConfig = oauthConfig,
-                    )
+                val created = parsed.toConnector(id = newId, slug = "_custom_$seq")
                 customConnectors[newId] = created
                 json(created.toJson()).setResponseCode(201)
             }
@@ -980,9 +894,6 @@ class ConnectorApiFixture(
                 val id = parts[2]
                 val requestBody = body(request)
                 customUpdateWrites += id to requestBody
-                customUpdateErrorMessage?.let { message ->
-                    return rejectedWithError(customUpdateStatus ?: 400, "BAD_REQUEST", message)
-                }
                 customUpdateStatus?.let {
                     return rejected(it)
                 }
@@ -993,37 +904,8 @@ class ConnectorApiFixture(
                 ) {
                     return rejected(403)
                 }
-                val kind = requestBody["kind"]?.jsonPrimitive?.contentOrNull ?: existing.kind
-                val displayName =
-                    requestBody["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (displayName.isEmpty()) return rejected(400)
-                val prefixes =
-                    requestBody["prefixTemplates"]?.jsonArray.orEmpty().map {
-                        it.jsonPrimitive.content
-                    }
-                if (kind == "http") {
-                    val badPrefix = prefixes.firstOrNull { !it.startsWith("https://") }
-                    if (badPrefix != null) {
-                        return rejectedWithError(
-                            400,
-                            "BAD_REQUEST",
-                            "Invalid prefix URL: $badPrefix",
-                        )
-                    }
-                }
-                val endpoint = requestBody["endpoint"]?.jsonPrimitive?.contentOrNull
-                val authMode =
-                    requestBody["authMode"]?.jsonPrimitive?.contentOrNull ?: existing.authMode
-                val iconDataUrl =
-                    when {
-                        "iconDataUrl" !in requestBody -> existing.iconDataUrl
-                        requestBody["iconDataUrl"] is JsonNull -> null
-                        else -> requestBody["iconDataUrl"]?.jsonPrimitive?.contentOrNull
-                    }
-                val fields = parseFixtureFields(requestBody)
-                val headers = parseFixtureHeaders(requestBody)
-                val queries = parseFixtureQueries(requestBody)
-                val oauthConfig = parseFixtureOAuthConfig(requestBody)
+                val parsed = parseCustomConnectorPayload(requestBody, existing = existing)
+                if (parsed.error != null) return parsed.error
                 val clientSecretRotated =
                     requestBody["oauthConfig"]
                         ?.takeUnless { it is JsonNull }
@@ -1035,30 +917,16 @@ class ConnectorApiFixture(
                         ?.isNotBlank() == true
                 val disconnectedOAuth =
                     existing.authMode == "oauth" &&
-                        (authMode != "oauth" ||
-                            existing.kind != kind ||
-                            existing.endpoint != endpoint ||
-                            existing.prefixTemplates !=
-                                (if (kind == "http") prefixes else emptyList()) ||
-                            existing.oauthConfig != oauthConfig ||
+                        (parsed.authMode != "oauth" ||
+                            existing.kind != parsed.kind ||
+                            existing.endpoint != parsed.endpoint ||
+                            existing.prefixTemplates != parsed.prefixTemplates ||
+                            existing.oauthConfig != parsed.oauthConfig ||
                             clientSecretRotated)
                 val disconnectedAutomatic =
                     existing.authMode == "automatic" &&
-                        (authMode != "automatic" || existing.endpoint != endpoint)
-                val updated =
-                    existing.copy(
-                        displayName = displayName,
-                        kind = kind,
-                        endpoint = endpoint,
-                        prefixTemplates = if (kind == "http") prefixes else emptyList(),
-                        authMode = authMode,
-                        providerAdapter = oauthConfig?.providerAdapter,
-                        iconDataUrl = iconDataUrl,
-                        fields = fields,
-                        headerInjections = headers,
-                        queryInjections = queries,
-                        oauthConfig = oauthConfig,
-                    )
+                        (parsed.authMode != "automatic" || existing.endpoint != parsed.endpoint)
+                val updated = parsed.applyTo(existing)
                 customConnectors[id] = updated
                 if (disconnectedOAuth || disconnectedAutomatic) {
                     accounts.values.removeAll { it.customConnectorId == id }
@@ -1069,8 +937,6 @@ class ConnectorApiFixture(
                 parts[0] == "api" &&
                 parts[1] == "custom-connectors" &&
                 request.method == "GET" -> {
-                if (denyCustomConnectors) return rejected(403)
-                if (failCustomConnectors) return rejected(503).setHeader("Retry-After", 0)
                 val connector = customConnectors[parts[2]] ?: return rejected(404)
                 json(connector.toJson())
             }
@@ -2008,6 +1874,96 @@ class ConnectorApiFixture(
                     obj["authorizationParams"]?.jsonObject.orEmpty().mapValues { (_, v) ->
                         v.jsonPrimitive.content
                     },
+            )
+        }
+
+        private class ParsedCustomConnectorPayload(
+            val error: MockResponse? = null,
+            val displayName: String = "",
+            val kind: String = "http",
+            val endpoint: String? = null,
+            val prefixTemplates: List<String> = emptyList(),
+            val authMode: String = "none",
+            val iconDataUrl: String? = null,
+            val fields: List<FixtureCustomField> = emptyList(),
+            val headers: List<FixtureCustomHeaderInjection> = emptyList(),
+            val queries: List<FixtureCustomQueryInjection> = emptyList(),
+            val oauthConfig: FixtureCustomOAuthConfig? = null,
+        ) {
+            fun toConnector(id: String, slug: String) =
+                FixtureCustomConnector(
+                    id = id,
+                    slug = slug,
+                    displayName = displayName,
+                    kind = kind,
+                    endpoint = endpoint,
+                    prefixTemplates = prefixTemplates,
+                    authMode = authMode,
+                    providerAdapter = oauthConfig?.providerAdapter,
+                    iconDataUrl = iconDataUrl,
+                    accessMode = "private",
+                    accessOwner = true,
+                    fields = fields,
+                    headerInjections = headers,
+                    queryInjections = queries,
+                    oauthConfig = oauthConfig,
+                )
+
+            fun applyTo(existing: FixtureCustomConnector) =
+                existing.copy(
+                    displayName = displayName,
+                    kind = kind,
+                    endpoint = endpoint,
+                    prefixTemplates = prefixTemplates,
+                    authMode = authMode,
+                    providerAdapter = oauthConfig?.providerAdapter,
+                    iconDataUrl = iconDataUrl,
+                    fields = fields,
+                    headerInjections = headers,
+                    queryInjections = queries,
+                    oauthConfig = oauthConfig,
+                )
+        }
+
+        private fun parseCustomConnectorPayload(
+            requestBody: JsonObject,
+            existing: FixtureCustomConnector?,
+        ): ParsedCustomConnectorPayload {
+            val kind = requestBody["kind"]?.jsonPrimitive?.contentOrNull ?: existing?.kind ?: "http"
+            val displayName =
+                requestBody["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (displayName.isEmpty()) return ParsedCustomConnectorPayload(error = rejected(400))
+            val prefixes =
+                requestBody["prefixTemplates"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+            if (kind == "http") {
+                val badPrefix = prefixes.firstOrNull { !it.startsWith("https://") }
+                if (badPrefix != null) {
+                    return ParsedCustomConnectorPayload(
+                        error =
+                            rejectedWithError(400, "BAD_REQUEST", "Invalid prefix URL: $badPrefix"),
+                    )
+                }
+            }
+            val iconDataUrl =
+                when {
+                    existing != null && "iconDataUrl" !in requestBody -> existing.iconDataUrl
+                    requestBody["iconDataUrl"] is JsonNull -> null
+                    else -> requestBody["iconDataUrl"]?.jsonPrimitive?.contentOrNull
+                }
+            return ParsedCustomConnectorPayload(
+                displayName = displayName,
+                kind = kind,
+                endpoint = requestBody["endpoint"]?.jsonPrimitive?.contentOrNull,
+                prefixTemplates = if (kind == "http") prefixes else emptyList(),
+                authMode =
+                    requestBody["authMode"]?.jsonPrimitive?.contentOrNull
+                        ?: existing?.authMode
+                        ?: "none",
+                iconDataUrl = iconDataUrl,
+                fields = parseFixtureFields(requestBody),
+                headers = parseFixtureHeaders(requestBody),
+                queries = parseFixtureQueries(requestBody),
+                oauthConfig = parseFixtureOAuthConfig(requestBody),
             )
         }
 

@@ -7,7 +7,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
 
 /** Real canonical HTTPS codecs with controllable provider outcomes. No business owner is mocked. */
 class RecoveryApiFixture(api: ChatListApiFixture) {
@@ -33,8 +32,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
     }
 
     init {
-        val previous = api.commandResponse
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
                 path == "/api/v2/models" -> {
@@ -65,12 +63,12 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                             ?: """{"subscriptions":[{"id":"$account","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"fixture@example.test","subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}""",
                     )
                 path.endsWith("/subscription-reset") -> {
-                    val body = request.bodyObject()
+                    val body = request.jsonBody()
                     resets += request.requestUrl!!.pathSegments[3] to body
                     reset(body)
                 }
                 path == "/api/chat/events" && request.method == "POST" -> {
-                    val body = request.bodyObject()
+                    val body = request.jsonBody()
                     inputs += body
                     send(body)
                 }
@@ -80,7 +78,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                         """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":null,"replacement":null,"status":"unavailable","runId":null,"terminal":null}""",
                     )
                 }
-                else -> previous(request)
+                else -> null
             }
         }
         api.historyRows = { request ->
@@ -101,9 +99,6 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
         else
             jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""")
                 .setResponseCode(readStatus)
-
-    private fun RecordedRequest.bodyObject() =
-        Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
 
     companion object {
         const val FAILURE = "ffffffff-ffff-4fff-8fff-ffffffffffff"

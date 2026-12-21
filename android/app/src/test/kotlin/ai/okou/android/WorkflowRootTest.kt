@@ -41,9 +41,6 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
@@ -79,6 +76,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -142,8 +140,8 @@ class WorkflowTriggerRootApplication : WorkflowRootApplication() {
     }
 }
 
-internal abstract class WorkflowRootTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
     internal val app
         get() = compose.activity.application as WorkflowRootApplication
 
@@ -524,6 +522,205 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             text(feedback).assertDoesNotExist()
             assertEquals(saveBounds, save.assertIsDisplayed().assertIsNotEnabled().bounds())
         }
+
+    @Test
+    fun cleanEditorPreviewsDetailsBeforeTheHubCanHandleBack() {
+        openWorkflowDetail()
+        text("Edit instructions").performClick()
+        val editor = tag("workflow_editor_fields")
+        val back = PredictiveBackGesture(compose)
+        val original = editor.bounds()
+        back.assertSlides(editor)
+        val revealed = tag("workflow_detail_title", useUnmergedTree = true)
+        revealed.assertExists()
+        tag("workflow_detail_title").assertDoesNotExist()
+        back.cancel()
+        revealed.assertDoesNotExist()
+        assertEquals(original, editor.bounds())
+        back.assertSlides(editor)
+        back.commit()
+        val detail = tag("workflow_detail_title").assertIsDisplayed()
+        back.assertSlides(detail)
+        back.commit()
+        tag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
+    }
+
+    @Test
+    fun dirtyEditorStaysStillAndAsksBeforeDiscarding() {
+        openWorkflowDetail()
+        text("Edit instructions").performClick()
+        desc("Purpose").performTextReplacement("Keep the new purpose")
+        val editor = tag("workflow_editor_fields")
+        val bounds = editor.bounds()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(bounds, editor.bounds())
+        tag("workflow_detail_title", useUnmergedTree = true).assertDoesNotExist()
+        text("Discard unsaved changes?").assertDoesNotExist()
+        back.commit()
+        text("Discard unsaved changes?").assertIsDisplayed()
+        text("Keep editing").performClick()
+        editor.assertIsDisplayed()
+    }
+
+    @Test
+    fun savingEditorNeitherPreviewsNorAsksToDiscard() {
+        openWorkflowDetail()
+        val saveStarted = CountDownLatch(1)
+        val releaseSave = CountDownLatch(1)
+        app.fixture.beforeInstructionSave = {
+            saveStarted.countDown()
+            releaseSave.await()
+        }
+        text("Edit instructions").performClick()
+        desc("Purpose").performTextReplacement("Read the launch notes.")
+        val editor = tag("workflow_editor_fields")
+        val save = tag("workflow_save")
+        releaseLatches(releaseSave) {
+            save.performClick()
+            await { saveStarted.count == 0L }
+            val bounds = editor.bounds()
+            val back = PredictiveBackGesture(compose)
+            back.start()
+            assertEquals(bounds, editor.bounds())
+            back.commit()
+            save.assertIsNotEnabled()
+            text("Discard unsaved changes?").assertDoesNotExist()
+        }
+        waitFor("Read the launch notes.")
+    }
+
+    @Test
+    fun pendingWorkflowHandoffKeepsTheDetailPaneInPlace() {
+        app.gate.countDown()
+        waitFor("Personal chat")
+        openWorkflowDetail()
+        val requested = CountDownLatch(1)
+        val releaseDraft = CountDownLatch(1)
+        app.fixture.beforeDraftRead = {
+            requested.countDown()
+            releaseDraft.await()
+        }
+        releaseLatches(releaseDraft) {
+            tag("workflow_use").assertIsEnabled().performClick()
+            waitIdle { requested.count == 0L }
+            val title = tag("workflow_detail_title")
+            val bounds = title.bounds()
+            val back = PredictiveBackGesture(compose)
+            back.start()
+            assertEquals(bounds, title.bounds())
+            back.commit()
+            title.assertIsDisplayed()
+        }
+        waitForTag("message_input")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideWorkflowDeselectionWaitsForRelease() {
+        openWorkflowDetail()
+        val title = tag("workflow_detail_title")
+        val directory = tag("workflow_directory")
+        val titleBounds = title.bounds()
+        val directoryBounds = directory.bounds()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(titleBounds, title.bounds())
+        assertEquals(directoryBounds, directory.bounds())
+        back.commit()
+        title.assertDoesNotExist()
+        tag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
+    fun directConnectorAndDraftReturnToTheDirectWorkflowBeforeItsSource() {
+        app.gate.countDown()
+        waitFor("Personal chat")
+        text("Personal chat").performClick()
+        val source = waitForWorkflowTrigger()
+        source.performClick()
+        waitForTag("workflow_detail_title")
+        waitFor("View connections")
+        text("View connections").performScrollTo().performClick()
+        waitForTag("connector-detail")
+        val back = PredictiveBackGesture(compose)
+        back.assertSlides(tag("connector-detail"))
+        back.commit()
+        val workflow = tag("workflow_detail_title").assertIsDisplayed()
+
+        tag("workflow_use").performClick()
+        waitForTag("message_input")
+        back.assertSlides(tag("message_input"))
+        back.commit()
+        workflow.assertIsDisplayed()
+        back.assertSlides(workflow)
+        back.commit()
+        source.assertIsDisplayed()
+    }
+
+    @Test
+    fun cancelledSectionEditorBackDoesNotScrollUnderlayBeforeCommit() = withHardwareKeyboard {
+        app.fixture.additionalRules = fillerGithubRules(10)
+        openWorkflowDetail()
+        val automationsTab = tag("workflow_tab_automations")
+        automationsTab.performClick()
+        val detailList =
+            node(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("workflow_detail")))
+        val addAutomation = text("Add automation")
+        addAutomation.focus().assertIsFocused()
+        detailList.performScrollToKey("workflow_trigger_rules_heading")
+        val tabsBottom = automationsTab.bounds().bottom
+        val heading = text("Trigger rules")
+        val beforeTop = heading.bounds().top
+        assertTrue(
+            "Expected Trigger rules heading behind sticky tabs before opening editor " +
+                "(top=$beforeTop, tabsBottom=$tabsBottom)",
+            beforeTop < tabsBottom - 1.dp,
+        )
+
+        addAutomation.assertIsFocused().press(Key.Enter)
+        val editor = tag("workflow_editor_fields").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        val revealedHeading = text("Trigger rules", useUnmergedTree = true)
+        val revealedTabs = tag("workflow_tab_automations", useUnmergedTree = true)
+
+        back.assertSlides(editor)
+        assertTrue(
+            "Expected underlay scroll to wait until Back commits",
+            revealedHeading.bounds().top < revealedTabs.bounds().bottom - 1.dp,
+        )
+        back.cancel()
+        editor.assertIsDisplayed()
+
+        back.assertSlides(editor)
+        assertTrue(
+            "Expected cancelled drag to leave underlay scroll unchanged",
+            revealedHeading.bounds().top < revealedTabs.bounds().bottom - 1.dp,
+        )
+        back.commit()
+        text("Add automation").assertIsDisplayed().assertIsFocused()
+        assertTrue(
+            "Expected committed Back to scroll Trigger rules clear of sticky tabs",
+            heading.bounds().top >= automationsTab.bounds().bottom - 1.dp,
+        )
+    }
+
+    @Test
+    fun phoneHubWorkflowKeepsDetailVisibleWhileExiting() {
+        openWorkflowDetail()
+        tag("workflow_detail_title").assertIsDisplayed()
+
+        compose.runWithManualClock {
+            desc("Back").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            tag("workflow_detail_title", useUnmergedTree = true).assertExists()
+            text("Select a workflow", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(250)
+        }
+        tag("workflow_detail_title").assertDoesNotExist()
+        tag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -2032,6 +2229,272 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         text("Keep editing").assertIsDisplayed().performClick()
         frequency.assertIsFocused()
     }
+
+    @Test
+    fun compactCatalogRevealsOffscreenRowAfterShrinkAndFallsBackWhenRemoved() =
+        withHardwareKeyboard {
+            val dropRelease = AtomicBoolean(false)
+            mapCatalog { catalog ->
+                val leadingRows =
+                    List(16) { index ->
+                        JsonObject(
+                            catalog.first() +
+                                mapOf(
+                                    "id" to JsonPrimitive(UUID(0, index.toLong()).toString()),
+                                    "name" to JsonPrimitive("directory-item-$index"),
+                                    "displayName" to JsonPrimitive("Directory item $index"),
+                                ),
+                        )
+                    }
+                val filtered =
+                    if (dropRelease.get()) {
+                        catalog.filterNot { it["id"]?.jsonPrimitive?.content == WORKFLOW_RELEASE }
+                    } else catalog
+                leadingRows + filtered
+            }
+            withWindowEnvironment {
+                app.gate.countDown()
+                openWorkflowsHub()
+                waitFor("Directory item 0")
+                val row = tag("workflow_row_$WORKFLOW_RELEASE")
+                row.assertDoesNotExist()
+                node(hasScrollToIndexAction()).performScrollToKey(WORKFLOW_RELEASE)
+                row.pressEnter()
+                waitForTag("workflow_detail_title")
+
+                resizeWindow("en-rUS-w412dp-h300dp")
+                waitForTag("workflow_detail_title")
+                tag("workflow_directory").assertDoesNotExist()
+
+                back()
+                row.assertIsDisplayed().assertIsFocused()
+                waitIdle {
+                    currentReadySession()?.workflows?.state?.value?.catalogRefreshing == false
+                }
+
+                row.pressEnter()
+                waitForTag("workflow_detail_title")
+                dropRelease.set(true)
+                back()
+                await {
+                    compose
+                        .onAllNodesWithTag("workflow_row_$WORKFLOW_RELEASE")
+                        .fetchSemanticsNodes()
+                        .isEmpty()
+                }
+                tag("workflow_row_a3333333-3333-4333-8333-333333333333")
+                    .assertIsDisplayed()
+                    .assertIsFocused()
+            }
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h640dp")
+    fun savingNewEventRuleRevealsOffscreenRowBelowStickyTabsAndFocusesEdit() =
+        withHardwareKeyboard {
+            app.fixture.calendarConnected = true
+            app.fixture.additionalRules = fillerGithubRules(10)
+            openAutomations()
+            val automationsTab = tag("workflow_tab_automations")
+            waitFor("Add automation")
+
+            text("Add automation").pressEnter()
+            text("Event").performClick()
+            desc("Calendar ID").performTextReplacement("team@example.test")
+            tag("workflow_save").assertIsEnabled().pressEnter()
+
+            val ruleTag = "workflow_rule_calendar-created"
+            waitForTag(ruleTag)
+            val ruleRow = tag(ruleTag).assertIsDisplayed()
+            ruleNode("calendar-created", "Edit").assertIsDisplayed().assertIsFocused()
+            assertTrue(
+                "Expected newly created event rule below sticky tabs",
+                ruleRow.bounds().top >= automationsTab.bounds().bottom - 1.dp,
+            )
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h640dp")
+    fun editingAndCancellingOffscreenEventAndScheduleRulesRevealRowAndRestoreFocus() =
+        withHardwareKeyboard {
+            app.fixture.calendarConnected = true
+            app.fixture.calendarId = "primary"
+            app.fixture.additionalRules = fillerGithubRules(10)
+            withWindowEnvironment {
+                openAutomations()
+                val automationsTab = tag("workflow_tab_automations")
+
+                // Edit and save an offscreen Google Calendar Event rule.
+                val calendarTag = "workflow_rule_calendar-created"
+                scrollToRule("calendar-created")
+                waitForTag(calendarTag)
+                val calendarEdit = ruleNode("calendar-created", "Edit")
+                calendarEdit.pressEnter()
+                waitForTag("workflow_save")
+                desc("Calendar ID").performTextReplacement("ops@example.test")
+                resizeWindow("en-rUS-w412dp-h360dp")
+                waitForTag("workflow_save")
+                tag("workflow_save").assertIsEnabled().pressEnter()
+
+                waitForTag(calendarTag)
+                calendarEdit.assertIsDisplayed().assertIsFocused()
+                assertTrue(
+                    "Expected saved event rule below sticky tabs",
+                    tag(calendarTag).bounds().top >= automationsTab.bounds().bottom - 1.dp,
+                )
+
+                // Open and cancel an existing Event rule after window shrink leaves it offscreen.
+                calendarEdit.pressEnter()
+                waitForTag("workflow_save")
+                resizeWindow("en-rUS-w412dp-h320dp")
+                waitForTag("workflow_save")
+                back()
+
+                waitForTag(calendarTag)
+                calendarEdit.assertIsDisplayed().assertIsFocused()
+
+                // Open and cancel an existing Schedule rule after window shrink leaves it
+                // offscreen.
+                val scheduleTag = "workflow_rule_weekday"
+                scrollToRule("weekday")
+                waitForTag(scheduleTag)
+                val scheduleEdit = ruleNode("weekday", "Edit")
+                scheduleEdit.pressEnter()
+                waitForTag("workflow_save")
+                resizeWindow("en-rUS-w412dp-h300dp")
+                waitForTag("workflow_save")
+                back()
+
+                waitForTag(scheduleTag)
+                scheduleEdit.assertIsDisplayed().assertIsFocused()
+            }
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideWorkflowEditorRetainsDetailGeometryAndSeparatesEditors() {
+        app.gate.countDown()
+        openWorkflowDetail()
+        val detailTitle = tag("workflow_detail_title").assertIsDisplayed()
+        val detailTopBefore = detailTitle.bounds().top
+
+        text("Edit instructions").performClick()
+        waitForTag("workflow_editor_fields")
+        val nameField = desc("Display name")
+        nameField.performClick()
+        nameField.performTextReplacement("")
+        back()
+        waitFor("Discard unsaved changes?")
+
+        compose.runWithManualClock {
+            text("Discard").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(detailTopBefore.value, detailTitle.bounds().top.value, 1f)
+
+            tag("workflow_tab_automations").performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeByFrame()
+            text("Add automation").performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeBy(300)
+        }
+        waitForTag("workflow_editor_fields")
+        text("Add automation").assertIsDisplayed()
+        text("Edit instructions").assertDoesNotExist()
+    }
+
+    @Test
+    fun workflowFromResourcesInsideWorkflowChatPushesForwardAndReturnsThroughStack() {
+        val chatsFixture = app.fixture.chats
+        val sharedTitle = app.fixture.sharedTitle
+        val started = AtomicReference<String?>(null)
+        val workflowResponse = chatsFixture.commandResponse
+        chatsFixture.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath
+            if (
+                request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
+            ) {
+                val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                if (path == "/api/chat-threads" || wire["destination"] != null) {
+                    val threadId = wire["clientThreadId"]?.jsonPrimitive?.content
+                    if (threadId != null && started.compareAndSet(null, threadId)) {
+                        chatsFixture.setHistoryEvents(
+                            threadId,
+                            listOf(
+                                historyEventWire(
+                                    id = HISTORY_RUN,
+                                    seq = 1,
+                                    thread = threadId,
+                                    type = "input.automation",
+                                    payload =
+                                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_SHARED","workflowName":"$sharedTitle"}]}}""",
+                                ),
+                                historyEventWire(
+                                    thread = threadId,
+                                    type = "run.completed",
+                                    payload = "null",
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+            workflowResponse(request)
+        }
+
+        app.gate.countDown()
+        openWorkflowDetail()
+        tag("workflow_use").performClick()
+        waitForTag("message_input")
+        desc("Send").assertIsEnabled().performClick()
+        val chats = readySession().chats
+        await {
+            val id = started.get()
+            id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
+        }
+        waitExists(hasContentDescription("Chat actions") and isEnabled())
+
+        desc("Chat actions").performClick()
+        text("Chat resources").performClick()
+        // The catalog loads independently and inserts its empty notice above the tap target.
+        waitFor("No artifacts yet")
+        val workflowRow =
+            hasText(sharedTitle) and
+                hasAnyAncestor(hasTestTag("chat_resources_list")) and
+                hasClickAction() and
+                isEnabled()
+        waitExists(workflowRow)
+        val row = node(workflowRow).assertIsDisplayed()
+
+        val title = text("Workflows")
+        val enteringLeft = compose.runWithManualClockResult {
+            row.performClick()
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 140) {
+                compose.onAllNodesWithText("Workflows").fetchSemanticsNodes().size == 1
+            }
+            compose.mainClock.advanceTimeBy(125)
+            title.bounds().left
+        }
+        val settledLeft = title.bounds().left
+        assertTrue(
+            "Expected workflow opened from Resources inside a workflow chat to push from the right of $settledLeft, saw $enteringLeft",
+            enteringLeft > settledLeft,
+        )
+        waitForTag("workflow_detail_title")
+        val workflowTitle = tag("workflow_detail_title")
+        workflowTitle.assertIsDisplayed().assertTextContains(sharedTitle)
+
+        val gesture = PredictiveBackGesture(compose)
+        gesture.assertSlides(workflowTitle)
+        tag("chat_artifact_resources", useUnmergedTree = true).assertExists()
+        gesture.commit()
+        waitForTag("chat_artifact_resources")
+        back()
+        waitForTag("conversation")
+        back()
+        waitForTag("workflow_detail_title")
+        tag("workflow_detail_title")
+            .assertIsDisplayed()
+            .assertTextContains(app.fixture.releaseTitle)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -2421,22 +2884,316 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     }
 }
 
-private fun WorkflowRootTestFixture.tag(name: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w1180dp-h900dp",
+    application = WorkflowRootApplication::class,
+)
+internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun chatRulesIdentifyTheWatchedChatAndFinishConditionsBeforeToggling() {
+        val first = "12345678-1111-4111-8111-111111111111"
+        val second = "12345678-1111-4111-8111-111111111112"
+        openRules(
+            event(
+                "any",
+                "chat-run-finished",
+                """{"provider":"chat","event":"run_finished","chatThreadId":"$first"}""",
+            ),
+            event(
+                "failed",
+                "chat-run-finished",
+                """{"provider":"chat","event":"run_finished","chatThreadId":"$second","runStatuses":["failed"]}""",
+                enabled = false,
+            ),
+            event(
+                "filtered",
+                "chat-run-finished",
+                """{"provider":"chat","event":"run_finished","chatThreadId":"$first","runStatuses":["completed","cancelled"],"outputPattern":"*release*"}""",
+                managed = true,
+            ),
+        )
 
-private fun WorkflowRootTestFixture.text(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+        reveal(
+            "any",
+            "Chat run finished",
+            "Watched chat · $first",
+            "Run outcome · Completed, Failed, Canceled",
+            "Enabled",
+        )
+        ruleNode("any", "Pause").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        reveal("failed", "Watched chat · $second", "Run outcome · Failed", "Paused")
+        ruleNode("failed", "Enable").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        reveal(
+            "filtered",
+            "Watched chat · $first",
+            "Run outcome · Completed, Canceled",
+            "Output pattern · *release*",
+            "Enabled",
+        )
+        node(hasClickAction() and ruleAncestor("filtered")).assertDoesNotExist()
+    }
 
-private fun WorkflowRootTestFixture.desc(label: String) =
-    compose.onNodeWithContentDescription(label)
+    @Test
+    fun formsAndNotionShowDistinctNamedAndUntitledSources() {
+        val connector = "77777777-7777-4777-8777-777777777777"
+        val page = "88888888-8888-4888-8888-888888888888"
+        val database = "99999999-9999-4999-8999-999999999999"
+        fun form(id: String, title: String) =
+            event(
+                "rule-$id",
+                "google-forms-response-submitted",
+                """{"provider":"google-forms","event":"response_submitted","connectorId":"$connector","form":{"id":"$id","title":"$title","url":"https://example.test/form/$id"}}""",
+            )
+        fun notion(id: String, type: String, source: String) =
+            event(
+                id,
+                "notion-${type.replace('_', '-')}",
+                """{"provider":"notion","event":"$type","connectorId":"$connector",$source}""",
+            )
+        openRules(
+            form("survey", "Feedback"),
+            form("form-a", "Intake"),
+            form("form-b", "Intake"),
+            notion(
+                "child",
+                "child_page_created",
+                """"parentPage":{"id":"$page","title":"Projects","url":"https://example.test/parent"}""",
+            ),
+            notion(
+                "item",
+                "database_item_created",
+                """"dataSource":{"id":"$database","title":null,"url":"https://example.test/db"}""",
+            ),
+            notion(
+                "page",
+                "page_content_updated",
+                """"scope":{"type":"page","page":{"id":"$page","title":"  ","url":"https://example.test/page"}}""",
+            ),
+            notion(
+                "updates",
+                "page_content_updated",
+                """"scope":{"type":"data_source","dataSource":{"id":"$database","title":"Releases","url":"https://example.test/db"}}""",
+            ),
+        )
+        reveal("rule-survey", "Form response submitted", "Google Forms · Feedback")
+        reveal("rule-form-a", "Google Forms · Intake · form-a")
+        reveal("rule-form-b", "Google Forms · Intake · form-b")
+        reveal("child", "Notion child page created", "Parent page · Projects")
+        reveal("item", "Notion database item created", "Data source · $database")
+        reveal("page", "Notion page updated", "Page · $page")
+        reveal("updates", "Notion page updated", "Data source · Releases")
+    }
 
-private fun WorkflowRootTestFixture.node(
-    matcher: SemanticsMatcher,
-    useUnmergedTree: Boolean = false,
-) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+    @Test
+    fun notionTitlesDifferingOnlyByWhitespaceShowIdsOnlyForDistinctSources() {
+        val first = "8bd4cf61-93ab-4b49-82f7-675f46fe3db1"
+        val second = "8bd4cf61-93ab-4b49-82f7-675f46fe3db2"
+        val shared = "8bd4cf61-93ab-4b49-82f7-675f46fe3db3"
+        fun rule(id: String, source: String, title: String) =
+            event(
+                id,
+                "notion-database-item-created",
+                """{"provider":"notion","event":"database_item_created","connectorId":"77777777-7777-4777-8777-777777777777","dataSource":{"id":"$source","title":"$title","url":"https://example.test/$source"}}""",
+            )
+        val trailingSpace = "Releases "
+        val leadingSpace = " Roadmap"
+        openRules(
+            rule("release-a", first, "Releases"),
+            rule("release-b", second, trailingSpace),
+            rule("roadmap-a", shared, "Roadmap"),
+            rule("roadmap-b", shared, leadingSpace),
+        )
+        reveal("release-a", "Data source · Releases · $first")
+        reveal("release-b", "Data source · $trailingSpace · $second")
+        reveal("roadmap-a", "Data source · Roadmap")
+        reveal("roadmap-b", "Data source · $leadingSpace")
+    }
+
+    @Test
+    fun webhooksSharingADestinationShowTheirOwnRuleIds() {
+        val first = "1623c299-f614-4177-9044-6f9deab58714"
+        val second = "1623c299-f614-4177-9044-6f9deab58715"
+        fun webhook(id: String) =
+            """{"id":"$id","ownerUserId":"user-a","enabled":true,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"webhook-received","eventConfig":{"provider":"webhook","event":"received","auth":{"mode":"hmac-sha256"}},"schedule":null,"scheduleSummary":null,"secretLastFour":"abcd","lastReceivedAt":null}"""
+        openRules(webhook(first), webhook(second))
+        for (id in listOf(first, second)) {
+            reveal(id, "Webhook received", "Rule ID · $id", "Enabled")
+            ruleNode(id, "Pause").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun githubRulesShowSavedConditionsAcrossAllEventTypes() {
+        val rules = WorkflowGithubRuleFixtures
+        openRules(
+            rules.closedPr,
+            rules.deployment,
+            rules.comment,
+            rules.review,
+            rules.job,
+            rules.run,
+        )
+
+        reveal(
+            "closed-pr",
+            "Repository · example/release",
+            "Action · Closed without merging",
+            "Base branches · main, release/2026",
+            "Authors · octocat",
+            "Pull request numbers · 42",
+            "Labels · ready-to-merge",
+        )
+        reveal(
+            "deployment",
+            "Repositories · example/release",
+            "Environments · Preview",
+            "Deployment states · Pending, Success",
+            "Refs · refs/heads/main",
+            "Production environment · Non-production only",
+            "Creators · octocat",
+            "GitHub Apps · vercel",
+        )
+        reveal(
+            "comment",
+            "Repositories · example/release",
+            "Subject · Pull requests only",
+            "Trusted authors · octocat",
+            "Comment prefixes · “/verify, full”, /review",
+        )
+        reveal(
+            "review",
+            "Repositories · example/release",
+            "Review states · Changes requested, Approved",
+            "Base branches · main",
+            "Head branches · feature/example",
+            "Trusted authors · octocat",
+        )
+        reveal(
+            "job",
+            "Repositories · example/release",
+            "GitHub workflows · Android",
+            "Jobs · build",
+            "Conclusions · Failure, Timed out",
+            "Branches · main",
+            "Runner labels · linux",
+            "Runner groups · Default",
+        )
+        reveal(
+            "run",
+            "Repositories · example/release",
+            "GitHub workflows · Android",
+            "Conclusions · Failure, Canceled",
+            "Branches · main",
+            "Triggering events · push, workflow_dispatch",
+            "Actors · octocat",
+        )
+    }
+
+    @Test
+    fun gmailSubjectDisclosesItsRequiredErrorOnlyAfterEditedBlur() = withHardwareKeyboard {
+        app.connectorFixture.authorizeGmail()
+        app.fixture.gmailConnected.set(true)
+        openAddAutomation()
+        selectGmailTrigger()
+        val subject = desc("Subject contains")
+        val error = "Enter text to match in the subject."
+        val help = text(error, useUnmergedTree = true)
+        val cancel = text("Cancel")
+        val save = tag("workflow_save")
+        save.assertIsNotEnabled()
+        subject.focus().assertIsFocused()
+        cancel.focus().assertIsFocused()
+        help.assertDoesNotExist()
+
+        subject.focus()
+        subject.performTextReplacement(" ")
+        help.assertDoesNotExist()
+        save.assertIsNotEnabled()
+        cancel.focus()
+        help.assertIsDisplayed().assert(hasLiveRegion())
+
+        subject.performTextReplacement("Shipping status")
+        help.assertDoesNotExist()
+        save.assertIsEnabled()
+    }
+
+    @Test
+    fun gmailRuleShowsAllSavedConditionsWhenConnectionNeedsAttention() {
+        app.fixture.gmailEnabled.set(true)
+        app.fixture.gmailConfig =
+            app.fixture.gmailConfig.copy(
+                threadId = "release-thread-64",
+                match =
+                    WorkflowGmailFixtureMatch(
+                        from =
+                            WorkflowGmailFixtureTextMatch(
+                                contains = "release@example.test",
+                            ),
+                        subject =
+                            WorkflowGmailFixtureTextMatch(
+                                contains = "Release",
+                                doesNotContain = "newsletter",
+                            ),
+                        body =
+                            WorkflowGmailFixtureTextMatch(
+                                doesNotContainAny = listOf("draft, only", "internal"),
+                            ),
+                        to =
+                            WorkflowGmailFixtureTextMatch(
+                                contains = "team@example.test",
+                                containsAny = listOf("release@example.test", "ops@example.test"),
+                            ),
+                        cc =
+                            WorkflowGmailFixtureTextMatch(
+                                doesNotContain = "archive@example.test",
+                            ),
+                    ),
+            )
+        openAutomations()
+        waitFor("Enabled · Needs connection")
+        reveal(
+            "gmail",
+            "Gmail message received",
+            "Thread ID is “release-thread-64”",
+            "Sender contains release@example.test",
+            "Recipient contains “team@example.test”",
+            "Recipient contains any of “release@example.test”, “ops@example.test”",
+            "Cc doesn’t contain “archive@example.test”",
+            "Subject contains “Release”",
+            "Subject doesn’t contain “newsletter”",
+            "Body doesn’t contain any of “draft, only”, “internal”",
+            "Connect Gmail to resume this rule.",
+        )
+        ruleNode("gmail", "View connections").assertIsEnabled()
+        ruleNode("gmail", "Pause").assertIsEnabled()
+    }
+
+    private fun event(
+        id: String,
+        type: String,
+        config: String,
+        enabled: Boolean = true,
+        managed: Boolean = false,
+    ): String {
+        val origin =
+            if (managed)
+                """{"blueprintKey":"release","appliedFingerprint":"${"a".repeat(64)}","reconciliationStatus":"current","intendedEnabled":true,"parameterBindings":[]}"""
+            else "null"
+        return """{"id":"$id","ownerUserId":"user-a","enabled":$enabled,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":$origin,"kind":"event","eventType":"$type","eventConfig":$config,"schedule":null,"scheduleSummary":null}"""
+    }
+
+    private fun openRules(vararg rules: String) {
+        app.fixture.additionalRules = rules.toList()
+        openAutomations()
+    }
+
+    private fun reveal(id: String, vararg labels: String) {
+        scrollToRule(id)
+        for (label in labels) ruleNode(id, label).performScrollTo().assertIsDisplayed()
+    }
+}
 
 private fun WorkflowRootTestFixture.selectTab(name: String) {
     tag("search_type_$name").performScrollTo().performClick()
@@ -2480,13 +3237,7 @@ private fun WorkflowRootTestFixture.readySession() = compose.runOnIdle {
 private fun WorkflowRootTestFixture.await(predicate: () -> Boolean) =
     compose.waitUntil(10_000, predicate)
 
-private fun WorkflowRootTestFixture.waitIdle(condition: () -> Boolean) = await {
-    compose.runOnIdle(condition)
-}
-
-private fun WorkflowRootTestFixture.awaitAny(matcher: SemanticsMatcher) = await {
-    compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-}
+private fun WorkflowRootTestFixture.awaitAny(matcher: SemanticsMatcher) = waitAny(matcher)
 
 private fun WorkflowRootTestFixture.awaitNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
     awaitAny(matcher)
@@ -2496,9 +3247,6 @@ private fun WorkflowRootTestFixture.awaitNode(matcher: SemanticsMatcher): Semant
 private fun WorkflowRootTestFixture.awaitTag(name: String) = awaitNode(hasTestTag(name))
 
 private fun WorkflowRootTestFixture.awaitText(label: String) = awaitNode(hasText(label))
-
-private fun WorkflowRootTestFixture.waitExists(matcher: SemanticsMatcher) =
-    compose.waitUntilExactlyOneExists(matcher, 10_000)
 
 private fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertIsDisplayed()

@@ -53,7 +53,7 @@ internal class ConversationShareApiFixture(
                 ),
         )
         fixture.setThreadDraft(CHAT_PERSONAL, "Keep this draft")
-        fixture.commandResponse = { request ->
+        fixture.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath
             val id = creates.lastOrNull()?.id
             when {
