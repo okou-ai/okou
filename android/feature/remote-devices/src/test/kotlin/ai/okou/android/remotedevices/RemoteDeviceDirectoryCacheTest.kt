@@ -574,15 +574,18 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             assertNotNull(model.uiState.value.cloudFailureRound)
             assertTrue(model.uiState.value.orgMembersFailed)
 
+            model.refreshSessionSwitches()
             h.service.listDevicesHandler = {
                 throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null)
             }
-            model.onExternalChange()
+            model.openComputerSetup()
+            assertNotNull(model.uiState.value.setup)
             runCurrent()
 
             assertFalse(authorized)
             assertEquals(1, failures.size)
             assertNull(model.uiState.value.devices)
+            assertNull(model.uiState.value.setup)
             assertNull(model.uiState.value.directoryFailure)
             assertNull(model.uiState.value.directoryFailureRound)
             assertNull(model.uiState.value.cloudUsage)

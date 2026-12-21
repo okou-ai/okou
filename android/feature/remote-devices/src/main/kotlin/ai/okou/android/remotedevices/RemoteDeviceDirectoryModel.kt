@@ -371,7 +371,7 @@ class RemoteDeviceDirectoryModel(
             return
         mutableState.update { it.copy(setup = ComputerSetupState()) }
         // A cached directory can predate registration on another client.
-        if (!mutableState.value.directoryRefreshing) directoryRead.request()
+        if (!mutableState.value.directoryRefreshing) directoryRead.refresh()
     }
 
     fun selectSetupSystem(linux: Boolean) {
@@ -386,7 +386,7 @@ class RemoteDeviceDirectoryModel(
         if (setup.initialHostIds != null) {
             mutableState.update { it.copy(setup = setup.copy(checked = true)) }
         }
-        directoryRead.request()
+        directoryRead.refresh()
     }
 
     fun dismissComputerSetup() {
@@ -891,6 +891,9 @@ class RemoteDeviceDirectoryModel(
             clearPresenceProbes()
             orgMembersConfirmedAt = null
         }
+        // The open setup panel owns its check error, including retry.
+        val failureRound =
+            if (mutableState.value.setup == null || clearData) nextPaneFeedbackOrder() else null
         mutableState.update { current ->
             current.copy(
                 devices = if (clearData) null else current.devices,
@@ -899,9 +902,7 @@ class RemoteDeviceDirectoryModel(
                 directoryRefreshing = false,
                 directoryStartedAt = null,
                 directoryFailure = failure,
-                // The open setup panel owns its check error, including retry.
-                directoryFailureRound =
-                    if (current.setup == null || clearData) nextPaneFeedbackOrder() else null,
+                directoryFailureRound = failureRound,
                 presenceByHostId = if (clearData) emptyMap() else current.presenceByHostId,
                 releases = if (clearData) null else current.releases,
                 orgMembers = if (clearData) null else current.orgMembers,
@@ -1157,6 +1158,7 @@ class RemoteDeviceDirectoryModel(
         mutableState.update { current ->
             current.copy(
                 devices = null,
+                setup = null,
                 directoryConfirmedAt = null,
                 directoryRefreshing = false,
                 directoryStartedAt = null,
