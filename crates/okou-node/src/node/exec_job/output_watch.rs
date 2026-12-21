@@ -21,7 +21,7 @@ impl Changes {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod platform {
     use super::*;
     use rustix::fs::inotify::{self, CreateFlags, WatchFlags};

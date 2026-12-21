@@ -21,6 +21,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+mod embedded;
+
 fn ticket(key: &Ed25519KeyPair, eid: &str, member: &str) -> String {
     let payload = json!({
         "iss":"okou-api","aud":"node","sub":format!("org:{member}"),
