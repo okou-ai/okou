@@ -441,6 +441,34 @@ class LicenseCatalog:
                     authors=tuple(info.authors),
                 )
             )
+
+        # The JNI library bypasses Maven. Keep its direct third-party inputs
+        # searchable even though they share a single .so. Use the Apache
+        # option for the dual-licensed crates and retain iroh's BSD terms.
+        apache = self.license_text(
+            "Apache-2.0", read_text(self.bundled / "Material-Symbols-LICENSE.txt")
+        )
+        bsd = self.license_text("BSD-3-Clause", read_text(self.licenses / "iroh-BSD3.txt"))
+        tokio = self.license_text("MIT", read_text(self.licenses / "tokio.txt"))
+        for crate, version, terms in (
+            ("iroh", "1.7.0", (apache, bsd)),
+            ("jni", "0.22.5", (apache,)),
+            ("rustls-platform-verifier", "0.7.1", (apache,)),
+            ("serde", "1.0.230", (apache,)),
+            ("serde_json", "1.0.157", (apache,)),
+            ("tokio", "1.55.0", (tokio,)),
+            ("tokio-util", "0.7.20", (tokio,)),
+        ):
+            records.append(
+                Record(
+                    f"crate:{crate}",
+                    crate,
+                    Attribution(terms),
+                    f"https://crates.io/crates/{crate}/{version}",
+                    sources=(f"{crate} {version}",),
+                )
+            )
+
         for name, family, source, website, license_id, file in (
             (
                 "Geist",

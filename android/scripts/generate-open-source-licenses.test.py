@@ -65,6 +65,9 @@ class LicenseCatalogTest(unittest.TestCase):
             "MIT License\n\nCopyright (c) 2023 LobeHub\n\nMIT terms.", encoding="utf-8"
         )
         (self.licenses / "Android-SDK.txt").write_text("SDK terms.", encoding="utf-8")
+        for filename in ("iroh-BSD3.txt", "tokio.txt"):
+            source = SCRIPT.parents[1] / "gradle/licenses" / filename
+            (self.licenses / filename).write_bytes(source.read_bytes())
         self.write_policy()
 
     def write_policy(self, upstream=None):
@@ -319,6 +322,26 @@ class LicenseCatalogTest(unittest.TestCase):
                 self.generate(
                     [Module("example:blocked:1", None, [], [pom(license_name)])]
                 )
+
+    def test_native_transport_keeps_the_locked_crate_notices_without_maven(self):
+        catalog = json.loads(self.generate([]))
+        crates = {
+            entry["name"]: entry
+            for entry in catalog["entries"]
+            if (entry["website"] or "").startswith("https://crates.io/crates/")
+        }
+        lock = (SCRIPT.parents[2] / "crates/Cargo.lock").read_text(encoding="utf-8")
+        for name, entry in crates.items():
+            version = entry["website"].rsplit("/", 1)[1]
+            self.assertIn(f'name = "{name}"\nversion = "{version}"', lock)
+            self.assertEqual(entry["sources"], [f"{name} {version}"])
+        iroh = crates["iroh"]
+        self.assertEqual(iroh["licenseNames"], ["Apache-2.0", "BSD-3-Clause"])
+        self.assertIn("Copyright (c) 2020 Tailscale Inc & AUTHORS.", iroh["copyright"])
+        self.assertEqual(crates["tokio"]["licenses"], crates["tokio-util"]["licenses"])
+        self.assertIn(
+            "Copyright (c) Tokio Contributors", texts_for(catalog, crates["tokio"], "licenses")[0]
+        )
 
     def test_remote_native_libraries_use_reviewed_versions(self):
         metadata = generator["module_metadata"]

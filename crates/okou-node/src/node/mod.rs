@@ -10,6 +10,7 @@ pub mod exec_codec;
 pub mod exec_job;
 mod exec_preview;
 pub mod frame;
+#[cfg(not(target_os = "android"))]
 pub mod fs_search;
 pub mod http;
 pub mod iroh;

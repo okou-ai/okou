@@ -44,3 +44,12 @@ The [rustls platform verifier Android archive](https://github.com/rustls/rustls-
 omits a license in its POM. The generator uses the project's
 [Apache 2.0 license](https://github.com/rustls/rustls-platform-verifier/blob/main/LICENSE-APACHE)
 for this exact coordinate when the declaration is absent.
+
+The JNI library links Rust crates outside Maven. The catalog lists the direct
+third-party dependencies of `okou-node-android`. Check versions against
+`crates/Cargo.lock` when updating them. The dual-licensed crates use their
+Apache 2.0 option. `iroh-BSD3.txt` preserves the additional
+[Tailscale attribution in iroh 1.7.0](https://github.com/n0-computer/iroh/blob/21eba9a79aacee3542db5ca2e820c8414e36f26f/iroh/LICENSE-BSD3).
+`tokio.txt` is the identical MIT license shipped by
+[tokio 1.55.0](https://github.com/tokio-rs/tokio/blob/5fb19a83dcd29e63fbd1c185c3a478607b67bd67/tokio/LICENSE)
+and [tokio-util 0.7.20](https://github.com/tokio-rs/tokio/blob/5ec9e6b8d5a7111fe9cd35a637bd8b4e4eb1e483/tokio-util/LICENSE).
