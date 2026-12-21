@@ -56,16 +56,11 @@ struct ComputerSessionView: View {
         if sessionState.failure == nil {
           if mode == .desktop && !wide {
             desktopTools
-            if !keyboard {
-              ComputerTrackpad(input: input, controlling: sessionState.canType)
-                .frame(height: max(100, min(232, proxy.size.height * 0.28)))
-                .padding(.horizontal, OkouSpace.lg)
-            }
+            ComputerTrackpad(input: input, controlling: sessionState.canType)
+              .frame(height: max(100, min(232, proxy.size.height * 0.28)))
+              .padding(.horizontal, OkouSpace.lg)
           } else if mode == .terminal && sessionState.phase == "ready" {
             terminalTools
-          }
-          if keyboard, sessionState.canType {
-            ComputerKeys(input: input, mode: mode, close: hideKeyboard)
           }
         }
       }
@@ -78,6 +73,15 @@ struct ComputerSessionView: View {
           }
           .background(.regularMaterial, in: Capsule())
         }
+      }
+    }
+    // Let the keyboard cover the desktop controls. Only the video follows its top edge.
+    .ignoresSafeArea(mode == .desktop ? .keyboard : [], edges: .bottom)
+    .background {
+      if keyboard, sessionState.canType {
+        ComputerKeyboard(input: input, mode: mode, close: hideKeyboard)
+          .id(stream.id)
+          .allowsHitTesting(false)
       }
     }
     .disabled(pip.starting)
@@ -235,8 +239,8 @@ struct ComputerSessionView: View {
     HStack {
       Button(computerText("New terminal")) { input.send("create") }
       Spacer()
-      if sessionState.canType {
-        Button(computerText("Keyboard")) { keyboard.toggle() }
+      if sessionState.canType && !keyboard {
+        Button(computerText("Keyboard")) { keyboard = true }
       }
     }
     .font(.okou(.subheadline).weight(.medium))

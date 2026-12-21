@@ -168,9 +168,22 @@ final class ComputerStream: Identifiable {
       view = client.view
     }
     input.view = view
-    view.frame = container.bounds
-    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     container.addSubview(view)
+    if mode == .desktop {
+      // The guide tracks just the part of the keyboard and accessory inside the video area.
+      view.translatesAutoresizingMaskIntoConstraints = false
+      let guide = container.keyboardLayoutGuide
+      guide.usesBottomSafeArea = false
+      NSLayoutConstraint.activate([
+        view.topAnchor.constraint(equalTo: container.topAnchor),
+        view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+        view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        view.bottomAnchor.constraint(equalTo: guide.topAnchor)
+      ])
+    } else {
+      view.frame = container.bounds
+      view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
     return container
   }
 

@@ -26,7 +26,17 @@ struct DesktopGeometry {
 
 @MainActor
 final class ComputerViewport: UIView {
-  let layerForVideo = AVSampleBufferDisplayLayer()
+  // A backing layer inherits UIKit's keyboard animation while direct gestures stay immediate.
+  private final class PictureView: UIView {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+  }
+  private let picture = PictureView()
+  var layerForVideo: AVSampleBufferDisplayLayer {
+    guard let layer = picture.layer as? AVSampleBufferDisplayLayer else {
+      preconditionFailure("PictureView requires its declared video layer")
+    }
+    return layer
+  }
   weak var input: ComputerDesktopInput?
   private weak var stream: ComputerStream?
   private var dimensions = CGSize.zero
@@ -42,7 +52,8 @@ final class ComputerViewport: UIView {
     super.init(frame: .zero)
     clipsToBounds = true
     layerForVideo.videoGravity = .resizeAspect
-    layer.addSublayer(layerForVideo)
+    picture.isUserInteractionEnabled = false
+    addSubview(picture)
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
     let drag = UIPanGestureRecognizer(target: self, action: #selector(dragPointer))
     drag.maximumNumberOfTouches = 1
@@ -71,10 +82,7 @@ final class ComputerViewport: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layerForVideo.frame = geometry.video
-    CATransaction.commit()
+    picture.frame = geometry.video
   }
 
   func display(_ picture: ComputerVideoDecoder.Picture, paused: Bool) throws {
