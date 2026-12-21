@@ -57,6 +57,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -75,7 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
-private class DesktopZoom {
+internal class DesktopZoom {
     var scale by mutableFloatStateOf(1f)
     var translation by mutableStateOf(Offset.Zero)
 
@@ -216,7 +217,7 @@ internal fun DesktopViewer(
 }
 
 @Composable
-private fun DesktopSurface(
+internal fun DesktopSurface(
     session: DesktopSession,
     display: DisplaySpec,
     input: DesktopInput?,
@@ -229,6 +230,16 @@ private fun DesktopSurface(
             .background(Color.Black)
             .semantics { contentDescription = label }
             .onSizeChanged { zoom.transform(it, display.aspect) }
+            .pointerInput(Unit) {
+                // Cancel taps as soon as a second finger lands, even below touch slop.
+                // The final pass leaves the main pass free to handle pinch and pan.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.changes.size > 1) event.changes.forEach { it.consume() }
+                    }
+                }
+            }
             .pointerInput(display) {
                 detectTransformGestures { center, pan, factor, _ ->
                     zoom.transform(size, display.aspect, center, pan, factor)

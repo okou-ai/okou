@@ -45,9 +45,13 @@ dependencies {
     constraints {
         implementation(libs.jna) { because("iroh needs a 16 KB aligned JNA AAR on x86_64") }
     }
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(libs.activity.compose)
+    testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
+    testImplementation(libs.robolectric)
     testImplementation(libs.serialization.json)
 }

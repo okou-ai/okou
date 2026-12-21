@@ -123,8 +123,10 @@ the screen private in system previews.
   In portrait, offer a separate touchpad for relative movement, tap for
   left-click, long press for right-click and two-finger scrolling. Keep
   tracking a drag when it reverses direction and retain fractional movement
-  during slow scrolling. Two-finger gestures never click. Direct taps target
-  the displayed pixel. In short windows prioritize the display.
+  during slow scrolling. Two-finger gestures on the display or touchpad never
+  click, even if both fingers lift before zooming or scrolling starts. A
+  single tap on the display targets that pixel. Expose the display to accessibility
+  services as `Remote desktop`. In short windows prioritize the display.
   Keep the zoomed display in bounds as the window or keyboard changes size.
   Offer keyboard input and fullscreen. Send committed text before subsequent
   keys such as Enter, without forwarding IME composition. Start in control. `View only` stops
