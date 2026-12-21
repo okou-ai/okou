@@ -22,15 +22,12 @@ interface WorkerBindings {
 
 function traceWorkerQuery(
   name: string,
-  sql: string | undefined,
   execute: (span: RequestQuerySpan) => Promise<unknown>,
 ): Promise<unknown> {
   return tracing.enterSpan(name, async (span) => {
     span.setAttributes({
       "db.system": "postgresql",
       "db.system.name": "postgresql",
-      "db.statement": sql,
-      "db.query.text": sql,
       "okou.runtime": "cloudflare-workers",
     });
     const result = await settleIncludingAbort(() => {
@@ -42,7 +39,6 @@ function traceWorkerQuery(
     }
     // Native custom spans have no setStatus API yet. Keep an explicit
     // outcome; missing OTel status must not be interpreted as success.
-    // Never include query parameter values in telemetry attributes.
     span.setAttribute("okou.outcome", "error");
     span.setAttribute(
       "error.type",
