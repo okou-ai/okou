@@ -20,25 +20,6 @@ require_runner_api_credentials() {
     runner_api_token >/dev/null && runner_api_url >/dev/null
 }
 
-# Returns the Vercel log search for one host and path without a status term,
-# so callers decide whether to narrow the search by response status.
-_runner_api_vercel_logs_url_prefix() {
-    local base="$1"
-    local path="$2"
-    local request_host request_path request_host_search request_path_search
-
-    request_host="${base#*://}"
-    request_host="${request_host%%/*}"
-    request_path="${path%%\?*}"
-    request_host_search="${request_host//%/%25}"
-    request_host_search="${request_host_search//:/%3A}"
-    request_path_search="${request_path//%/%25}"
-    request_path_search="${request_path_search//\//%2F}"
-    request_path_search="${request_path_search//:/%3A}"
-    printf 'https://vercel.com/okou/vm0-api/logs?search=requestHost%%3A%s+requestPath%%3A%s' \
-        "$request_host_search" "$request_path_search"
-}
-
 # The general helper retries only a plain GET: the API may already have applied
 # a write whose response never arrived. Only reads can be repeated.
 _runner_api_request_is_repeatable() {
@@ -64,16 +45,11 @@ runner_api_curl() {
     local path="$1"
     shift
 
-    local token base request_url diagnostic_url vercel_logs_url_prefix
-    local vercel_logs_url_prefix_write_out vercel_log_write_out
+    local token base request_url diagnostic_url
     token="$(runner_api_token)" || return 1
     base="$(runner_api_url)" || return 1
     request_url="$base$path"
     diagnostic_url="${request_url%%\?*}"
-    vercel_logs_url_prefix="$(_runner_api_vercel_logs_url_prefix \
-        "$base" "$path")"
-    vercel_logs_url_prefix_write_out="${vercel_logs_url_prefix//%/%%}"
-    vercel_log_write_out="%{onerror}%{stderr}Vercel logs: ${vercel_logs_url_prefix_write_out}+status%%3A%{http_code}&timeline=past12Hours\n"
 
     local -a headers=(
         -H "Authorization: Bearer $token"
@@ -110,7 +86,6 @@ runner_api_curl() {
     for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
         body="$(
             curl --fail-with-body --silent --show-error \
-                --write-out "$vercel_log_write_out" \
                 --connect-timeout "$connect_timeout" \
                 --max-time "$attempt_timeout" \
                 "${headers[@]}" \
@@ -137,11 +112,8 @@ runner_api_curl() {
         printf 'runner_api_curl failed: url=%s curl_status=%d\n' \
             "$diagnostic_url" "$curl_status" >&2
         if ((curl_status == timeout_status)); then
-            # A timeout can occur before headers or during a partial response.
-            # Search without status so late server completions remain visible.
-            printf 'runner_api_curl timed out waiting for a complete response from %s with a %ss per-attempt deadline across %d attempt(s); the API may have answered after the client gave up: %s&timeline=past12Hours\n' \
-                "$diagnostic_url" "$attempt_timeout" \
-                "$attempt" "$vercel_logs_url_prefix" >&2
+            printf 'runner_api_curl timed out waiting for a complete response from %s with a %ss per-attempt deadline across %d attempt(s). The API may still complete the request.\n' \
+                "$diagnostic_url" "$attempt_timeout" "$attempt" >&2
         fi
     fi
     rm -f "$diagnostics_file"

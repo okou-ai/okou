@@ -14,7 +14,7 @@ export type RequestRoute =
   | { readonly path_template: string }
   | { readonly request_kind: "cors_preflight" | "client_upgrade" | "unknown" };
 
-/** Only Workers supply this context; Node/Vercel retain their existing owners. */
+/** Worker request bindings and lifecycle hooks. */
 export interface RequestRuntime {
   /** Application work, including waitUntil tasks, can outlive the HTTP client. */
   readonly signal: AbortSignal;

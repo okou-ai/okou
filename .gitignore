@@ -169,7 +169,6 @@ dist
 settings.local.json
 
 .pnpm-store
-.vercel
 
 # Turbo
 .turbo/

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">新しいチャット</string>
+    <string name="computer_chat_failed">新しいチャットを開けませんでした。もう一度お試しください。</string>
+    <string name="computer_usage">システム使用状況</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">メモリ使用量</string>
+    <string name="computer_disk">ホームディスク使用量</string>
+    <string name="computer_download">ダウンロード</string>
+    <string name="computer_upload">アップロード</string>
+    <string name="computer_rate">%1$s/秒</string>
+    <string name="computer_resolution">解像度</string>
+    <string name="computer_resolution_hint">キャプチャの上限を変更するとデスクトップに再接続します。パソコンの表示設定は変わりません。</string>
+    <string name="computer_auto">自動</string>
+    <string name="computer_retry_hd">1080p で再接続</string>
+    <string name="computer_stats">接続統計</string>
+    <string name="computer_fps">毎秒のフレーム数</string>
+    <string name="computer_path">接続方式</string>
+    <string name="computer_direct">直接接続</string>
+    <string name="computer_relay">リレー</string>
+    <string name="computer_rtt">往復時間</string>
+    <string name="computer_ms">%1$d ミリ秒</string>
+    <string name="computer_clipboard">クリップボード</string>
+    <string name="computer_clip_hint">コピーした項目を 1 件ずつ送信します。上限はテキスト 1 MiB、PNG 16 MiB、ファイル 64 MiB です。送信後にパソコンで貼り付けてください。</string>
+    <string name="computer_clip_send">パソコンに送信</string>
+    <string name="computer_clip_receive">スマートフォンにコピー</string>
+    <string name="computer_clip_text">テキスト</string>
+    <string name="computer_clip_waiting">クリップボードを待っています。パソコンのロックを解除してください。</string>
+    <string name="computer_clip_empty">パソコンで新たにコピーすると、ここで受け取れます。</string>
+    <string name="computer_clip_sent">パソコンにコピーしました。</string>
+    <string name="computer_clip_failed">転送できませんでした。クリップボードを確認して再試行してください。</string>
+</resources>

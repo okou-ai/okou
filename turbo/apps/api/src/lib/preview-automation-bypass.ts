@@ -1,7 +1,8 @@
 import { env } from "./env";
 import { safeUriComponentDecode } from "../signals/utils";
 
-export const VERCEL_PROTECTION_BYPASS_HEADER = "x-vercel-protection-bypass";
+// The preview API, CLI, Runner and installed clients share this wire format.
+export const PREVIEW_BYPASS_HEADER = "x-vercel-protection-bypass";
 
 export function previewAutomationBypassSecret(): string | undefined {
   if (env("ENV") !== "preview") {
@@ -38,12 +39,12 @@ export function requestHasPreviewAutomationBypassHeaderOrCookie(
   request: Request,
   secret: string,
 ): boolean {
-  if (request.headers.get(VERCEL_PROTECTION_BYPASS_HEADER)?.trim() === secret) {
+  if (request.headers.get(PREVIEW_BYPASS_HEADER)?.trim() === secret) {
     return true;
   }
   const cookieValue = cookieHeaderValue(
     request.headers.get("cookie") ?? undefined,
-    VERCEL_PROTECTION_BYPASS_HEADER,
+    PREVIEW_BYPASS_HEADER,
   );
   return (
     cookieValue === secret ||

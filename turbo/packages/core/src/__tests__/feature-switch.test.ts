@@ -29,9 +29,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
-    FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
-    FeatureSwitchKey.WebsiteMotionPreviews,
     FeatureSwitchKey.ComposerWebsiteCategories,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };

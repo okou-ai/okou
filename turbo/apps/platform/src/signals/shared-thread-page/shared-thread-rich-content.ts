@@ -79,15 +79,13 @@ export function createSharedThreadRichContentSignals(
   const trees$ = computed(async (get): Promise<ReadonlyMap<number, Root>> => {
     // Let the page shell and plain bodies render before rich parsing begins.
     await Promise.resolve();
-    const features = messages.some((message) => {
-      return (
-        message.content.includes("[^") ||
-        (message.role === "assistant" &&
-          message.content.includes("html-preview"))
-      );
-    })
-      ? await get(featureSwitches$)
-      : undefined;
+    const htmlPreviewEnabled =
+      messages.some((message) => {
+        return (
+          message.role === "assistant" &&
+          message.content.includes("html-preview")
+        );
+      }) && (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview];
     const diagrams = createMermaidDiagramRegistry(viewer.openDiagram$);
     const resolveImageLoad = createScopedResolver(() => {
       return createImageLoadSignals();
@@ -103,14 +101,13 @@ export function createSharedThreadRichContentSignals(
     for (const message of messages) {
       const preview =
         message.role === "assistant" &&
-        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+        htmlPreviewEnabled &&
         message.content.includes("html-preview");
       const tree = parseMarkdownTree(message.content, {
         htmlPreview: preview && "chat",
         workflowRecap: message.role === "assistant" ? "shared" : undefined,
         math: true,
         mermaid: true,
-        footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes],
       });
       if (preview) {
         embedMarkdownHtmlPreviews(tree, location.href);

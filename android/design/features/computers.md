@@ -16,7 +16,7 @@ conversation approval card changes.
   [secondary-filter menu](../shared/components.md#search-bars-and-filters),
   tinting the filter button when narrowed to `My devices` or `Shared with me`.
 - **Default `All` (blank query):** Show [Okou Cloud Computers](#okou-cloud-computers)
-  above `My devices` (with workspace computer quota `used / limit` in the
+  above `My devices` (with linked owned computers `used / limit` in the
   section heading when a workspace limit applies) and `Shared with me`. Hide
   Okou Cloud Computers when a search query is active or when scope is narrowed
   to `My devices` or `Shared with me`.
@@ -38,6 +38,50 @@ conversation approval card changes.
   `Shared with me` is empty (offering `Show all computers` to reset scope to
   `All`), and `No matching computers` with `Clear search` when a search returns
   no matches.
+
+## Connect a computer
+
+Use the same workspace Computers switch as
+[personal remote sessions](#personal-remote-sessions) for setup and Mac
+permission help. Hide both and close setup when the switch turns off.
+
+With a blank query in `All` or `My devices`, offer a trailing `Connect`
+[`TextButton`](../shared/components.md#tool-directories-and-actions) with
+`add` beside the `My devices` heading. Keep this heading when only shared
+computers exist in `All`. In the empty directory, offer `Connect a computer`
+below the existing empty message instead. Keep search and `Shared with me`
+focused on their results.
+
+Open `Connect a computer` in the
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Confirm the current list before showing installation steps. If the member has
+reached the workspace computer limit, explain that they need to remove a
+computer first. Count each owned computer with a connection once, separately
+from cloud concurrency. Closing the panel returns to the same directory and
+restores focus to the entry action.
+
+- Use `Mac` and `Linux` primary tabs, starting on Mac. Keep the selection
+  during refresh and resize. Ask members to use the same account and workspace
+  as on the phone. Copy links or commands only on request.
+- **Mac:** Give the Okou Desktop download for Apple silicon and macOS 14 or
+  later. In System Settings → Privacy & Security, explain how to enable Screen
+  Recording and Accessibility for Okou and reopen it if prompted. Repeat this
+  guidance in the detail of an owned, offline Mac running Okou Desktop.
+  Offline status alone cannot identify a missing permission.
+- **Linux:** Give separate commands to install Okou Node, sign in via the
+  printed link and start the user service. Explain how to run in the foreground
+  without a systemd user service and that headless servers offer Terminal only.
+- **Check connection:** Compare the current member’s connections with those
+  confirmed at panel entry. Keep that starting point across tabs, retries,
+  foreground returns and live updates. Keep the action in place while checking.
+  Show `No new computer found. Check your workspace and try again.` or
+  `Couldn’t check the connection. Try again.` above the actions, preserving
+  the instructions after a failed check.
+- Show all newly linked computers above the steps, even if a new registration
+  filled the last slot. Use the directory’s status and rows. A linked computer
+  may still be offline. Reconnecting an existing computer or receiving a share
+  does not count. Selecting a result closes setup and opens its detail without
+  granting access. Leaving Computers ends the check.
 
 ## Okou Cloud Computers
 
@@ -98,6 +142,25 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 | Connections        | Read-only segmented list of linked connections with connection name and last-seen time.                                                                                                                          |
 | Management actions | Owned computers only: `Rename` opening the shared adaptive panel and destructive `Delete computer` opening the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).     |
 
+### New chat and system usage
+
+Use the workspace Computers switch for both actions. Group them with the
+session actions below the identity header. Use wrapping, outlined buttons and
+the same minimum touch targets as the session actions.
+
+- **New chat** opens the current workspace’s new chat with a removable
+  [computer mention](composer.md#at-sign-mention-suggestions). Offer it for
+  owned and shared devices with a linked connection, even when offline.
+  Keep the current draft and destination. Leave sending and any access
+  decision to the member.
+- **System usage** opens the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  for computers advertising resource monitoring. Require an online connection
+  for owned computers and check shared access when opening. Show CPU usage,
+  used and total memory, used and total home disk and download and upload
+  rates. Use a dash for missing data and stable, wrapping label and value rows.
+  Show progress until the first sample and offer retry on failure. Read only
+  while the panel is visible and resumed. Stop on dismissal or access loss.
+
 ### Personal remote sessions
 
 Under the identity header, place a filled `Remote desktop` button
@@ -132,6 +195,29 @@ the screen private in system previews.
   Offer keyboard input and fullscreen. Send committed text before subsequent
   keys such as Enter, without forwarding IME composition. Start in control. `View only` stops
   remote input while preserving local zoom. `Take control` enables input.
+- **Desktop tools.** Keep the same More menu for desktop-only computers.
+  Open each tool in a private shared adaptive panel above the viewer. Back
+  returns to the same desktop.
+  - **Resolution** uses single-choice rows for Auto, 1080p (default), 1440p
+    and 4K where decoding is supported. Changing the capture ceiling starts
+    a new stream and retains view-only mode. Keep the host display unchanged.
+  - **Connection statistics** shows actual image size and codec, rendered
+    frames per second, desktop upload and download rates, selected path and
+    round-trip time. Sample once per second while the panel is visible.
+    Exclude clipboard transfers.
+  - **Clipboard** is available during control once the host confirms support
+    for the current desktop. Hide it for unsupported sessions. Keep the
+    actions disabled while locked and resume on unlock. Read the phone
+    clipboard only on explicit send. Support one plain text item,
+    PNG or file within the host limits. Skip sensitive items. Confirm the
+    host write before reporting success, even when the computer clipboard
+    changes during the upload. Never type or paste automatically.
+    For a new computer copy, show its type or file name before the member
+    chooses to copy to the phone. Fetch file bytes only on request. Use the
+    system copy feedback when available. Keep transfer actions in place
+    when an offer changes. Dismissing a pending transfer cancels only the
+    clipboard helper. Offer retry when the helper stops responding. Discard
+    earlier offers on change, lock, view-only, interruption or reconnect.
 - **Remote terminal.** Create when no shell exists on first entry, attach
   the only shell or present the shared adaptive `Terminal sessions` panel
   for multiple choices. On refresh, keep the relative order of surviving
@@ -229,6 +315,12 @@ the screen private in system previews.
 
 ## Verification
 
+- Check first and additional computer setup, shared-only and filtered lists,
+  both systems, Mac permission help, quota, retry, concurrent registrations,
+  offline results and return to the original directory.
+- Exercise new chat with a draft, offline and shared computers, resource
+  updates and missing disk data, capture changes in view-only, performance
+  samples, clipboard privacy, upload failures and superseded file offers.
 - Check per-connection mode availability, owner vs. shared access, verification,
   Back, mode switching, revocation and reconnect without stale frames or input.
 - Exercise desktop pointer positions at zoom, keyboard, touchpad and view-only

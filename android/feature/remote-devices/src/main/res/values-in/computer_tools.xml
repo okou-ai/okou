@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">Chat baru</string>
+    <string name="computer_chat_failed">Tidak dapat membuka chat baru. Coba lagi.</string>
+    <string name="computer_usage">Penggunaan sistem</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Memori terpakai</string>
+    <string name="computer_disk">Ruang terpakai di disk direktori utama</string>
+    <string name="computer_download">Unduh</string>
+    <string name="computer_upload">Unggah</string>
+    <string name="computer_rate">%1$s/dtk</string>
+    <string name="computer_resolution">Resolusi</string>
+    <string name="computer_resolution_hint">Mengubah batas tangkapan akan menyambungkan ulang desktop. Tampilan komputer tetap sama.</string>
+    <string name="computer_auto">Otomatis</string>
+    <string name="computer_retry_hd">Sambungkan ulang pada 1080p</string>
+    <string name="computer_stats">Statistik koneksi</string>
+    <string name="computer_fps">Frame per detik</string>
+    <string name="computer_path">Koneksi</string>
+    <string name="computer_direct">Langsung</string>
+    <string name="computer_relay">Relai</string>
+    <string name="computer_rtt">Waktu bolak-balik</string>
+    <string name="computer_ms">%1$d md</string>
+    <string name="computer_clipboard">Papan klip</string>
+    <string name="computer_clip_hint">Kirim satu item yang disalin. Teks hingga 1 MiB, PNG hingga 16 MiB, atau file hingga 64 MiB. Tempel di komputer saat siap.</string>
+    <string name="computer_clip_send">Kirim ke komputer</string>
+    <string name="computer_clip_receive">Salin ke ponsel</string>
+    <string name="computer_clip_text">Teks</string>
+    <string name="computer_clip_waiting">Menunggu papan klip. Buka kunci komputer untuk melanjutkan.</string>
+    <string name="computer_clip_empty">Salin item baru di komputer untuk menerimanya di sini.</string>
+    <string name="computer_clip_sent">Disalin ke komputer.</string>
+    <string name="computer_clip_failed">Item tidak dapat ditransfer. Periksa papan klip dan coba lagi.</string>
+</resources>

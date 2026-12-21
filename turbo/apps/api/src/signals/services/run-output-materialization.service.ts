@@ -86,12 +86,12 @@ function codexAgentMessageText(event: AgentEvent): string | null {
   return item.text;
 }
 
-function asyncQuestions(event: AgentEvent): unknown[] | undefined {
+function asyncFormQuestions(event: AgentEvent): unknown[] | undefined {
   const item = event.type === "item.completed" ? recordOf(event.item) : null;
   return item?.type === "agent_message" &&
     item.delivery === "async" &&
     Array.isArray(item.questions) &&
-    item.questions.length > 0
+    item.questions.length >= 2
     ? item.questions
     : undefined;
 }
@@ -136,7 +136,7 @@ function assistantEventItems(args: {
         args.modelProvider,
       );
       const runEventId = eventOutputId(event);
-      const questions = asyncQuestions(event);
+      const questions = asyncFormQuestions(event);
       const formUrl =
         args.formThreadId && questions && balanceError === undefined
           ? codexQuestionFormUrl(
@@ -273,7 +273,7 @@ const materializePreparedRunOutputEvents$ = command(
       (ownership.triggerSource === "web" ||
         ownership.triggerSource === "agent") &&
       payload.events.some((event) => {
-        return asyncQuestions(event) !== undefined;
+        return asyncFormQuestions(event) !== undefined;
       })
     ) {
       const features = await set(

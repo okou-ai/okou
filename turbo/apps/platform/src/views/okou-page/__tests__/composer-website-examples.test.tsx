@@ -232,16 +232,30 @@ test("Website from the Create card shows only its examples under its own title a
   ).resolves.toBeInTheDocument();
 });
 
-test.each([
-  { page: false, categories: true, motion: true },
-  { page: false, categories: true, motion: false },
-  { page: false, categories: false, motion: true },
-  { page: false, categories: false, motion: false },
-  { page: true, categories: true, motion: true },
-  { page: true, categories: false, motion: true },
-])(
-  "website covers follow visibility and reduced motion with page=$page, categories=$categories and motion=$motion",
-  async ({ page, categories, motion }) => {
+test.each([false, true])(
+  "plain website templates show static covers with page=%s",
+  async (page) => {
+    mockTemplateChat();
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: {
+        [FeatureSwitchKey.PresentationTemplatePage]: page,
+        [FeatureSwitchKey.ComposerWebsiteCategories]: false,
+      },
+    });
+    const panel = await openCreateTab("Website");
+    const card = await within(panel).findByLabelText(
+      page ? "Cobalt" : "Use template Cobalt",
+    );
+    expect(card.querySelector("img")).toBeInTheDocument();
+    expect(card.querySelector("video")).toBeNull();
+  },
+);
+
+test.each([false, true])(
+  "website example previews follow visibility and reduced motion with page=%s",
+  async (page) => {
     mockTemplateChat();
     const reduced = (query: string) => {
       return (
@@ -273,21 +287,17 @@ test.each([
       path: "/",
       featureSwitches: {
         [FeatureSwitchKey.PresentationTemplatePage]: page,
-        [FeatureSwitchKey.ComposerWebsiteCategories]: categories,
-        [FeatureSwitchKey.WebsiteMotionPreviews]: motion,
+        [FeatureSwitchKey.ComposerWebsiteCategories]: true,
       },
     });
-    const panel = await openCreateTab("Website");
-    const prefix = page ? "" : "Use template ";
-    const posterName = categories
-      ? "Court and lesson booking"
-      : `${prefix}Blueprint Grid`;
-    const poster = await within(panel).findByLabelText(posterName);
+    const panel = await openWebsite();
+    const poster = await within(panel).findByLabelText(
+      "Court and lesson booking",
+    );
     expect(poster.querySelector("img")).toBeInTheDocument();
     expect(poster.querySelector("video")).toBeNull();
 
-    const name = categories ? "Conference registration" : `${prefix}Cobalt`;
-    const card = await within(panel).findByLabelText(name);
+    const card = await within(panel).findByLabelText("Conference registration");
     const video = card.querySelector("video")!;
     const scroller = card.closest<HTMLElement>(
       page ? "[data-template-scroller]" : '[data-slot="scroll-area-viewport"]',
@@ -306,11 +316,7 @@ test.each([
     media.setMatches((query) => {
       return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
     });
-    expect(video.hasAttribute("src")).toBe(motion);
-    expect(video.paused).toBe(!motion);
-    if (!motion) {
-      return;
-    }
+    expect(video.paused).toBeFalsy();
     expect(video.src).toContain("/website/motion/events-cobalt-");
     expect(video.muted).toBeTruthy();
     expect(video.loop).toBeTruthy();

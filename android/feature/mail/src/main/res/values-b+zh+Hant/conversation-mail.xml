@@ -55,6 +55,9 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">%d 封郵件</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="other">檢閱 %d 封草稿</item>
+    </plurals>
     <string name="mail_review_sent_email">已傳送的郵件</string>
     <string name="mail_review_sent_detail_unavailable">郵件詳細資料無法使用。</string>
     <string name="mail_review_open_provider">在 %1$s 中開啟</string>

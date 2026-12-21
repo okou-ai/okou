@@ -21,6 +21,47 @@ internal class ComposerMentionDocumentTest {
     private val mentions = listOf(ComposerInlineMention(0, 6, chat))
 
     @Test
+    fun computerDraftSpansRestoreAsStructuredReferencesForSaveSendAndHistory() {
+        val device = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Work Mac")
+        val span = buildJsonObject {
+            put("type", "text")
+            put("text", "@Work Mac")
+            put("remoteDeviceId", CHAT_PERSONAL)
+        }
+        fun draft(part: JsonObject): ComposerDraft = buildJsonObject {
+            put("draftAttachments", kotlinx.serialization.json.JsonNull)
+            put(
+                "draftUserMessage",
+                buildJsonObject {
+                    put("version", 1)
+                    put("parts", JsonArray(listOf(part, textDraftPart(" review"))))
+                },
+            )
+        }
+        val content = checkNotNull(draft(span).editableContent())
+        assertEquals("@Work Mac review", content.text)
+        assertEquals(listOf(ComposerInlineMention(0, 9, device)), content.mentions)
+        assertEquals(content.text, composerPromptText(content.text, content.mentions))
+        val saved = plainDraftDocument(content.text, mentions = content.mentions)
+        assertEquals(draft(device.messagePart()), saved)
+        assertEquals(content, saved.editableContent())
+        val blocks = projectUserMessageBlocks(saved["draftUserMessage"])
+        assertEquals(HistoryBlockKind.Reference, blocks.first().kind)
+        assertTrue(blocks.first().isInlineUserContent())
+        assertTrue(content.mentions.afterTextEdit(1, 2, 0).isEmpty())
+        assertNull(
+            draft(
+                    buildJsonObject {
+                        put("type", "text")
+                        put("text", "ordinary text")
+                        put("remoteDeviceId", CHAT_PERSONAL)
+                    },
+                )
+                .editableContent(),
+        )
+    }
+
+    @Test
     fun duplicateInsertionAtTheLeftBoundaryMovesTheMention() {
         val state = TextFieldState("@Topic", TextRange(0))
         var remaining = mentions

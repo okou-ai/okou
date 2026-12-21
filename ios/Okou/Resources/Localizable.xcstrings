@@ -416,6 +416,86 @@
         }
       }
     },
+    "Batch email": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "批量邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "批次郵件" }
+        }
+      }
+    },
+    "Bounced": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已退信" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已退信" }
+        }
+      }
+    },
+    "Check draft status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "查看草稿状态" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "查看草稿狀態" }
+        }
+      }
+    },
+    "Email batch unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "这批邮件暂不可用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "這批郵件暫時無法使用" }
+        }
+      }
+    },
+    "Loading emails…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在加载邮件…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在載入郵件…" }
+        }
+      }
+    },
+    "Queued": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "排队中" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "排隊中" }
+        }
+      }
+    },
+    "Tap to try again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "轻点重试" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "點一下重試" }
+        }
+      }
+    },
+    "View details to try again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "打开详情重试" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "開啟詳細資料以重試" }
+        }
+      }
+    },
     "Review and answer this form": {
       "localizations": {
         "de": {

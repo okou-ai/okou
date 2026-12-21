@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -42,7 +41,6 @@ test("Assistant replies render numbered footnotes with same-page return links", 
   await setupPage({
     context,
     path: completedMarkdownReply(context, REPORT),
-    featureSwitches: { [FeatureSwitchKey.MarkdownFootnotes]: true },
   });
   await screen.findByText("Cohorts are grouped by registration month.", {
     exact: false,
@@ -112,7 +110,6 @@ test("Replies using the same footnote label link to their own definitions", asyn
   await setupPage({
     context,
     path: chat.path,
-    featureSwitches: { [FeatureSwitchKey.MarkdownFootnotes]: true },
   });
   for (const report of ["First", "Second"]) {
     const paragraph = await screen.findByText(`${report} report`, {
@@ -127,7 +124,7 @@ test("Replies using the same footnote label link to their own definitions", asyn
   }
 });
 
-async function openReport(footnotes: boolean) {
+async function openReport() {
   const filename = "cohort-report.md";
   const url = publicArtifactUrl(filename);
   context.mocks.http.get(url, () => {
@@ -150,7 +147,6 @@ async function openReport(footnotes: boolean) {
   await setupPage({
     context,
     path: `/chats/${ATTACHMENT_THREAD_ID}`,
-    featureSwitches: { [FeatureSwitchKey.MarkdownFootnotes]: footnotes },
   });
   click(await findNamedLink("Cohort report"));
   const preview = within(await screen.findByTestId("artifact-sidebar"));
@@ -162,38 +158,12 @@ async function openReport(footnotes: boolean) {
 }
 
 test("Markdown artifact previews render footnote definitions and references", async () => {
-  const report = await openReport(true);
+  const report = await openReport();
   const references = report.querySelectorAll<HTMLAnchorElement>("sup > a");
   expect(references).toHaveLength(2);
   for (const reference of references) {
     expect(report).toContainElement(footnoteTarget(reference));
   }
-});
-
-test("Replies retain literal footnote syntax when the switch is disabled", async () => {
-  await setupPage({
-    context,
-    path: completedMarkdownReply(context, REPORT),
-    featureSwitches: { [FeatureSwitchKey.MarkdownFootnotes]: false },
-  });
-  await expect(
-    screen.findByText("The cohort[^cohort] contains 120 samples[^sample]."),
-  ).resolves.toBeInTheDocument();
-  expect(
-    screen.getByText(/\[\^cohort\]: Cohorts are grouped/),
-  ).toBeInTheDocument();
-});
-
-test("Document previews retain literal footnote syntax when the switch is disabled", async () => {
-  const report = await openReport(false);
-  expect(
-    within(report).getByText(
-      "The cohort[^cohort] contains 120 samples[^sample].",
-    ),
-  ).toBeInTheDocument();
-  expect(
-    within(report).getByText(/\[\^cohort\]: Cohorts are grouped/),
-  ).toBeInTheDocument();
 });
 
 test("Bare URLs stop before footnote references and adjacent CJK notes", async () => {
@@ -205,7 +175,6 @@ test("Bare URLs stop before footnote references and adjacent CJK notes", async (
       context,
       `参考 ${docUrl}[^1]（详情）\n\n[^1]: ${noteUrl}（脚注）`,
     ),
-    featureSwitches: { [FeatureSwitchKey.MarkdownFootnotes]: true },
   });
   const docLink = await findNamedLink(docUrl);
   expect(docLink).toHaveAttribute("href", docUrl);

@@ -1,0 +1,231 @@
+import Foundation
+import XCTest
+
+@testable import Okou
+
+/// Exact-length reads and observable bytes at the remote endpoint.
+private actor DesktopPeer {
+  private var input: Data
+  private(set) var received = Data()
+
+  init(_ input: Data = Data()) { self.input = input }
+
+  nonisolated var channel: DesktopChannel {
+    DesktopChannel(
+      read: { try await self.read($0) },
+      write: { await self.receive($0) })
+  }
+
+  private func read(_ size: Int) throws -> Data {
+    guard input.count >= size else { throw DesktopFailure.disconnected }
+    defer { input.removeFirst(size) }
+    return Data(input.prefix(size))
+  }
+
+  func receive(_ bytes: Data) {
+    received.append(bytes)
+  }
+}
+
+@MainActor
+final class ComputerDesktopTests: XCTestCase {
+  private let host = UUID()
+  private let endpoint = String(repeating: "a", count: 64)
+
+  private func offer(for id: UUID) throws -> DesktopOffer {
+    let json = """
+      {"service":"control","ticket":"control-ticket","target":{"nodeId":"\(host)",
+        "endpointId":"\(endpoint)","relayUrls":["https://relay.invalid/"],"directAddrs":[]}}
+      """
+    return try DesktopOffer.parse(Data(json.utf8), host: id)
+  }
+
+  private func response(_ json: String) -> Data {
+    withUnsafeBytes(of: UInt32(json.utf8.count).bigEndian) { Data($0) } + Data(json.utf8)
+  }
+
+  func testOnlyTheSelectedHostAndEndpointCanRequestAStreamGrant() async throws {
+    XCTAssertThrowsError(try offer(for: UUID()))
+    let connection = try offer(for: host)
+    let id = UUID()
+    for peer in [String(repeating: "b", count: 64), endpoint] {
+      let message = response(
+        """
+        {"type":"welcome","version":3,"nodeId":"\(host)","endpointId":"\(peer)",
+        "kind":"desktop","services":["svc:control"],"sessionId":"\(id)","streamGrants":true}
+        """)
+      let channel = DesktopPeer(message).channel
+      do {
+        let welcome = try await channel.hello(connection, version: "1.0")
+        XCTAssertEqual(peer, endpoint)
+        XCTAssertEqual(welcome.sessionId, id)
+      } catch DesktopFailure.denied {
+        XCTAssertNotEqual(peer, endpoint)
+      }
+    }
+  }
+
+  func testRequiresPerStreamAuthorizationFromTheHost() async throws {
+    let message = response(
+      """
+      {"type":"welcome","version":3,"nodeId":"\(host)","endpointId":"\(endpoint)",
+      "kind":"desktop","services":["svc:control"],"sessionId":"\(UUID())","streamGrants":false}
+      """)
+    let channel = DesktopPeer(message).channel
+    do {
+      _ = try await channel.hello(offer(for: host), version: "1.0")
+      XCTFail("A host without stream grants must not open a desktop")
+    } catch DesktopFailure.unsupported {}
+  }
+
+  func testOpensOnlyDesktopAndNegotiatesReliableHEVC() async throws {
+    let opened = response(#"{"type":"opened"}"#)
+    let peer = DesktopPeer(opened + Data("OKS2".utf8) + Data([7, 128, 4, 56, 2, 0]))
+    let channel = peer.channel
+    try await channel.open(Data("{\"id\":\"\(UUID())\",\"ticket\":\"one-use\"}".utf8))
+    let format = try await channel.negotiate(pixelScroll: true)
+    XCTAssertEqual(format.width, 1920)
+    XCTAssertEqual(format.height, 1080)
+    XCTAssertEqual(format.codec, 2)
+    let sent = await peer.received
+    let length = sent.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+    let json = try JSONSerialization.jsonObject(with: sent.dropFirst(4).prefix(length))
+    let request = try XCTUnwrap(json as? [String: Any])
+    XCTAssertEqual(request["operation"] as? String, "desktop")
+    XCTAssertEqual(request["target"] as? String, "svc:control")
+    XCTAssertEqual(request["authorization"] as? [String: String], ["ticket": "one-use"])
+    XCTAssertEqual(Data(sent.dropFirst(4 + length)), Data([11, 0, 0, 0, 0]))
+  }
+
+  func testProbeIsAcknowledgedBeforeDisplayAndOnlyDecodedPicturesAreAcknowledged() async throws {
+    let probe = Data(repeating: 0, count: 5)
+    let packets = Data([1, 0, 0, 0, 1, 42, 2, 0, 0, 0, 1, 43])
+    let peer = DesktopPeer(probe + packets)
+    let channel = peer.channel
+    try await channel.receivePicture(
+      first: true,
+      display: { bytes, key in
+        let received = await peer.received
+        XCTAssertEqual(received, Data([0]))
+        XCTAssertTrue(key)
+        XCTAssertEqual(bytes, Data([42]))
+      },
+      acknowledge: { try await channel.write(Data([0])) })
+    do {
+      try await channel.receivePicture(
+        first: false,
+        display: { _, _ in throw DesktopFailure.invalidVideo },
+        acknowledge: { try await channel.write(Data([0])) })
+      XCTFail("Decoding failure must terminate the stream")
+    } catch DesktopFailure.invalidVideo {}
+    let received = await peer.received
+    XCTAssertEqual(received, Data([0, 0]))
+  }
+
+  func testRefusesOversizeVideoAndDeltaBeforeFirstKeyFrame() async throws {
+    for header in [Data([1, 1, 0, 0, 1]), Data([2, 0, 0, 0, 1])] {
+      let peer = DesktopPeer(header)
+      do {
+        try await peer.channel.receivePicture(
+          first: true,
+          display: { _, _ in XCTFail("Invalid packet reached the decoder") },
+          acknowledge: { XCTFail("Invalid packet was acknowledged") })
+        XCTFail("Invalid header must fail before reading the payload")
+      } catch DesktopFailure.invalidVideo {}
+    }
+  }
+
+  private func input(_ peer: DesktopPeer, watching: Bool = false, pixelScroll: Bool = true)
+    -> ComputerDesktopInput
+  {
+    ComputerDesktopInput(
+      format: DesktopFormat(width: 1920, height: 1080, codec: 2, pixelScroll: pixelScroll),
+      watching: watching, write: peer.channel.write, disconnected: { XCTFail("Unexpected close") })
+  }
+
+  func testDirectTouchUsesTheVisiblePictureAndClampsOnlyDuringDrags() async {
+    let anchor = CGPoint(x: 0.25, y: 0.75)
+    let portrait = CGRect(x: 0, y: 140, width: 320, height: 180)
+    let landscape = CGRect(x: 80, y: 0, width: 640, height: 360)
+    for fitted in [portrait, landscape] {
+      let fit = DesktopGeometry(fitted: fitted, scale: 1, anchor: anchor)
+      XCTAssertNil(fit.point(.zero))
+      let focus = CGPoint(
+        x: fitted.minX + fitted.width / 4, y: fitted.minY + fitted.height * 3 / 4)
+      let zoom = DesktopGeometry(fitted: fitted, scale: 2, anchor: anchor)
+      XCTAssertEqual(fit.point(focus), anchor)
+      XCTAssertEqual(zoom.point(focus), anchor)
+      XCTAssertEqual(
+        zoom.point(CGPoint(x: fitted.midX, y: fitted.midY)), CGPoint(x: 0.375, y: 0.625))
+      let outside = CGPoint(x: zoom.video.minX - 1, y: zoom.video.maxY + 1)
+      XCTAssertNil(zoom.point(outside))
+      XCTAssertEqual(zoom.point(outside, clamp: true), CGPoint(x: 0, y: 1))
+    }
+  }
+
+  func testScrollUsesNegotiatedPixelOrWheelEvents() async {
+    let mac = DesktopPeer()
+    let linux = DesktopPeer()
+    let precise = input(mac)
+    let wheel = input(linux, pixelScroll: false)
+    defer {
+      precise.close()
+      wheel.close()
+    }
+    precise.scroll(CGSize(width: -1.5, height: 1))
+    precise.scroll(CGSize(width: -0.5, height: 2))
+    wheel.scroll(CGSize(width: 0, height: -2))
+    await precise.flush()
+    await wheel.flush()
+    let pixels = await mac.received
+    let buttons = await linux.received
+    XCTAssertEqual(pixels, Data([5, 3, 192, 2, 28, 255, 254, 0, 3]))
+    XCTAssertEqual(buttons, Data([3, 8, 3, 192, 2, 28, 3, 0, 3, 192, 2, 28]))
+  }
+
+  func testWatchReleasesDragAndDiscardsPendingInputAcrossControlPeriods() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.beginDrag(at: .zero)
+    await desktop.flush()
+    desktop.text("discard")
+    desktop.acknowledge()
+    desktop.control(false)
+    desktop.click(secondary: true)
+    desktop.text("also discard")
+    desktop.control(true)
+    desktop.key("Tab")
+    await desktop.flush()
+    let bytes = await peer.received
+    XCTAssertEqual(
+      bytes,
+      Data([
+        3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0,
+        0, 3, 0, 0, 0, 0, 0,
+        2, 1, 0, 0, 255, 9, 2, 0, 0, 0, 255, 9
+      ]))
+  }
+
+  func testRestoredViewerRequiresControlBeforeSendingUnicodeAndPointerInput() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer, watching: true)
+    defer { desktop.close() }
+    desktop.click(secondary: false)
+    desktop.text("ignored")
+    desktop.control(true)
+    desktop.move(to: .zero)
+    desktop.move(to: CGPoint(x: 1, y: 1))
+    desktop.click(secondary: true)
+    desktop.text("中")
+    await desktop.flush()
+    let bytes = await peer.received
+    XCTAssertEqual(
+      bytes,
+      Data([
+        3, 0, 7, 127, 4, 55,
+        3, 4, 7, 127, 4, 55, 3, 0, 7, 127, 4, 55,
+        2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45
+      ]))
+  }
+}

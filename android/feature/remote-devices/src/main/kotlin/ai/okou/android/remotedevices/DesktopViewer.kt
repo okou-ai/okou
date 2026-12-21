@@ -195,7 +195,7 @@ internal fun DesktopViewer(
                             if (controlling) R.string.computer_viewer_watching
                             else R.string.computer_viewer_take,
                         ),
-                    onClick = { controls.setControl(!controlling) },
+                    onClick = { session.setControl(!controlling) },
                     treatment =
                         if (controlling) OkouActionTreatment.Outline
                         else OkouActionTreatment.Primary,

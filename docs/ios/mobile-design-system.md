@@ -549,6 +549,9 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   budget across request states. The card keeps its title, secondary label, and
   status in two lines at standard sizes and reserves a separate status line at
   accessibility sizes. The native sheet owns the full details and review actions.
+  For a compact provider summary, place a 40 pt `OkouLogoTile` on the same
+  `ChatCardSurface` as the title and review count. Use `ViewThatFits` to move
+  the count below the full title when the two labels cannot share a line.
 - **Forms on cards** keep confirmations and short required choices inline with
   an explicit submit button. Longer choices and mixed forms use the summary and
   approval sheet. Preserve the draft on dismissal and keep the close control

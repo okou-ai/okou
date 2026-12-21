@@ -96,20 +96,22 @@ test("lab-page-002 Each registered feature has exactly one switch under its roll
   expect(getButtonByName("Reset all")).toBeEnabled();
 });
 
-test.each([
-  [FeatureSwitchKey.MarkdownFootnotes, "Beta"],
-  [FeatureSwitchKey.ForYouReflection, "Beta"],
-] as const)("Staff see %s enabled by default in %s", async (key, stage) => {
-  context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
-    return respond(200, {
-      items: buildMockLabItems(),
+test.each([[FeatureSwitchKey.ForYouReflection, "Beta"]] as const)(
+  "Staff see %s enabled by default in %s",
+  async (key, stage) => {
+    context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
+      return respond(200, {
+        items: buildMockLabItems(),
+      });
     });
-  });
-  await visitLab(false, true);
-  const row = screen.getByText(key, { exact: true }).closest("li")!;
-  expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(stage);
-  expect(within(row).getByRole("switch")).toBeChecked();
-});
+    await visitLab(false, true);
+    const row = screen.getByText(key, { exact: true }).closest("li")!;
+    expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(
+      stage,
+    );
+    expect(within(row).getByRole("switch")).toBeChecked();
+  },
+);
 
 test("lab-page-005 Filtering the Lab catalog preserves the All total and restores its full switch list", async () => {
   await visitLab();
