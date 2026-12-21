@@ -104,6 +104,44 @@ fn ensure_crypto_provider() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
+#[tokio::test]
+async fn embedded_host_ends_events_when_initial_presence_authentication_fails() {
+    use okou_node::node::embedded::{Event, Handlers, Host};
+
+    ensure_crypto_provider();
+    let mut host = Host::start(
+        IrohIdentity::ephemeral(),
+        "node".into(),
+        "channel".into(),
+        TicketKeys::from_static(HashMap::new()),
+        IrohEndpointConfig {
+            bind_addr: Some("127.0.0.1:0".parse().unwrap()),
+            ..Default::default()
+        },
+        Handlers::default(),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut requested = false;
+        while let Some(event) = host.next_event().await {
+            match event {
+                Event::RealtimeToken(reply) => {
+                    requested = true;
+                    drop(reply);
+                }
+                Event::AddressChanged | Event::Offline => {}
+                _ => panic!("unexpected event without a presence token"),
+            }
+        }
+        assert!(requested);
+        assert!(host.next_event().await.is_none());
+        host.shutdown().await;
+    })
+    .await
+    .unwrap();
+}
+
 #[cfg(feature = "dev-relay")]
 async fn rejecting_relay() -> httpmock::MockServer {
     let relay = httpmock::MockServer::start_async().await;

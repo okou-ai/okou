@@ -182,6 +182,16 @@ async fn blocked_file() -> (Phone, IrohSession, FileRequest) {
 #[tokio::test]
 async fn renew_without_expansion_and_revoke_a_blocked_handler() {
     let (mut phone, mut session, file) = blocked_file().await;
+    phone
+        .events
+        .send(Event::Disconnected { reason: None })
+        .await
+        .unwrap();
+    assert!(matches!(event(&mut phone.host).await, HostEvent::Offline));
+    phone.events.send(Event::Connected).await.unwrap();
+    assert!(matches!(event(&mut phone.host).await, HostEvent::Ready));
+    respond_access(&mut phone.host, 0).await;
+    assert!(!file.released.is_cancelled());
     let exp = now_unix() + 600;
     assert_eq!(
         session

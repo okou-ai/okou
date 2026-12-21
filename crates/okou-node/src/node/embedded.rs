@@ -95,7 +95,8 @@ impl Handlers {
 }
 
 /// The app replies with the authenticated API response for this registration.
-/// Drop the reply sender on failure.
+/// Drop the reply sender on transient failure. If the API rejects this host's
+/// authority, immediately call [Host::shutdown] to end active streams.
 pub enum Event {
     AddressChanged,
     RefreshCredentials,
@@ -110,7 +111,7 @@ pub struct Host {
     transport: IrohHost,
     node: Arc<NodeContext>,
     requests: mpsc::Receiver<v3_presence::Request>,
-    presence: AbortOnDropHandle<()>,
+    presence: Option<AbortOnDropHandle<()>>,
     _stop: DropGuard,
 }
 
@@ -166,7 +167,7 @@ impl Host {
             transport,
             node,
             requests,
-            presence,
+            presence: Some(presence),
             _stop: shutdown.drop_guard(),
         })
     }
@@ -186,9 +187,18 @@ impl Host {
     }
 
     /// Drive this throughout the session, including during admission.
+    /// Keep polling after [Event::Offline] while Ably reconnects. A permanent
+    /// end of the subscription returns `None`. Then call [Host::shutdown].
     pub async fn next_event(&mut self) -> Option<Event> {
         loop {
+            // NodeContext retains a request sender after presence exits.
+            // Observe the task itself so a failed subscription ends the stream.
+            let presence = self.presence.as_mut()?;
             tokio::select! {
+                _ = presence => {
+                    self.presence = None;
+                    return None;
+                }
                 event = self.transport.next_event() => return Some(match event? {
                     HostEvent::AddressChanged => Event::AddressChanged,
                     HostEvent::RefreshCredentials => Event::RefreshCredentials,
@@ -219,6 +229,8 @@ impl Host {
         // The process stays alive. Let iroh finish its own QUIC drain and
         // stop its drivers even when the peer is slow to acknowledge closure.
         endpoint.close().await;
-        let _ = self.presence.await;
+        if let Some(presence) = self.presence {
+            let _ = presence.await;
+        }
     }
 }

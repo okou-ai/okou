@@ -34,10 +34,13 @@ or built-in file or network handler on this path.
    the authorized relays when direct traffic is unavailable.
 3. Drive `next_event` while the host is running. Reply to `RealtimeToken` and
    `Access` with the JSON responses from `realtime-token` and `v3-access` for
-   this registration. Drop the sender on failure. Publish updated transport
-   hints from `registration` on address changes and pass refreshed relay
-   credentials to `configure_relays`.
-4. Await `shutdown` before starting another session. Use a new identity each time.
+   this registration. Drop the sender on a transient error. If the API rejects
+   host authority or the registration generation, immediately call `shutdown`.
+   Publish updated transport hints from `registration` on address changes and
+   pass refreshed relay credentials to `configure_relays`.
+4. Keep polling after `Offline` so a temporary disconnect can recover. When
+   `next_event` returns `None`, the subscription has ended. Await `shutdown`
+   before starting another session. Use a new identity each time.
 
 Only versioned, non-shared Run sessions can reach the handlers. The signed
 operation and the matching local handler are both required. `Handlers::default()`
