@@ -151,7 +151,8 @@ visible; Back returns to the batch at the same scroll position and row focus
   and reloading Gmail inline images/previews whenever Gmail replaces the draft
   message. Open previewable attachments (images, PDFs, video, audio, and
   UTF-8 text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-  local viewer above the modal (`Open with`, `Share file`/`Share image`, and
+  local viewer above the modal ([Image details](artifacts-and-viewers.md#image-viewer)
+  for images, `Open with`, `Share file`/`Share image`, and
   `Save file`/`Save image` once ready); keep unpreviewable or oversized files in
   the adaptive panel (`Save` and `Open with`, reserving `Preview unavailable`
   for unreadable files). Offer

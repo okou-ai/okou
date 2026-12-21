@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -43,37 +46,47 @@ class ImageDetailsSheetTest {
     private val settled = mutableStateOf(true)
     private val source = mutableStateOf(MediaImageSource())
 
-    private fun showViewer(initial: MediaImageSource) {
+    private fun showViewer(initial: MediaImageSource, keyboard: Boolean = false) {
+        val keyboardMode =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) =
+                    inputMode == InputMode.Keyboard
+            }
         source.value = initial
         compose.setContent {
-            MaterialTheme {
-                ImageViewerSurface(
-                    wide = false,
-                    expanded = false,
-                    setExpanded = {},
-                    toolbar = { _, _ ->
-                        ImageViewerToolbar(
-                            backLabel = R.string.artifact_previous_item,
-                            onBack = {},
-                            wide = false,
-                            expanded = false,
-                            onExpand = null,
-                            saveEnabled = false,
-                            onSave = null,
-                            onShare = null,
-                            onSource = null,
-                        )
-                    },
-                ) { modifier ->
-                    CompositionLocalProvider(LocalPagerSettled provides settled.value) {
-                        ImageViewerPage(
-                            source.value,
-                            "sample.gif",
-                            rememberZoomState(),
-                            null,
-                            modifier,
-                            animationScale = 0f,
-                        )
+            val mode = if (keyboard) keyboardMode else LocalInputModeManager.current
+            CompositionLocalProvider(LocalInputModeManager provides mode) {
+                MaterialTheme {
+                    ImageViewerSurface(
+                        wide = false,
+                        expanded = false,
+                        setExpanded = {},
+                        toolbar = { _, _ ->
+                            ImageViewerToolbar(
+                                backLabel = R.string.artifact_previous_item,
+                                onBack = {},
+                                wide = false,
+                                expanded = false,
+                                onExpand = null,
+                                saveEnabled = false,
+                                onSave = null,
+                                onShare = null,
+                                onSource = null,
+                            )
+                        },
+                    ) { modifier ->
+                        CompositionLocalProvider(LocalPagerSettled provides settled.value) {
+                            ImageViewerPage(
+                                source.value,
+                                "sample.gif",
+                                rememberZoomState(),
+                                null,
+                                modifier,
+                                animationScale = 0f,
+                            )
+                        }
                     }
                 }
             }
@@ -109,6 +122,7 @@ class ImageDetailsSheetTest {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
         showViewer(
             MediaImageSource(isLocalSource = true, localFileState = LocalFileState.Ready(file)),
+            keyboard = true,
         )
         val actions = compose.onNodeWithContentDescription("Image actions")
         actions.performSemanticsAction(SemanticsActions.RequestFocus)

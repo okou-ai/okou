@@ -146,8 +146,16 @@ class ImageDetailsTest {
         assertEquals(R.string.image_details_size, sizeOnly.label)
         assertTrue(sizeOnly.value.endsWith("12,345 B"))
         val file = temporary.newFile("icon.png")
-        file.writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"/>""")
-        val vector = details(file).single().rows.associate { it.label to it.value }
+        // Android can round files over 900 bytes to kB. Keep the exact size even
+        // when the catalog contains a different value.
+        file.writeText(
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"/>""".padEnd(997),
+        )
+        val vector =
+            readImageDetails(mediaTestContext(), file, 12345).single().rows.associate {
+                it.label to it.value
+            }
+        assertEquals("997 B", vector[R.string.image_details_size])
         assertEquals("SVG", vector[R.string.image_details_format])
         assertEquals("No fixed resolution", vector[R.string.image_details_dimensions])
         assertNull(vector[R.string.image_details_count])

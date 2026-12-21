@@ -38,5 +38,5 @@
     <string name="image_details_unavailable">Les détails de l’image d’origine sont indisponibles.</string>
     <string name="image_details_pixels">%1$d × %2$d px</string>
     <string name="image_details_mp">%1$.1f Mpx</string>
-    <string name="image_details_bytes">%1$s\n%2$s o</string>
+    <string name="image_details_bytes">%1$s o</string>
 </resources>

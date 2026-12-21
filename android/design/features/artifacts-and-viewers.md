@@ -54,7 +54,8 @@ sites without an embedded web view.
 - **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions:
   `Find` first whenever the active preview has ready searchable or filterable
   content ([Find and filter in previews](#find-and-filter-in-previews)),
-  followed by `Copy content` or `Copy preview` for eligible text, `Open with`,
+  followed by `Copy content` or `Copy preview` for eligible text. Images start
+  with [Image details](#image-viewer). Then offer `Open with`,
   `Share file`/`Share image`, `Save file`/`Save image`,
   `View source conversation`, and link/access actions. Websites place `Open in browser`
   (`OutlinedButton`) `12dp` below metadata; unsupported/unpreviewable file
@@ -356,7 +357,7 @@ entries stream on demand without caching an intermediate decoded file on disk.
 - **Recursive entry browsing:** Every listed entry opens a nested continuous
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers Find and
-  text copy when applicable, followed by
+  text copy when applicable, or [Image details](#image-viewer) for images, followed by
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
   never parent link/source actions). Nested archive entries (`.zip` and
   ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
@@ -444,7 +445,8 @@ access revocation) and the
   trigger. Close details on page change or loss of access.
   - **Basic information:** Show original pixel dimensions in viewing
     orientation, pixel count, file format, file size, image type and known
-    color space. For archive entries use the extracted file size. Include
+    color space. Keep the exact byte count alongside rounded sizes. For
+    archive entries use the extracted file size. Include
     `Play count` when known (including the first play, or `Infinite`).
     A single-frame GIF is static. Reduced motion does not change image type.
   - **Capture information:** Use the recorded capture time and available

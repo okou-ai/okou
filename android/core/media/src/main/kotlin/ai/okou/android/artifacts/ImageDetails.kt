@@ -101,15 +101,14 @@ internal fun readImageDetails(
                 ),
             )
         if (size != null && size >= 0) {
-            val shortSize = Formatter.formatShortFileSize(context, size)
+            val bytes =
+                context.getString(
+                    R.string.image_details_bytes,
+                    NumberFormat.getIntegerInstance(locale).format(size),
+                )
             val display =
-                if (size < 1000) shortSize
-                else
-                    context.getString(
-                        R.string.image_details_bytes,
-                        shortSize,
-                        NumberFormat.getIntegerInstance(locale).format(size),
-                    )
+                if (size < 1000) bytes
+                else "${Formatter.formatShortFileSize(context, size)}\n$bytes"
             add(ImageDetail(R.string.image_details_size, display))
         }
         if (original != null && info?.mime != null) {
