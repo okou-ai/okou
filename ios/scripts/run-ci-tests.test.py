@@ -91,6 +91,12 @@ elif command == 'xcodebuild':
     elif 'test-without-building' in args:
         if not (state / 'build-finished').exists():
             sys.exit('Tests require built products')
+        if scenario == 'xcode-boot-failure':
+            if (state / 'boot-started').exists():
+                sys.exit('Device booted before Xcode destination discovery')
+            if args[args.index('-destination') + 1] != os.environ['IOS_TEST_DESTINATION']:
+                sys.exit('Testing requires the selected destination')
+            sys.exit(70)
         if scenario != 'manual' and not (state / 'boot-finished').exists():
             sys.exit('Tests started before simulator readiness')
         if (state / 'tests-ran').exists():
@@ -150,6 +156,7 @@ class CIProcessTests(unittest.TestCase):
             "IOS_TEST_DESTINATION": "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2",
             "CI_PROCESS_STATE": str(self.state),
             "CI_PROCESS_SCENARIO": "success",
+            "ImageVersion": "fixture-image",
         }
 
     def command(self, script="run-ci-tests.sh"):
@@ -208,6 +215,16 @@ class CIProcessTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue((self.state / "prepare-finished").exists())
         self.assertTrue((self.state / "build-finished").exists())
+        self.assertFalse((self.state / "tests-ran").exists())
+
+    def test_xcode_boot_failure_propagates_on_the_affected_hosted_image(self):
+        self.env.update(
+            RUNNER_ENVIRONMENT="github-hosted",
+            ImageVersion="20261216.0451.1",
+            CI_PROCESS_SCENARIO="xcode-boot-failure",
+        )
+        result = self.invoke()
+        self.assertEqual(result.returncode, 70, result.stderr)
         self.assertFalse((self.state / "tests-ran").exists())
 
     def test_selection_mismatch_blocks_native_tests_after_successful_compilation(self):
