@@ -236,13 +236,22 @@ pub async fn run_node_service(
     // Use a single writer for permission changes, address updates and token
     // refreshes so a slow request cannot overwrite a newer home relay.
     let publish = async {
-        let mut interval = tokio::time::interval(Duration::from_secs(15));
         let mut observed = (capabilities.clone(), permissions.clone());
+        // Configured relays can change without iroh selecting a new home.
+        let mut check_now = true;
+        let mut unpublished = false;
         loop {
-            // The first tick publishes any relays received with registration.
-            let renew = tokio::select! {
-                Some(event) = iroh_runtime.next_event() => matches!(event, HostEvent::RefreshCredentials),
-                _ = interval.tick() => false,
+            let event = if std::mem::take(&mut check_now) {
+                Some(HostEvent::AddressChanged)
+            } else {
+                tokio::select! {
+                    Some(event) = iroh_runtime.next_event() => Some(event),
+                    // Only macOS needs to probe OS permissions. A failed state
+                    // change also needs another chance if the address stays put.
+                    () = tokio::time::sleep(Duration::from_secs(15)),
+                        if cfg!(target_os = "macos") || unpublished => None,
+                    else => return,
+                }
             };
             #[cfg(target_os = "macos")]
             let (caps, perms) = {
@@ -252,11 +261,16 @@ pub async fn run_node_service(
             };
             #[cfg(not(target_os = "macos"))]
             let (caps, perms) = (capabilities.clone(), permissions.clone());
+            let permissions_changed = observed.0 != caps || observed.1 != perms;
+            if event.is_none() && !unpublished && !permissions_changed {
+                continue;
+            }
             let transport = iroh_runtime.registration(&options.installation_id);
-            let unchanged = published_transport.as_ref().is_some_and(|old| {
+            let same_addresses = published_transport.as_ref().is_some_and(|old| {
                 old.relay_urls == transport.relay_urls && old.direct_addrs == transport.direct_addrs
             });
-            if !renew && observed.0 == caps && observed.1 == perms && unchanged {
+            unpublished = permissions_changed || !same_addresses;
+            if !unpublished && !matches!(event, Some(HostEvent::RefreshCredentials)) {
                 continue;
             }
             let body = HostRuntimeBody {
@@ -271,6 +285,7 @@ pub async fn run_node_service(
             };
             match api.publish_state(&host_id, &body).await {
                 Ok(response) => {
+                    unpublished = false;
                     observed = (body.supported_capabilities, body.permissions);
                     published_transport = body.iroh_transport;
                     match iroh_runtime
@@ -281,8 +296,7 @@ pub async fn run_node_service(
                         )
                         .await
                     {
-                        Ok(true) => interval.reset_immediately(),
-                        Ok(false) => {}
+                        Ok(changed) => check_now = changed,
                         Err(err) => {
                             tracing::warn!(error = %err, "Failed applying iroh relay configuration")
                         }

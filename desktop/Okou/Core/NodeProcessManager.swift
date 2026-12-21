@@ -122,7 +122,6 @@ public actor NodeProcessManager {
     "node.terminal.v1",
   ]
   public static let nodeTunnelV3Capability = "node.tunnel.v3"
-  private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
   /// The node drains for about 3.5 s after stdin EOF so exec children can exit.
   private static let stopTimeout: Duration = .seconds(5)
@@ -130,6 +129,8 @@ public actor NodeProcessManager {
   public let isAvailable: Bool
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
+  private var readyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+  private var exitWaiters: [CheckedContinuation<Void, Never>] = []
   private var updateWaiter: CheckedContinuation<Bool, Never>?
   private var irohRefreshWaiters: [UUID: CheckedContinuation<JSONValue?, Never>] = [:]
   private var wanted = false
@@ -221,12 +222,23 @@ public actor NodeProcessManager {
       restartAttempt = 0
       launch()
     }
-    var waited: Duration = .zero
-    while wanted, !isReady, waited < Self.readyTimeout {
-      try? await Task.sleep(for: Self.readyPollInterval)
-      waited += Self.readyPollInterval
+    if isReady { return true }
+    let id = UUID()
+    let timeout = Task {
+      try? await Task.sleep(for: Self.readyTimeout)
+      readyWaiters.removeValue(forKey: id)?.resume(returning: false)
     }
-    return isReady
+    defer { timeout.cancel() }
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { readyWaiters[id] = $0 }
+    } onCancel: {
+      timeout.cancel()
+    }
+  }
+
+  private func finishStarts(ready: Bool) {
+    for waiter in readyWaiters.values { waiter.resume(returning: ready) }
+    readyWaiters.removeAll()
   }
 
   /// The bundled node keeps serving until it can atomically close admission.
@@ -288,6 +300,7 @@ public actor NodeProcessManager {
 
   /// Sends GOAWAY, closes stdin, and waits for the node to drain and exit.
   public func stop() async {
+    finishStarts(ready: false)
     finishUpdateWait(ready: false)
     resumeIrohRefreshWaiters(nil)
     wanted = false
@@ -302,18 +315,21 @@ public actor NodeProcessManager {
     v3Requests = nil
     hostId = nil
     guard let running = process else { return }
+    if !exitWaiters.isEmpty {
+      await withCheckedContinuation { exitWaiters.append($0) }
+      return
+    }
     let generation = processGeneration
     _ = send(.goaway(reason: "shutdown"))
     running.closeInput()
-    var waited: Duration = .zero
-    while process != nil, processGeneration == generation, waited < Self.stopTimeout {
-      try? await Task.sleep(for: Self.readyPollInterval)
-      waited += Self.readyPollInterval
+    let timeout = Task {
+      do { try await Task.sleep(for: Self.stopTimeout) } catch { return }
+      guard generation == processGeneration, let process else { return }
+      process.terminate()
+      handleExit(generation: generation)
     }
-    if processGeneration == generation, let stuck = process {
-      stuck.terminate()
-      process = nil
-    }
+    await withCheckedContinuation { exitWaiters.append($0) }
+    timeout.cancel()
   }
 
   public func setReadinessObserver(_ observer: @escaping @Sendable () async -> Void) {
@@ -399,7 +415,7 @@ public actor NodeProcessManager {
   }
 
   private func handleOutput(_ line: Data, generation: Int) {
-    guard generation == processGeneration, wanted else { return }
+    guard generation == processGeneration, wanted, exitWaiters.isEmpty, process != nil else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
     if value["type"].string == "v3Request" {
       v3Requests?.yield(value)
@@ -429,6 +445,7 @@ public actor NodeProcessManager {
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     isReady = true
     if let v3Channel { _ = send(.v3Presence(v3Channel)) }
+    finishStarts(ready: true)
     notifyReadinessObserver()
   }
 
@@ -437,6 +454,8 @@ public actor NodeProcessManager {
     finishUpdateWait(ready: false)
     resumeIrohRefreshWaiters(nil)
     process = nil
+    for waiter in exitWaiters { waiter.resume() }
+    exitWaiters.removeAll()
     v3Requests?.yield(.object([
       "type": .string("v3Request"), "id": .string(UUID().uuidString), "route": .string("v3Offline"),
     ]))
