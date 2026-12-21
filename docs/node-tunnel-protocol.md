@@ -513,8 +513,11 @@ Revocation and explicit grant deadlines still end them. Reconnect with a fresh g
 after an uncertain outcome.
 
 Frames use a big-endian u32 length and at most
-64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`,
-`create` for a new controlling view or `attach` with an `id` to watch.
+64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`
+and optional `titles`. The first `list` subscribes this stream until it closes.
+The node pushes the latest full list on creation, removal and OSC title changes.
+Another `list` requests a fresh snapshot without adding a subscription.
+Send `create` for a new controlling view or `attach` with an `id` to watch.
 The host atomically subscribes and sends `snapshot` (id, cols, rows),
 base64 `output` frames (data) for the current screen, then `control`
 (control boolean) and live output. The current view may `take` control.

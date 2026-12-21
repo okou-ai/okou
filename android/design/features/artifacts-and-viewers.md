@@ -58,7 +58,8 @@ never loading generated `*.okou.app` sites inside `AuthenticatedWebActivity`).
 - **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions:
   `Find` first whenever the active preview has ready searchable or filterable
   content ([Find and filter in previews](#find-and-filter-in-previews)),
-  followed by `Copy content` or `Copy preview` for eligible text, `Open with`,
+  followed by `Copy content` or `Copy preview` for eligible text. Images start
+  with [Image details](#image-viewer). Then offer `Open with`,
   `Share file`/`Share image`, `Save file`/`Save image`,
   `View source conversation`, and link/access actions. Websites place `Open in browser`
   (`OutlinedButton`) `12dp` below metadata; unsupported/unpreviewable file
@@ -360,7 +361,7 @@ entries stream on demand without caching an intermediate decoded file on disk.
 - **Recursive entry browsing:** Every listed entry opens a nested continuous
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers Find and
-  text copy when applicable, followed by
+  text copy when applicable, or [Image details](#image-viewer) for images, followed by
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
   never parent link/source actions). Nested archive entries (`.zip` and
   ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
@@ -439,6 +440,35 @@ access revocation) and the
 
 ### Image viewer
 
+- **Image details:** On the settled image, place `Image details` (`info`)
+  first in the [action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  Open the shared adaptive panel with the filename and scrollable
+  [read-only detail cards](../shared/components.md#read-only-detail-cards).
+  Allow inspection in preview-only mode without granting export. Dismiss back
+  to the same image, zoom and position, restoring keyboard focus to the menu
+  trigger. Keep details open when a sent attachment switches from its local
+  copy to the same uploaded original. Close details on page change, file
+  replacement or loss of access.
+  - **Basic information:** Show original pixel dimensions in viewing
+    orientation, pixel count, file format, file size, image type and known
+    color space. Keep the exact byte count alongside rounded sizes. For
+    archive entries use the extracted file size. Include
+    `Play count` when known (including the first play, or `Infinite`).
+    A single-frame GIF is static. Reduced motion does not change image type.
+  - **Capture information:** Use the recorded capture time and available
+    offset, camera, lens, aperture, shutter speed, ISO, focal length, 35 mm
+    equivalent, exposure compensation, white balance and flash.
+  - **Location** and **Other information:** Show only embedded coordinates
+    and altitude, software, artist and copyright. Never request device
+    location or display owner IDs or serial numbers.
+  - Omit missing optional values and empty groups. Omit the group heading
+    when only basic information is available. Read details on demand from
+    the current original. Keep known information if metadata is unreadable.
+    If only a thumbnail is available or the original cannot be identified
+    as an image, explain that original image details are unavailable and
+    keep the file size when known. Never substitute preview measurements.
+    For SVG, use `No fixed resolution` even when the viewer renders a raster
+    cover.
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses
   [200ms centered fade-and-scale](../shared/motion.md#in-place-transitions) on
@@ -540,6 +570,9 @@ presentation).
 
 ## Verification
 
+- Check details for oriented photos with full and partial metadata, still
+  and animated images, preview-only and unavailable originals. Verify
+  dismissal, focus and page isolation with large text and reduced motion.
 - Check multi-file diff and patch navigation, accurate counts, wrapped edit
   bands, header-like content, Find, exact source copy and incomplete patches
   on narrow and wide layouts, in both themes and at large font scales.

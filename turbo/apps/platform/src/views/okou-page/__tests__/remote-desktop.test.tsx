@@ -103,6 +103,7 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   exitOnAttach?: boolean;
+  listBeforeDetach?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
   const { receive, send } = await quicPeer(stream);
@@ -112,49 +113,57 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     size.writeUInt32BE(payload.length);
     return send(Buffer.concat([size, payload]));
   }
+  function snapshot(second: string) {
+    return publish({
+      type: "list",
+      ids: peer.ids,
+      titles: Object.fromEntries(
+        peer.ids.map((id, i) => {
+          return [id, i === 0 ? "Build" : second];
+        }),
+      ),
+    });
+  }
   for (;;) {
     const frame = await receive();
     if (!frame) {
       return;
     }
     const request: unknown = JSON.parse(frame.subarray(4).toString());
-    if (
-      typeof request === "object" &&
-      request &&
-      "type" in request &&
-      request.type === "list"
-    ) {
-      await publish({
-        type: "list",
-        ids: peer.ids,
-        titles: Object.fromEntries(
-          peer.ids.map((id, i) => {
-            return [id, i === 0 ? "Build" : "Logs"];
-          }),
-        ),
-      });
-    } else {
-      if (
-        typeof request === "object" &&
-        request &&
-        "type" in request &&
-        request.type === "attach" &&
-        "id" in request
-      ) {
-        if (peer.exitOnAttach) {
-          peer.ids.shift();
-          await publish({ type: "detached" });
-        } else {
-          await publish({
-            type: "snapshot",
-            id: request.id,
-            cols: 80,
-            rows: 24,
-          });
-        }
-      }
-      peer.requests.push(request);
+    if (!request || typeof request !== "object" || !("type" in request)) {
+      throw new Error("Invalid terminal request");
     }
+    if (request.type === "list") {
+      await snapshot("Idle");
+      continue;
+    }
+    if (request.type === "create") {
+      // A request-only host confirms the shell without pushing a list.
+      const id = crypto.randomUUID();
+      peer.ids.push(id);
+      await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+    }
+    if (request.type === "attach" && "id" in request) {
+      if (peer.exitOnAttach) {
+        peer.ids.shift();
+        if (peer.listBeforeDetach) {
+          await snapshot("Logs");
+        }
+        await publish({ type: "detached" });
+        if (!peer.listBeforeDetach) {
+          await snapshot("Logs");
+        }
+      } else {
+        await publish({
+          type: "snapshot",
+          id: request.id,
+          cols: 80,
+          rows: 24,
+        });
+        await snapshot("Logs");
+      }
+    }
+    peer.requests.push(request);
   }
 }
 function mockDesktopRenderer() {
@@ -1024,10 +1033,12 @@ test.each([true, false])(
         existing ? { type: "attach", id: ids[0] } : { type: "create" },
       ]);
     });
+    const selected = await findFastControl("tab", "Build");
+    expect(selected).toHaveAttribute("aria-selected", "true");
     if (!existing) {
       return;
     }
-    click(await findFastControl("tab", "Build"));
+    click(selected);
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
@@ -1050,34 +1061,42 @@ test.each([true, false])(
   },
 );
 
-test("when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell", async () => {
-  const connectionId = crypto.randomUUID();
-  mockDevice(connectionId);
-  context.mocks.browser.secureContext();
-  context.mocks.browser.visibilityState("visible");
-  const first = crypto.randomUUID(),
-    second = crypto.randomUUID();
-  const requests: unknown[] = [];
-  arrangeDesktop({ ids: [first, second], requests, exitOnAttach: true });
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-  });
-  click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("tab", "Terminal"));
-  await waitFor(() => {
-    expect(requests).toStrictEqual([
-      { type: "attach", id: first },
-      { type: "attach", id: second },
-    ]);
-  });
-  await waitFor(() => {
-    expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-});
+test.each([true, false])(
+  "when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell (list before detach: %s)",
+  async (listBeforeDetach) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const first = crypto.randomUUID(),
+      second = crypto.randomUUID();
+    const requests: unknown[] = [];
+    arrangeDesktop({
+      ids: [first, second],
+      requests,
+      exitOnAttach: true,
+      listBeforeDetach,
+    });
+    await setupPage({
+      context,
+      path: "/connectors?scope=remote-control",
+    });
+    click(await findFastControl("link", /Build Mac/));
+    click(await findFastControl("tab", "Terminal"));
+    await waitFor(() => {
+      expect(requests).toStrictEqual([
+        { type: "attach", id: first },
+        { type: "attach", id: second },
+      ]);
+    });
+    await waitFor(() => {
+      expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+  },
+);
 
 function clipPacket(kind: number, body = Buffer.alloc(0)) {
   const frame = Buffer.alloc(5);

@@ -230,6 +230,7 @@ def build_screen(app, arch):
     run(
         "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
         "-target", f"{arch}-apple-macos14.0",
+        ROOT / "Okou/Core/PermissionEvents.swift",
         *sorted((ROOT / "ScreenHelper").glob("*.swift")),
         "-o", app / "Contents/Helpers/okou-screen",
     )
