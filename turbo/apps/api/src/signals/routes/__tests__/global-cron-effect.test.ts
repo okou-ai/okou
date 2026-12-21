@@ -63,6 +63,7 @@ import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import {
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -89,6 +90,7 @@ import {
   withMockNowForTest,
 } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -979,6 +981,9 @@ describe("chat thread run estimates", () => {
 });
 
 describe("connector catalog preparation", () => {
+  // Cold database cloning can cost more than the first Run. Only setupApp
+  // inside a case can claim this copy, and the next case gets its own.
+  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
