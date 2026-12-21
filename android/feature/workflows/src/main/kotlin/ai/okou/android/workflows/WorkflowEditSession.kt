@@ -183,7 +183,7 @@ internal sealed class WorkflowEditSession {
             if (frequency == current.frequency) return
             val confirmed = options.original.schedule
             // A parked, untouched schedule must continue to follow the server.
-            if (current != confirmed) inactiveSchedules[current.frequency] = current
+            if (!current.sameEditorInput(confirmed)) inactiveSchedules[current.frequency] = current
             val next =
                 inactiveSchedules.remove(frequency)
                     ?: confirmed.takeIf { it.frequency == frequency }
@@ -236,16 +236,19 @@ internal sealed class WorkflowEditSession {
 
         private fun refreshSchedule(current: WorkflowEdit.Rule, confirmed: RuleFields): RuleFields {
             val local = current.value.schedule
-            // Compare the raw input, even when two representations submit the same request.
             val composing =
                 when (local.frequency) {
                     RuleFrequency.Custom -> expression.composition
                     RuleFrequency.Interval -> interval.composition
                     else -> null
                 }
-            if (local != current.original.schedule || composing != null) return current.value
-            inactiveSchedules.remove(confirmed.schedule.frequency)
-            showSchedule(confirmed.schedule)
+            val keep = composing != null || !local.sameEditorInput(current.original.schedule)
+            val next = confirmed.schedule
+            // A parked edit can also become clean while another frequency is visible.
+            if (!keep || inactiveSchedules[next.frequency]?.sameEditorInput(next) == true)
+                inactiveSchedules.remove(next.frequency)
+            if (keep) return current.value
+            showSchedule(next)
             return confirmed
         }
 

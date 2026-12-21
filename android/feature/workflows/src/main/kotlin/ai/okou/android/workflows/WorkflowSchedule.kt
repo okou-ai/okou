@@ -60,6 +60,14 @@ internal data class ScheduleFields(
 
     fun sameSchedule(other: ScheduleFields): Boolean =
         if (request == null) this == other else request == other.request
+
+    // The frequency and interval spelling are visible even when the requests are equal.
+    // A carried clock time or an inferred Once offset is not a separate edit.
+    fun sameEditorInput(other: ScheduleFields): Boolean =
+        frequency == other.frequency &&
+            if (frequency == RuleFrequency.Interval)
+                interval == other.interval && intervalUnit == other.intervalUnit
+            else sameSchedule(other)
 }
 
 internal enum class IntervalUnit(val seconds: Long) {

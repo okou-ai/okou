@@ -173,8 +173,10 @@ Compare only the submitted schedule for `Save` eligibility. Switching from a
 preset to its identical custom cron or changing interval units without
 changing the duration leaves Save disabled. On refresh, keep the edited interval
 number and unit even if they describe the previous duration. Compare that
-input with the latest confirmed duration. Untouched fields follow the
-confirmed schedule.
+input with the latest confirmed duration. Once the confirmed frequency and
+its inputs match a draft, follow later updates even if the draft was hidden
+when the values matched. A clock time carried over to Interval or Custom cron
+and an automatically determined Once offset do not count as edits.
 
 ## Verification
 

@@ -2,6 +2,8 @@ package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2Type
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatch
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
@@ -94,6 +96,80 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         editing.selectFrequency(RuleFrequency.Interval)
         assertEquals("3", editing.interval.text.toString())
         assertTrue(editing.draft.canSave)
+
+        editing.selectFrequency(RuleFrequency.Daily)
+        service.setSingleRule(service.intervalRule(10800))
+        reforeground()
+        service.setSingleRule(service.intervalRule(18000))
+        reforeground()
+        assertEquals(RuleFrequency.Daily, editing.draft.value.schedule.frequency)
+        editing.selectFrequency(RuleFrequency.Interval)
+        assertEquals("5", editing.interval.text.toString())
+        assertFalse(editing.draft.canSave)
+    }
+
+    @Test
+    fun intervalFollowsLaterReadsOnceItsNumberAndUnitMatch() = workflowTest {
+        val daily = openRule(service.weeklyRule().copy(schedule = cronSchedule("30 10 * * *")))
+        model.edit(checkNotNull(daily.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.selectFrequency(RuleFrequency.Interval)
+        editing.interval.edit { replace(0, length, "37") }
+        assertTrue(editing.draft.canSave)
+        service.setSingleRule(service.intervalRule(37 * 60L))
+        reforeground()
+        assertFalse(editing.draft.canSave)
+        service.setSingleRule(service.intervalRule(39 * 60L))
+        reforeground()
+        assertEquals("39", editing.interval.text.toString())
+        assertFalse(editing.draft.canSave)
+    }
+
+    @Test
+    fun aPreviousClockTimeDoesNotPinAnAlreadyConfirmedCron() = workflowTest {
+        val daily = openRule(service.weeklyRule().copy(schedule = cronSchedule("30 10 * * *")))
+        model.edit(checkNotNull(daily.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.selectFrequency(RuleFrequency.Custom)
+        editing.expression.edit { replace(0, length, "*/13 * * * *") }
+        service.setSingleRule(daily.copy(schedule = cronSchedule("*/13 * * * *")))
+        reforeground()
+        assertFalse(editing.draft.canSave)
+        service.setSingleRule(daily.copy(schedule = cronSchedule("*/17 * * * *")))
+        reforeground()
+        assertEquals("*/17 * * * *", editing.expression.text.toString())
+        assertFalse(editing.draft.canSave)
+    }
+
+    @Test
+    fun revertingAnOrdinaryOnceTimeAllowsTheNextConfirmedTimeToReplaceIt() = workflowTest {
+        fun once(hour: String) =
+            service
+                .weeklyRule()
+                .copy(
+                    schedule =
+                        WorkflowAutomationVariant1ScheduleVariant3(
+                            WorkflowAutomationVariant1ScheduleVariant3Type.ONCE,
+                            "2099-06-02T${hour}:00:00Z",
+                            "UTC",
+                        ),
+                )
+        val initial = openRule(once("09"))
+        model.edit(checkNotNull(initial.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        fun pick(time: String) {
+            model.editRuleOptions(editing) {
+                it.withSchedule(it.value.schedule.copy(time = time, offset = null))
+            }
+        }
+        pick("10:00")
+        assertTrue(editing.draft.canSave)
+        pick("09:00")
+        assertFalse(editing.draft.canSave)
+        service.setSingleRule(once("11"))
+        reforeground()
+        assertEquals("11:00", editing.draft.value.schedule.time)
+        assertFalse(editing.draft.canSave)
     }
 
     @Test
