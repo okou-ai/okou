@@ -2331,8 +2331,9 @@
       "commentLabel": "Additional feedback (optional)",
       "commentPlaceholder": "Tell us what you expected (optional)",
       "description": "Choose a reason or add a note. Both are optional.",
-      "goodResponse": "Good response",
       "label": "Response feedback",
+      "like": "Like",
+      "liked": "Liked",
       "reasons": {
         "formatting": "Poor formatting",
         "inaccurate": "Inaccurate result",
@@ -2344,7 +2345,6 @@
       "reasonsLabel": "Reasons (optional)",
       "submit": "Submit feedback",
       "submitFailed": "Could not submit your feedback. Try again.",
-      "thanks": "Thanks for your feedback",
       "title": "What could be better?"
     },
     "run": {

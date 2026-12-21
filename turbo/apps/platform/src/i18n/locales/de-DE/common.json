@@ -2331,8 +2331,9 @@
       "commentLabel": "Zusätzliches Feedback (optional)",
       "commentPlaceholder": "Was hattest du erwartet? (optional)",
       "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
-      "goodResponse": "Gute Antwort",
       "label": "Antwort bewerten",
+      "like": "Gefällt mir",
+      "liked": "Gefällt dir",
       "reasons": {
         "formatting": "Schlecht formatiert",
         "inaccurate": "Falsches Ergebnis",
@@ -2344,7 +2345,6 @@
       "reasonsLabel": "Gründe (optional)",
       "submit": "Feedback senden",
       "submitFailed": "Dein Feedback konnte nicht gesendet werden. Versuche es erneut.",
-      "thanks": "Danke für dein Feedback",
       "title": "Was könnte besser sein?"
     },
     "run": {

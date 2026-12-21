@@ -812,7 +812,12 @@ private fun WorkspaceSettingsContent(
             AccountSettings(
                 account,
                 state.entryFailure == SessionEntryFailure.SignOut,
-                settingsWebClick(BuildConfig.WEB_ORIGIN, "preference", snackbar),
+                settingsWebClick(
+                    BuildConfig.WEB_ORIGIN,
+                    "preference",
+                    snackbar,
+                    title = stringResource(SettingsR.string.settings_account_web),
+                ),
                 signOut,
             )
         SettingsDestination.DeveloperOptions -> {

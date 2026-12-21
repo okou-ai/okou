@@ -143,7 +143,7 @@ private struct ComputersView: View {
               .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
-          ComputerActions(computer: computer, selection: $session)
+          ComputerActions(computer: computer, viewer: resources.viewer, selection: $session)
           ComputerAccessSummary(computer: computer) { detail = computer.id }
         }
         .padding(OkouSpace.md)
@@ -247,11 +247,17 @@ struct ComputerSelection: Identifiable {
   let computer: ChatComputer
   let mode: ChatComputer.Mode
   var id: UUID { computer.id }
+
+  @MainActor func matches(_ stream: ComputerStream) -> Bool {
+    id == stream.selection.id && mode == stream.mode && computer.session(mode) == stream.session
+  }
 }
 
 struct ComputerActions: View {
   let computer: ChatComputer
+  let viewer: ComputerViewer
   @Binding var selection: ComputerSelection?
+  @State private var replacing: ComputerSelection?
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -264,13 +270,29 @@ struct ComputerActions: View {
         if computer.canOpenDesktop { action(.desktop) }
         if computer.canOpenTerminal { action(.terminal) }
       }
+      .alert(
+        computerText("End Picture in Picture?"),
+        isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+        presenting: replacing
+      ) { next in
+        Button("Cancel", role: .cancel) {}
+        Button(computerText("End viewing"), role: .destructive) {
+          viewer.close()
+          selection = next
+        }
+      }
     }
   }
 
   private func action(_ mode: ChatComputer.Mode) -> some View {
     let desktop = mode == .desktop
     return Button {
-      selection = ComputerSelection(computer: computer, mode: mode)
+      let next = ComputerSelection(computer: computer, mode: mode)
+      if let current = viewer.floating, !next.matches(current) {
+        replacing = next
+      } else {
+        selection = next
+      }
     } label: {
       HStack(spacing: OkouSpace.six) {
         OkouIcon(desktop ? "monitor" : "terminal", size: OkouIconSize.inline)

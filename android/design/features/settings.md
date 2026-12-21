@@ -10,7 +10,8 @@ Model selection, model accounts, usage analytics, and credits live in
 Open from Settings in the Home toolbar (or More when Update is visible). Back
 restores the prior scroll position and focus; leaving Settings preserves the
 active chat, draft, or list. Web account management uses
-[External links](../shared/layout-and-navigation.md#external-links).
+[Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+(falling back to Custom Tabs).
 
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |

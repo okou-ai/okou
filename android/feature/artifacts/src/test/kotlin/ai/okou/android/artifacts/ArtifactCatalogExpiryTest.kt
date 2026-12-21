@@ -310,6 +310,10 @@ class ArtifactCatalogExpiryTest {
                         artifactJsonResponse(
                             """{"id":"$siteId","title":"Launch site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$coverUrl"},"sourceChatThreadId":null,"site":{"id":"$siteId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
                         )
+                    "/api/host/sites/fixture/preview" ->
+                        artifactJsonResponse(
+                            """{"url":"https://fixture.okou.app/","expiresAt":null,"previewImageUrl":"$coverUrl"}""",
+                        )
                     "/artifact-bytes/site-cover" -> {
                         requestedSiteCovers.incrementAndGet()
                         MockResponse()

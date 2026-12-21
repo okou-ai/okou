@@ -40,6 +40,7 @@ import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.PendingComposerEntry
+import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
@@ -92,6 +93,8 @@ import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.updates.UpdateToolbarAction
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.workflows.WorkflowDraftHandoff
 import ai.okou.android.workflows.WorkflowModel
 import android.content.Context
@@ -138,6 +141,7 @@ internal data class WorkspaceActionStrings(
     val historyFailed: String,
     val missingMessage: String,
     val workflowCreationPrompt: String,
+    val cloudComputersTitle: String,
 )
 
 @Stable
@@ -186,6 +190,7 @@ internal class WorkspacePlatform(
     var keyboard: SoftwareKeyboardController?,
     var returnInputMode: InputModeManager,
     var context: Context,
+    var authenticatedWebOpener: AuthenticatedWebOpener?,
     var strings: WorkspaceActionStrings,
     var dismissHostOverlays: () -> Unit,
     var cancelNotificationRouting: () -> Unit,
@@ -839,6 +844,7 @@ internal fun rememberWorkspaceState(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val returnInputMode = LocalInputModeManager.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val strings =
         WorkspaceActionStrings(
             linkUnavailable = stringResource(R.string.conversation_link_unavailable),
@@ -848,6 +854,7 @@ internal fun rememberWorkspaceState(
             historyFailed = stringResource(R.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
             workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
+            cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
         )
 
     val state = remember {
@@ -872,6 +879,7 @@ internal fun rememberWorkspaceState(
                 keyboard = keyboard,
                 returnInputMode = returnInputMode,
                 context = context,
+                authenticatedWebOpener = authenticatedWebOpener,
                 strings = strings,
                 dismissHostOverlays = dismissHostOverlays,
                 cancelNotificationRouting = cancelNotificationRouting,
@@ -916,6 +924,7 @@ internal fun rememberWorkspaceState(
     state.platform.keyboard = keyboard
     state.platform.returnInputMode = returnInputMode
     state.platform.context = context
+    state.platform.authenticatedWebOpener = authenticatedWebOpener
     state.platform.strings = strings
     state.platform.dismissHostOverlays = dismissHostOverlays
     state.platform.cancelNotificationRouting = cancelNotificationRouting
