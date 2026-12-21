@@ -22,7 +22,6 @@ describe("FeatureSwitchKey", () => {
 describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.GmailMcpConnector,
-    FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.ForYouReflection,
@@ -60,6 +59,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.Computers, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
@@ -286,7 +286,6 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
   });
 });
