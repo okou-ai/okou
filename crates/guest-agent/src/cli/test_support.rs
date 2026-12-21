@@ -3,13 +3,29 @@
 use std::cell::RefCell;
 
 use bytes::Bytes;
-use tokio::sync::oneshot;
+use runner_rpc_proto::SessionOutputDelta;
+use tokio::sync::{mpsc, oneshot};
 
 use super::HeartbeatMonitor;
 use crate::error::AgentError;
 
 tokio::task_local! {
     static DEBUG_EVENT_PAYLOADS: RefCell<Vec<Bytes>>;
+    pub(super) static SESSION_OUTPUT_CAPTURE: mpsc::UnboundedSender<SessionOutputDelta>;
+}
+
+/// Capture the deltas a CLI execution offers to the Runner, including queued
+/// chunks that the preview worker finishes after the CLI process exits.
+pub async fn capture_session_output<T>(
+    execution: impl Future<Output = T>,
+) -> (T, Vec<SessionOutputDelta>) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let result = SESSION_OUTPUT_CAPTURE.scope(tx, Box::pin(execution)).await;
+    let mut previews = Vec::new();
+    while let Some(chunk) = rx.recv().await {
+        previews.push(chunk);
+    }
+    (result, previews)
 }
 
 /// Collect the diagnostic payloads offered by one CLI execution. This records

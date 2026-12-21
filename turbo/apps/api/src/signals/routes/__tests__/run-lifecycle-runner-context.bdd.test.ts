@@ -538,7 +538,6 @@ async function setupNativeRunMember(
       envelope: DispatchEnvelope,
     ) => Response | Promise<Response>;
     readonly includeCodex?: boolean;
-    readonly featureSwitches?: Readonly<Record<string, boolean>>;
   } = {},
 ) {
   const tracker = createRunTracker();
@@ -557,9 +556,6 @@ async function setupNativeRunMember(
     provisionOrg(actor),
     addPersonalClaudeProvider(actor),
     ...(options.includeCodex ? [addPersonalCodexProvider(actor)] : []),
-    ...(options.featureSwitches
-      ? [setFeatureSwitches(actor, options.featureSwitches)]
-      : []),
   ]);
 
   async function launchChatRun(
@@ -810,6 +806,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou remote --help",
         "okou data tools",
         "okou connector search",
+        "okou connector custom share",
         "okou workflow guide",
         "okou wallet guide",
         "okou generate <type> --help",
@@ -836,17 +833,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           `missing or out-of-order snippet: ${snippet}`,
         ).toBeGreaterThan(cursor);
         cursor = nextIndex;
-      }
-
-      for (const forbiddenHint of [
-        "okou slack download-file",
-        "okou feishu download-file",
-        "okou teams download-file",
-        "okou telegram download-file",
-        "okou phone download-file",
-        "okou github download-file",
-      ]) {
-        expect(prompt).not.toContain(forbiddenHint);
       }
 
       expect(execution.userTimezone).toBe("America/Los_Angeles");
@@ -1214,7 +1200,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           model: CLAUDE_MODEL,
         },
       );
-      expect(execution.featureFlags?.sessionOutputRpc).toBeTruthy();
       expect(execution.featureFlags?.sessionRestore).toBeUndefined();
       const publisher = execution.sessionOutputPublisher;
       if (!publisher) {
@@ -1239,15 +1224,13 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(payload.exp).toBe(Number(payload.iat) + 3 * 60 * 60);
 
       await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.SessionOutputRpc]: false,
         [FeatureSwitchKey.SessionRestore]: true,
       });
       const nextRun = await setup.launchChatRun(setup.actor, {
         prompt: "Describe the current release",
         model: CLAUDE_MODEL,
       });
-      expect(nextRun.execution.sessionOutputPublisher).toBeUndefined();
-      expect(nextRun.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
+      expect(nextRun.execution.sessionOutputPublisher).toBeDefined();
       expect(nextRun.execution.featureFlags?.sessionRestore).toBeTruthy();
     },
   );

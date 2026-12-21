@@ -153,7 +153,17 @@ internal constructor(
                     optionLabel = option.label,
                 )
             try {
-                val delivery = continuation.send(key.threadId, key.requestId, prompt)
+                val delivery =
+                    continuation.sendDocument(
+                        threadId = key.threadId,
+                        actionId = key.requestId,
+                        prompt = prompt,
+                        userMessage =
+                            questionAnswerDocument(
+                                prompt,
+                                "${request.payload.title}\n${option.label}",
+                            ),
+                    )
                 val selection =
                     if (delivery == FollowupDelivery.Sent) {
                         ChatOptionsSelection(key.requestId, option.id, option.label)

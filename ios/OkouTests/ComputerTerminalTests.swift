@@ -93,6 +93,23 @@ final class ComputerTerminalTests: XCTestCase {
     XCTAssertEqual(requests.last?.data, "selected")
   }
 
+  func testTerminalControlAndEditingKeysReachTheHostInOrder() async throws {
+    let client = makeTerminalSession()
+    defer { client.close() }
+    try client.receive(Data(#"{"type":"list","ids":["\#(id)"]}"#.utf8))
+    try client.receive(snapshot(id))
+    try client.receive(granted)
+
+    // Ghostty encodes Ctrl-C, a plain c, Left, Backspace and Return.
+    let keys = ["\u{03}", "c", "\u{1B}[D", "\u{7F}", "\r"]
+    for key in keys { client.input(Data(key.utf8)) }
+    await client.flush()
+    let requests = await peer.requests
+    XCTAssertEqual(requests.map(\.type), ["attach", "input", "input", "input", "input", "input"])
+    XCTAssertEqual(requests.compactMap(\.id), Array(repeating: id, count: 6))
+    XCTAssertEqual(requests.compactMap(\.data).joined(), "\u{03}c\u{1B}[D\u{7F}\r")
+  }
+
   func testFreshTerminalPreservesUnicodeAndControlKeysAcrossBoundedFrames() async throws {
     let client = makeTerminalSession()
     defer { client.close() }

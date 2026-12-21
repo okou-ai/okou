@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.37.4](https://github.com/okou-ai/okou/compare/desktop-v1.37.3...desktop-v1.37.4) (2026-12-21)
+
+
+### Refactoring
+
+* **api:** make cloudflare workers the sole deployment and rollback target ([#58232](https://github.com/okou-ai/okou/issues/58232)) ([370a604](https://github.com/okou-ai/okou/commit/370a6040023eb2b0876713f95815048a40359b6d))
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.37.3](https://github.com/okou-ai/okou/compare/desktop-v1.37.2...desktop-v1.37.3) (2026-12-21)
 
 ### Release Dependencies

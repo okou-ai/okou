@@ -14,8 +14,12 @@ dismissal; verified packages are reused when eligible.
 - Suspend new scheduled rounds while no app window is visible (retaining the
   due time and letting an in-flight round finish); run one overdue round on
   next visibility. Rotation, recreation, and detail navigation share the same
-  active round and deadline. A confirmed compatibility floor opens Required
-  update immediately.
+  active round and deadline.
+- A confirmed compatibility floor or HTTP 426 opens Required update immediately,
+  even while restoring the saved decision or verifying a cached APK. Save the
+  strongest known minimum for this installed version as soon as the record is
+  loaded. Only offer a recovered APK if it still meets that minimum and passes
+  verification.
 
 ## Entry and presentation
 

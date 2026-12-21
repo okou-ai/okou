@@ -18,8 +18,6 @@ export interface ComposerProjectSignals {
   readonly setSearch$: Command<void, [string]>;
   /** The Project a message sent from here starts its chat in. */
   readonly projectId: string | null;
-  /** Whether this composer can pick a Project. */
-  readonly available$: Computed<Promise<boolean>>;
   /**
    * The Project was created a moment ago and the server has not persisted it
    * yet, so a chat cannot start inside it.
@@ -41,9 +39,6 @@ export function createComposerProjectSignals(
       set(search$, value);
     }),
     projectId,
-    available$: computed(() => {
-      return Promise.resolve(true);
-    }),
     pending$: computed((get) => {
       return projectId !== null && get(unconfirmedProjectIds$).has(projectId);
     }),
@@ -61,15 +56,4 @@ export function createComposerProjectSignals(
       });
     }),
   };
-}
-
-const unavailable$ = computed(() => {
-  return Promise.resolve(false);
-});
-
-/** Whether a composer, which may not belong to a new chat, can pick a Project. */
-export function composerProjectAvailable(
-  project: ComposerProjectSignals | undefined,
-): Computed<Promise<boolean>> {
-  return project?.available$ ?? unavailable$;
 }

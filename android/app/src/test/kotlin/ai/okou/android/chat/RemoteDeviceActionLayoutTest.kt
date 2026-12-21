@@ -159,7 +159,6 @@ class RemoteDeviceActionLayoutTest {
                                         scope,
                                         {},
                                         {},
-                                        batchEnabled = { true },
                                     ),
                             )
                         }
@@ -920,7 +919,6 @@ class RemoteDeviceActionLayoutTest {
                                 scope,
                                 {},
                                 {},
-                                batchEnabled = { true },
                             ),
                     )
                 }

@@ -57,10 +57,7 @@ function messageArtifactRequests(threadId: string, signal: AbortSignal) {
 }
 
 /** Cards, a sidebar and the lightbox in a chat share the same per-link read. */
-export function createMessageArtifactDetails(
-  threadId: string,
-  driveAccountRevision$: Computed<string>,
-) {
+export function createMessageArtifactDetails(threadId: string) {
   const requests$ = state<ReturnType<typeof messageArtifactRequests> | null>(
     null,
   );
@@ -85,7 +82,6 @@ export function createMessageArtifactDetails(
         if (!requests || !item?.file.artifactId || !detail?.owner) {
           return item;
         }
-        get(driveAccountRevision$);
         const drive = await requests.driveStatus(
           get(apiClient$),
           detail.owner.publicationId,

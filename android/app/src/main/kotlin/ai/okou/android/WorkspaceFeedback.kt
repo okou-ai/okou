@@ -7,6 +7,8 @@ import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
+import ai.okou.android.chat.ChatStatusEditor
+import ai.okou.android.chat.ChatStatusForm
 import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
@@ -16,6 +18,7 @@ import ai.okou.android.chat.RenameStatus
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.WorkspaceRenameEditor
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
@@ -186,13 +189,17 @@ internal fun WorkspaceChatFeedback(
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
     confirmProjectDelete: (String) -> Unit,
-    renameEditor: ChatRenameEditor?,
-    dismissRename: (ChatRenameEditor) -> Unit,
+    renameEditor: WorkspaceRenameEditor?,
+    dismissRename: (WorkspaceRenameEditor) -> Unit,
 ) {
     val list = listState.value
     if (renameEditor != null)
         key(renameEditor) {
-            WorkspaceRenameForm(chats, list, renameEditor) { dismissRename(renameEditor) }
+            val dismiss = { dismissRename(renameEditor) }
+            when (renameEditor) {
+                is ChatRenameEditor -> WorkspaceRenameForm(chats, list, renameEditor, dismiss)
+                is ChatStatusEditor -> ChatStatusForm(chats, list, renameEditor, dismiss)
+            }
         }
     val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
     val deleteProject = list.projects.firstOrNull { it.id == confirmingProjectDelete }
@@ -214,27 +221,27 @@ internal fun WorkspaceChatFeedback(
         hiddenConversationUndo?.let(chats::dismissRowUndo)
     }
     val openRenameId = (renameEditor?.target as? WorkspaceRenameTarget.Chat)?.id
-    val failures = list.rowActionFailures
+    // The open editor owns its failure even if a resize hides the pane that opened it.
+    val paneFailures =
+        if (openRenameId == null) list.rowActionFailures
+        else list.rowActionFailures.filterNot { it.renameThreadId == openRenameId }
     fun ChatRowActionFailure.isVisible(): Boolean =
         when {
             feedbackWorkflowId != null -> feedbackWorkflowId == visibleWorkflowId
             feedbackConversationId != null -> feedbackConversationId == visibleConversationId
             else -> showChatList && !feedbackInSearch
         }
-    LaunchedEffect(chats, failures, showChatList, visibleConversationId, visibleWorkflowId) {
-        failures.forEach {
+    LaunchedEffect(chats, paneFailures, showChatList, visibleConversationId, visibleWorkflowId) {
+        paneFailures.forEach {
             // The destination visit owns list-bound deletes, including handoff from a conversation.
             val returnsToList = it.action == ChatRowAction.Delete && it.feedbackWorkflowId == null
             if (!it.isVisible() && !returnsToList) chats.dismissRowActionFailure(it)
         }
     }
 
-    val conversationFailures = failures.filter {
-        visibleConversationId != null &&
-            it.feedbackConversationId == visibleConversationId &&
-            (it.renameThreadId == null || it.renameThreadId != openRenameId)
+    val conversationError = paneFailures.firstOrNull {
+        visibleConversationId != null && it.feedbackConversationId == visibleConversationId
     }
-    val conversationError = conversationFailures.firstOrNull()
     val controlErrors = conversationControlErrors(runControls, chats.history, visibleConversationId)
     val obsoleteControls = controlErrors.filter { it.second == null }
     LaunchedEffect(runControls, obsoleteControls) {
@@ -342,13 +349,9 @@ internal fun WorkspaceChatFeedback(
     LaunchedEffect(chats, showChatList, batchFailures) {
         if (!showChatList) batchFailures.forEach(chats::dismissMarkAllReadFailure)
     }
-    val listFailures = failures.filter {
-        it.feedbackConversationId == null &&
-            it.feedbackWorkflowId == null &&
-            it.isVisible() &&
-            (it.renameThreadId == null || it.renameThreadId != openRenameId)
+    val rowError = paneFailures.firstOrNull {
+        it.feedbackConversationId == null && it.feedbackWorkflowId == null && it.isVisible()
     }
-    val rowError = listFailures.firstOrNull()
     val projectError = deleteFeedback.firstOrNull()
     val batchError = batchFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =

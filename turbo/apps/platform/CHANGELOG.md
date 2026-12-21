@@ -14,6 +14,42 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1338.0](https://github.com/okou-ai/okou/compare/app-v0.1337.2...app-v0.1338.0) (2026-12-21)
+
+
+### Features
+
+* **app:** enable markdown footnotes for everyone and remove the switch ([#58267](https://github.com/okou-ai/okou/issues/58267)) ([fcd7296](https://github.com/okou-ai/okou/commit/fcd7296a04f79cf85ef30efec389b8a439e9accd))
+* support per-question skipping and write-in answers in web chat ([#58218](https://github.com/okou-ai/okou/issues/58218)) ([1f65c6e](https://github.com/okou-ai/okou/commit/1f65c6e46c4d54ef1cbc2a33e51f0a864aea61bc))
+
+
+### Bug Fixes
+
+* **app:** centralize device polling delays and skip real waits in tests ([#58225](https://github.com/okou-ai/okou/issues/58225)) ([26160c3](https://github.com/okou-ai/okou/commit/26160c3a490a9f965127735d5aa2717dfe5cd818))
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+* **web:** match complete subdivision flags in chat titles ([#58249](https://github.com/okou-ai/okou/issues/58249)) ([934170f](https://github.com/okou-ai/okou/commit/934170f4d8a0dfca26941a30298f861233b3217b))
+
+
+### Refactoring
+
+* **app:** unify website categories and video previews under one switch ([#58266](https://github.com/okou-ai/okou/issues/58266)) ([f288c73](https://github.com/okou-ai/okou/commit/f288c7370b46d12f63941c7f5245169fd06c5027))
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Performance Improvements
+
+* skip redundant realtime draft reads after saves ([#58186](https://github.com/okou-ai/okou/issues/58186)) ([8714c70](https://github.com/okou-ai/okou/commit/8714c70e84e9b0419325d9e8fef68adccda6aec0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.0
+    * @okouai/core bumped to 8.1016.0
+    * @okouai/ui bumped to 1.33.7
+
 ## [0.1337.2](https://github.com/okou-ai/okou/compare/app-v0.1337.1...app-v0.1337.2) (2026-12-21)
 
 

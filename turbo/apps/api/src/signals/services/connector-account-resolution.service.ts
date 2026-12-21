@@ -133,7 +133,7 @@ function identitySelection() {
   };
 }
 
-function connectorAccountResolutionReadPlan(args: {
+export function connectorAccountResolutionReadPlan(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly requests: readonly ConnectorAccountResolutionRequest[];

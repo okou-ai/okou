@@ -103,12 +103,17 @@ pub fn debug_payload_events<P: AsRef<[u8]>>(payloads: &[P]) -> Result<Vec<Value>
         .collect()
 }
 
-pub fn webhook_event_sequences(requests: &[RecordedRequest]) -> Result<Vec<u32>, String> {
-    let mut sequences = Vec::new();
-    for request in requests
+pub fn webhook_event_requests(
+    requests: &[RecordedRequest],
+) -> impl Iterator<Item = &RecordedRequest> {
+    requests
         .iter()
         .filter(|request| request.path == "/api/webhooks/run/events")
-    {
+}
+
+pub fn webhook_event_sequences(requests: &[RecordedRequest]) -> Result<Vec<u32>, String> {
+    let mut sequences = Vec::new();
+    for request in webhook_event_requests(requests) {
         sequences.extend(event_request_sequences(request)?);
     }
     Ok(sequences)

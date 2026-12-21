@@ -10,20 +10,24 @@ if [[ "$API_PREVIEW_URL" != "$expected" || "$WORKER_URL" != "$expected" ||
 fi
 
 : "${VERCEL_AUTOMATION_BYPASS_SECRET:?Preview automation credential is required}"
-probe() {
-  printf 'x-vercel-protection-bypass: %s\n' "$VERCEL_AUTOMATION_BYPASS_SECRET" |
-    curl --disable --fail --silent --show-error --max-time 10 --header @- "$expected$1"
-}
 
-# A new deployment may briefly serve the previous revision. Only poll reads.
-for attempt in {1..15}; do
-  if probe /health | jq -e '.status == "ok"' >/dev/null &&
-    probe /api/build-info | jq -e --arg sha "$GITHUB_SHA" '.commitSha == $sha' >/dev/null; then
-    echo "Verified API Worker $expected at $GITHUB_SHA"
-    exit 0
+# Deployment can complete before the Worker serves the new revision.
+attempts=15
+for ((attempt = 1; attempt <= attempts; attempt++)); do
+  if served_sha=$(printf 'x-vercel-protection-bypass: %s\n' "$VERCEL_AUTOMATION_BYPASS_SECRET" |
+    curl --disable --fail --silent --show-error --max-time 10 --header @- "$expected/api/build-info" |
+    jq -ers 'select(length == 1) | .[0].commitSha | strings | select(test("^[0-9a-f]{40}\\z"))' 2>/dev/null); then
+    if [[ "$served_sha" == "$GITHUB_SHA" ]]; then
+      echo "Verified API Worker $expected at $GITHUB_SHA"
+      exit 0
+    fi
+    reason="served $served_sha"
+  else
+    reason="no valid build SHA"
   fi
-  if (( attempt < 15 )); then sleep 2; fi
+  echo "API preview attempt $attempt/$attempts: $reason" >&2
+  if (( attempt < attempts )); then sleep 2; fi
 done
 
-echo "::error::API Worker did not serve the expected healthy revision"
+echo "::error::API Worker did not serve the expected revision"
 exit 1

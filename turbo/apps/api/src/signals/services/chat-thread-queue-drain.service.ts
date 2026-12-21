@@ -16,7 +16,7 @@ import {
   chatInputEnqueueCommits$,
   type ChatInputEnqueueCommit,
 } from "./chat-input-enqueue-observation";
-import type { ChatQueuePickResult } from "./chat-queue-wait-reason";
+import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
 import {
   pickChatThread$,
   pickOrgQueuedChatThreads$,
@@ -104,14 +104,6 @@ export const notifyRunningChatRunOfPendingInput$ = command(
 );
 
 /**
- * User-facing observation of one enqueued input for integrations, taken after
- * that enqueue's pick has finished.
- */
-export interface ChatQueuePick extends ChatQueuePickResult {
-  readonly orgId: string;
-}
-
-/**
  * The integration wait reason for one enqueued input, read after that
  * enqueue's pick has finished and never from the pick's return value, since
  * another picker may hold the thread lease (design §5.2):
@@ -127,12 +119,11 @@ export const enqueuedChatQueueWaitReason$ = command(
   async (
     { get },
     input: {
-      readonly orgId: string;
       readonly chatThreadId: string;
       readonly eventId: string;
     },
     signal: AbortSignal,
-  ): Promise<ChatQueuePick> => {
+  ): Promise<ChatQueueWaitReason> => {
     const database = get(db$);
     const [revoker] = await database
       .select({ id: chatEvents.id })
@@ -146,7 +137,7 @@ export const enqueuedChatQueueWaitReason$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (revoker) {
-      return { orgId: input.orgId, reason: "handled" };
+      return "handled";
     }
     const [active] = await database
       .select({ runId: activeAgentRuns.runId })
@@ -154,7 +145,7 @@ export const enqueuedChatQueueWaitReason$ = command(
       .where(eq(activeAgentRuns.chatThreadId, input.chatThreadId))
       .limit(1);
     signal.throwIfAborted();
-    return { orgId: input.orgId, reason: active ? "running" : "org-full" };
+    return active ? "running" : "org-full";
   },
 );
 

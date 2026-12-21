@@ -98,7 +98,6 @@ class ConversationActionCardsTest {
                             scope,
                             onContinuationAccepted = {},
                             onSessionFailure = { throw it },
-                            batchEnabled = { true },
                         ),
                     codexResets = CodexResetModel(codexService, { throw it }, scope = scope),
                     browserAuthorizations =
@@ -262,7 +261,6 @@ class ConversationActionCardsTest {
                                 scope,
                                 {},
                                 { throw it },
-                                batchEnabled = { true },
                             ),
                     )
                 }

@@ -62,11 +62,15 @@ export function localHyperdrive(): Hyperdrive {
 /** A Cloudflare Worker host whose registered background work is observed. */
 export function workerHost(options?: {
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
+  readonly onFirstTask?: () => void;
 }) {
   const background: Promise<unknown>[] = [];
+  let onFirstTask = options?.onFirstTask;
   const executionContext: ExecutionContext = {
     waitUntil(work: Promise<unknown>) {
       background.push(work);
+      onFirstTask?.();
+      onFirstTask = undefined;
     },
     passThroughOnException() {},
     exports: {},

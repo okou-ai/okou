@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.279.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.278.2...runner-rs-v0.279.0) (2026-12-21)
+
+
+### Features
+
+* **presentation:** register ambient and cmf native pptx archives for release ([#58279](https://github.com/okou-ai/okou/issues/58279)) ([835a997](https://github.com/okou-ai/okou/commit/835a9973d7a9253924f174b38a5ca78fff5c7644))
+
+
+### CI
+
+* **runner:** check the full current invocation for dns readiness ([#58280](https://github.com/okou-ai/okou/issues/58280)) ([7a271e1](https://github.com/okou-ai/okou/commit/7a271e135c2ec061209f2ee352c3e4872bd9d546))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.278.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.278.1...runner-rs-v0.278.2) (2026-12-21)
 
 ### Release Dependencies

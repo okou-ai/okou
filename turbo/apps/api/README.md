@@ -39,6 +39,22 @@ Durable job leases and browser protocol deadlines belong to their own lifecycle.
 Use fetch's default redirect handling unless a protocol requires reading the
 redirect itself.
 
+## APNs delivery on Workers
+
+Production signs in the API Worker and calls the private `APNS` service.
+Only that service constructs Apple's device URL. Keep its public endpoints,
+logs and traces disabled because automatic HTTP spans include the token path.
+The service has no signing keys. The API never falls back to direct delivery
+in production. Preview deployments omit the service and APNs credentials.
+
+The API build emits both Workers. Production deploys the transport before
+binding the API. Keep the v1 RPC contract compatible with earlier API releases.
+Use a new service name for a breaking change so the prior API can roll back.
+
+After release, check `apns_accepted` for alerts and badge updates and inspect
+the bounded `phase` and `errorType` on failures. Apple acceptance alone does
+not confirm device receipt. Verify receipt separately on a registered device.
+
 ## FCM authentication on Workers
 
 Workers use a Cloudflare `GCP_MTLS` certificate binding to exchange an X.509
@@ -73,6 +89,14 @@ Deployment adds the provider and public certificate chain to the Worker's
 runtime configuration. Incomplete certificate configuration fails before
 resource mutation.
 
+## Worker storage
+
+The deployer binds user storage, public and private artifacts, and hosted
+sites when their R2 account matches the Worker account and no custom S3
+endpoint is configured. The request runtime selects a binding only for the
+matching bucket and client. Presigned URLs, conditional writes, multipart
+uploads and restricted readers still use the corresponding S3 credentials.
+
 ## Preview API deployment
 
 The Turbo workflow deploys a single API Worker for each same-repository PR,
@@ -80,8 +104,8 @@ merge group and staging build that needs a live backend. It reuses the prepared
 Neon branch. The App, CLI, Runner, callbacks and E2E use the same HTTPS origin,
 `okou-api-preview-<ref>.vm0.workers.dev`, with `pr-<number>` or `staging` as
 the reference. The API middleware still checks the preview automation credential.
-CI publishes the preview link after `/health` succeeds and `/api/build-info`
-reports the checkout SHA. Closing a PR releases that PR's Worker and Hyperdrive.
+CI publishes the preview link after `/api/build-info` reports the checkout SHA.
+Closing a PR releases that PR's Worker and Hyperdrive.
 
 ## Production Worker deployment
 
@@ -110,8 +134,12 @@ provisioning, private-key backup, and rotation remain operator-owned.
 Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
-Production disables `workers.dev` and preview URLs. Release and rollback
-verify `/health` and the SHA at `/api/build-info` on `https://api.okou.ai`.
+Production releases rely on the Worker deployment script. It confirms that
+Cloudflare disabled `workers.dev` and preview URLs and installed the expected
+Cron triggers. Rollback also checks the serving SHA once at
+`https://api.okou.ai/api/build-info`. If the revision differs, inspect the
+serving deployment before retrying.
+
 Before either API or Runner rollback, the workflow requires one deployable
 Worker version tagged with the exact target SHA and matching Cron triggers.
 The API job rechecks the version ID and triggers before moving traffic.
@@ -140,7 +168,7 @@ SHA. Cron triggers are configured separately from Worker versions. The workflow
 checks the target's schedules against the installed triggers before either
 Runner or API rollback starts and again before deploying the pinned version.
 If they differ, roll forward with a compatible schedule. After rollback the
-workflow verifies 100% deployment, public health and the serving commit.
+workflow verifies 100% deployment and the serving commit.
 
 ## Worker observability
 

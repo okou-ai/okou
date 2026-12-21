@@ -226,7 +226,7 @@ final class ComputerStream: Identifiable {
       guard let self, let view else { return }
       do {
         #if DEBUG || STAGING
-          if ComputerPicturePreview.enabled {
+          if ComputerPicturePreview.enabled || ComputerPicturePreview.workspaceClient != nil {
             if let terminal {
               try await terminal.run(ComputerTerminalPreview(resume: resume).channel)
             } else {

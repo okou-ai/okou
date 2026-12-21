@@ -201,30 +201,6 @@ class RemoteDeviceBatchOverlayTest {
     }
 
     @Test
-    fun batchSheetAutoClosesWhenBatchCapabilityBecomesDisabled() {
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-        var batchesEnabled = true
-        val request = batchRequest()
-        setHostedContent(
-            service =
-                remoteDeviceService(
-                    directory = { RemoteDeviceDirectorySnapshot(listOf(batchHost())) },
-                ),
-            changes = changes,
-            batchEnabled = { batchesEnabled },
-        ) {
-            RemoteDeviceConversationCard(request)
-        }
-
-        compose.onNodeWithText("Review").performClick()
-        compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
-
-        emitChange(changes) { batchesEnabled = false }
-        compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
-        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
-    }
-
-    @Test
     fun singleRemoteCardKeepsAccessDurationLabelVisibleAtNarrowScaleAndRetainsSelectionOffscreen() {
         var mounted by mutableStateOf(true)
         val request =
@@ -407,7 +383,6 @@ class RemoteDeviceBatchOverlayTest {
         service: RemoteDeviceActionService,
         composer: ChatComposerService = TestChatComposerService(),
         changes: Flow<Unit> = emptyFlow(),
-        batchEnabled: suspend () -> Boolean = { true },
         density: Density? = null,
         width: Dp? = null,
         onCards: (ConversationActionCards) -> Unit = {},
@@ -426,7 +401,6 @@ class RemoteDeviceBatchOverlayTest {
                                 scope,
                                 {},
                                 {},
-                                batchEnabled = batchEnabled,
                             ),
                     )
                 }

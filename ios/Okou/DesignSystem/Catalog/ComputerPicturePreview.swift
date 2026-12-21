@@ -7,6 +7,12 @@
   /// device without signing in, enrolling a computer or sending real input.
   struct ComputerPicturePreview: View {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--computer-pip")
+    // Keep authentication, chat and workspace ownership live. Only
+    // the device service uses the local transport in this opt-in regression run.
+    static let workspaceClient: APIClient? =
+      ProcessInfo.processInfo.arguments.contains("--computer-pip-workspace")
+      ? try? PreviewWorkspace.makeClient() : nil
+
     @State private var preview = Result { try PreviewWorkspace() }
     @State private var settings = false
     @State private var draft = ""
@@ -24,14 +30,13 @@
           .padding(OkouSpace.xl)
           .sheet(isPresented: $settings) {
             NavigationStack {
-              ComputerDestination(resources: resources.remoteDevices, webURL: preview.origin)
+              ComputersView(resources: resources.remoteDevices)
             }
           }
           .onChange(of: resources.remoteDevices.viewer.floating?.id) { _, id in
             if id != nil { settings = false }
           }
           .modifier(ComputerViewerPrivacy(resources: resources.remoteDevices))
-          .task { _ = try? await resources.featureSnapshot.refresh() }
         }
       case .failure(let error):
         Text(verbatim: error.localizedDescription)
@@ -72,16 +77,20 @@
     let origin: URL
 
     init() throws {
+      let client = try Self.makeClient()
+      origin = client.baseURL
+      workspace = WorkspaceStore(client: client, webURL: origin)
+    }
+
+    static func makeClient() throws -> APIClient {
       guard let origin = URL(string: "https://\(UUID().uuidString).computer-preview.invalid") else {
         throw APIClientError.invalidURL
       }
-      self.origin = origin
       let config = URLSessionConfiguration.ephemeral
       config.protocolClasses = [PicturePreviewTransport.self]
-      let client = APIClient(
+      return APIClient(
         baseURL: origin, clientVersion: "1.0.0", session: URLSession(configuration: config)
       ) { "local-preview" }
-      workspace = WorkspaceStore(client: client, webURL: origin)
     }
   }
 
@@ -103,9 +112,7 @@
       let body: String
       let path = url.path
       let method = request.httpMethod
-      if method == "GET", path == "/api/feature-switches/enabled" {
-        body = #"{"enabled":["computers"]}"#
-      } else if method == "GET", path == "/api/org" {
+      if method == "GET", path == "/api/org" {
         body = #"{"computerLimit":1}"#
       } else if method == "GET", path == "/api/remote-devices/directory" {
         body = """

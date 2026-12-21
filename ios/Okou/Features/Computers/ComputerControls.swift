@@ -44,79 +44,136 @@ struct ComputerTrackpad: View {
   private func finish(_ value: DragGesture.Value) { previous = .zero }
 }
 
-struct ComputerKeys: View {
-  let input: ComputerInput
+/// Keyboard events and the accessory belong to the same focus period.
+@MainActor
+final class ComputerKeyInput {
+  private var send: ((String, String) -> Void)?
+
+  init(send: @escaping (String, String) -> Void) {
+    self.send = send
+  }
+
+  func close() { send = nil }
+
+  func shortcut(_ key: String) { send?("key", key) }
+
+  func type(_ text: String) {
+    if text == "\u{7F}" { shortcut("Backspace") } else { send?("text", text) }
+  }
+}
+
+private struct ComputerKeys: View {
+  let keys: ComputerKeyInput
   let close: () -> Void
 
   var body: some View {
     HStack(spacing: OkouSpace.xs) {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: OkouSpace.xs) {
-          key("Esc", "Escape")
-          key("Tab", "Tab")
-          key("←", "ArrowLeft")
-          key("↑", "ArrowUp")
-          key("↓", "ArrowDown")
-          key("→", "ArrowRight")
+      GeometryReader { proxy in
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: OkouSpace.xs) {
+            key("Esc", "Escape")
+            key("Tab", "Tab")
+            key("←", "ArrowLeft")
+            key("↑", "ArrowUp")
+            key("↓", "ArrowDown")
+            key("→", "ArrowRight")
+          }
+          .frame(minWidth: proxy.size.width)
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
       }
       Button(action: close) {
         OkouIcon("chevron-down", size: OkouIconSize.standard)
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+          .contentShape(Rectangle())
       }
       .accessibilityLabel(computerText("Hide keyboard"))
     }
     .font(.okou(.subheadline).weight(.medium))
     .padding(.horizontal, OkouSpace.sm)
-    .background {
-      ComputerKeyboard(send: sendInput)
-    }
-  }
-
-  private func sendInput(_ text: String) {
-    if text == "\u{7F}" { input.send("key", "Backspace") } else { input.send("text", text) }
+    .foregroundStyle(OkouColor.foreground)
+    .buttonStyle(.plain)
+    .lineLimit(1)
   }
 
   private func key(_ label: String, _ code: String) -> some View {
     Button {
-      input.send("key", code)
+      keys.shortcut(code)
     } label: {
       Text(verbatim: label)
-        .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
+        .frame(
+          minWidth: OkouControl.minimumTarget, maxWidth: .infinity,
+          minHeight: OkouControl.minimumTarget
+        )
         .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.small))
     }
   }
 }
 
 /// Do not retain a local transcript of the user's keys.
-private struct ComputerKeyboard: UIViewRepresentable {
-  let send: (String) -> Void
+struct ComputerKeyboard: UIViewRepresentable {
+  let input: ComputerInput
+  let close: () -> Void
 
   func makeUIView(context: Context) -> Receiver {
-    let receiver = Receiver()
-    receiver.send = send
-    return receiver
+    let keys = ComputerKeyInput { [input] in input.send($0, $1) }
+    return Receiver(keys: keys, close: close)
   }
 
-  func updateUIView(_ view: Receiver, context: Context) { view.send = send }
+  func updateUIView(_ view: Receiver, context: Context) { view.close = close }
+
   static func dismantleUIView(_ view: Receiver, coordinator: Void) {
-    view.resignFirstResponder()
-    view.send = nil
+    view.close = nil
+    view.keys.close()
+    _ = view.resignFirstResponder()
   }
 
   final class Receiver: UIView, UIKeyInput {
-    var send: ((String) -> Void)?
+    let keys: ComputerKeyInput
+    var close: (() -> Void)?
+    private let bar = UIInputView(
+      frame: CGRect(x: 0, y: 0, width: 0, height: OkouControl.largeHeight),
+      inputViewStyle: .keyboard)
+
+    init(keys: ComputerKeyInput, close: @escaping () -> Void) {
+      self.keys = keys
+      self.close = close
+      super.init(frame: .zero)
+      bar.autoresizingMask = .flexibleWidth
+      bar.overrideUserInterfaceStyle = .dark
+      bar.backgroundColor = UIColor(OkouColor.background)
+      let content = UIHostingConfiguration {
+        ComputerKeys(keys: keys) { [weak self] in _ = self?.resignFirstResponder() }
+      }
+      .margins(.horizontal, 0)
+      .margins(.vertical, OkouSpace.xs)
+      .makeContentView()
+      content.frame = bar.bounds
+      content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      bar.addSubview(content)
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var inputAccessoryView: UIView? { bar }
     override var canBecomeFirstResponder: Bool { true }
     var hasText: Bool { true }
     var autocapitalizationType: UITextAutocapitalizationType = .none
     var autocorrectionType: UITextAutocorrectionType = .no
     var smartQuotesType: UITextSmartQuotesType = .no
     var smartDashesType: UITextSmartDashesType = .no
-    func insertText(_ text: String) { send?(text) }
-    func deleteBackward() { send?("\u{7F}") }
+    func insertText(_ text: String) { keys.type(text) }
+    func deleteBackward() { keys.type("\u{7F}") }
+
     override func didMoveToWindow() {
       super.didMoveToWindow()
       if window != nil { becomeFirstResponder() }
+    }
+
+    override func resignFirstResponder() -> Bool {
+      guard super.resignFirstResponder() else { return false }
+      keys.close()
+      close?()
+      return true
     }
   }
 }

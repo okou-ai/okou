@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -8,9 +9,10 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
-import { SignJWT } from "jose";
+import { jwtVerify, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { bundleWorker } from "./worker-modules.mjs";
+import { workerBuildOptions } from "./worker-build-options.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -255,6 +257,107 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
+});
+
+test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createStore } from "ccstate";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        import {
+          putS3Object, downloadS3Buffer, deleteS3Objects, s3ObjectHead, s3ObjectHead$,
+          putHostedSitesS3Object, downloadHostedSitesS3Buffer, headHostedSiteFileSize$,
+          checkS3ObjectExists$, s3ObjectExists,
+        } from "./src/signals/external/s3";
+        export default {
+          fetch({ signal }, storage) {
+            return withRequestRuntime({ signal, storage }, async () => {
+              const store = createStore();
+              await store.get(putS3Object("private", "file", "secret", "text/plain", {
+                metadata: { visibility: "internal" },
+              }));
+              await store.get(putS3Object("public", "file", "shared", "text/plain"));
+              await store.get(putS3Object("user", "file", "user data", "text/plain"));
+              await store.get(putHostedSitesS3Object("sites", "file", "site data", "text/html"));
+              const head = await store.set(s3ObjectHead$, "private", "file", signal);
+              await store.get(deleteS3Objects("public", ["file"], signal));
+              return Response.json({
+                head,
+                contents: (await store.get(downloadS3Buffer("private", "file"))).toString(),
+                user: (await store.get(downloadS3Buffer("user", "file"))).toString(),
+                siteSize: await store.set(headHostedSiteFileSize$, "sites", "file", signal),
+                site: (await store.get(downloadHostedSitesS3Buffer("sites", "file"))).toString(),
+                privateExists: await store.set(checkS3ObjectExists$, "private", "file", signal),
+                publicExists: await store.get(s3ObjectExists("public", "file")),
+                removed: await store.get(s3ObjectHead("public", "file")),
+              });
+            });
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "worker-storage",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      r2Buckets: [
+        "PRIVATE_ARTIFACTS_BUCKET",
+        "PUBLIC_ARTIFACTS_BUCKET",
+        "USER_STORAGES_BUCKET",
+        "HOSTED_SITES_BUCKET",
+      ],
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_USER_STORAGES_BUCKET_NAME: "user",
+          R2_HOSTED_SITES_BUCKET_NAME: "sites",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+          R2_USER_ARTIFACTS_BUCKET_NAME: "public",
+        }),
+      },
+      outboundService() {
+        throw new Error("Bound R2 operations must stay inside the Worker");
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/storage");
+  assert.equal(response.status, 200);
+  const {
+    head,
+    contents,
+    removed,
+    user,
+    site,
+    siteSize,
+    privateExists,
+    publicExists,
+  } = await response.json();
+  assert.equal(privateExists, true);
+  assert.equal(publicExists, false);
+  assert.equal(user, "user data");
+  assert.equal(site, "site data");
+  assert.equal(siteSize, 9);
+  assert.equal(contents, "secret");
+  assert.equal(head.contentType, "text/plain");
+  assert.equal(head.metadata.visibility, "internal");
+  assert.match(head.etag, /^".+"$/);
+  assert.equal(removed.kind, "missing");
+  const privateBucket = await runtime.getR2Bucket("PRIVATE_ARTIFACTS_BUCKET");
+  assert.equal(await (await privateBucket.get("file")).text(), "secret");
 });
 
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
@@ -504,4 +607,141 @@ test("Worker loads connector authorization fields on first validation and reuses
   assert.equal(auth.safeParse({ ...method, label: "" }).success, false);
   assert.equal(auth.safeParse({ ...method, extra: true }).success, false);
   assert.equal(calls.length, loaded);
+});
+
+// Exercise the real sender without booting routes or binding a database.
+function buildApnsTestCaller() {
+  return build({
+    ...workerBuildOptions(apiRoot),
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { sendApnsNotification } from "./src/signals/external/apns";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        export default {
+          async fetch(request, env) {
+            const signal = new AbortController().signal;
+            const apns = new URL(request.url).pathname === "/missing" ? undefined : env.APNS;
+            return withRequestRuntime({ signal, apns }, async () => {
+              try {
+                return Response.json(await sendApnsNotification({
+                  deviceToken: "00".repeat(32),
+                  environment: "production",
+                  notificationId: "test:completed",
+                  payload: JSON.stringify({aps: {badge: 1}}),
+                }, signal));
+              } catch (error) {
+                return Response.json({phase: error.phase, errorType: error.errorType}, {status: 502});
+              }
+            });
+          }
+        };
+      `,
+    },
+    write: false,
+  });
+}
+
+test("APNs signs in the API Worker and sends only through its private service binding", async (t) => {
+  const transport = runtimeRequire("../wrangler.apns.json");
+  const { privateKey, publicKey } = generateKeyPairSync("ec", {
+    namedCurve: "prime256v1",
+  });
+  const sender = await buildApnsTestCaller();
+  const service = await bundleApnsTransport(apiRoot);
+  assert.equal(service.outputFiles[0].path, resolve(apiRoot, transport.main));
+  const calls = [];
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      cf: false,
+      telemetry: { enabled: false },
+      workers: [
+        {
+          name: "worker-apns",
+          compatibilityDate: "2026-09-02",
+          compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+          modules: true,
+          script: sender.outputFiles[0].text,
+          bindings: {
+            API_ENV_JSON_PARTS: "1",
+            API_ENV_JSON_0: JSON.stringify({
+              ENV: "production",
+              API_VALIDATED_ENV: JSON.stringify({ DB_POOL_MAX: 10 }),
+              APNS_PRIVATE_KEY_BASE64: Buffer.from(
+                privateKey.export({ type: "pkcs8", format: "pem" }),
+              ).toString("base64"),
+              APNS_KEY_ID: "TESTKEY001",
+              APNS_TEAM_ID: "TESTTEAM01",
+            }),
+          },
+          serviceBindings: {
+            APNS: transport.name,
+          },
+          outboundService() {
+            assert.fail("The traced API must not fetch a device-token URL");
+          },
+        },
+        {
+          name: transport.name,
+          compatibilityDate: transport.compatibility_date,
+          compatibilityFlags: transport.compatibility_flags,
+          modules: true,
+          script: service.outputFiles[0].text,
+          async outboundService(request) {
+            calls.push(request.url);
+            assert.equal(request.method, "POST");
+            assert.equal(
+              request.url,
+              "https://api.push.apple.com/3/device/" + "00".repeat(32),
+            );
+            assert.doesNotMatch(JSON.stringify([...request.headers]), /0{64}/u);
+            assert.equal(request.headers.get("apns-topic"), "ai.okou.ios");
+            assert.deepEqual(await request.json(), { aps: { badge: 1 } });
+            const jwt = request.headers
+              .get("authorization")
+              .replace(/^bearer /, "");
+            const { protectedHeader } = await jwtVerify(jwt, publicKey, {
+              algorithms: ["ES256"],
+              issuer: "TESTTEAM01",
+            });
+            assert.equal(protectedHeader.kid, "TESTKEY001");
+            const headers = {
+              "apns-id": request.headers.get("apns-id").toUpperCase(),
+            };
+            if (calls.length === 2) {
+              return new globalThis.Response("x".repeat(4097), {
+                status: 410,
+                headers,
+              });
+            }
+            if (calls.length === 3) {
+              return globalThis.Response.redirect("https://unexpected.test");
+            }
+            return new globalThis.Response(null, { status: 200, headers });
+          },
+        },
+      ],
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const send = async (path = "/") => {
+    const response = await runtime.dispatchFetch("https://worker.test" + path);
+    return response.json();
+  };
+  assert.deepEqual(await send(), { status: 200 });
+  assert.deepEqual(await send(), {
+    phase: "response",
+    errorType: "InvalidResponse",
+  });
+  assert.deepEqual(await send(), {
+    phase: "send",
+    errorType: "HttpStatusError",
+  });
+  assert.deepEqual(await send("/missing"), {
+    phase: "send",
+    errorType: "MissingBinding",
+  });
+  assert.equal(calls.length, 3);
 });

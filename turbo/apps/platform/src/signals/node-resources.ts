@@ -39,12 +39,6 @@ function createViewer() {
     { id: string; sample: ResourceSample | null | undefined } | undefined
   >(undefined);
 }
-const current$ = createViewer();
-
-export const nodeResources$ = computed((get) => {
-  return get(current$);
-});
-
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
@@ -129,7 +123,8 @@ const readResources$ = command(
   },
 );
 
-export function createResourceMonitor(viewer$ = createViewer()) {
+export function createResourceMonitor() {
+  const viewer$ = createViewer();
   const resetViewer$ = resetSignal();
   const mountResources$ = onRef(
     command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
@@ -182,7 +177,7 @@ export function createResourceMonitor(viewer$ = createViewer()) {
     }),
   };
 }
-export const { mountResources$ } = createResourceMonitor(current$);
+
 export function usedPercent(available: number, total: number) {
   return Math.round(100 * (Math.max(0, total - available) / total));
 }

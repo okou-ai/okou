@@ -148,7 +148,7 @@ interface CatalogSearchSnapshotArgs {
   readonly catalog: AcceptedSearchCatalogSnapshot;
   readonly custom: readonly SearchableConnector[];
   readonly limit: number | undefined;
-  readonly skillSlugs: ReadonlySet<string> | null;
+  readonly skillSlugs: ReadonlySet<string>;
   readonly featureStates: ConnectorFeatureStates;
   readonly keyword: string | undefined;
 }
@@ -800,22 +800,6 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  if (skillSlugs === null) {
-    return {
-      connectors: searchEffectiveConnectors(effective, args.keyword).map(
-        ({ connector, authMethods }) => {
-          return {
-            slug: connector.slug,
-            label: connector.label,
-            description: connector.description,
-            authMethods: authMethods.map((method) => {
-              return method.id;
-            }),
-          };
-        },
-      ),
-    };
-  }
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];

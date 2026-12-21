@@ -25,6 +25,7 @@
     "src/**/*.json"
   ],
   "exclude": [
+    "src/lib/apns-transport.ts",
     "src/lib/audit-context.ts",
     "src/signals/services/audit-event-sql.ts",
     "src/signals/services/admitted-execution-facts.ts",
@@ -53,6 +54,7 @@
     "src/**/*.suite.ts",
     "src/**/*.test.ts",
     "src/test-fixtures/**/*",
+    "src/apns-worker.ts",
     "src/worker.ts",
     "src/worker-runtime.d.ts",
     "src/worker-unsupported-*.ts",
@@ -213,8 +215,6 @@
     "src/signals/services/member-memory-head.service.ts",
     "src/signals/services/member-memory.ts",
     "src/signals/services/member-memory-records.ts",
-    "src/signals/services/authorized-connectors.service.ts",
-    "src/signals/services/connectors-context.service.ts",
     "src/signals/services/run-prompt-and-skills.ts",
     "src/signals/services/api-dispatch-timing.service.ts",
     "src/signals/services/built-in-model-runtime-route.service.ts",
@@ -290,7 +290,6 @@
     "src/signals/services/execution-connector-selection.ts",
     "src/signals/services/execution-connector-context.ts",
     "src/signals/services/member-connector-selection.ts",
-    "src/signals/services/member-feature-rollout.ts",
     "src/signals/services/execution-connector-permissions.service.ts",
     "src/signals/services/execution-connector-sources.service.ts",
     "src/signals/services/execution-credit-balance.service.ts",
