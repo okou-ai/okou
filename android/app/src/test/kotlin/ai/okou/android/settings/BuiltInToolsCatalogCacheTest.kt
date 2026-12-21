@@ -79,7 +79,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         try {
             step { s.show() }
             read = { finance }
-            step { s.refresh() }
+            reopenTools(s)
             assertEquals(finance, s.cat.value)
             step { oldResponse.complete(Unit) }
             assertEquals(finance, s.cat.value)
