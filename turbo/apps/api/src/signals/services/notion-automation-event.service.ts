@@ -32,7 +32,6 @@ import {
   and,
   asc,
   count,
-  desc,
   eq,
   exists,
   getTableColumns,
@@ -61,6 +60,7 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
+import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { now, nowDate } from "../../lib/time";
@@ -245,71 +245,66 @@ function notionEventContext(
   };
 }
 
+// The Notion handshake is unsigned. A rotation can fill one operator-selected
+// slot, but only an explicit trust decision can enable that key for events.
 const storeVerificationToken$ = command(
-  async (
-    { set },
-    args: {
-      readonly token: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
+  async ({ set }, token: string, signal: AbortSignal): Promise<boolean> => {
+    const stagingId = env("NOTION_WEBHOOK_STAGING_ID");
+    const trustedIds = env("NOTION_WEBHOOK_TRUSTED_IDS");
+    if (trustedIds && (!stagingId || trustedIds.includes(stagingId))) {
+      return false;
+    }
     const db = set(writeDb$);
-    const currentTime = nowDate();
-    const encryptedVerificationToken = await encryptStoredSecretValue(
-      args.token,
-    );
-    signal.throwIfAborted();
-    const retiredSecrets = db
-      .$with("retired_secrets")
-      .as(
-        db
-          .update(notionWebhookSecrets)
-          .set({ active: false, updatedAt: currentTime })
-          .where(eq(notionWebhookSecrets.active, true))
-          .returning({ id: notionWebhookSecrets.id }),
-      );
-    await db
-      .with(retiredSecrets)
-      .insert(notionWebhookSecrets)
-      .values({
-        // Consume the retirement before checking the single-active unique index.
-        // The aggregate yields one value even when there is no previous secret.
-        encryptedVerificationToken: sql`(
-        SELECT ${encryptedVerificationToken}
-        FROM (SELECT ${count()} FROM ${retiredSecrets}) AS retirement
-      )`,
-        active: true,
-        createdAt: currentTime,
-        updatedAt: currentTime,
-      });
-    signal.throwIfAborted();
-  },
-);
-
-const activeVerificationTokenExists$ = command(
-  async ({ set }, signal: AbortSignal): Promise<boolean> => {
-    const db = set(writeDb$);
-    const rows = await db
+    const [existing] = await db
       .select({ id: notionWebhookSecrets.id })
       .from(notionWebhookSecrets)
-      .where(eq(notionWebhookSecrets.active, true))
+      .where(
+        stagingId
+          ? eq(notionWebhookSecrets.id, stagingId)
+          : eq(notionWebhookSecrets.active, true),
+      )
       .limit(1);
     signal.throwIfAborted();
-    return rows.length > 0;
+    if (existing) {
+      return false;
+    }
+
+    const encryptedVerificationToken = await encryptStoredSecretValue(
+      token,
+      {},
+      signal,
+    );
+    signal.throwIfAborted();
+    // Concurrent handshakes compete on the primary key or the single-active
+    // index. A losing request must never retire or replace the winner.
+    const [inserted] = await db
+      .insert(notionWebhookSecrets)
+      .values({
+        id: stagingId,
+        encryptedVerificationToken,
+        active: !stagingId,
+      })
+      .onConflictDoNothing()
+      .returning({ id: notionWebhookSecrets.id });
+    signal.throwIfAborted();
+    return inserted !== undefined;
   },
 );
 
-const loadActiveVerificationTokens$ = command(
+const loadTrustedVerificationTokens$ = command(
   async ({ set }, signal: AbortSignal): Promise<readonly string[]> => {
-    const db = set(writeDb$);
-    const rows = await db
+    const trustedIds = env("NOTION_WEBHOOK_TRUSTED_IDS");
+    const rows = await set(writeDb$)
       .select({
         encryptedVerificationToken:
           notionWebhookSecrets.encryptedVerificationToken,
       })
       .from(notionWebhookSecrets)
-      .where(eq(notionWebhookSecrets.active, true))
-      .orderBy(desc(notionWebhookSecrets.createdAt));
+      .where(
+        trustedIds
+          ? inArray(notionWebhookSecrets.id, trustedIds)
+          : eq(notionWebhookSecrets.active, true),
+      );
     signal.throwIfAborted();
     return await Promise.all(
       rows.map((row) => {
@@ -1442,16 +1437,14 @@ export const dispatchNotionWebhook$ = command(
 
     const verification = notionWebhookVerificationSchema.safeParse(rawJson);
     if (verification.success) {
-      if (await set(activeVerificationTokenExists$, signal)) {
-        return { kind: "unauthorized" };
-      }
-      await set(
+      const accepted = await set(
         storeVerificationToken$,
-        {
-          token: verification.data.verification_token,
-        },
+        verification.data.verification_token,
         signal,
       );
+      if (!accepted) {
+        return { kind: "unauthorized" };
+      }
       return {
         kind: "ok",
         webhookKind: "verification",
@@ -1461,7 +1454,7 @@ export const dispatchNotionWebhook$ = command(
       };
     }
 
-    const tokens = await set(loadActiveVerificationTokens$, signal);
+    const tokens = await set(loadTrustedVerificationTokens$, signal);
     if (tokens.length === 0) {
       return {
         kind: "provider_unavailable",
