@@ -87,7 +87,8 @@ internal class ComputerToolsUiTest {
         }
         compose.onNodeWithText("1%").assertExists()
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        compose.runOnIdle { assertEquals(0, readers) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnUiThread { assertEquals(0, readers) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.onNodeWithText("2%").assertExists()
         compose.runOnIdle { assertEquals(1, readers) }

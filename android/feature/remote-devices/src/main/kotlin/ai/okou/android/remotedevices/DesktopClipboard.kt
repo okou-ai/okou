@@ -172,9 +172,7 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
                         // helper can be restarted without interrupting the primary desktop.
                         mutable.value =
                             handshake(120_000) {
-                                transfer(stream, request.phone, offer as? ClipboardOffer.File) {
-                                    header.await()
-                                }
+                                transfer(stream, request.phone, offer) { header.await() }
                             }
                         header = async { stream.read(5) }
                     }
