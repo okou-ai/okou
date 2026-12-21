@@ -2089,10 +2089,11 @@ describe("Connector tool catalog promotion", () => {
 
     sessions.session(other.userId, other.orgId, other.orgRole);
     expect((await read()).grants).toStrictEqual(otherGrants);
-    await accept(
+    const reset = await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [200],
     );
+    expect(reset.body.grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
   });

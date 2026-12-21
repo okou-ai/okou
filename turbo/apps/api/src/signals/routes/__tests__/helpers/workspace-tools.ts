@@ -63,9 +63,32 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     return state;
   }
 
+  async function connectDatadog(
+    actor: ApiTestUser,
+    domain: "us3.datadoghq.com" | "us5.datadoghq.com",
+  ) {
+    mockDatadogConnectorOAuth(domain);
+    const connectors = createConnectorBddApi(context);
+    const started = await connectors.startOauth(actor, "datadog", "oauth");
+    const state = new URL(started.authorizationUrl).searchParams.get("state");
+    if (!state) {
+      throw new Error("Missing Datadog OAuth state");
+    }
+    const callback = await connectors.completeOauthCallbackResult("datadog", {
+      code: "dd-auth-code",
+      state,
+      domain,
+    });
+    expect(callback.body).toMatchObject({
+      status: "success",
+      username: domain,
+    });
+  }
+
   async function connectLegacyAccounts(actor: ApiTestUser) {
     const connectors = createConnectorBddApi(context);
     await joinAll([
+      connectDatadog(actor, "us5.datadoghq.com"),
       connectors.requestManualGrant(
         actor,
         "jira",
@@ -140,49 +163,15 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
     // Restore the active member after switching workspaces between setup and dispatch.
     await createBddApi(context).requestReadOrg(actor, [200]);
-    const connects: Promise<void>[] = [];
     if (mixedConnectors) {
+      const workflows = createWorkflowsBddApi(context);
       mockGoogleCalendarConnectorOAuth();
-      connects.push(
-        createWorkflowsBddApi(context).connectConnector(
-          actor,
-          "google-calendar",
-        ),
-      );
       mockNotionConnectorOAuth();
-      connects.push(
-        createWorkflowsBddApi(context).connectConnector(actor, "notion"),
-      );
-    }
-    if (mixedConnectors || scenario === "legacy-accounts") {
-      const datadogDomain = mixedConnectors
-        ? "us3.datadoghq.com"
-        : "us5.datadoghq.com";
-      mockDatadogConnectorOAuth(datadogDomain);
-      connects.push(
-        (async () => {
-          const connectors = createConnectorBddApi(context);
-          const started = await connectors.startOauth(
-            actor,
-            "datadog",
-            "oauth",
-          );
-          const state = new URL(started.authorizationUrl).searchParams.get(
-            "state",
-          );
-          if (!state) {
-            throw new Error("Missing Datadog OAuth state");
-          }
-          await connectors.completeOauthCallback("datadog", {
-            code: "dd-auth-code",
-            state,
-            domain: datadogDomain,
-          });
-        })(),
-      );
-    }
-    if (connects.length > 0) {
-      await joinAll(connects);
+      await joinAll([
+        workflows.connectConnector(actor, "google-calendar"),
+        workflows.connectConnector(actor, "notion"),
+        connectDatadog(actor, "us3.datadoghq.com"),
+      ]);
     }
     const sent = await owner.run(() => {
       return createChatFilesBddApi(context).requestSendEvent(
