@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.94.0](https://github.com/okou-ai/okou/compare/api-v3.93.2...api-v3.94.0) (2026-12-21)
+
+
+### Features
+
+* **core:** enable thread nodes by default for eligible runs ([#58077](https://github.com/okou-ai/okou/issues/58077)) ([5b7449d](https://github.com/okou-ai/okou/commit/5b7449d990e001cc2e8537008c612844aa88bf64))
+
+
+### Bug Fixes
+
+* explain full google drive storage and keep uploads retryable ([#58091](https://github.com/okou-ai/okou/issues/58091)) ([664a6ac](https://github.com/okou-ai/okou/commit/664a6acc78ae7fdf275d21a9d94d931e1441026a))
+
+
+### Refactoring
+
+* **api:** export cloudflare worker telemetry directly to axiom ([#58010](https://github.com/okou-ai/okou/issues/58010)) ([2db2f1a](https://github.com/okou-ai/okou/commit/2db2f1ae9656f1bbaf840e43b8c816b0a7174bdf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.87.0
+    * @okouai/core bumped to 8.1013.0
+    * @okouai/db bumped to 3.47.3
+    * @okouai/pi-agent-runtime bumped to 1.59.16
+
 ## [3.93.2](https://github.com/okou-ai/okou/compare/api-v3.93.1...api-v3.93.2) (2026-12-21)
 
 
