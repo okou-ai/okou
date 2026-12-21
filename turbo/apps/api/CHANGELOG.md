@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.93.1](https://github.com/okou-ai/okou/compare/api-v3.93.0...api-v3.93.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** notify model subscribers after repairing the default on disconnect ([#58026](https://github.com/okou-ai/okou/issues/58026)) ([7e61869](https://github.com/okou-ai/okou/commit/7e618692ab30adeb883077f69c700cc20eb25574))
+
 ## [3.93.0](https://github.com/okou-ai/okou/compare/api-v3.92.0...api-v3.93.0) (2026-12-20)
 
 

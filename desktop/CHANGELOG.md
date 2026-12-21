@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.37.2](https://github.com/okou-ai/okou/compare/desktop-v1.37.1...desktop-v1.37.2) (2026-12-21)
+
+
+### Refactoring
+
+* replace node lifecycle and idle address polling with events ([#58032](https://github.com/okou-ai/okou/issues/58032)) ([e60203f](https://github.com/okou-ai/okou/commit/e60203f1287ca1d3f4821a5b3522af5408ed9cc0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.37.1](https://github.com/okou-ai/okou/compare/desktop-v1.37.0...desktop-v1.37.1) (2026-12-20)
 
 
