@@ -648,20 +648,59 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     @Test
     fun write403EvictsCatalogAndPreventsStaleReentryRetention() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        withFeatureSwitches(
-            enabled = listOf("_debug", "futureFeature"),
-            notices = notices,
-        ) { _, fixture, model ->
-            fixture.featureWriteStatus = 403
-            model.toggle("futureFeature", false)
-            val evicted =
-                model.state.first {
-                    it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+        withRelease { writeRelease ->
+            withRelease { reentryRelease ->
+                val writeEntered = CompletableDeferred<Unit>()
+                var readGate: CompletableDeferred<Unit>? = null
+                val notices = mutableListOf<SettingsNotice>()
+                withFeatureSwitches(
+                    enabled = listOf("_debug", "futureFeature"),
+                    notices = notices,
+                    serviceFactory = { api ->
+                        object : WorkspaceSession by api.service {
+                            override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
+                                readGate?.await()
+                                return api.service.labFeatureSwitches()
+                            }
+
+                            override suspend fun updateFeatureSwitches(
+                                switches: Map<String, Boolean>,
+                            ): EffectiveFeatureSwitches {
+                                writeEntered.complete(Unit)
+                                writeRelease.await()
+                                return api.service.updateFeatureSwitches(switches)
+                            }
+                        }
+                    },
+                ) { _, fixture, model ->
+                    fixture.featureWriteStatus = 403
+                    model.toggle("futureFeature", false)
+                    writeEntered.await()
+                    // Queue a post-write refresh while the 403 write is in flight.
+                    model.refresh()
+                    writeRelease.complete(Unit)
+                    val evicted =
+                        model.state.first {
+                            it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+                        }
+                    runCurrent()
+                    assertNull(evicted.catalog.value)
+                    assertTrue(evicted.catalog.unavailable)
+                    assertNull(model.state.value.catalog.initialReadStartedAt)
+                    assertEquals(1, fixture.labReads.get())
+
+                    // Re-entry must start a fresh cold read rather than retaining 403 unavailable.
+                    readGate = reentryRelease
+                    model.hide()
+                    model.show()
+                    assertFalse(model.state.value.catalog.initialFailure)
+                    val reentering = model.state.first { it.catalog.initialReadStartedAt != null }
+                    assertFalse(reentering.catalog.initialFailure)
+                    reentryRelease.complete(Unit)
+                    model.state.first { it.catalog.value != null }
+                    assertEquals(2, fixture.labReads.get())
                 }
-            assertNull(evicted.catalog.value)
-            assertTrue(evicted.catalog.unavailable)
-            assertEquals(1, fixture.labReads.get())
+            }
         }
     }
 

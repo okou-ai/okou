@@ -215,6 +215,7 @@ class ConnectorApiFixture(
     @Volatile var icons: Map<String, FixtureConnectorIcon> = emptyMap()
     @Volatile var discoveryRequested = CountDownLatch(1)
     @Volatile var filteredDiscoveryRequested: CountDownLatch? = null
+    @Volatile var filteredDiscoveryGate: CountDownLatch? = null
     @Volatile var discoveryGate: CountDownLatch? = null
     @Volatile var detailRequested: CountDownLatch? = null
     @Volatile var detailReplyGate: CountDownLatch? = null
@@ -504,6 +505,7 @@ class ConnectorApiFixture(
                         if (keyword != null || category != null) {
                             filteredDiscoveryRequests.incrementAndGet()
                             filteredDiscoveryRequested?.countDown()
+                            filteredDiscoveryGate?.await()
                         }
                         discoveryRequested.countDown()
                         discoveryGate?.await()
@@ -1710,6 +1712,7 @@ class ConnectorApiFixture(
     override fun close() {
         firewallCatalogGate?.countDown()
         firewallWriteGate?.countDown()
+        filteredDiscoveryGate?.countDown()
         discoveryGate?.countDown()
         customConnectorsReplyGate?.countDown()
         detailReplyGate?.countDown()

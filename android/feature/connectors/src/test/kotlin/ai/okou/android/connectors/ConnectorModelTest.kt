@@ -43,6 +43,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -807,7 +808,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             fixture.firewallCatalogStarted = catalogStarted
             fixture.detailReplyGate = detailGate
             fixture.accountsReplyGate = accountsGate
-            fixture.discoveryGate = discoveryGate
+            fixture.filteredDiscoveryGate = discoveryGate
             fixture.firewallCatalogGate = catalogGate
             try {
                 // Start one active refresh across all four read slots.
@@ -831,7 +832,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 fixture.firewallCatalogStarted = catalogSecond
                 fixture.detailReplyGate = null
                 fixture.accountsReplyGate = null
-                fixture.discoveryGate = null
+                fixture.filteredDiscoveryGate = null
                 fixture.firewallCatalogGate = null
                 detailGate.countDown()
                 accountsGate.countDown()
@@ -848,6 +849,12 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                         it.matches?.entries?.startedAt == null &&
                         it.permissions.startedAt == null
                 }
+                yield()
+                val settled = model.uiState.value
+                assertNull(settled.detail.startedAt)
+                assertNull(settled.accounts.startedAt)
+                assertNull(settled.matches?.entries?.startedAt)
+                assertNull(settled.permissions.startedAt)
                 assertEquals(detailBefore + 2, fixture.detailRequests.get())
                 assertEquals(accountsBefore + 2, fixture.scopedAccountReads())
                 assertEquals(matchesBefore + 2, fixture.filteredDiscoveryRequests.get())
@@ -859,7 +866,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 fixture.firewallCatalogStarted = null
                 fixture.detailReplyGate = null
                 fixture.accountsReplyGate = null
-                fixture.discoveryGate = null
+                fixture.filteredDiscoveryGate = null
                 fixture.firewallCatalogGate = null
                 detailGate.countDown()
                 accountsGate.countDown()
@@ -884,6 +891,8 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     it.detail.failure == ConnectorReadFailure.Unavailable &&
                         it.detail.startedAt == null
                 }
+                yield()
+                assertNull(model.uiState.value.detail.startedAt)
                 assertEquals(detailBefore403 + 1, fixture.detailRequests.get())
             } finally {
                 fixture.denyCatalogDetail = false

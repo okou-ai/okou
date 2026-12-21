@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -246,7 +247,8 @@ class ForYouSingleShotReadRetryTest {
             warmGate.complete(Unit)
             runCurrent()
             assertEquals(attemptsBeforeRelease, service.cardsAttempts)
-            assertEquals(emptyList<ForYouCard>(), model.state.value.cards)
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
             assertEquals(0L, model.state.value.unreadCount)
         }
 

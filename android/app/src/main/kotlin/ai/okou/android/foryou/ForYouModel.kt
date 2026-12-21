@@ -240,15 +240,17 @@ internal constructor(
                 val state = mutable.value
                 mutable.value =
                     when {
-                        state.cards == null ->
-                            state.copy(
-                                unreadCount =
-                                    if (error.isAccessDeniedFailure()) 0 else state.unreadCount,
-                                readFailed = true,
-                                initialReadStartedAt = null,
-                            )
                         error.isAccessDeniedFailure() ->
-                            pruneForDeck(emptyList()).copy(unreadCount = 0, refreshFailure = null)
+                            pruneForDeck(emptyList())
+                                .copy(
+                                    cards = null,
+                                    readFailed = true,
+                                    unreadCount = 0,
+                                    refreshFailure = null,
+                                    initialReadStartedAt = null,
+                                )
+                        state.cards == null ->
+                            state.copy(readFailed = true, initialReadStartedAt = null)
                         else ->
                             state.copy(
                                 refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
