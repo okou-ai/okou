@@ -1354,24 +1354,25 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun editingOneAttachmentKeepsSiblingsAndShowsALaterServerEdit() {
+        val fixture = app.fixture
         val path = "docs/checks.md"
-        app.fixture.releaseFiles = mapOf(path to "Review the notes", "template.txt" to "Summary")
+        fixture.releaseFiles = mapOf(path to "Review the notes", "template.txt" to "Summary")
         openWorkflowDetail()
         text(path).performScrollTo().performClick()
         val field = desc("File content")
         field.assertTextContains("Review the notes").performTextReplacement("Review the changes")
         // Another client edits the same path between the PATCH and the detail refresh.
-        app.fixture.beforeReleaseDetailRead = {
-            val files = app.fixture.releaseFiles
+        fixture.beforeReleaseDetailRead = {
+            val files = fixture.releaseFiles
             if (files[path] == "Review the changes")
-                app.fixture.releaseFiles = files + (path to "Later server edit")
+                fixture.releaseFiles = files + (path to "Later server edit")
         }
         tag("workflow_save").assertIsEnabled().performClick()
         waitForTag("workflow_detail_title")
         awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
         assertEquals(
             mapOf(path to "Later server edit", "template.txt" to "Summary"),
-            app.fixture.releaseFiles,
+            fixture.releaseFiles,
         )
         field.assertTextContains("Later server edit")
     }
