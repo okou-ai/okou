@@ -459,6 +459,18 @@ class ArtifactZipPreviewUiTest {
     }
 
     @Test
+    fun hidesExportWhenOnlyTheLocalZipHeaderMarksTheEntryEncrypted() {
+        val archive = buildZipBytes(listOf("locked.txt" to byteArrayOf(1)))
+        // Set the encryption flag in the local header only. The directory still lists a plain file.
+        archive[6] = (archive[6].toInt() or 1).toByte()
+        mountZipArtifact(archive) { _, _ ->
+            openEntry("locked.txt")
+            waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            toolbarMore().assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun switchingEntriesWhilePickingADestinationDiscardsOnlyTheOldSave() {
         val second = "Second entry".encodeToByteArray()
         val archive =

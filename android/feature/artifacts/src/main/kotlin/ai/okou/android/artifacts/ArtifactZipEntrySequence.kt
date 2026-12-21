@@ -79,23 +79,22 @@ fun ZipEntrySequenceScreen(
     fun isCurrentEntry(key: String): Boolean =
         overlays.topArchive === overlay && key == overlay.selectedEntry.key
 
-    fun canCommitEntry(key: String): Boolean =
-        isCurrentEntry(key) &&
-            !overlay.previewOnly &&
-            !overlay.selectedEntry.isEncrypted &&
+    // Reading the local header can reveal encryption missing from the directory.
+    fun canExportSelection(): Boolean =
+        !overlay.previewOnly &&
+            overlay.selection.prepared != ZipEntryPrepared.Encrypted &&
             currentCanExportArchive()
 
-    val archiveExportable = !overlay.previewOnly && canExportArchive()
-    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
+    fun canCommitEntry(key: String): Boolean = isCurrentEntry(key) && canExportSelection()
+
+    val canExportSettled = canExportSelection()
     val fileExport =
         rememberPreviewFileExport(
             settledEntry.mimeType,
             settledEntry.filename,
             settledPrepared.inspection,
             archive = settledEntry.kind == ZipEntryKind.Zip,
-            blocked =
-                settledPrepared == ZipEntryPrepared.Unsafe ||
-                    settledPrepared == ZipEntryPrepared.Encrypted,
+            blocked = settledPrepared == ZipEntryPrepared.Unsafe,
         )
     val safeFilename = fileExport.filename
     val exportMediaType = fileExport.mediaType
@@ -302,7 +301,7 @@ fun ZipEntrySequenceScreen(
                         shareSnackbar = pageSnackbar,
                         sharing = pageSharing,
                         opening = pageOpening,
-                        canExport = archiveExportable && !entry.isEncrypted,
+                        canExport = active && canExportSettled,
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
@@ -323,7 +322,7 @@ fun ZipEntrySequenceScreen(
                                 overlays.openNestedTable(
                                     selection,
                                     objectKey,
-                                    archiveExportable,
+                                    canExportSettled,
                                     expandedState.value,
                                 )
                             ) {
