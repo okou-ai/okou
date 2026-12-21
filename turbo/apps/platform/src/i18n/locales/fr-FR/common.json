@@ -3001,7 +3001,7 @@
         },
         "health-nimbus": {
           "prompt": "Crée un site pour mon cabinet dentaire avec un décor de jour et de nuit, une présentation des soins et un formulaire de demande de rendez-vous.",
-          "title": "Cabinet dentaire"
+          "title": "Rendez-vous chez le dentiste"
         },
         "hotel-cumulus": {
           "prompt": "Crée un site pour une maison de vacances familiale au bord d'un lac, où les voyageurs découvrent les chambres, rencontrent les hôtes et réservent leur séjour en direct.",

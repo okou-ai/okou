@@ -3001,7 +3001,7 @@
         },
         "health-nimbus": {
           "prompt": "Crea un sito per il mio studio dentistico con una scena che passa dal giorno alla notte, i trattamenti e un modulo per richiedere una visita.",
-          "title": "Studio dentistico"
+          "title": "Prenotazione di una visita dentistica"
         },
         "hotel-cumulus": {
           "prompt": "Crea un sito per una casa vacanze di famiglia sul lago, dove gli ospiti scoprono le camere, conoscono i padroni di casa e prenotano direttamente il soggiorno.",
