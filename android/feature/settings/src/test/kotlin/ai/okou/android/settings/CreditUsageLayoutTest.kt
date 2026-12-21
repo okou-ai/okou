@@ -207,9 +207,15 @@ class CreditUsageLayoutTest {
     }
 
     @Test
-    fun exitingCreditUsagePageRetainsLoadedRowsWhenLeaveSettingsResetsModel() {
-        val samplePage = checkNotNull(sampleMineState(loadMoreFailed = false).myData.value)
+    fun exitingCreditUsagePageRetainsLoadedRowsOnHideAndRecoversAfterMidExitRewind() {
+        val samplePage =
+            checkNotNull(sampleMineState(loadMoreFailed = false).myData.value)
+                .copy(
+                    pagination = CreditUsagePagination(page = 1, pageSize = 20, total = 2),
+                    hasMore = false,
+                )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var usageReads = 0
         val service =
             object : CreditUsageService {
                 override suspend fun usageRecord(
@@ -217,7 +223,10 @@ class CreditUsageLayoutTest {
                     timezone: String,
                     page: Int,
                     pageSize: Int,
-                ): CreditUsageRecordPage = samplePage
+                ): CreditUsageRecordPage {
+                    usageReads++
+                    return samplePage
+                }
 
                 override suspend fun usageMembers(
                     range: ModelUsageRange,
@@ -258,18 +267,32 @@ class CreditUsageLayoutTest {
                 hasText("Quarterly forecast", substring = true),
                 5_000,
             )
+            assertEquals(1, usageReads)
 
-            // Begin pop exit (interactive=false) and reset settings state as Open chat leaves
-            // Settings; the exiting CreditUsagePage must retain its loaded rows until disposal.
+            // Begin Settings exit: host stops active reads via hide() while keeping leaveSettings()
+            // deferred until the exiting scene unmounts, so loaded rows stay visible mid-exit.
             compose.runOnIdle {
                 interactive.value = false
-                model.leaveSettings()
+                model.hide()
             }
             compose.waitForIdle()
             compose
                 .onNodeWithText("Quarterly forecast", substring = true)
                 .performScrollTo()
                 .assertIsDisplayed()
+
+            // Rapid re-entry mid-exit flushes leaveSettings() before the rewound page becomes
+            // interactive again; CreditUsagePage must re-enter show() and reload instead of
+            // staying blank.
+            compose.runOnIdle {
+                model.leaveSettings()
+                interactive.value = true
+            }
+            compose.waitUntilExactlyOneExists(
+                hasText("Quarterly forecast", substring = true),
+                5_000,
+            )
+            assertEquals(2, usageReads)
         } finally {
             scope.cancel()
         }

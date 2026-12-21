@@ -58,12 +58,9 @@ fun BuiltInToolsPage(
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
     if (activated) {
-        DisposableEffect(model) {
-            model?.show(foreground = active)
-            onDispose { model?.hidePage() }
-        }
+        DisposableEffect(model) { onDispose { model?.hidePage() } }
         DisposableEffect(model, active) {
-            model?.setForeground(active)
+            if (active) model?.show(foreground = true) else model?.setForeground(false)
             onDispose { model?.setForeground(false) }
         }
     }

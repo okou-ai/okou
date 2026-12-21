@@ -12,6 +12,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.openChatListSettings
 import ai.okou.android.testPreferences
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -168,5 +169,34 @@ class CreditBalanceAndUsageUiTest {
         compose.waitUntilExactlyOneExists(hasText("Personal usage pack"), 10_000)
         compose.onNodeWithText("Workspace balance").assertDoesNotExist()
         compose.onNodeWithText("Member balances").assertDoesNotExist()
+    }
+
+    @Test
+    fun creditUsagePreservesSelectedRangeAcrossConfigurationChangeAndResetsAfterLeavingSettings() {
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
+        compose.onNodeWithText("Credit usage").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
+
+        compose.onNodeWithText("Last 7 days").performClick()
+        compose.waitForIdle()
+
+        // Activity recreation (configuration change) keeps the active Credit usage range.
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
+        compose.onNodeWithText("Last 7 days").assertIsSelected()
+
+        // Leaving Settings completely resets the selected range back to Today on next visit.
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+
+        compose.openChatListSettings()
+        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
+        compose.onNodeWithText("Credit usage").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
+        compose.onNodeWithText("Today").assertIsSelected()
     }
 }
