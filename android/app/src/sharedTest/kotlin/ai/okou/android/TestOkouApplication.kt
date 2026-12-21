@@ -337,7 +337,6 @@ open class TestOkouApplication : OkouApplication() {
             override val bankingActions = fixture?.bankingActions
             override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
-            override val remoteDeviceDirectory = fixture?.remoteDeviceDirectory
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
