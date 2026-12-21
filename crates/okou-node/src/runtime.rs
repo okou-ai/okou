@@ -86,18 +86,36 @@ pub async fn run_node_service(
         capabilities.push("node.screen.v2".to_string());
     }
     let os_version = os_version_string();
-    #[cfg(not(target_os = "macos"))]
     let permissions = HostPermissions {
         accessibility: false,
         screen_recording: false,
     };
-
+    let (local, mut latest) = tokio::sync::watch::channel((capabilities, permissions));
+    #[cfg(not(target_os = "macos"))]
+    drop(local);
     #[cfg(target_os = "macos")]
-    let permissions = {
+    let _monitor = {
         if let Err(error) = crate::doctor::mac::register_host().await {
             tracing::warn!(%error, "Cannot register Okou Node.app with Launch Services");
         }
-        refresh_screen(&node, &mut capabilities).await
+        match crate::doctor::mac::watch_screen().await {
+            Ok(observer) => {
+                let (checks, requests) = tokio::sync::mpsc::channel(1);
+                let monitor = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(
+                    monitor_screen(node.clone(), local, observer, requests),
+                ));
+                // Subscribe before sampling and include the first result in registration.
+                if let Err(error) = crate::doctor::mac::recheck(&checks).await {
+                    tracing::warn!(%error, "Initial screen check failed");
+                }
+                let _ = node.screen_check.set(checks);
+                Some(monitor)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Cannot watch macOS permissions, disabling remote desktop");
+                None
+            }
+        }
     };
     let diagnostics = match crate::doctor::listen(&options.config_path, node.clone()) {
         Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
@@ -107,19 +125,21 @@ pub async fn run_node_service(
         }
     };
 
+    let mut observed = latest.borrow_and_update().clone();
     let mut published_transport = None;
     let registration = register_once(
         &api,
         || {
             let iroh_transport = Some(iroh_runtime.registration(&options.installation_id));
             published_transport.clone_from(&iroh_transport);
+            observed = latest.borrow_and_update().clone();
             HostRegisterBody {
                 installation_id: options.installation_id.clone(),
                 host_name: options.host_name.clone(),
                 app_version: NODE_VERSION.to_string(),
                 os_version: os_version.clone(),
-                supported_capabilities: capabilities.clone(),
-                permissions: permissions.clone(),
+                supported_capabilities: observed.0.clone(),
+                permissions: observed.1.clone(),
                 iroh_transport,
             }
         },
@@ -236,15 +256,6 @@ pub async fn run_node_service(
     // Use a single writer for permission changes, address updates and token
     // refreshes so a slow request cannot overwrite a newer home relay.
     let publish = async {
-        let mut observed = (capabilities, permissions);
-        let (local, mut latest) = tokio::sync::watch::channel(observed.clone());
-        #[cfg(target_os = "macos")]
-        let _monitor = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(monitor_screen(
-            node.clone(),
-            local,
-        )));
-        #[cfg(not(target_os = "macos"))]
-        drop(local);
         // Configured relays can change without iroh selecting a new home.
         let mut check_now = true;
         let mut unpublished = false;
@@ -348,51 +359,58 @@ pub async fn run_node_service(
 async fn monitor_screen(
     node: Arc<NodeContext>,
     state: tokio::sync::watch::Sender<(Vec<String>, HostPermissions)>,
+    mut observer: tokio::process::Child,
+    mut requests: tokio::sync::mpsc::Receiver<crate::doctor::mac::ScreenRequest>,
 ) {
-    let mut capabilities = state.borrow().0.clone();
-    let events = crate::doctor::mac::watch_screen(&node.screen_check);
-    tokio::pin!(events);
-    let mut watching = true;
-    loop {
-        // Darwin notifications are advisory. Keep the previous revocation
-        // bound during capture and when notifications are unavailable.
-        let seconds = if !watching || node.native_screen.receiver_count() > 0 {
-            15
-        } else {
-            300
-        };
-        tokio::select! {
-            result = &mut events, if watching => {
-                watching = false;
-                if let Err(error) = result {
-                    tracing::warn!(%error, "macOS permission notifications unavailable");
-                }
-            }
-            () = node.screen_check.notified() => {}
-            () = tokio::time::sleep(Duration::from_secs(seconds)) => {}
-        }
-        let permissions = refresh_screen(&node, &mut capabilities).await;
-        state.send_if_modified(|current| {
-            if current.0 == capabilities && current.1 == permissions {
+    use crate::doctor::mac::{self, Screen};
+    use tokio::io::AsyncReadExt;
+    let Some(mut stdout) = observer.stdout.take() else {
+        return;
+    };
+    let publish = |screen: &Screen| {
+        screen.update(&node.native_screen);
+        state.send_if_modified(|(caps, permissions)| {
+            let before = caps.iter().any(|key| key == "node.screen.v2");
+            let next = HostPermissions {
+                accessibility: screen.accessibility,
+                screen_recording: screen.recording,
+            };
+            if before == screen.available() && *permissions == next {
                 return false;
             }
-            *current = (capabilities.clone(), permissions);
+            caps.retain(|key| key != "node.screen.v2");
+            if screen.available() {
+                caps.push("node.screen.v2".into());
+            }
+            *permissions = next;
             true
         });
-    }
-}
-
-#[cfg(target_os = "macos")]
-async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> HostPermissions {
-    let state = crate::doctor::mac::screen().await.unwrap_or_default();
-    state.update(&node.native_screen);
-    capabilities.retain(|key| key != "node.screen.v2");
-    if state.available() {
-        capabilities.push("node.screen.v2".into());
-    }
-    HostPermissions {
-        accessibility: state.accessibility,
-        screen_recording: state.recording,
+    };
+    let mut events = [0; 256];
+    loop {
+        let reply = tokio::select! {
+            biased;
+            read = stdout.read(&mut events) => match read {
+                Ok(1..) => None,
+                _ => {
+                    tracing::warn!("macOS permission observer stopped, disabling remote desktop");
+                    publish(&Screen::default());
+                    return;
+                }
+            },
+            Some(request) = requests.recv() => Some(request),
+        };
+        let result = mac::screen().await;
+        match &result {
+            Ok(screen) => publish(screen),
+            Err(error) => {
+                tracing::warn!(%error, "Cannot verify macOS permissions, disabling remote desktop");
+                publish(&Screen::default());
+            }
+        }
+        if let Some(reply) = reply {
+            let _ = reply.send(result);
+        }
     }
 }
 

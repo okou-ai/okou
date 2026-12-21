@@ -567,12 +567,6 @@ async fn serve_stream(
                 return super::terminal::serve(stream, &ctx.terminals).await;
             }
             let mut enabled = ctx.native_screen.subscribe();
-            #[cfg(target_os = "macos")]
-            if ctx.kind == super::context::NodeKind::Standalone {
-                // Reconcile now and arm the active-session revocation deadline.
-                // The signed capture helper also checks both grants on startup.
-                ctx.screen_check.notify_one();
-            }
             if !*enabled.borrow_and_update() {
                 reject(&mut stream, "refused", "Screen unavailable").await;
                 return Ok(());

@@ -10,8 +10,7 @@ import { uuid } from "zod";
 
 import { searchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
-import { monotonicNow } from "../lib/time.ts";
-import { onRef, resetSignal, setLoop, waitForAnimationFrame } from "./utils.ts";
+import { onRef, resetSignal, waitForAnimationFrame } from "./utils.ts";
 
 async function loadTerminalRuntime() {
   const { init, Terminal, FitAddon } = await import("ghostty-web");
@@ -305,13 +304,11 @@ async function runView(
   const active = () => {
     return !sidebar || sidebar.active();
   };
-  const { refresh, receiveList, detached } = trackSessions(
-    send,
-    update,
-    ready,
-    { resume, sidebar, rtt },
-    signal,
-  );
+  const { receiveList, detached } = trackSessions(send, update, ready, {
+    resume,
+    sidebar,
+    rtt,
+  });
   async function fit(focus = false) {
     if (!document.hidden && active()) {
       await waitForAnimationFrame(signal);
@@ -356,7 +353,6 @@ async function runView(
         term.resize(message.cols, message.rows);
         term.clear();
         update({ id, control, phase: "ready" });
-        refresh();
         break;
       }
       case "control": {
@@ -390,12 +386,11 @@ async function runView(
         break;
       }
       case "ended": {
-        refresh();
         break;
       }
       case "unavailable": {
         update({ phase: "unavailable" });
-        refresh(true);
+        send({ type: "list" });
         break;
       }
     }
@@ -459,56 +454,18 @@ function trackSessions(
     sidebar: SidebarSession | undefined;
     rtt: () => number | undefined;
   },
-  signal: AbortSignal,
 ) {
   let firstList = true;
   let followExit = false;
   let order: string[] = [];
-  let requestedAt: number | undefined;
-  let watching = false;
-  function refresh(explicit = false) {
-    if ((!watching || explicit) && requestedAt === undefined) {
-      requestedAt = monotonicNow();
-      send({ type: "list", watch: true });
-    }
-  }
-  ready((action) => {
-    if (action.type === "list") {
-      refresh(true);
-      return;
-    }
-    send(action);
-  });
-  refresh();
+  ready(send);
+  send({ type: "list" });
+
   function receiveList(
     message: Extract<Awaited<ReturnType<Channel["receive"]>>, { type: "list" }>,
   ) {
-    if (firstList) {
-      watching = message.watch === true;
-      // Web to older hosts. Remove the timer when both Node and Desktop
-      // minimum versions require hosts that acknowledge list subscriptions.
-      if (!watching) {
-        setLoop(
-          () => {
-            if (!firstList && !document.hidden) {
-              refresh();
-            }
-            return false;
-          },
-          3000,
-          signal,
-          { testIntervalMs: 3000 },
-        );
-      }
-    }
-    const sample = watching ? rtt() : undefined;
-    const latency =
-      sample !== undefined
-        ? Math.round(sample)
-        : requestedAt === undefined
-          ? undefined
-          : Math.round(monotonicNow() - requestedAt);
-    requestedAt = undefined;
+    const sample = rtt();
+    const latency = sample === undefined ? undefined : Math.round(sample);
     const { titles } = message;
     // The node's UUID order is not creation order. Don't move existing tabs.
     order = [
@@ -520,7 +477,7 @@ function trackSessions(
       }),
     ];
     const ids = order;
-    update({ ids, titles, ...(latency === undefined ? {} : { latency }) });
+    update({ ids, titles, latency });
     if (followExit) {
       followExit = false;
       if (sidebar?.active()) {
@@ -549,12 +506,14 @@ function trackSessions(
     }
   }
   return {
-    refresh,
     receiveList,
     detached: () => {
-      followExit = Boolean(sidebar?.active());
-      // A removal snapshot can arrive before the detached frame.
-      refresh(followExit);
+      // A removal snapshot can precede detach. A lagging viewer can also
+      // detach without any change to the list. Resync before following.
+      if (sidebar?.active()) {
+        followExit = true;
+        send({ type: "list" });
+      }
     },
   };
 }

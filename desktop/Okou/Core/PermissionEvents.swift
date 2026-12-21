@@ -1,24 +1,22 @@
 import AppKit
 import notify
 
-/// These notifications only invalidate cached state. A fresh check of both
-/// grants is always required. The TCC notification is undocumented and can
-/// be missed, so active hosts also have a revocation deadline.
+/// macOS notifications invalidate cached grants. Only the permission APIs
+/// determine access. Fail registration if we cannot observe privacy changes.
 @MainActor
 public final class PermissionEvents {
   private var privacyToken: Int32 = -1
   private var observers: [NSObjectProtocol] = []
-  public let observesPrivacy: Bool
 
-  public init(_ changed: @escaping @MainActor @Sendable () -> Void) {
+  public init?(_ changed: @escaping @MainActor @Sendable () -> Void) {
     var token: Int32 = -1
     let status = notify_register_dispatch(
       "com.apple.tcc.access.changed", &token, .main
     ) { _ in
       MainActor.assumeIsolated { changed() }
     }
-    observesPrivacy = status == 0
-    if observesPrivacy { privacyToken = token }
+    guard status == 0 else { return nil }
+    privacyToken = token
 
     let center = NSWorkspace.shared.notificationCenter
     for name in [

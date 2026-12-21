@@ -81,10 +81,14 @@ case "$1" in
   --check-host|--register-host) test ! -f "$HOME/unregistered"; exit $? ;;
   --watch-permissions)
     printf x
-    read -r event < "$HOME/notification" || exit 1
-    touch "$HOME/revoked"
-    printf x
-    read -r done
+    while read -r event; do
+      case "$event" in
+        revoke) touch "$HOME/revoked" ;;
+        grant) rm "$HOME/revoked" ;;
+        stop) exit 0 ;;
+      esac
+      printf x
+    done < "$HOME/notification"
     exit ;;
   --diagnose) ;;
   *) exit 1 ;;
@@ -215,6 +219,17 @@ def check(node, home, embedded, api_url, simulate=False):
                 try:
                     os.write(descriptor, b"revoke\n")
                     assert OfflineHostAPI.screen_removed.wait(10), "revocation was not published"
+                    OfflineHostAPI.screen_enabled.clear()
+                    os.write(descriptor, b"grant\n")
+                    assert OfflineHostAPI.screen_enabled.wait(10), "grant was not published"
+                    OfflineHostAPI.screen_removed.clear()
+                    os.write(descriptor, b"stop\n")
+                    assert OfflineHostAPI.screen_removed.wait(10), "observer loss left capture enabled"
+                    result = subprocess.run(
+                        [node, "doctor", "--fix"], env=env, capture_output=True,
+                        stdin=subprocess.DEVNULL, timeout=25, text=True,
+                    )
+                    assert "Cannot monitor macOS privacy changes" in result.stdout, result
                 finally:
                     os.close(descriptor)
         finally:

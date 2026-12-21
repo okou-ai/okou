@@ -106,7 +106,7 @@ pub struct NodeContext {
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     #[cfg(target_os = "macos")]
-    pub(crate) screen_check: tokio::sync::Notify,
+    pub(crate) screen_check: std::sync::OnceLock<crate::doctor::mac::ScreenChecks>,
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,

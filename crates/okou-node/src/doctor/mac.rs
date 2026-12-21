@@ -2,7 +2,19 @@ use super::{Report, Request, output};
 use std::io;
 use std::path::PathBuf;
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
+
+pub(crate) type ScreenRequest = oneshot::Sender<io::Result<Screen>>;
+pub(crate) type ScreenChecks = mpsc::Sender<ScreenRequest>;
+
+pub(crate) async fn recheck(checks: &ScreenChecks) -> io::Result<Screen> {
+    let (reply, response) = oneshot::channel();
+    checks
+        .send(reply)
+        .await
+        .map_err(|_| io::ErrorKind::BrokenPipe)?;
+    response.await.map_err(|_| io::ErrorKind::BrokenPipe)?
+}
 
 #[derive(Default, Debug, serde::Deserialize, PartialEq, Eq)]
 pub(crate) struct Screen {
@@ -135,7 +147,7 @@ pub(crate) async fn register_host() -> io::Result<()> {
 /// The long-lived helper only forwards invalidations. Always read TCC grants
 /// in a fresh signed process since the capture preflight can be cached.
 #[cfg(target_os = "macos")]
-pub(crate) async fn watch_screen(check: &tokio::sync::Notify) -> io::Result<()> {
+pub(crate) async fn watch_screen() -> io::Result<tokio::process::Child> {
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
 
@@ -145,14 +157,9 @@ pub(crate) async fn watch_screen(check: &tokio::sync::Notify) -> io::Result<()> 
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    let mut stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let stdout = child.stdout.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
     tokio::time::timeout(std::time::Duration::from_secs(5), stdout.read_u8()).await??;
-    check.notify_one();
-    let mut events = [0; 256];
-    while stdout.read(&mut events).await? > 0 {
-        check.notify_one();
-    }
-    Err(io::ErrorKind::UnexpectedEof.into())
+    Ok(child)
 }
 
 pub(crate) async fn screen() -> io::Result<Screen> {
@@ -178,6 +185,7 @@ pub(super) async fn probe(
     request: Request,
     enabled: &watch::Sender<bool>,
     embedded: bool,
+    checks: Option<&ScreenChecks>,
 ) {
     let Ok(dir) = helpers() else {
         report.issue(
@@ -187,16 +195,27 @@ pub(super) async fn probe(
         return;
     };
     report.line("INFO", "Helpers", &dir.display().to_string());
-    let Ok(screen) = screen().await else {
+    // Only the live observer may grant capture. A doctor recheck goes
+    // through that same reader so a stale probe cannot undo revocation.
+    let result = if !embedded && request == Request::Recheck {
+        let Some(checks) = checks.filter(|checks| !checks.is_closed()) else {
+            report.issue(
+                "Remote Desktop",
+                "Cannot monitor macOS privacy changes. Restart Okou Node when idle.",
+            );
+            return;
+        };
+        recheck(checks).await
+    } else {
+        screen().await
+    };
+    let Ok(screen) = result else {
         report.issue(
             "okou-screen",
             "Cannot check screen permissions. Update the running host and verify the signed application.",
         );
         return;
     };
-    if !embedded && request == Request::Recheck {
-        screen.update(enabled);
-    }
     screen.describe(report, *enabled.borrow());
     if !screen.console {
         return;
@@ -426,6 +445,7 @@ mod tests {
             Request::Inspect,
             &watch::channel(false).0,
             false,
+            None,
         )
         .await;
         assert!(report.issues > 0);

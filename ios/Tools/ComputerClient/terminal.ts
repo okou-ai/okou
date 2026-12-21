@@ -31,9 +31,6 @@ export async function runTerminal(options: Options) {
   let first = true;
   let pending = Promise.resolve();
   let queued = 0;
-  let waitingForList = false;
-  let watching = false;
-  let interval: ReturnType<typeof setInterval> | undefined;
   function send(request: Parameters<typeof channel.send>[0]) {
     if (signal.aborted) return;
     const cost = request.type === "input" ? request.data.length : 1;
@@ -50,11 +47,6 @@ export async function runTerminal(options: Options) {
       .catch(disconnected);
   }
 
-  function list() {
-    if (watching || waitingForList) return;
-    waitingForList = true;
-    send({ type: "list", watch: true });
-  }
   function publish() {
     show("ready", {
       ids,
@@ -89,7 +81,6 @@ export async function runTerminal(options: Options) {
   signal.addEventListener(
     "abort",
     () => {
-      clearInterval(interval);
       terminal.dispose();
     },
     { once: true },
@@ -113,13 +104,12 @@ export async function runTerminal(options: Options) {
       send({ type: action, id: current });
     }
   };
-  list();
+  send({ type: "list" });
   while (!signal.aborted) {
     const message = await channel.receive();
     signal.throwIfAborted();
     switch (message.type) {
       case "list": {
-        waitingForList = false;
         ids = [
           ...ids.filter((id) => message.ids.includes(id)),
           ...message.ids.filter((id) => !ids.includes(id)),
@@ -127,9 +117,6 @@ export async function runTerminal(options: Options) {
         titles = message.titles;
         if (first) {
           first = false;
-          watching = message.watch === true;
-          // Remove once the minimum Node and Desktop versions both support watch.
-          if (!watching) interval = setInterval(list, 3000);
           if (resume && ids.includes(resume))
             send({ type: "attach", id: resume });
           else if (!ids.length) send({ type: "create" });
@@ -143,7 +130,6 @@ export async function runTerminal(options: Options) {
         terminal.reset();
         terminal.resize(message.cols, message.rows);
         terminal.clear();
-        list();
         break;
       case "control":
         control = message.control;
@@ -162,14 +148,11 @@ export async function runTerminal(options: Options) {
         control = false;
         terminal.reset();
         terminal.clear();
-        list();
         break;
       case "ended":
-        list();
         break;
       case "unavailable":
         show("unavailable");
-        list();
         continue;
     }
     publish();

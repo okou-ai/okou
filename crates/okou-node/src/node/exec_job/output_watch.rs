@@ -5,34 +5,19 @@ use super::Tail;
 use std::io;
 use tokio::io::{Interest, unix::AsyncFd};
 
-pub(super) struct Changes(Option<AsyncFd<platform::Queue>>);
+pub(super) struct Changes(AsyncFd<platform::Queue>);
 
 impl Changes {
-    pub fn new(tails: &[Tail; 2]) -> Self {
-        let result = platform::open(tails).and_then(|queue| {
-            // SAFETY: the queue owns its descriptor for the whole registration.
-            Ok(unsafe { AsyncFd::register_with_interest(queue, Interest::READABLE)? })
-        });
-        match result {
-            Ok(queue) => Self(Some(queue)),
-            Err(error) => {
-                tracing::warn!(%error, "cannot watch command output, using slow reads");
-                Self(None)
-            }
-        }
+    pub fn new(tails: &[Tail; 2]) -> io::Result<Self> {
+        let queue = platform::open(tails)?;
+        // SAFETY: the queue owns its descriptor for the whole registration.
+        Ok(Self(unsafe {
+            AsyncFd::register_with_interest(queue, Interest::READABLE)?
+        }))
     }
 
-    pub async fn wait(&mut self) {
-        if let Some(queue) = &self.0 {
-            if let Err(error) = queue.async_io(Interest::READABLE, platform::consume).await {
-                tracing::warn!(%error, "command output watch failed, using slow reads");
-                self.0 = None;
-            }
-            return;
-        }
-        // A per-user watch limit can be exhausted. Preserve interactive scripts
-        // that need to print a prompt before they receive their next input.
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    pub async fn wait(&self) -> io::Result<()> {
+        self.0.async_io(Interest::READABLE, platform::consume).await
     }
 }
 

@@ -30,7 +30,7 @@ enum ScreenHelper {
       let events = PermissionEvents {
         FileHandle.standardOutput.write(Data([1]))
       }
-      guard events.observesPrivacy else { exit(1) }
+      guard let events else { exit(1) }
       // Close the startup race after registration. EOF means the parent exited.
       FileHandle.standardOutput.write(Data([1]))
       await Task.detached { _ = readLine() }.value

@@ -215,11 +215,11 @@ as the same user. Select the application identified by the running host
 in **System Settings → Privacy & Security**. If the recording pane has
 two sections, enable the app in the upper **Screen & System Audio Recording**
 section. **System Audio Recording Only** cannot capture the screen.
-Return to the terminal to
-recheck. On macOS the signed helper listens for permission, console and wake
-changes. Each notification triggers a fresh probe. If a notification is missed,
-the next check is within five minutes while idle or 15 seconds during capture.
-Running `okou-node doctor --fix` also requests an immediate recheck.
+Return to the terminal to recheck. The signed helper listens for permission,
+console and wake changes. Each notification and each `okou-node doctor --fix`
+recheck triggers a fresh probe. If the observer fails, Node disables remote
+desktop and leaves the other services running. Restart Node when idle to
+restore observation.
 
 A locked session limits GUI automation. Locking alone does not revoke
 screen capture. Unlock locally before resuming automation. The diagnostic

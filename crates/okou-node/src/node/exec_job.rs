@@ -255,10 +255,8 @@ impl Drop for PendingDir {
 pub(crate) struct PreparedJob {
     job_id: String,
     dir: PendingDir,
-    stdout_path: PathBuf,
-    stderr_path: PathBuf,
-    stdout_reader: tokio::fs::File,
-    stderr_reader: tokio::fs::File,
+    tails: [Tail; 2],
+    changes: Option<output_watch::Changes>,
     cwd: PathBuf,
     command: std::process::Command,
     request: ExecRequest,
@@ -291,6 +289,33 @@ pub(crate) fn prepare(
         }
     };
 
+    let dir = PendingDir(Some(dir));
+    let tails = [
+        Tail {
+            message: exec_codec::STDOUT,
+            name: "stdout",
+            path: stdout_path,
+            file: stdout_reader,
+            sent: 0,
+            truncated: false,
+        },
+        Tail {
+            message: exec_codec::STDERR,
+            name: "stderr",
+            path: stderr_path,
+            file: stderr_reader,
+            sent: 0,
+            truncated: false,
+        },
+    ];
+
+    // Establish live delivery before accepting the upgrade or starting a command.
+    let changes = request
+        .preview_bytes
+        .is_none()
+        .then(|| output_watch::Changes::new(&tails))
+        .transpose()
+        .map_err(|err| format!("Could not watch the command output files: {err}"))?;
     let cwd = request.cwd();
     let mut command = std::process::Command::new(&shell.program);
     command.arg("-c").arg(&script).current_dir(&cwd);
@@ -305,11 +330,9 @@ pub(crate) fn prepare(
 
     Ok(PreparedJob {
         job_id,
-        dir: PendingDir(Some(dir)),
-        stdout_path,
-        stderr_path,
-        stdout_reader,
-        stderr_reader,
+        dir,
+        tails,
+        changes,
         cwd,
         command,
         request,
@@ -330,10 +353,8 @@ impl PreparedJob {
         let Self {
             job_id,
             mut dir,
-            stdout_path,
-            stderr_path,
-            stdout_reader,
-            stderr_reader,
+            mut tails,
+            changes,
             cwd,
             command,
             request,
@@ -389,12 +410,13 @@ impl PreparedJob {
                     return io.shutdown().await;
                 }
             };
+        let [stdout, stderr] = &tails;
         let pid = group.id().unwrap_or_default();
         let group_handle = group.handle();
         let record = PipeActivityRecord {
             pid: Some(pid),
-            remote_stdout_path: Some(stdout_path.display().to_string()),
-            remote_stderr_path: Some(stderr_path.display().to_string()),
+            remote_stdout_path: Some(stdout.path.display().to_string()),
+            remote_stderr_path: Some(stderr.path.display().to_string()),
             ..record
         };
         append_activity_record(&record);
@@ -416,34 +438,15 @@ impl PreparedJob {
 
         let started = StartedPayload {
             pid,
-            stdout_path: stdout_path.display().to_string(),
-            stderr_path: stderr_path.display().to_string(),
+            stdout_path: stdout.path.display().to_string(),
+            stderr_path: stderr.path.display().to_string(),
         };
-        let mut tails = [
-            Tail {
-                message: exec_codec::STDOUT,
-                name: "stdout",
-                path: stdout_path,
-                file: stdout_reader,
-                sent: 0,
-                truncated: false,
-            },
-            Tail {
-                message: exec_codec::STDERR,
-                name: "stderr",
-                path: stderr_path,
-                file: stderr_reader,
-                sent: 0,
-                truncated: false,
-            },
-        ];
-
         let (mut reader, mut writer) = tokio::io::split(io);
         // Client messages are read independently of output, so a SIGNAL reaches
         // the command even while the client is slow to read its output.
         let delivered = tokio::select! {
             biased;
-            sent = send_output(&mut writer, &started, &mut tails, &request, exit_rx) => sent.is_ok(),
+            sent = send_output(&mut writer, &started, &mut tails, changes, &request, exit_rx) => sent.is_ok(),
             () = receive_input(&mut reader, stdin, group_handle) => false,
         };
         if delivered {
@@ -459,6 +462,7 @@ async fn send_output<W: AsyncWrite + Unpin>(
     io: &mut W,
     started: &StartedPayload,
     tails: &mut [Tail; 2],
+    changes: Option<output_watch::Changes>,
     request: &ExecRequest,
     mut exit_rx: watch::Receiver<Option<ExitPayload>>,
 ) -> io::Result<()> {
@@ -466,37 +470,38 @@ async fn send_output<W: AsyncWrite + Unpin>(
         .await?;
     let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
     io.flush().await?;
-    // Register before the initial drain so a write racing EOF wakes us up.
-    // Preview mode only needs the final byte counts from the supervisor.
-    let streaming = request.preview_bytes.is_none();
-    let mut changes = streaming.then(|| output_watch::Changes::new(tails));
-    let mut drain = streaming;
-    let exit = loop {
-        if let Some(exit) = exit_rx.borrow_and_update().clone() {
-            break exit;
-        }
-        if drain {
-            drain = false;
+    if let Some(changes) = changes {
+        while exit_rx.borrow_and_update().is_none() {
+            let mut caught_up = true;
             for tail in tails.iter_mut() {
-                drain |= !tail.pump(io, limit, READS_PER_BATCH).await?;
+                caught_up &= tail.pump(io, limit, READS_PER_BATCH).await?;
             }
             io.flush().await?;
             if tails.iter().all(|tail| tail.truncated) {
-                changes = None;
+                break;
             }
-            continue;
-        }
-        tokio::select! {
-            changed = exit_rx.changed() => {
-                changed.map_err(|_| io::Error::other("The command supervisor stopped"))?;
+            if caught_up {
+                tokio::select! {
+                    _ = exit_rx.changed() => break,
+                    result = changes.wait() => if let Err(error) = result {
+                        let payload = ErrorPayload {
+                            code: "output_watch_failed".into(),
+                            message: format!("Lost the output watch for the running command: {error}"),
+                        };
+                        io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload)).await?;
+                        io.shutdown().await?;
+                        return Err(error);
+                    }
+                }
             }
-            Some(()) = async {
-                let watch = changes.as_mut()?;
-                watch.wait().await;
-                Some(())
-            }, if changes.is_some() => drain = true,
         }
-    };
+    }
+    let exit = exit_rx
+        .wait_for(Option::is_some)
+        .await
+        .ok()
+        .and_then(|value| value.clone())
+        .ok_or_else(|| io::Error::other("The command supervisor stopped"))?;
 
     if let Some(budget) = request.preview_bytes {
         let (Some(stdout), Some(stderr)) = (exit.stdout_bytes, exit.stderr_bytes) else {

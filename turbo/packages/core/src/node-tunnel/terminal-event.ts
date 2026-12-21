@@ -37,11 +37,10 @@ export function parseTerminalEvent(value: unknown) {
   const { type } = envelope.parse(value);
   switch (type) {
     case "list": {
-      const { ids, titles, watch } = list.parse(value);
+      const { ids, titles } = list.parse(value);
       return {
         type,
         ids,
-        ...(watch === undefined ? {} : { watch: boolean().parse(watch) }),
         ...(titles === undefined ? {} : { titles: titlesById.parse(titles) }),
       } as const;
     }

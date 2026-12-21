@@ -504,11 +504,9 @@ after an uncertain outcome.
 
 Frames use a big-endian u32 length and at most
 64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`
-and optional `titles`. A `list` with `watch: true` subscribes this stream.
-Supporting nodes include `watch: true` on the initial snapshot and push
-the latest full list on creation, removal and OSC title changes. A plain
-`list` returns a single snapshot and stops the subscription. Clients only
-refresh periodically if the first reply omits the acknowledgement.
+and optional `titles`. The first `list` subscribes this stream until it closes.
+The node pushes the latest full list on creation, removal and OSC title changes.
+Another `list` requests a fresh snapshot without adding a subscription.
 Send `create` for a new controlling view or `attach` with an `id` to watch.
 The host atomically subscribes and sends `snapshot` (id, cols, rows),
 base64 `output` frames (data) for the current screen, then `control`

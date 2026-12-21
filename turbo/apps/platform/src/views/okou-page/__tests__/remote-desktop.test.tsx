@@ -104,7 +104,7 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   exitOnAttach?: boolean;
-  supportsWatch?: boolean;
+  listBeforeDetach?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
   const { receive, send } = await quicPeer(stream);
@@ -114,12 +114,10 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     size.writeUInt32BE(payload.length);
     return send(Buffer.concat([size, payload]));
   }
-  let watching = false;
   function snapshot(second: string) {
     return publish({
       type: "list",
       ids: peer.ids,
-      ...(watching ? { watch: true } : {}),
       titles: Object.fromEntries(
         peer.ids.map((id, i) => {
           return [id, i === 0 ? "Build" : second];
@@ -137,19 +135,19 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       throw new Error("Invalid terminal request");
     }
     if (request.type === "list") {
-      watching = Boolean(
-        peer.supportsWatch && "watch" in request && request.watch === true,
-      );
-      await snapshot(peer.supportsWatch ? "Idle" : "Logs");
+      await snapshot("Idle");
       continue;
     }
     if (request.type === "attach" && "id" in request) {
       if (peer.exitOnAttach) {
         peer.ids.shift();
-        if (watching) {
+        if (peer.listBeforeDetach) {
           await snapshot("Logs");
         }
         await publish({ type: "detached" });
+        if (!peer.listBeforeDetach) {
+          await snapshot("Logs");
+        }
       } else {
         await publish({
           type: "snapshot",
@@ -157,9 +155,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
           cols: 80,
           rows: 24,
         });
-        if (watching) {
-          await snapshot("Logs");
-        }
+        await snapshot("Logs");
       }
     }
     peer.requests.push(request);
@@ -1008,7 +1004,7 @@ test.each([true, false])(
     context.mocks.browser.visibilityState("visible");
     const ids = existing ? [crypto.randomUUID(), crypto.randomUUID()] : [];
     const requests: unknown[] = [];
-    arrangeDesktop({ ids, requests, supportsWatch: existing });
+    arrangeDesktop({ ids, requests });
     await setupPage({
       context,
       path: "/connectors?scope=remote-control",
@@ -1057,8 +1053,8 @@ test.each([true, false])(
 );
 
 test.each([true, false])(
-  "when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell (watch: %s)",
-  async (supportsWatch) => {
+  "when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell (list before detach: %s)",
+  async (listBeforeDetach) => {
     const connectionId = crypto.randomUUID();
     mockDevice(connectionId);
     context.mocks.browser.secureContext();
@@ -1070,7 +1066,7 @@ test.each([true, false])(
       ids: [first, second],
       requests,
       exitOnAttach: true,
-      supportsWatch,
+      listBeforeDetach,
     });
     await setupPage({
       context,

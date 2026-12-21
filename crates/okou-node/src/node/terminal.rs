@@ -90,38 +90,18 @@ struct SessionList {
     ids: Vec<Uuid>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     titles: BTreeMap<Uuid, String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    watch: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
-    List {
-        #[serde(default)]
-        watch: bool,
-    },
-    Create {
-        cwd: Option<PathBuf>,
-    },
-    Attach {
-        id: Uuid,
-    },
-    End {
-        id: Uuid,
-    },
-    Take {
-        id: Uuid,
-    },
-    Input {
-        id: Uuid,
-        data: String,
-    },
-    Resize {
-        id: Uuid,
-        cols: u16,
-        rows: u16,
-    },
+    List,
+    Create { cwd: Option<PathBuf> },
+    Attach { id: Uuid },
+    End { id: Uuid },
+    Take { id: Uuid },
+    Input { id: Uuid, data: String },
+    Resize { id: Uuid, cols: u16, rows: u16 },
 }
 
 // Use the installed Ghostty startup files, never modify the user's dotfiles.
@@ -378,7 +358,7 @@ impl Hub {
         }
     }
 
-    fn list(&self, watch: bool) -> SessionList {
+    fn list(&self) -> SessionList {
         let sessions = self.sessions();
         let ids = sessions.keys().copied().collect();
         let mut titles = BTreeMap::new();
@@ -389,7 +369,7 @@ impl Hub {
                 titles.insert(*id, title.clone());
             }
         }
-        SessionList { ids, titles, watch }
+        SessionList { ids, titles }
     }
     fn sessions(&self) -> std::sync::MutexGuard<'_, BTreeMap<Uuid, Session>> {
         let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
@@ -470,7 +450,7 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
             tokio::select! {
                 request=&mut request=>break request?,
                 Ok(()) = changes.changed(), if watching => {
-                    write_json(&mut out, &hub.list(true)).await?;
+                    write_json(&mut out, &hub.list()).await?;
                 }
                 event=next_event(&mut view)=>match event{
                     Some(Event::Output(bytes))=>output(&mut out,&bytes).await?,
@@ -482,12 +462,12 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
         };
         let attached = view.as_ref().map(|v| v.id);
         let target = match action {
-            Request::List { watch } => {
+            Request::List => {
                 // Mark before taking the snapshot. Changes during a slow write
                 // coalesce into one subsequent snapshot, including on first use.
-                watching = watch;
+                watching = true;
                 changes.borrow_and_update();
-                write_json(&mut out, &hub.list(watching)).await?;
+                write_json(&mut out, &hub.list()).await?;
                 continue;
             }
             Request::Create { cwd } => SessionTarget::New(cwd),
@@ -662,9 +642,6 @@ mod tests {
                 .unwrap();
             let ended: Value = read_json(&mut client).await.unwrap();
             assert_eq!(ended, json!({"type":"ended", "id":id}));
-            write_json(&mut client, &json!({"type":"list"}))
-                .await
-                .unwrap();
             let empty: Value = read_json(&mut client).await.unwrap();
             assert_eq!(empty, json!({"type":"list","ids":[]}));
         };
@@ -679,11 +656,11 @@ mod tests {
         let hub = Hub::default();
         let (server, mut client) = tokio::io::duplex(65536);
         let request = async {
-            write_json(&mut client, &json!({"type":"list","watch":true}))
+            write_json(&mut client, &json!({"type":"list"}))
                 .await
                 .unwrap();
             let initial: Value = read_json(&mut client).await.unwrap();
-            assert_eq!(initial, json!({"type":"list","watch":true,"ids":[]}));
+            assert_eq!(initial, json!({"type":"list","ids":[]}));
 
             let viewer = Uuid::new_v4();
             let (view, ..) = hub.attach(SessionTarget::New(None), viewer).unwrap();
