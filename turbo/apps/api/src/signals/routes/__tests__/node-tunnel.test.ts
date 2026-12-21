@@ -4,6 +4,8 @@ import {
   standardRelayUrls,
   standardRelayUrlsWithWnamHome,
 } from "./helpers/iroh-host";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
 import {
@@ -69,6 +71,109 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
+  it("limits Chrome discovery to enabled Desktop hosts with a live Control grant, including on renewal", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const installationId = randomUUID();
+    const identity = makeIrohTransport(installationId);
+    const { hostId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      installationId,
+      hostName: "Mac",
+      supportedCapabilities: serviceCapabilities(
+        "node.screen.v2",
+        "node.chrome.v1",
+      ),
+      irohTransport: identity.transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const connect = (renewEndpoint?: string) => {
+      return nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control", renewEndpoint },
+        body: { connectionId: hostId, services: ["svc:chrome-profiles"] },
+      });
+    };
+    const toggle = async (enabled: boolean) => {
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.OkouChromeExtension]: enabled,
+      });
+    };
+    await accept(connect(), [409]);
+    await toggle(true);
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: hostId, services: ["svc:chrome"] },
+      }),
+      [403],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: hostId },
+        body: { service: "forward", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
+    await accept(connect(), [403]);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: hostId },
+        body: { service: "control", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const allowed = await accept(connect(), [200]);
+    const payload = decodeSegment(allowed.body.ticket.split(".")[1]);
+    expect(payload).toMatchObject({
+      operations: ["chrome-profiles"],
+      access_exp: expect.any(Number),
+    });
+    expect(payload).not.toHaveProperty("owner");
+    expect(allowed.body.ticketExp).toBeLessThanOrEqual(
+      Math.floor(now() / 1000) + 90,
+    );
+    const endpoint = allowed.body.target.endpointId;
+    await accept(connect(endpoint), [200]);
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: hostId,
+          services: ["svc:chrome-profiles", "svc:fs"],
+        },
+      }),
+      [409],
+    );
+    await toggle(false);
+    await accept(connect(endpoint), [409]);
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: hostId, services: ["svc:fs"] },
+      }),
+      [200],
+    );
+    await toggle(true);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: hostId },
+        body: { service: "control", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(connect(endpoint), [403]);
+  });
   it("hides foreign connections and reports a stopped host as offline", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();

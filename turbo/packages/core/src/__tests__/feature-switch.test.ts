@@ -49,6 +49,16 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("requires opt-in for Desktop Chrome even for staff", () => {
+    const key = FeatureSwitchKey.OkouChromeExtension;
+    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+    expect(key).toBe("okouChromeExtension");
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    expect(isFeatureEnabled(key, { orgId })).toBe(false);
+    const overrides = filterFeatureSwitchOverrides({ [key]: true });
+    expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
+  });
+
   it("keeps session restore opt-in even for staff", () => {
     const key = FeatureSwitchKey.SessionRestore;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";

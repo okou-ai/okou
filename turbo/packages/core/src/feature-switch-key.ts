@@ -13,6 +13,7 @@ export enum FeatureSwitchKey {
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
+  OkouChromeExtension = "okouChromeExtension",
   RemoteBatchApproval = "remoteBatchApproval",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",

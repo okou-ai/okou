@@ -82,6 +82,12 @@ pub(super) fn parse_tcp(address: &str) -> Option<Target<'_>> {
 }
 
 pub(super) fn browser_allowed(scope: &str) -> Option<bool> {
+    // Only a registered macOS Desktop may advertise these operations.
+    match scope {
+        super::ticket::SCOPE_CHROME => return Some(false),
+        super::ticket::SCOPE_CHROME_PROFILES => return Some(true),
+        _ => {}
+    }
     CATALOG
         .iter()
         .find(|entry| entry.scope == scope)

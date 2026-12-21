@@ -1,3 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { ChromeProfilePicker } from "./chrome-profile-picker.tsx";
 import { InlineReferenceContent, inlineReferenceVariants } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { ChevronDown, Laptop } from "lucide-react";
@@ -17,9 +20,14 @@ export function DeviceReference({
   part,
   threadId,
   onRemove,
+  picker,
   access = referenceAccess,
 }: {
-  readonly part: Pick<DeviceChip, "deviceId" | "nameSnapshot">;
+  readonly part: Pick<
+    DeviceChip,
+    "deviceId" | "nameSnapshot" | "chromeProfiles"
+  >;
+  readonly picker?: DeviceChip;
   readonly threadId: string | undefined;
   readonly onRemove?: () => void;
   readonly access?: ComposerSignals["folderAccess"];
@@ -48,6 +56,16 @@ export function DeviceReference({
         />
       )}
       <span className="max-w-40 truncate">{part.nameSnapshot}</span>
+      {part.chromeProfiles?.map((profile) => {
+        return (
+          <span
+            key={profile.profileId}
+            className="max-w-28 truncate text-muted-foreground"
+          >
+            {profile.name} · {profile.profileId.slice(0, 6)}
+          </span>
+        );
+      })}
       {connection && (
         <ChevronDown
           size={13}
@@ -67,6 +85,11 @@ export function DeviceReference({
       connectionId={connection.id}
       signals={access}
       threadId={threadId}
+      chromeProfiles={
+        picker && (
+          <ChromeProfilePicker chip={picker} connectionId={connection.id} />
+        )
+      }
       onRemove={onRemove}
     >
       {chip}
@@ -82,10 +105,13 @@ function EditorDeviceChip({
   readonly composer: ComposerSignals;
 }) {
   const remove = useSet(chip.remove$);
+  const enabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.OkouChromeExtension];
   return (
     <InlineReferenceContent host={chip.host}>
       <DeviceReference
         part={chip}
+        picker={enabled ? chip : undefined}
         threadId={composer.threadId}
         access={composer.folderAccess}
         onRemove={remove}

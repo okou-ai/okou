@@ -455,7 +455,15 @@ export const artifactMentionSchema = object({
   titleSnapshot: string().min(1),
 }).strict();
 
+const selectedChromeProfiles = array(
+  object({ profileId: uuid(), name: string().min(1).max(80) }).strict(),
+)
+  .min(1)
+  .max(32)
+  .optional();
+
 export const remoteDeviceMentionSchema = object({
+  chromeProfiles: selectedChromeProfiles,
   type: literal("remote_device"),
   deviceId: uuid(),
   nameSnapshot: string().min(1).max(120),
@@ -686,12 +694,16 @@ export const userMessageInputDocumentSchema = object({
 // Keep the readable label and attach the target ID to that exact text span.
 // Sends and stored documents retain the dedicated remote_device part.
 const draftText = userMessageTextPartSchema
-  .extend({ remoteDeviceId: uuid().optional() })
+  .extend({
+    remoteDeviceId: uuid().optional(),
+    chromeProfiles: selectedChromeProfiles,
+  })
   .refine(
     (part) => {
       return (
-        !part.remoteDeviceId ||
-        (part.text.startsWith("@") &&
+        (!part.remoteDeviceId && !part.chromeProfiles) ||
+        (Boolean(part.remoteDeviceId) &&
+          part.text.startsWith("@") &&
           part.text.length > 1 &&
           part.text.length <= 121)
       );
@@ -715,6 +727,7 @@ function draftReference(part: zInfer<typeof remoteDeviceMentionSchema>) {
     type: "text" as const,
     text: "@" + part.nameSnapshot,
     remoteDeviceId: part.deviceId,
+    ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
   };
 }
 

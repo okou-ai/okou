@@ -141,6 +141,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
+  [FeatureSwitchKey.OkouChromeExtension]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Use Chrome profiles on a Mac through Okou Desktop with Computer Control.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RemoteBatchApproval]: {
     maintainer: "ethan@okou.ai",
     description:

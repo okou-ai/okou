@@ -1,3 +1,6 @@
+import { readChromeProfiles } from "@okouai/core/node-tunnel/chrome";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
@@ -104,6 +107,7 @@ export class ControlRefused extends NodeTunnelError {
 }
 
 async function acquireControlV3(params: {
+  readonly chromeProfiles?: boolean;
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
   readonly connectionId: string;
   readonly started: number;
@@ -119,7 +123,9 @@ async function acquireControlV3(params: {
       body: {
         connectionId,
         ...(loopback ? { bridge: loopback.proof } : {}),
-        services: ["svc:meta", "svc:fs", "svc:resources"],
+        services: params.chromeProfiles
+          ? ["svc:chrome-profiles"]
+          : ["svc:meta", "svc:fs", "svc:resources"],
       },
       query: {
         service: "control",
@@ -162,6 +168,35 @@ async function acquireControlV3(params: {
   captureNodeSession(direct, Math.round(monotonicNow() - started));
   return connected.session;
 }
+
+// Profile discovery needs an agent Control grant even for the signed-in owner.
+// Keep its short-lived ticket out of the regular owner session pool.
+export const listChromeProfiles$ = command(
+  async ({ get }, connectionId: string, signal: AbortSignal) => {
+    const switches = await get(featureSwitches$);
+    signal.throwIfAborted();
+    if (!switches[FeatureSwitchKey.OkouChromeExtension]) {
+      return [];
+    }
+    const owner = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+    const session = await acquireControlV3({
+      api: get(apiClient$)(nodeTunnelContract),
+      connectionId,
+      started: monotonicNow(),
+      owner,
+      existing: undefined,
+      pureBrowserDialer: get(pureBrowserIrohDialer$),
+      chromeProfiles: true,
+    });
+    if (signal.aborted) {
+      session.close("Chrome profile discovery cancelled");
+    }
+    signal.throwIfAborted();
+    return await readChromeProfiles(session, owner).finally(() => {
+      session.close("Chrome profile discovery finished");
+    });
+  },
+);
 
 export const acquireControl$ = command(
   async ({ get }, connectionId: string, signal: AbortSignal) => {

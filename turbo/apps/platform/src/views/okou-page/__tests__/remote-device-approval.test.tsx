@@ -2476,6 +2476,7 @@ test("sending from Computers opens the new thread without clearing the workspace
 
 async function openSavedComputerReference(
   access: Pick<RemoteDeviceWireItem, "services" | "resourcePolicy"> = {},
+  chromeEnabled = false,
 ) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -2486,6 +2487,11 @@ async function openSavedComputerReference(
           accessAllowed: false,
           accessExpiresAt: null,
           ...access,
+          software: {
+            product: "desktop",
+            version: "1.0.0",
+            supportsRemoteUpdate: true,
+          },
           connections: [
             {
               id: deviceId,
@@ -2514,12 +2520,65 @@ async function openSavedComputerReference(
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.Computers]: true,
+      [FeatureSwitchKey.OkouChromeExtension]: chromeEnabled,
+    },
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findFastControl("button", "Build Mac", editor));
   return editor;
 }
+
+test("a computer reference sends both selected Chrome profiles even with identical names", async () => {
+  const profiles = [
+    { profileId: "11223300-0000-4000-8000-000000000001", name: "Work" },
+    { profileId: "44556600-0000-4000-8000-000000000002", name: "Work" },
+  ];
+  const sent = context.mocks.deferred<unknown>();
+  mockChatLifecycle(context, {
+    onSendRequest(body) {
+      sent.resolve(body);
+    },
+  });
+  mockTunnelNode(context, {
+    nodeId: deviceId,
+    chromeProfiles: profiles,
+    fs: () => {
+      throw new Error("Unexpected filesystem access");
+    },
+  });
+  const editor = await openSavedComputerReference(
+    {
+      services: [
+        { service: "exec", action: "allow", expiresAt: null },
+        { service: "fs", action: "allow", expiresAt: null },
+        { service: "desktop", action: "allow", expiresAt: null },
+        { service: "forward", action: "ask", expiresAt: null },
+      ],
+      resourcePolicy: { action: "allow", expiresAt: null },
+    },
+    true,
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(await screen.findByText("Chrome profiles"));
+  await user.click(await screen.findByText("112233"));
+  await user.click(await screen.findByText("445566"));
+  await user.click(await screen.findByText("Apply selection"));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("112233");
+    expect(editor).toHaveTextContent("445566");
+  });
+  click(await findFastControl("button", "Send"));
+  await expect(sent.promise).resolves.toMatchObject({
+    userMessage: {
+      parts: [
+        { type: "remote_device", deviceId, chromeProfiles: profiles },
+        { type: "text", text: expect.stringContaining("compare with") },
+      ],
+    },
+  });
+});
 
 test("a composer reference grants Control directly without changing an active Network grant", async () => {
   const changes: unknown[] = [];

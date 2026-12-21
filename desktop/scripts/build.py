@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from debug_symbols import verify_symbols
+from package_chrome_extension import development_id, stage_development
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
@@ -294,6 +295,18 @@ def build(version, development, output):
     stage_ripgrep(app)
     stage_okou_node(app)
     build_screen(app, "arm64")
+    # Development and store packages have separate Native Messaging origins.
+    dev_id = development_id()
+    extension_id = dev_id if development else os.environ.get("OKOU_CHROME_EXTENSION_ID")
+    if extension_id:
+        if not re.fullmatch("[a-p]{32}", extension_id) or (not development and extension_id == dev_id):
+            raise ValueError("Invalid Chrome Web Store extension ID")
+        plist = app / "Contents/Info.plist"
+        info = plistlib.loads(plist.read_bytes())
+        info["OkouChromeExtensionID"] = extension_id
+        plist.write_bytes(plistlib.dumps(info))
+    if development:
+        stage_development(app / "Contents/Resources/ChromeExtension")
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)

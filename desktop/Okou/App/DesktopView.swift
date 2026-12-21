@@ -1162,6 +1162,31 @@ struct DesktopView: View {
       } footer: {
         settingsFootnote("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
       }
+      if model.chromeAvailable {
+        Section {
+          Button(model.chromeProfiles.isEmpty ? "Install Chrome Extension" : "Connect Another Profile") {
+            model.openChromeInstallation()
+          }
+          ForEach(model.chromeProfiles) { profile in
+            ChromeProfileRow(profile: profile, model: model)
+          }
+          if model.chromeProfiles.filter({ $0.active > 0 }).count > 1 {
+            Button("Stop all Chrome tasks") {
+              for profile in model.chromeProfiles { model.manageChrome(profile) }
+            }
+          }
+          if let notice = model.chromeNotice { settingsFootnote(notice) }
+          if model.chromeProfiles.isEmpty {
+            settingsFootnote(model.online
+              ? "Open Chrome and enable the extension in each profile."
+              : "Go online to connect Chrome.")
+          }
+        } header: {
+          Text("Chrome")
+        } footer: {
+          settingsFootnote("Computer Control includes signed-in Chrome pages. Requested content may reach your agent. Chrome manages extension updates.")
+        }
+      }
       if model.antigravityAvailable {
         Section {
           LabeledContent("Antigravity") {
@@ -1274,6 +1299,36 @@ struct DesktopView: View {
         .foregroundStyle(ready ? Color.green : Color.accentColor)
       Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
     }
+  }
+}
+
+private struct ChromeProfileRow: View {
+  let profile: ChromeProfile
+  @ObservedObject var model: DesktopModel
+  @State private var draft: String?
+
+  var body: some View {
+    HStack {
+      VStack(alignment: .leading) {
+        TextField("Profile name", text: Binding(
+          get: { draft ?? profile.name }, set: { draft = String($0.prefix(40)) }
+        ))
+        Text("\(profile.id.prefix(6)) · v\(profile.version) · \(status)")
+          .foregroundStyle(.secondary).font(.caption)
+      }
+      if let draft {
+        Button("Save") {
+          model.manageChrome(profile, name: draft)
+          self.draft = nil
+        }
+      }
+      if profile.active > 0 { Button("Stop") { model.manageChrome(profile) } }
+    }
+  }
+
+  private var status: String {
+    if !profile.compatible { return "Check Chrome and Desktop updates" }
+    return profile.active == 0 ? "Connected" : "\(profile.active) running"
   }
 }
 

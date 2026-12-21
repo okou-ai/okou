@@ -310,7 +310,10 @@ export function createPromptAndPackageSignals(
     threadContext,
   );
   const userPrompt$ = createUserPrompt(memberMetadata$);
-  const deviceUsePrompt$ = createComputerUsePrompt(pickedEvent$);
+  const deviceUsePrompt$ = createComputerUsePrompt(
+    pickedEvent$,
+    featureSwitches$,
+  );
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,

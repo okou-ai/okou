@@ -62,6 +62,7 @@ permissions:
 
 env:
   npm_config_audit: false
+  OKOU_CHROME_EXTENSION_ID: ${{ vars.OKOU_CHROME_EXTENSION_ID }}
 
 defaults:
   run:
@@ -198,6 +199,12 @@ jobs:
           name: desktop-swiftpm
           path: desktop/.swiftpm-cache
           key: ${{ steps.cache-keys.outputs.tests }}
+
+      - name: Check the Chrome extension and store package
+        run: |
+          node --test desktop/scripts/chrome_extension_test.mjs
+          python3 desktop/scripts/package_chrome_extension.py "$RUNNER_TEMP/okou-chrome.zip"
+          python3 -m zipfile -t "$RUNNER_TEMP/okou-chrome.zip"
 
       - name: Test native Desktop runtime
         run: swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2

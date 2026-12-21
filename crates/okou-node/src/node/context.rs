@@ -51,6 +51,7 @@ pub struct NodeState {
 
 pub struct NodeContext {
     pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
+    pub(super) chrome: super::chrome::Hub,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
@@ -90,6 +91,7 @@ impl NodeContext {
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             thread_services: Default::default(),
+            chrome: Default::default(),
             kind: options.kind,
             desktop_version: options.desktop_version,
             keys: options.keys,
