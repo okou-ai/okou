@@ -755,12 +755,15 @@ def main():
             loop.quit()
             return False
         pending.extend(chunk)
+        lines = pending.split(b"\n")
+        pending[:] = lines.pop()
         try:
-            if screen.watch and desktop.changed():
+            # RandR can omit notifications for logical monitor changes. Recheck
+            # the mapping once per batch before starting capture or injecting input.
+            if screen.watch and (desktop.changed() or any(
+                    line.startswith((b"R ", b"P ", b"K ")) for line in lines)):
                 screen.update()
-            while b"\n" in pending:
-                line, _, rest = pending.partition(b"\n")
-                pending[:] = rest
+            for line in lines:
                 screen.command(line)
         except Exception:
             loop.quit()

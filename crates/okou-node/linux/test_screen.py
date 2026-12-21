@@ -283,8 +283,16 @@ class ScreenTest(unittest.TestCase):
         x.XQueryPointer(display, root, ctypes.byref(root_return), ctypes.byref(child),
                         *(ctypes.byref(f) for f in fields))
         self.assertEqual((fields[0].value, fields[1].value), (660, 30))
+        command("R 3")
+        read(1)
+        # A click can arrive before the viewer learns that its display disappeared.
+        buttons = 4 | 8  # ButtonPressMask | ButtonReleaseMask
+        x.XSelectInput(display, root, buttons)
+        x.XSync(display, False)
         subprocess.run(["xrandr", "--delmonitor", "right"], check=True)
+        command("P 1 80 50\nP 0 80 50")
         self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (4, 2, 0, 0, 0))
+        self.assertFalse(x.XCheckWindowEvent(display, root, buttons, (ctypes.c_long * 24)()))
         subprocess.run(add, check=True)
         self.addCleanup(subprocess.run, ["xrandr", "--delmonitor", "right"])
         self.assertEqual(struct.unpack_from(">IHHB", read(4), 25)[0], 3)
