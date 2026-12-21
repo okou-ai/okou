@@ -204,8 +204,10 @@ the screen private in system previews.
     a display icon beside Exit fullscreen. Use single-choice rows with the
     display number, primary marker and logical size. Check the active display.
     Refresh choices as displays change. Keep the current view when only
-    another display changes. If the active display disappears, cover the old
-    picture, stop input and let the member pick even one remaining display.
+    another display changes. If the active display is the only one left,
+    close the picker. Reconnecting a display does not reopen it.
+    If the active display disappears, cover the old picture, stop input
+    and let the member pick even one remaining display.
     Show `Waiting for a display…` when none remain. Fit each new capture,
     discard old gestures and preserve control or view-only mode. Resume
     input only after the first new picture.
