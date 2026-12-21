@@ -36,6 +36,47 @@ describe("presentation runbook packages", () => {
     }
   });
 
+  it("recognizes Ambient and CMF native downloads while authoring through HTML", () => {
+    const styles = listPresentationRunbookPackages("html").filter((pkg) => {
+      return pkg.slug === "ambient" || pkg.slug.startsWith("cmf-");
+    });
+    expect(styles).toHaveLength(15);
+    const downloads = new Set<string>();
+    const native = listPresentationRunbookPackages("pptx");
+    for (const style of styles) {
+      const resourceId = `template:pptx-${style.slug}-runbook`;
+      downloads.add(resourceId);
+      expect(findPresentationRunbookResource(resourceId)).toMatchObject({
+        id: resourceId,
+        kind: "template",
+        source: { path: `${style.slug}-native` },
+      });
+      expect(findPresentationRunbookPackage(style.templateId, "pptx")).toEqual({
+        ...style,
+        outputFormat: "pptx",
+      });
+      expect(native).not.toContainEqual(
+        expect.objectContaining({ resourceId }),
+      );
+    }
+    expect(downloads.size).toBe(8);
+  });
+
+  it("keeps Chalkboard on HTML and Plain deferred", () => {
+    expect(
+      findPresentationRunbookPackage("template:html-ppt-chalkboard", "pptx"),
+    ).toMatchObject({
+      resourceId: "template:html-ppt-chalkboard-runbook",
+      authoringFormat: "html",
+      outputFormat: "pptx",
+    });
+    for (const slug of ["chalkboard", "plain"]) {
+      expect(
+        findPresentationRunbookResource(`template:pptx-${slug}-runbook`),
+      ).toBeUndefined();
+    }
+  });
+
   it("lists native packages only for styles that publish PPTX", () => {
     const htmlPackages = listPresentationRunbookPackages("html");
     const pptxPackages = listPresentationRunbookPackages("pptx");
