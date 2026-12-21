@@ -10,9 +10,6 @@ import {
   isCanonicalRunnerHostname,
 } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import {
   and,
@@ -20,9 +17,7 @@ import {
   asc,
   eq,
   gt,
-  gte,
   ne,
-  notExists,
   sql,
   type SQL,
   type SQLWrapper,
@@ -33,10 +28,7 @@ import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
-import {
-  nullableDriverValueDecoder,
-  zodDriverValueDecoder,
-} from "../../lib/db-structured-result";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$ } from "../external/db";
 import { contextJsonRows, contextProjectionSchema } from "./context-rowset";
@@ -169,56 +161,6 @@ function dispatchableRunnerCondition(args: {
     gt(runnerState.lastSeenAt, args.freshAfter),
     gt(runnerState.heartbeatGeneration, 0),
     arrayContains(runnerState.admittableProfiles, [args.profile]),
-  );
-}
-
-/** Only a TLS hint. A replacement process may serve the same ingress host. */
-export function predecessorWarmHostnameSql(
-  runnerGroup: string | undefined,
-  at: Date,
-) {
-  if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
-    return sql`NULL`.mapWith(
-      nullableDriverValueDecoder(runnerState.runnerHostname),
-    );
-  }
-  const query = new QueryBuilder();
-  const host = query
-    .select({ hostname: runnerState.runnerHostname })
-    .from(predecessorMeta)
-    .innerJoin(
-      runnerState,
-      eq(runnerState.runnerHostname, predecessorMeta.runnerHostname),
-    )
-    .where(
-      and(
-        eq(predecessorMeta.chatThreadId, chatThreads.id),
-        eq(predecessorMeta.runnerGroup, runnerGroup),
-        eq(predecessorMeta.runnerProfile, DEFAULT_RUNNER_PROFILE),
-        dispatchableRunnerCondition({
-          runnerGroup,
-          profile: DEFAULT_RUNNER_PROFILE,
-          freshAfter: runnerReuseStateFreshAfter(at),
-        }),
-        gte(runnerState.totalVcpu, DEFAULT_RUNNER_PROFILE_VCPU),
-        gte(runnerState.totalMemoryMb, DEFAULT_RUNNER_PROFILE_MEMORY_MB),
-        notExists(
-          query
-            .select({ id: activeAgentRuns.runId })
-            .from(activeAgentRuns)
-            .where(eq(activeAgentRuns.chatThreadId, chatThreads.id)),
-        ),
-        notExists(
-          query
-            .select({ id: queuedChatThreads.chatThreadId })
-            .from(queuedChatThreads)
-            .where(eq(queuedChatThreads.chatThreadId, chatThreads.id)),
-        ),
-      ),
-    )
-    .limit(1);
-  return sql`(${host})`.mapWith(
-    nullableDriverValueDecoder(runnerState.runnerHostname),
   );
 }
 
@@ -425,7 +367,7 @@ export function directRunCandidateRowsSql(
 
 export function observeDirectRunCandidates(rows: DirectRunCandidateRows) {
   // Freeze one random tie-break permutation per snapshot so early connection
-  // warming and dispatch ranking agree on equal-headroom candidates.
+  // preparation and dispatch ranking agree on equal-headroom candidates.
   const tieBreak = rows.map((_, index) => {
     return index;
   });

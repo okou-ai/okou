@@ -7,7 +7,7 @@
 class UnsupportedPgNative {
   constructor() {
     throw new Error(
-      "pg-native/libpq is unsupported on Cloudflare Workers. Use pg's ordinary JavaScript Client/Pool with Hyperdrive; remove NODE_PG_FORCE_NATIVE and do not select pg.native. Route operations requiring libpq to the Node/Vercel API deployment.",
+      "pg-native/libpq is unsupported on Cloudflare Workers. Use pg's ordinary JavaScript Client/Pool with Hyperdrive; remove NODE_PG_FORCE_NATIVE and do not select pg.native.",
     );
   }
 }

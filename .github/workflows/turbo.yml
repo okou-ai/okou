@@ -12,7 +12,7 @@ on:
   merge_group:
   # Staging calls the deployment/E2E jobs without repeating code validation.
   workflow_call:
-    # Include credentials rendered indirectly by web-api-env for preview API.
+    # Include credentials rendered indirectly by api-env for preview API.
     secrets:
       ABLY_API_KEY:
         required: false
@@ -91,8 +91,6 @@ on:
       R2_USER_ARTIFACTS_SECRET_ACCESS_KEY:
         required: false
       SECRETS_ENCRYPTION_KEY:
-        required: false
-      SENTRY_AUTH_TOKEN:
         required: false
       SENTRY_DSN:
         required: false
@@ -1361,9 +1359,8 @@ jobs:
 
       - name: Resolve API seed environment
         id: api-seed-env
-        uses: ./.github/actions/web-api-env
+        uses: ./.github/actions/api-env
         with:
-          app: api
           environment: preview
           job-ref: ${{ needs.prepare.outputs.job-ref }}
           app-url: ${{ needs.prepare.outputs.app-preview-url }}
@@ -1431,9 +1428,8 @@ jobs:
 
       - name: Resolve API deploy environment
         id: api-deploy-env
-        uses: ./.github/actions/web-api-env
+        uses: ./.github/actions/api-env
         with:
-          app: api
           environment: preview
           database-url: ${{ steps.neon.outputs.database-url }}
           job-ref: ${{ needs.prepare.outputs.job-ref }}
@@ -1558,7 +1554,7 @@ jobs:
             fi
           done
 
-  # Build the canonical app artifact independently of Vercel, publish its
+  # Build the canonical app artifact, publish its
   # immutable resources to R2, and upload the small application shell with a
   # standalone Cloudflare Worker version behind the public omby preview gateway.
   deploy-app:

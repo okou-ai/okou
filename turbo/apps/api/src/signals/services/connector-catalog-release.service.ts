@@ -21,8 +21,7 @@ export const acceptedConnectorCatalogRelease$ = computed(async (get) => {
   return catalog ?? null;
 });
 
-// Seed verification and post-response warmup can run in the same request
-// that switched the pointer. Read the committed identity after the write.
+// Seed verification reads the committed identity after switching the pointer.
 export const readPublishedCatalogIdentity$ = command(
   async ({ get }, signal: AbortSignal) => {
     signal.throwIfAborted();

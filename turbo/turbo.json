@@ -15,16 +15,10 @@
     "DB_POOL_MAX",
     "DB_POOL_IDLE_TIMEOUT_MS",
     "DB_POOL_CONNECT_TIMEOUT_MS",
-    "DB_DRIVER",
     "OKOU_DEBUG",
     "DEV",
     "NODE_ENV",
     "SKIP_ENV_VALIDATION",
-    "VERCEL",
-    "VERCEL_ENV",
-    "VERCEL_GIT_COMMIT_SHA",
-    "VERCEL_URL",
-    "VERCEL_PROJECT_PRODUCTION_URL",
     "VERCEL_AUTOMATION_BYPASS_SECRET",
     "CLERK_SECRET_KEY",
     "NEON_API_KEY",
@@ -120,7 +114,7 @@
     "OPENROUTER_PROACTIVE_API_KEY",
     "FAL_KEY",
     "GCP_LLM_PROJECT_ID",
-    "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER",
+    "GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER",
     "GCP_FCM_SERVICE_ACCOUNT_EMAIL",
     "VAPID_PUBLIC_KEY",
     "VAPID_PRIVATE_KEY",
@@ -264,7 +258,6 @@
     "NEXT_PUBLIC_SENTRY_DSN",
     "VITE_SENTRY_DSN_PROD",
     "NEXT_RUNTIME",
-    "NEXT_PUBLIC_VERCEL_ENV",
     "AGENT_BROWSER_EXECUTABLE_PATH",
     "DEV"
   ],
@@ -285,7 +278,7 @@
       "outputs": [
         ".next/**",
         "!.next/cache/**",
-        ".vercel/output/**",
+        "dist-worker/**",
         "dist/**",
         "src/dist/**",
         ".source/**"
@@ -308,7 +301,6 @@
       "outputs": [
         ".next/**",
         "!.next/cache/**",
-        ".vercel/output/**",
         "dist/**",
         "src/dist/**",
         ".source/**"
@@ -330,7 +322,7 @@
     },
     "api#test": {
       "dependsOn": ["^build"],
-      "env": ["PGOPTIONS"],
+      "env": ["PGOPTIONS", "VITEST_WORKER_ID"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/api-contracts/src/contracts/__tests__/fixtures/x-resource-observations.json"

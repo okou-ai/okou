@@ -23,23 +23,18 @@
     },
     "apps/api": {
       "entry": [
-        "src/index.ts",
-        "src/server.ts",
         "src/worker.ts",
         "src/worker-unsupported-pg-native.ts",
         "src/worker-unsupported-react-email.ts",
-        "src/worker-unsupported-vercel-functions.ts",
-        "src/worker-unsupported-vercel-oidc.ts",
         "src/signals/context/hono.ts",
         "src/signals/context/wait-until.ts",
         "src/signals/external/clerk.ts",
         "src/signals/external/stripe-client.ts",
-        "src/signals/external/env.ts",
         "src/scripts/**/*.ts",
         "src/**/*.{test,spec}.ts"
       ],
       "project": ["src/**/*.ts", "scripts/worker-*.mjs"],
-      "ignoreDependencies": ["clerk", "cloudflare", "@sentry/cloudflare"],
+      "ignoreDependencies": ["clerk", "cloudflare"],
       "ignoreBinaries": ["openssl"]
     },
     "apps/platform": {

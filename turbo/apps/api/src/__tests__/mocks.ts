@@ -353,9 +353,6 @@ export interface ApiTestMocks {
     readonly getFile: AsyncMock;
     readonly getUserProfilePhotos: AsyncMock;
   };
-  readonly otel: {
-    readonly registerOTel: Mock<typeof import("@vercel/otel").registerOTel>;
-  };
   readonly sentry: {
     readonly captureException: SyncMock;
     readonly httpIntegration: Mock<
@@ -666,9 +663,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       sendNotification: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     telegram,
-    otel: {
-      registerOTel: vi.fn<typeof import("@vercel/otel").registerOTel>(),
-    },
     sentry: {
       captureException: vi.fn<(...args: unknown[]) => void>(),
       httpIntegration: vi.fn<typeof import("@sentry/node").httpIntegration>(
@@ -1413,10 +1407,6 @@ vi.mock("@sentry/node", () => {
   return apiTestMocks.sentry;
 });
 
-vi.mock("@vercel/otel", () => {
-  return apiTestMocks.otel;
-});
-
 vi.mock("stripe", async (importOriginal) => {
   // Preserve the real `Stripe.errors.*` classes so route-level `instanceof`
   // checks (and tests constructing `new Stripe.errors.StripeInvalidRequestError`)
@@ -1985,7 +1975,6 @@ export function resetApiTestMocks(): void {
   mockStripeClient(apiTestMocks.stripe as unknown as StripeSDK);
   apiTestMocks.telegram.getFile.mockReset();
   apiTestMocks.telegram.getUserProfilePhotos.mockReset();
-  apiTestMocks.otel.registerOTel.mockReset();
   apiTestMocks.sentry.captureException.mockReset();
   apiTestMocks.sentry.httpIntegration.mockReset();
   apiTestMocks.sentry.init.mockReset();

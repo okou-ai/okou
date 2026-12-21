@@ -20,11 +20,11 @@ git -C "$repo_root" diff --no-renames --name-only -z "$base" HEAD -- > "$changed
 coverage_needed=false
 while IFS= read -r -d '' path; do
   case "$path" in
-    # These exact tests validate web/Vercel workflows and run independently
+    # These exact tests validate deployment workflows and run independently
     # in Security's workflow-script shards. No directory-wide test exemption:
     # unknown or newly shared scripts must still require coverage.
     .github/scripts/tests/staging-workflow-test.sh | \
-    .github/scripts/tests/web-api-env-action-test.sh)
+    .github/scripts/tests/api-env-action-test.sh)
       continue
       ;;
     # Rust tests read these Turbo-owned corpora directly. The firewall base

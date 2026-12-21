@@ -14,8 +14,6 @@ interface ClientOwner {
 }
 
 // Bound all S3 clients together, including virtual-hosted bucket origins.
-// HTTP and HTTPS each retain at most 64 sockets, leaving room for the runtime
-// and other providers under Vercel's shared 1,024-descriptor limit.
 const agentOptions = Object.freeze({
   keepAlive: true,
   maxSockets: 32,

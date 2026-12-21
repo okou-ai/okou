@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Paired API rollback adapter; run from the current main checkout, after Vercel.
-# Requires TARGET_COMMIT, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, curl and jq.
-# Optional GITHUB_OUTPUT/GITHUB_STEP_SUMMARY receive the result even on failure.
-# Selects an exact SHA tag from Cloudflare's deployable history (last 100 versions).
-# No rebuild, nearby-SHA fallback, resource/settings changes, or mutation retries.
-# Exits nonzero for missing versions, deployment failures or verification failures;
-# the workflow owns the explicitly non-blocking policy for this auxiliary Worker.
+# Resolve the exact SHA-tagged version before the Runner and API jobs start.
+# Deploy revalidates that selection and the script-level triggers before writing.
+# Never rebuild a release, substitute a nearby SHA or retry a deployment.
 set -euo pipefail
 umask 077
 work_dir=$(mktemp -d)
@@ -22,7 +18,7 @@ report() {
   # Reporting needs only variables. Release credentials before any fallible I/O.
   rm -rf "$work_dir"
   if [ "$exit_status" -ne 0 ]; then
-    echo "::warning::API Worker rollback: $worker_detail The canonical Vercel API rollback is not blocked."
+    echo "::error::API Worker rollback: $worker_detail"
   fi
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     {
@@ -33,7 +29,7 @@ report() {
   fi
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
-      printf '### Paired API Worker rollback: %s\n\n%s\n\n' "$worker_status" "$worker_detail"
+      printf '### API Worker rollback: %s\n\n%s\n\n' "$worker_status" "$worker_detail"
       printf "* Worker: %s\n* Target SHA: \`%s\`\n" "$worker_url" "${TARGET_COMMIT:-unavailable}"
       printf "* Version: \`%s\`\n* Deployment: \`%s\`\n* Observed SHA: \`%s\`\n" "$version_id" "$deployment_id" "$observed_sha"
     } >> "$GITHUB_STEP_SUMMARY"
@@ -48,6 +44,10 @@ fail() {
   exit 1
 }
 
+case "${1:-}" in
+  resolve|deploy) mode=$1 ;;
+  *) fail failed 'Expected resolve or deploy.' ;;
+esac
 [[ "${TARGET_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail failed 'Target must be a full lowercase release SHA.'
 [[ "${CLOUDFLARE_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]] || fail failed 'Missing or invalid Cloudflare account ID.'
 [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || fail failed 'Missing Cloudflare API token.'
@@ -98,9 +98,29 @@ if [[ ! "$version_id" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
   fail failed 'Cloudflare returned an invalid Worker version ID.'
 fi
 
+# Version rollback does not roll back script-level Cron triggers. Read the
+# manifest as data, without executing anything from the selected revision.
+if ! git show "$TARGET_COMMIT:turbo/apps/api/cron-schedules.json" > "$work_dir/manifest.json" 2>/dev/null; then
+  fail failed 'Target release has no API Worker Cron manifest.'
+fi
+cf_request GET schedules "$work_dir/schedules.json"
+jq -e --slurpfile manifest "$work_dir/manifest.json" '
+  ($manifest | length == 1) and
+  ($manifest[0] | type == "object" and length > 0 and all(.[]; type == "string" and length > 0)) and
+  (.result.schedules | type == "array" and (map(.cron) | sort) == ($manifest[0] | [.[]] | unique))
+' "$work_dir/schedules.json" > /dev/null \
+  || fail failed 'Target release Cron schedules do not match the production Worker triggers.'
+
+if [ "$mode" = resolve ]; then
+  worker_status=ready
+  worker_detail='Exact Worker version and production Cron triggers verified.'
+  exit 0
+fi
+[ "$version_id" = "${EXPECTED_VERSION_ID:-}" ] || fail failed 'Worker version differs from the resolved rollback target.'
+
 jq -n --arg version "$version_id" --arg sha "$TARGET_COMMIT" '
   {strategy:"percentage", versions:[{version_id:$version, percentage:100}],
-   annotations:{"workers/message":("Paired API rollback to " + $sha)}}
+   annotations:{"workers/message":("API rollback to " + $sha)}}
 ' > "$work_dir/request.json"
 cf_request POST deployments "$work_dir/response.json"
 deployment_id=$(jq -r '.result.id // empty' "$work_dir/response.json")

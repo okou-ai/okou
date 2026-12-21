@@ -1,8 +1,5 @@
 import { createHash } from "node:crypto";
 
-import { httpInstrumentationMiddleware } from "@hono/otel";
-import { DISCORD_OAUTH_CALLBACK_PATH } from "./lib/discord-oauth-telemetry";
-import { isTelegramAuthTelemetryUrl } from "./lib/telegram-auth-telemetry";
 import {
   CLIENT_DISTRIBUTION_HEADER,
   CLIENT_FORCE_UPGRADE_STATUS,
@@ -41,7 +38,7 @@ import {
   cookieHeaderValue,
   previewAutomationBypassSecret,
   requestHasPreviewAutomationBypassHeaderOrCookie,
-  VERCEL_PROTECTION_BYPASS_HEADER,
+  PREVIEW_BYPASS_HEADER,
 } from "./lib/preview-automation-bypass";
 import {
   currentRequestRuntime,
@@ -330,7 +327,7 @@ function requestHasPreviewAutomationBypass(
     return true;
   }
   const url = safeUrlParse(context.req.url);
-  return url?.searchParams.get(VERCEL_PROTECTION_BYPASS_HEADER) === secret;
+  return url?.searchParams.get(PREVIEW_BYPASS_HEADER) === secret;
 }
 
 function isCorsPreflightRequest(context: Context): boolean {
@@ -341,7 +338,7 @@ function isCorsPreflightRequest(context: Context): boolean {
   );
 }
 
-// External server-to-server webhook callers cannot present the Vercel bypass
+// External server-to-server webhook callers cannot present the preview bypass
 // secret, so the preview automation guard must let their paths through even on
 // protected preview/staging deployments. This covers every third-party and
 // runner webhook (Stripe/Clerk/GitHub/... and `/api/webhooks/agent/*`). Each of
@@ -367,16 +364,14 @@ function previewAutomationBypassDebug(context: Context, secret: string) {
   const url = safeUrlParse(context.req.url);
   return {
     expected: bypassFingerprint(secret),
-    header: bypassFingerprint(
-      requestHeader(context, VERCEL_PROTECTION_BYPASS_HEADER),
-    ),
+    header: bypassFingerprint(requestHeader(context, PREVIEW_BYPASS_HEADER)),
     query: bypassFingerprint(
-      url?.searchParams.get(VERCEL_PROTECTION_BYPASS_HEADER) ?? undefined,
+      url?.searchParams.get(PREVIEW_BYPASS_HEADER) ?? undefined,
     ),
     cookie: bypassFingerprint(
       cookieHeaderValue(
         requestHeader(context, "cookie"),
-        VERCEL_PROTECTION_BYPASS_HEADER,
+        PREVIEW_BYPASS_HEADER,
       ),
     ),
     cookieHeaderPresent: Boolean(requestHeader(context, "cookie")),
@@ -680,34 +675,18 @@ export function createAppWithRoutes({
     return normalizeThrown(next);
   });
 
-  // OpenTelemetry: each request gets a SERVER span named after its matched
-  // route template (e.g. `GET /api/chat-threads/:threadId`). Child spans
-  // (db queries, outbound fetches) parent to it via standard context
-  // propagation; correlate them to a route by their `trace_id`, not by
-  // copying `http.route` onto each child span.
-  const instrumentHttpRequest = httpInstrumentationMiddleware({
-    serviceName: "vm0-api",
-    captureRequestHeaders: [],
-    captureResponseHeaders: [],
-  });
-  // @hono/otel captures url.full before handlers run. Discord carries provider
-  // code/state and Telegram carries identity/proof, including on invalid input.
-  // Exclude BEFORE span creation; their path/status Axiom logs remain below.
   app.use("*", (context, next) => {
     const runtime = currentRequestRuntime();
-    if (runtime) {
-      return next().finally(() => {
-        runtime.observeHttp(
-          context.req.method,
-          requestRoute(context),
-          context.res.status,
-        );
-      });
+    if (!runtime) {
+      return next();
     }
-    return context.req.path.replace(/\/$/u, "") ===
-      DISCORD_OAUTH_CALLBACK_PATH || isTelegramAuthTelemetryUrl(context.req.url)
-      ? next()
-      : instrumentHttpRequest(context, next);
+    return next().finally(() => {
+      runtime.observeHttp(
+        context.req.method,
+        requestRoute(context),
+        context.res.status,
+      );
+    });
   });
 
   app.use("*", async (c, next) => {

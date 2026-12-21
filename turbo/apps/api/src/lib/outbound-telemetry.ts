@@ -1,4 +1,3 @@
-import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
 import type { ErrorEvent } from "@sentry/node";
 import { safeSync } from "../signals/utils";
 
@@ -51,36 +50,6 @@ export function redactHttpUrls(text: string): string {
     return base.replace(URL_USERINFO, "$1");
   });
 }
-
-export const spanErrorUrlRedaction = {
-  onStart() {},
-  onEnding(span) {
-    const { code, message } = span.status;
-    if (message?.includes("://")) {
-      span.setStatus({ code, message: redactHttpUrls(message) });
-    }
-    for (const event of span.events) {
-      if (event.name !== "exception" || !event.attributes) {
-        continue;
-      }
-      for (const key of ["exception.message", "exception.stacktrace"]) {
-        const value = event.attributes[key];
-        if (typeof value === "string" && value.includes("://")) {
-          event.attributes[key] = redactHttpUrls(value);
-        }
-      }
-    }
-  },
-  onEnd() {
-    // Every exporter sees the result of onEnding.
-  },
-  forceFlush() {
-    return Promise.resolve();
-  },
-  shutdown() {
-    return Promise.resolve();
-  },
-} satisfies SpanProcessor;
 
 export function redactSentryErrorUrls(event: ErrorEvent): ErrorEvent {
   if (event.message) {
