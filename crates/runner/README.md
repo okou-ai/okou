@@ -28,6 +28,35 @@ older APIs and local queues skip reads. If the backup is missing or the
 Guest cannot confirm the restore, startup continues on the same Sandbox
 and Home without another download.
 
+### Session backup operations
+
+On selected official Runners, set `session_backup_uploads: true` at the top
+level of `runner.yaml` and restart. The default is false. Local queues have
+no upload authority. This host setting is independent of `sessionRestore`.
+New Home publications can then record the Guest's native Session identity.
+Only [pressure eviction](../../docs/runner/session-archive-format.md#7-pressure-eviction)
+triggers export. A sudden loss of a host can still lose its latest Session.
+
+Before enabling a canary, deploy compatible readers. Confirm the private
+user-storage bucket and its 90-day expiry rule for `session-backups/`.
+On a test Thread, verify a signed create, conditional replacement, stale
+condition rejection and pinned GET against real R2. Verify cross-Runner
+continuation for Claude Code, Codex, Pi and Antigravity. Verify that a
+superseded Run or a deleted Thread cannot authorize a readable backup,
+including after a late PUT. Keep URLs and native identifiers out of logs.
+
+During a pressure burst, track `archive_bytes`, `grant_requests`,
+`put_requests`, `elapsed_ms` and the outcome on
+`home cache session backup completed`. Compare these with process CPU,
+peak RSS, peak allocation under the cache's `.session-backup` directory,
+actual free space, and time to recover headroom. Alert on each
+`home cache pressure eviction without a confirmed session backup`.
+
+To roll back, disable `session_backup_uploads` and drain enabled processes
+before restarting them. Drain stops new work and joins accepted operations.
+Keep Thread deletion, access checks and expiry active. Disable
+`sessionRestore` separately if downloads also need to stop.
+
 ## Direct Run Intake
 
 Official Runner ingress uses Caddy on HTTPS 443 and the process-owned

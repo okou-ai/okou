@@ -102,6 +102,7 @@ async fn commit_entry(cache: &HomeImageCache, reuse_key: &str) -> String {
             &cache_key,
             run_id,
             HomeCacheMetadata {
+                session_source: None,
                 format_version: CACHE_FORMAT_VERSION,
                 cache_scope: cache.inner.cache_scope.clone(),
                 profile_name: TEST_PROFILE_NAME.into(),

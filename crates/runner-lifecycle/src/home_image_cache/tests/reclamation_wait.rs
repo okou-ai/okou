@@ -75,6 +75,7 @@ async fn checkout_waits_for_publication_and_retains_successor_promotion() {
             .unwrap();
         let promotion = lease
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id: successor.run_id,
                 sandbox_id: successor.sandbox_id,
                 terminal_status: HomeCacheTerminalStatus::Success,

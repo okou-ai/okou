@@ -154,3 +154,48 @@ Session if the atomic install finished before the report was lost. An
 interrupted helper can leave private staging files outside the CLI's
 Session directory. See [Runner operations](../../crates/runner/README.md#execution-transports)
 for rollout and rollback.
+
+## 7. Pressure eviction
+
+An opted-in Runner reads at most 4 KiB of Guest observation data with a
+250 ms deadline before parking or destroying a Sandbox. It checks the Run ID
+and validates the native identity, including Pi's canonical file. Only the
+optional `sessionSource` hint enters local v4 `metadata.json`. Older readers
+ignore it. Missing, stale or malformed observations leave normal Home reuse
+and physical collection intact. Run completion performs no archive or R2 I/O.
+
+The Supervisor uses the existing pressure and count policies. Dry runs
+never export. A collector carries one victim between turns and attempts
+at most four backups per pass. One try-only writer lock per shared cache
+limits extraction and transfer across overlapping processes. The collector
+and entry locks are released before extraction. A pinned image descriptor
+anchors the read, and a changed inode or path invalidates the private copy.
+The pin is released before transfer. Scratch admission requires four times
+the raw file ceiling plus 1 GiB for staging and compression. The next
+writer clears any private scratch left by an interrupted process.
+
+The current collector requests `upload` at `POST /api/runners/session-backups`
+with its own Runner ID and heartbeat generation, the cached Thread, profile
+and producing Run, and the archive byte count and SHA-256. It does not need
+a heartbeat inventory hit. The API selects the single private key
+`session-backups/<orgId>/<userId>/<lowercase-thread-uuid>.tar.zst`.
+An `exists` response confirms the producer. Otherwise, after checking the
+local commit again, stream one conditional HTTPS PUT with the signed length,
+type, checksum, source Run and ETag condition. The object client carries no
+Runner credential and follows no redirects.
+
+Each grant has a two-second timeout and each PUT has 15 seconds. A lost
+acknowledgment permits one fresh grant and at most one more conditional
+PUT. A 412 leaves the local Home for a later pressure decision. The aggregate
+budget is 45 seconds including extraction. Accepted blocking filesystem work
+is joined even if it exhausts that budget. An ordinary failure retains the
+Home and backs off for 60 seconds with up to 128 recent producers per process.
+
+Before deleting, reacquire the collector and entry locks and verify live
+demand, lifecycle, metadata, generation, inode and last use. Measure free
+space after removal. A failed backup below the reserve or an urgent
+foreground allocation that cannot wait for network I/O permits only the
+deletions needed to preserve the reserve and the immediate allocation.
+Each such unprotected eviction emits an error. See
+[Runner operations](../../crates/runner/README.md#session-backup-operations)
+for canary checks and rollback.

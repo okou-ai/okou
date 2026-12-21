@@ -1915,6 +1915,7 @@ async fn reusable_idle_sandbox_with_home_promotion(
     let home_drive = lease.home_drive_config().await.unwrap();
     let promotion = lease
         .into_promotion_context(crate::home_image_cache::HomeImagePromotionRequest {
+            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,

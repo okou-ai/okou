@@ -2,7 +2,7 @@
 //!
 //! Only the small observation lives in shared memory. Treat it as untrusted
 //! Guest input. The privileged helpers own the copy on the private root drive.
-//! No path, digest or Session content crosses the VM boundary.
+//! Recovery keeps the Session bytes and digest inside the VM.
 
 use crate::nofollow_fs::Dir;
 use crate::reuse_preparation::{home_capacity, home_path, verify_process_containment};
@@ -11,6 +11,9 @@ use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
 use guest_contracts::home_cache_history::SessionRecoveryReport;
 use guest_contracts::home_mount::HOME_DIR;
 use guest_contracts::runtime_paths::{read_private_bounded, run_dir_for_home, write_private_new};
+use guest_contracts::session_source::{
+    SESSION_OBSERVATION_MAX_BYTES as MAX_FACTS_BYTES, SESSION_OBSERVATION_NAME as OBSERVATION,
+};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirBuilder};
@@ -19,9 +22,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::Path;
 
 const MEMORY: &str = "dev/shm";
-const OBSERVATION: &str = ".okou-current-session";
 const RECOVERY: &str = "run/okou-home-recovery";
-const MAX_FACTS_BYTES: usize = 4096;
 
 fn unavailable() -> io::Error {
     io::Error::other("Session recovery unavailable")
@@ -50,12 +51,10 @@ fn load_source(memory: &Path, run_id: &str) -> io::Result<SessionSource> {
     if !meta.is_file() || meta.len() > MAX_FACTS_BYTES as u64 || meta.nlink() != 1 {
         return Err(unavailable());
     }
-    let (observed, source): (String, SessionSource) =
-        serde_json::from_reader(file.take(MAX_FACTS_BYTES as u64))?;
-    if observed != run_id {
-        return Err(unavailable());
-    }
-    Ok(source)
+    let mut bytes = Vec::new();
+    file.take(MAX_FACTS_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    SessionSource::observed(run_id, &bytes).ok_or_else(unavailable)
 }
 
 #[derive(Serialize, Deserialize)]

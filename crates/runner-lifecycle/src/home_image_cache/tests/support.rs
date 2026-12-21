@@ -131,6 +131,7 @@ impl Fixture {
         write_image(&self.paths.active_home_image(&sandbox_id), marker, SIZE);
         lease
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status: terminal,

@@ -57,6 +57,7 @@ async fn publish_held(
     drop(image);
     let promotion = lease
         .into_promotion_context(HomeImagePromotionRequest {
+            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,

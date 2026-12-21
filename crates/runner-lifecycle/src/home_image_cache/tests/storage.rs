@@ -123,6 +123,7 @@ async fn success_persists_current_home_partitions_and_failed_turn_unions_previou
         };
         let context = lease
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status: status,

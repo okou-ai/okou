@@ -774,6 +774,15 @@ async fn run_start_observed(
     });
     let mut home_cache = HomeImageCache::shared(paths.clone(), &home, &group_name)
         .with_promotion_host_cpus(host_cpus);
+    if runner_config.session_backup_uploads
+        && let Some(reader) = &session_backup_reader
+    {
+        home_cache = home_cache.with_session_backup(
+            reader
+                .writer()
+                .map_err(|e| RunnerError::Internal(e.to_string()))?,
+        );
+    }
     if let Some(telemetry) = &host_telemetry {
         home_cache = home_cache.with_telemetry(telemetry.reporter());
     }

@@ -14,7 +14,7 @@ use std::path::Path;
 use thiserror::Error;
 
 pub use archive::pack_extracted_session_archive;
-pub use ext4::extract_ext4_session_files;
+pub use ext4::{MAX_EXTRACTED_SESSION_BYTES, extract_ext4_session_files};
 
 /// Private `0o700` scratch directory removed automatically on drop.
 pub type ScratchDir = tempfile::TempDir;

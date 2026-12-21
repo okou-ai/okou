@@ -13,6 +13,8 @@ use super::super::*;
 use super::support::{CWD, Fixture, PROFILE, ROOTFS};
 use crate::storage_fingerprints::StorageFingerprints;
 
+mod backup;
+
 const EXT4_SIZE: u64 = 16 * 1024 * 1024;
 const CLAUDE_ID: &str = "11111111-1111-4111-8111-111111111111";
 const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
@@ -57,6 +59,15 @@ fn prepare_req(reuse: &str, image_size_bytes: u64) -> HomeImagePrepareRequest<'_
 }
 
 async fn promote_real_ext4(fixture: &Fixture, reuse: &str, prompt_body: &str) -> RunId {
+    promote_real_ext4_at(fixture, reuse, prompt_body, 0).await
+}
+
+async fn promote_real_ext4_at(
+    fixture: &Fixture,
+    reuse: &str,
+    prompt_body: &str,
+    second: u8,
+) -> RunId {
     let (run_id, sandbox_id) = (RunId::new_v4(), sandbox::SandboxId::new_v4());
     let lease = fixture
         .cache
@@ -80,10 +91,11 @@ async fn promote_real_ext4(fixture: &Fixture, reuse: &str, prompt_body: &str) ->
     );
     let ctx = lease
         .into_promotion_context(HomeImagePromotionRequest {
+            session_source: Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned())),
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,
-            completed_at: "2026-12-18T00:00:00Z".into(),
+            completed_at: format!("2026-12-18T00:00:{second:02}Z"),
             storage_fingerprints: StorageFingerprints::default(),
         })
         .unwrap();

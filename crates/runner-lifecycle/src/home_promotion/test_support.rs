@@ -116,6 +116,7 @@ impl HomePromotionFixture {
             .unwrap();
         let promotion = home_image
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status,
@@ -167,6 +168,7 @@ impl HomePromotionFixture {
         assert_eq!(home_image.result(), HomeCacheCheckoutResult::Hit);
         let promotion = home_image
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status: HomeCacheTerminalStatus::Success,

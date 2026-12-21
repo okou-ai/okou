@@ -23,7 +23,7 @@ impl GcMetadata {
     }
 }
 
-pub(super) async fn read_gc_metadata_file(path: &Path) -> LifecycleResult<GcMetadata> {
+pub(super) async fn read_gc_metadata_file(path: &Path) -> LifecycleResult<(GcMetadata, Vec<u8>)> {
     let bytes = runner_host::state_file::read_to_bytes_required(
         path,
         runner_host::state_file::HOME_METADATA_MAX_BYTES,
@@ -37,5 +37,7 @@ pub(super) async fn read_gc_metadata_file(path: &Path) -> LifecycleResult<GcMeta
             "invalid physical home metadata".into(),
         ));
     }
-    Ok(metadata)
+    // Let the selected victim decode its optional backup hint from the same
+    // commit. Inventory discards the bytes without parsing consumer fields.
+    Ok((metadata, bytes))
 }

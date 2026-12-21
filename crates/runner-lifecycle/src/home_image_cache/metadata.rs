@@ -2,6 +2,8 @@ use super::fs::{StagingFile, sync_directory};
 use super::{CACHE_FORMAT_VERSION, HomeImageCache};
 use crate::error::{LifecycleError, LifecycleResult};
 use crate::storage_fingerprints::StorageFingerprints;
+use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR;
+use guest_contracts::session_source::{SessionSource, pi_session_file_name};
 use runner_types::ids::RunId;
 use serde::{Deserialize, Serialize};
 use std::os::unix::fs::MetadataExt;
@@ -10,8 +12,8 @@ use tokio::fs;
 use tracing::warn;
 
 /// The only authority selecting an immutable generation image.
-/// Core identity fields are strictly validated; `storageFingerprints` is an
-/// optional, fault-tolerant optimization hint.
+/// Core identity fields are strictly validated; `storageFingerprints` and
+/// `sessionSource` are optional hints decoded independently.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct HomeCacheMetadata {
@@ -22,6 +24,12 @@ pub(super) struct HomeCacheMetadata {
     pub(super) image_generation: String,
     pub(super) last_completed_at: String,
     pub(super) current_image: HomeImageFileIdentity,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_session_source"
+    )]
+    pub(super) session_source: Option<SessionSource>,
     pub(super) storage_fingerprints: StorageFingerprints,
 }
 
@@ -37,6 +45,8 @@ struct RawHomeCacheMetadata {
     current_image: HomeImageFileIdentity,
     #[serde(default)]
     storage_fingerprints: Option<serde_json::Value>,
+    #[serde(default)]
+    session_source: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,7 +280,7 @@ impl MetadataReader {
     }
 }
 
-fn parse_home_cache_metadata(
+pub(super) fn parse_home_cache_metadata(
     bytes: &[u8],
     path: &Path,
     reader: &mut MetadataReader,
@@ -285,10 +295,42 @@ fn parse_home_cache_metadata(
         image_generation: raw.image_generation,
         last_completed_at: raw.last_completed_at,
         current_image: raw.current_image,
+        // An absent or malformed backup hint cannot invalidate a usable Home.
+        session_source: raw.session_source.and_then(decode_session_source),
         storage_fingerprints: decode_storage_fingerprints(raw.storage_fingerprints, path, reader),
     };
     validate_metadata_structure(&metadata)?;
     Ok(metadata)
+}
+
+// Only Pi needs a filename in addition to its ID. The canonical directory
+// comes from the CLI contract, never from a cached path.
+fn serialize_session_source<S: serde::Serializer>(
+    source: &Option<SessionSource>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    if let Some(SessionSource::Pi { id, file }) = source {
+        let name = pi_session_file_name(file)
+            .ok_or_else(|| serde::ser::Error::custom("invalid Pi session file"))?;
+        return SessionSource::Pi {
+            id: id.clone(),
+            file: name.into(),
+        }
+        .serialize(serializer);
+    }
+    source.serialize(serializer)
+}
+
+fn decode_session_source(raw: serde_json::Value) -> Option<SessionSource> {
+    let mut source = serde_json::from_value(raw).ok()?;
+    if let SessionSource::Pi { file, .. } = &mut source {
+        let name = file.file_name()?;
+        if name != file.as_os_str() {
+            return None;
+        }
+        *file = Path::new(CANONICAL_PI_SESSION_DIR).join(name);
+    }
+    source.is_valid().then_some(source)
 }
 
 fn decode_storage_fingerprints(

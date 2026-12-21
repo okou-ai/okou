@@ -23,6 +23,7 @@ use tokio_util::task::TaskTracker;
 
 pub mod archive;
 mod background;
+mod backup;
 mod entry;
 mod fs;
 mod gc;
@@ -86,6 +87,9 @@ const TEST_FS_AVAILABLE_BYTES: u64 = 1_000 * GIB;
 
 #[derive(Clone)]
 pub struct HomeImageCache {
+    session_backup: Option<Arc<backup::BackupPolicy>>,
+    #[cfg(test)]
+    backup_pinned_test_gate: Option<HomeImagePrepareLockTestGate>,
     telemetry: Option<SandboxOpReporter>,
     is_first_run: Option<bool>,
     inner: Arc<HomeImageCacheInner>,
@@ -265,6 +269,9 @@ impl HomeImageCache {
         scope: &str,
     ) -> Self {
         Self {
+            session_backup: None,
+            #[cfg(test)]
+            backup_pinned_test_gate: None,
             telemetry: None,
             is_first_run: None,
             inner: Arc::new(HomeImageCacheInner {

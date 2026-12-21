@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use runner_host::home_observation::HomeObservationOutcome;
 use runner_types::types::MAX_HELD_HOME_STATES;
 
+use super::backup::{BackupJob, BackupResult};
 use super::gc::GcCandidate;
 use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
@@ -20,6 +21,8 @@ pub(super) enum GcTarget {
     Inactive,
     CountOnly,
     FreeBytes(u64),
+    /// A foreground allocation must preserve the reserve plus its own peak.
+    Urgent(u64),
 }
 
 /// Why an observed reclaim turn stopped. Deleted allocation is not free space.
@@ -72,6 +75,9 @@ impl HomeCacheReclaimOutcome {
 
 pub(super) struct GcContinuation {
     candidates: VecDeque<GcCandidate>,
+    pending: Option<BackupJob>,
+    completed: Option<(BackupJob, BackupResult)>,
+    backup_attempts: usize,
     entry_count: usize,
     prospective_released_bytes: u64,
 }
@@ -102,7 +108,23 @@ impl GcContinuation {
         Self {
             entry_count: candidates.len(),
             candidates: candidates.into(),
+            pending: None,
+            completed: None,
+            backup_attempts: 0,
             prospective_released_bytes,
+        }
+    }
+
+    pub(super) fn has_pending_backup(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Called only after releasing both GC locks. The next turn rechecks
+    /// pressure and entry ownership even for a successful upload.
+    pub(super) async fn finish_backup(&mut self, cache: &HomeImageCache) {
+        if let Some(job) = self.pending.take() {
+            let result = job.run(cache).await;
+            self.completed = Some((job, result));
         }
     }
 
@@ -115,8 +137,11 @@ impl GcContinuation {
         let required = match target {
             GcTarget::Inactive => return Some(HomeCacheReclaimStatus::BackgroundStopped),
             GcTarget::CountOnly => None,
-            GcTarget::FreeBytes(required) if required > capacity => {
+            GcTarget::Urgent(required) | GcTarget::FreeBytes(required) if required > capacity => {
                 return Some(HomeCacheReclaimStatus::Infeasible);
+            }
+            GcTarget::Urgent(required) => {
+                return (available >= required).then_some(HomeCacheReclaimStatus::TargetSatisfied);
             }
             GcTarget::FreeBytes(required) => Some(required),
         };
@@ -137,6 +162,16 @@ impl HomeImageCache {
         dry_run: bool,
         reason: &'static str,
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
+        // Another collector may have satisfied count pressure while the
+        // singleton was released. Do not clear a second victim on stale counts.
+        if continuation.completed.is_some()
+            && continuation.entry_count > MAX_HELD_HOME_STATES
+            && let Some(live) = self
+                .gc_candidates(|| !matches!(target(), GcTarget::Inactive))
+                .await?
+        {
+            continuation.entry_count = live.len();
+        }
         let started = Instant::now();
         let stats = self.fs_stats().await?;
         let mut outcome = HomeCacheReclaimOutcome::observed(
@@ -168,19 +203,58 @@ impl HomeImageCache {
                 return Ok(outcome);
             };
             outcome.victim_attempts += 1;
+            let completed = continuation.completed.take();
             let Ok(runner_host::lock::TryLock::Acquired(_entry)) =
                 runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&candidate.cache_key))
                     .await
             else {
                 continue;
             };
-            let Some(current) = self.gc_candidate(candidate.cache_key.clone()).await else {
+            let Some((current, metadata)) = self.gc_candidate(candidate.cache_key.clone()).await
+            else {
                 authority_changed = true;
                 continue;
             };
             if !current.same_current_image(&candidate) {
                 authority_changed = true;
                 continue;
+            }
+            let reserve = self.pressure_thresholds(stats).reserve_bytes;
+            let mut unprotected = false;
+            if !dry_run && let Some(policy) = &self.session_backup {
+                if let Some((job, result)) = completed {
+                    if !job.still_current(self).await {
+                        authority_changed = true;
+                        continue;
+                    }
+                    match result {
+                        BackupResult::Committed => {}
+                        BackupResult::Failed if available < reserve => unprotected = true,
+                        BackupResult::Failed | BackupResult::Conflict | BackupResult::Skipped => {
+                            continue;
+                        }
+                    }
+                } else if let Some(job) = BackupJob::select(self, &current, &metadata) {
+                    if matches!(target(), GcTarget::Urgent(_)) {
+                        unprotected = true;
+                    } else if let Some(result) = policy.recent_failure(job.producer) {
+                        if result == BackupResult::Conflict || available >= reserve {
+                            continue;
+                        }
+                        unprotected = true;
+                    } else {
+                        // Bound slow work per maintenance pass independently of the
+                        // short mutation budget. Retain the original victim order.
+                        if continuation.backup_attempts >= 4 {
+                            outcome.status = HomeCacheReclaimStatus::NoEligibleProgress;
+                            return Ok(outcome);
+                        }
+                        continuation.backup_attempts += 1;
+                        continuation.pending = Some(job);
+                        continuation.candidates.push_front(candidate);
+                        return Ok(outcome);
+                    }
+                }
             }
             // Measure the full entry only after revalidation under its guard.
             let Ok(allocated_bytes) = super::fs::measured_entry_bytes(
@@ -193,9 +267,24 @@ impl HomeImageCache {
             };
             // Entry acquisition, identity observation and measurement can yield
             // across drain or a changed target. Recheck before accepting removal.
-            if let Some(status) = continuation.stop_status(target(), available, stats.total_bytes) {
+            let mut final_available = available;
+            if !dry_run && self.session_backup.is_some() {
+                final_available = self.fs_stats().await?.available_bytes;
+                available_after = final_available;
+                outcome.available_after = Some(final_available);
+            }
+            let live_target = target();
+            if let Some(status) =
+                continuation.stop_status(live_target, final_available, stats.total_bytes)
+            {
                 outcome.status = status;
                 return Ok(outcome);
+            }
+            if unprotected
+                && !matches!(live_target, GcTarget::Urgent(_))
+                && final_available >= reserve
+            {
+                continue;
             }
             // Previewed cleanup is still physically present. Count it once,
             // including when this whole entry becomes a subsequent victim.
@@ -222,6 +311,15 @@ impl HomeImageCache {
                         reason,
                     );
                     continue;
+                }
+                if unprotected {
+                    tracing::error!(
+                        cache_key = current.cache_key,
+                        reason,
+                        available_bytes = final_available,
+                        reserve_bytes = reserve,
+                        "home cache pressure eviction without a confirmed session backup"
+                    );
                 }
                 self.observe_removal(
                     &current.cache_key,

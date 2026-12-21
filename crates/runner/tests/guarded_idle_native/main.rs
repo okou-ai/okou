@@ -1073,6 +1073,7 @@ async fn exercise_retirement(
         }
     };
     let promotion = home.into_promotion_context(HomeImagePromotionRequest {
+        session_source: None,
         run_id,
         sandbox_id,
         terminal_status: if original_exit == 0 {

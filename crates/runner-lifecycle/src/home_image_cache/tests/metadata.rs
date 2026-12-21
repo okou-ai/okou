@@ -8,6 +8,45 @@ use tracing_subscriber::prelude::*;
 use tracing_test_support::{CapturedEvent, CapturedEvents, capture_future_events};
 
 #[tokio::test]
+async fn pi_hint_persists_only_the_filename_and_rejects_arbitrary_paths() {
+    use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR;
+    use guest_contracts::session_source::SessionSource;
+
+    let fixture = Fixture::new().await;
+    let mut metadata = fixture
+        .commit("thread", b"home", "2026-10-09T09:00:00Z")
+        .await;
+    let path = fixture.cache.entry_paths(&fixture.key("thread")).metadata();
+    assert!(
+        serde_json::to_value(&metadata)
+            .unwrap()
+            .get("sessionSource")
+            .is_none()
+    );
+    metadata.session_source = Some(SessionSource::Pi {
+        id: "pi-id".into(),
+        file: std::path::Path::new(CANONICAL_PI_SESSION_DIR).join("native.jsonl"),
+    });
+    let mut encoded = serde_json::to_value(&metadata).unwrap();
+    assert_eq!(encoded["sessionSource"]["Pi"]["file"], "native.jsonl");
+    std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+    assert_eq!(
+        metadata::MetadataReader::Single.read(&path).await.unwrap(),
+        metadata
+    );
+    encoded["sessionSource"]["Pi"]["file"] = serde_json::json!("../native.jsonl");
+    std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+    assert!(
+        metadata::MetadataReader::Single
+            .read(&path)
+            .await
+            .unwrap()
+            .session_source
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn malformed_core_identity_fields_are_not_hits() {
     for field in [
         "formatVersion",

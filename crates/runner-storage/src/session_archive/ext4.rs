@@ -26,7 +26,7 @@ const MAX_EXT4_LOG_BLOCK_SIZE: u32 = 6;
 const MAX_EXT4_BLOCK_GROUPS: u64 = 65_536;
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
 /// Safety ceiling for a single extracted Session file (`4 GiB`).
-const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 fn map_superblock_read_error(error: io::Error) -> SessionArchiveError {
     if error.kind() == io::ErrorKind::UnexpectedEof {

@@ -49,6 +49,7 @@ async fn fresh_preparation_preserves_hidden_home_and_can_publish_its_own_generat
     write_image(&f.paths.active_home_image(&sandbox_id), b"new-home", SIZE);
     let published = fresh
         .into_promotion_context(HomeImagePromotionRequest {
+            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,
@@ -136,6 +137,7 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
     std::fs::rename(source, &active).unwrap();
     let promotion = lease
         .into_promotion_context(HomeImagePromotionRequest {
+            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,
@@ -368,6 +370,7 @@ async fn active_and_checkout_lock_owners_are_not_reusable_inventory() {
     assert!(
         second
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id: RunId::new_v4(),
                 sandbox_id: sandbox::SandboxId::new_v4(),
                 terminal_status: HomeCacheTerminalStatus::Success,

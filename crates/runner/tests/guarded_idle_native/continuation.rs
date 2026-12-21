@@ -516,6 +516,7 @@ impl Fixture {
         let promotion = prepared
             .home
             .into_promotion_context(HomeImagePromotionRequest {
+                session_source: None,
                 run_id: run,
                 sandbox_id: id,
                 terminal_status: HomeCacheTerminalStatus::Success,

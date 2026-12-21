@@ -12,6 +12,7 @@ use tracing::{info, warn};
 use crate::duration::duration_ms;
 use crate::error::{LifecycleError, LifecycleResult};
 use crate::storage_fingerprints::StorageFingerprints;
+use guest_contracts::session_source::SessionSource;
 use runner_types::ids::RunId;
 use runner_types::types::{
     HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability, MAX_HELD_HOME_STATES,
@@ -92,6 +93,7 @@ pub struct HomeImagePromotionContext {
     consumed_cache_hit: bool,
     terminal_status: HomeCacheTerminalStatus,
     completed_at: String,
+    session_source: Option<SessionSource>,
     storage_fingerprints: StorageFingerprints,
     publication: Arc<tokio::sync::Mutex<publication::PublicationProgress>>,
 }
@@ -116,6 +118,7 @@ struct HomeImagePromotionInput<'a> {
     active_image: &'a Path,
     image_size_bytes: u64,
     completed_at: &'a str,
+    session_source: Option<&'a SessionSource>,
     storage_fingerprints: &'a StorageFingerprints,
 }
 
@@ -1467,6 +1470,11 @@ impl HomeImageLease {
         &self.working_dir
     }
 
+    /// Only opted-in publishers need a terminal Guest observation.
+    pub fn tracks_session_source(&self) -> bool {
+        self.cache.session_backup.is_some() && self.promotion_target().is_some()
+    }
+
     /// Physical key already established by the owning lease, for confirmed
     /// publication updates to the advisory in-memory inventory.
     pub fn cache_key(&self) -> Option<&str> {
@@ -1592,6 +1600,7 @@ impl HomeImageLease {
         storage_fingerprints: &StorageFingerprints,
     ) -> LifecycleResult<bool> {
         let Some(context) = self.into_promotion_context(HomeImagePromotionRequest {
+            session_source: None,
             run_id,
             sandbox_id: sandbox::SandboxId::new_v4(),
             terminal_status,
@@ -1637,6 +1646,7 @@ impl HomeImageLease {
         request: HomeImagePromotionRequest,
     ) -> Option<HomeImagePromotionContext> {
         let HomeImagePromotionRequest {
+            session_source,
             run_id,
             sandbox_id,
             terminal_status,
@@ -1696,6 +1706,7 @@ impl HomeImageLease {
             terminal_status,
             completed_at,
             storage_fingerprints,
+            session_source,
             publication: Arc::new(tokio::sync::Mutex::new(
                 publication::PublicationProgress::default(),
             )),
@@ -1996,6 +2007,7 @@ impl HomeImagePromotionContext {
             terminal_status: _,
             completed_at: _,
             storage_fingerprints,
+            session_source: _,
             publication: _,
         } = self;
         if let Some(entry_lock) = entry_lock.as_mut() {

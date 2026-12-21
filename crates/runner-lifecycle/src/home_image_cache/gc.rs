@@ -167,12 +167,13 @@ impl HomeImageCache {
         dry_run: bool,
         additional_peak_bytes: u64,
     ) -> LifecycleResult<u64> {
-        let _routine =
+        let routine =
             match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await? {
                 runner_host::lock::TryLock::Acquired(lock) => lock,
                 runner_host::lock::TryLock::Busy => return Ok(0),
             };
-        self.gc_locked(dry_run, additional_peak_bytes).await
+        self.gc_locked(routine, dry_run, additional_peak_bytes)
+            .await
     }
 
     pub async fn try_routine_gc(&self, minimum_interval: Duration) -> LifecycleResult<Option<u64>> {
@@ -255,6 +256,7 @@ impl HomeImageCache {
                     break;
                 }
                 drop(routine_lock);
+                continuation.finish_backup(self).await;
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(gate) = &self.pressure_turn_test_gate {
                     gate.enter_and_wait().await;
@@ -305,8 +307,9 @@ impl HomeImageCache {
         self
     }
 
-    pub(super) async fn gc_locked(
+    async fn gc_locked(
         &self,
+        mut routine: Flock<File>,
         dry_run: bool,
         additional_peak_bytes: u64,
     ) -> LifecycleResult<u64> {
@@ -358,8 +361,16 @@ impl HomeImageCache {
             if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
                 return Ok(removed);
             }
-            // Manual/publication collectors retain the singleton. Never cancel
-            // accepted physical deletion.
+            if continuation.has_pending_backup() {
+                drop(routine);
+                continuation.finish_backup(self).await;
+                let runner_host::lock::TryLock::Acquired(guard) =
+                    runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await?
+                else {
+                    return Ok(removed);
+                };
+                routine = guard;
+            }
             tokio::task::yield_now().await;
         }
     }
@@ -437,7 +448,7 @@ impl HomeImageCache {
         dry_run: bool,
     ) -> LifecycleResult<GcEntryInventory> {
         let metadata = match read_gc_metadata_file(&entry.paths.metadata()).await {
-            Ok(metadata) => metadata,
+            Ok((metadata, _)) => metadata,
             Err(LifecycleError::Internal(error)) => {
                 return self
                     .gc_whole_cache_entry(entry, dry_run, GcWholeEntryReason::Unusable(error), None)
@@ -781,28 +792,37 @@ impl HomeImageCache {
     }
 
     async fn gc_candidate_for_entry(&self, entry: &GcCacheEntry) -> Option<GcCandidate> {
+        self.observe_gc_candidate(entry)
+            .await
+            .map(|(candidate, _)| candidate)
+    }
+
+    async fn observe_gc_candidate(&self, entry: &GcCacheEntry) -> Option<(GcCandidate, Vec<u8>)> {
         if !cache_entry_dir_is_dir(entry.paths.entry_dir()).await.ok()? {
             return None;
         }
-        let metadata = read_gc_metadata_file(&entry.paths.metadata()).await.ok()?;
+        let (metadata, bytes) = read_gc_metadata_file(&entry.paths.metadata()).await.ok()?;
         let image = entry.paths.image(&metadata.image_generation)?;
         let file_metadata = fs::symlink_metadata(&image).await.ok()?;
         if metadata.validate_current_image(&file_metadata).is_err() {
             return None;
         }
-        Some(GcCandidate::from_observation(
-            entry.cache_key.clone(),
-            file_metadata,
-            metadata.last_completed_at,
-            metadata.image_generation,
+        Some((
+            GcCandidate::from_observation(
+                entry.cache_key.clone(),
+                file_metadata,
+                metadata.last_completed_at,
+                metadata.image_generation,
+            ),
+            bytes,
         ))
     }
 
-    pub(super) async fn gc_candidate(&self, cache_key: String) -> Option<GcCandidate> {
+    pub(super) async fn gc_candidate(&self, cache_key: String) -> Option<(GcCandidate, Vec<u8>)> {
         let entry = GcCacheEntry {
             paths: self.entry_paths(&cache_key),
             cache_key,
         };
-        self.gc_candidate_for_entry(&entry).await
+        self.observe_gc_candidate(&entry).await
     }
 }

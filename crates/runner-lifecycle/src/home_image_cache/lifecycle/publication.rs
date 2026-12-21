@@ -52,6 +52,7 @@ struct PublicationRequest {
     active_image: PathBuf,
     image_size_bytes: u64,
     completed_at: String,
+    session_source: Option<SessionSource>,
     storage_fingerprints: StorageFingerprints,
 }
 
@@ -65,6 +66,7 @@ impl PublicationRequest {
             active_image: &self.active_image,
             image_size_bytes: self.image_size_bytes,
             completed_at: &self.completed_at,
+            session_source: self.session_source.as_ref(),
             storage_fingerprints: &self.storage_fingerprints,
         }
     }
@@ -108,6 +110,7 @@ impl HomeImagePromotionContext {
             active_image: self.active_image.clone(),
             image_size_bytes: self.image_size_bytes,
             completed_at: self.completed_at.clone(),
+            session_source: self.session_source.clone(),
             storage_fingerprints: self.storage_fingerprints.clone(),
         };
         let cache = self.cache.clone();
@@ -558,6 +561,7 @@ impl HomeImageCache {
                     image_generation: generation.clone(),
                     last_completed_at: input.completed_at.to_owned(),
                     current_image: image.pin.identity(),
+                    session_source: input.session_source.cloned(),
                     storage_fingerprints: filter_storage_fingerprints_for_home(
                         input.storage_fingerprints,
                     ),

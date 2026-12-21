@@ -64,13 +64,23 @@ impl PressureWork {
 
 pub(super) struct PressureReclamation {
     accepted: Mutex<Option<Arc<PressureWork>>>,
+    foreground: Mutex<Option<Arc<PressureWork>>>,
     io: TaskTracker,
 }
 
 impl PressureReclamation {
+    fn slot(&self, urgent: bool) -> &Mutex<Option<Arc<PressureWork>>> {
+        if urgent {
+            &self.foreground
+        } else {
+            &self.accepted
+        }
+    }
+
     pub(super) fn new() -> Self {
         Self {
             accepted: Mutex::new(None),
+            foreground: Mutex::new(None),
             io: TaskTracker::new(),
         }
     }
@@ -234,8 +244,11 @@ impl HomeImageCache {
         background: Option<BackgroundGcActivity>,
     ) -> watch::Receiver<Option<ReclaimResult>> {
         let owner = &self.inner.pressure_reclamation;
-        let mut accepted = owner
-            .accepted
+        // Foreground disk admission cannot queue behind a network transfer.
+        // Both workers still use the same try-only mutation lock and IO join.
+        let urgent = self.session_backup.is_some() && background.is_none();
+        let slot = owner.slot(urgent);
+        let mut accepted = slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(work) = accepted.as_ref()
@@ -259,14 +272,14 @@ impl HomeImageCache {
         let cache = self.clone();
         owner.io.spawn(async move {
             loop {
-                let result = cache.run_pressure_reclamation(&work).await;
+                let result = cache.run_pressure_reclamation(&work, urgent).await;
                 #[cfg(test)]
                 if let Some(gate) = &cache.pressure_completion_test_gate {
                     gate.enter_and_wait().await;
                 }
                 // Admission and completion share this short lock. A request
                 // cannot merge a higher target into work already being retired.
-                let accepted = cache.inner.pressure_reclamation.accepted.lock()
+                let accepted = cache.inner.pressure_reclamation.slot(urgent).lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if result.as_ref().is_ok_and(|outcome| {
                     work.required().is_some_and(|required| {
@@ -308,6 +321,7 @@ impl HomeImageCache {
     async fn run_pressure_reclamation(
         &self,
         work: &PressureWork,
+        urgent: bool,
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
         let mut continuation = None;
         let mut removed = 0_u64;
@@ -370,8 +384,13 @@ impl HomeImageCache {
                 .reclaim_gc_turn(
                     current_continuation,
                     || {
-                        work.required()
-                            .map_or(GcTarget::Inactive, GcTarget::FreeBytes)
+                        work.required().map_or(GcTarget::Inactive, |bytes| {
+                            if urgent {
+                                GcTarget::Urgent(bytes)
+                            } else {
+                                GcTarget::FreeBytes(bytes)
+                            }
+                        })
                     },
                     false,
                     "filesystem_pressure",
@@ -382,6 +401,7 @@ impl HomeImageCache {
             attempts += outcome.victim_attempts;
             drop(routine);
             if outcome.status == HomeCacheReclaimStatus::BudgetExhausted {
+                current_continuation.finish_backup(self).await;
                 tracing::info!(
                     victim_attempts = outcome.victim_attempts,
                     available_after = outcome.available_after,

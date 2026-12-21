@@ -172,6 +172,15 @@ async fn paired_home_profile_round_trips() {
     let yaml = fixture.yaml_with_profile("vm0/default", profile.clone(), "");
     let loaded = fixture.load_config(&yaml, true).await.unwrap();
     assert_eq!(loaded.profiles["vm0/default"], profile);
+    assert!(!loaded.session_backup_uploads);
+    let enabled = fixture.yaml_with_default_profile("session_backup_uploads: true\n");
+    assert!(
+        fixture
+            .load_config(&enabled, true)
+            .await
+            .unwrap()
+            .session_backup_uploads
+    );
     let serialized = serde_yaml_ng::to_string(&loaded).unwrap();
     assert!(serialized.contains("home_disk_mb: 24576"));
     let reparsed: RunnerConfig = serde_yaml_ng::from_str(&serialized).unwrap();
@@ -1187,6 +1196,7 @@ async fn generate_then_load_round_trip() {
     let fixture = ConfigFixture::new().await;
     let runner_dir = fixture.path().join("my-runner");
     let config = RunnerConfig {
+        session_backup_uploads: false,
         hostname: Some("prod-1.aws.vm3.ai".into()),
         group: "vm0/prod".into(),
         base_dir: runner_dir.clone(),
@@ -1246,6 +1256,7 @@ async fn generate_tightens_existing_runner_dir_and_config_file() {
     std::fs::set_permissions(&config_path, std::fs::Permissions::from_mode(0o644)).unwrap();
 
     let config = RunnerConfig {
+        session_backup_uploads: false,
         hostname: None,
         group: "vm0/prod".into(),
         base_dir: runner_dir.clone(),
@@ -1323,6 +1334,7 @@ fn factory_config_resolves_paths() {
     let home = HomePaths::with_root(dir.path().to_path_buf());
 
     let config = RunnerConfig {
+        session_backup_uploads: false,
         hostname: None,
         group: "test/group".into(),
         base_dir: dir.path().join("runner"),
@@ -1355,6 +1367,7 @@ async fn idle_pool_config_round_trip() {
     let fixture = ConfigFixture::new().await;
     let runner_dir = fixture.path().join("my-runner");
     let config = RunnerConfig {
+        session_backup_uploads: false,
         hostname: None,
         group: "vm0/prod".into(),
         base_dir: runner_dir.clone(),
