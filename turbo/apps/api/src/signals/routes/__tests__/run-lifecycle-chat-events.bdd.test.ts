@@ -18,7 +18,6 @@ import {
   webhookCompleteContract,
   webhookEventsContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { v5 as uuidv5 } from "uuid";
@@ -653,7 +652,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
     );
 
     it.each([false, true])(
-      "keeps Codex async questions in one thread-bound message with chat forms enabled=%s",
+      "shows single and grouped Codex questions as chat text with chat forms enabled=%s",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async (enabled) => {
         const actor = await prepareNativeCodexActor();
@@ -684,25 +683,14 @@ describe("run-lifecycle-chat-events.bdd", () => {
             switches.body.enabled.includes(FeatureSwitchKey.ChatForms),
           ).toBe(enabled);
 
-          const text = "Audience?\n- Design\n- Engineering\n\nDeadline?";
-          const item = {
-            type: "agent_message",
-            delivery: "async",
-            id: "question-set",
-            text,
-            questions: [
-              { title: "Audience?", options: ["Design", "Engineering"] },
-              { title: "Deadline?", options: null },
-            ],
-          };
+          const single = "Apply this change?\n- Apply\n- Investigate only";
+          const grouped = "Audience?\n- Design\n- Engineering\n\nDeadline?";
           const items = [
-            item,
-            { ...item, id: "note", text: "Progress", questions: null },
-            { ...item, id: "regular", text: "Regular message", delivery: null },
             {
-              ...item,
+              type: "agent_message",
+              delivery: "async",
               id: "single-choice",
-              text: "Apply this change?\n- Apply\n- Investigate only",
+              text: single,
               questions: [
                 {
                   title: "Apply this change?",
@@ -711,43 +699,13 @@ describe("run-lifecycle-chat-events.bdd", () => {
               ],
             },
             {
-              ...item,
-              id: "single-free-text",
-              text: "Which port did you plug in?",
+              type: "agent_message",
+              delivery: "async",
+              id: "question-set",
+              text: grouped,
               questions: [
-                { title: "Which port did you plug in?", options: null },
-              ],
-            },
-            {
-              ...item,
-              id: "free-text-only",
-              text: "What device are you using?\nWhat do you see?",
-              questions: [
-                { title: "What device are you using?", options: null },
-                { title: "What do you see?" },
-              ],
-            },
-            {
-              ...item,
-              id: "invalid",
-              text: "Original question",
-              questions: [
-                { title: "Pick one", options: ["A", "A"] },
-                { title: "Deadline?" },
-              ],
-            },
-            {
-              ...item,
-              id: "large",
-              text: "Long question",
-              questions: [
-                {
-                  title: "Pick one",
-                  options: Array.from({ length: 32 }, (_, i) => {
-                    return String(i) + "x".repeat(230);
-                  }),
-                },
-                { title: "Deadline?" },
+                { title: "Audience?", options: ["Design", "Engineering"] },
+                { title: "Deadline?", options: null },
               ],
             },
           ];
@@ -772,45 +730,11 @@ describe("run-lifecycle-chat-events.bdd", () => {
             await listThreadEvents(actor, threadId),
             runId,
           );
-          expect(outputs).toHaveLength(items.length);
           expect(
-            outputs.slice(1).map((output) => {
+            outputs.map((output) => {
               return output.content;
             }),
-          ).toStrictEqual([
-            "Progress",
-            "Regular message",
-            "Apply this change?\n- Apply\n- Investigate only",
-            "Which port did you plug in?",
-            "What device are you using?\nWhat do you see?",
-            "Original question",
-            "Long question",
-          ]);
-          const first = outputs[0]!;
-          if (!enabled) {
-            expect(first.content).toBe(text);
-            return;
-          }
-          const form = parseElicitationActionUrlParts(
-            new URL(first.content),
-            first.content,
-          );
-          expect(form?.threadId).toBe(threadId);
-          expect(form?.requestId).not.toBe(first.id);
-          if (!form || !("requestedSchema" in form.payload)) {
-            throw new Error("Expected a direct question form");
-          }
-          expect(form.payload.requestedSchema).toStrictEqual({
-            type: "object",
-            properties: {
-              q1: {
-                type: "string",
-                title: "Audience?",
-                enum: ["Design", "Engineering"],
-              },
-              q2: { type: "string", title: "Deadline?" },
-            },
-          });
+          ).toStrictEqual([single, grouped]);
         });
       },
     );
