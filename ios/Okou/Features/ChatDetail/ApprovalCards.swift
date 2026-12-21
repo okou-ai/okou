@@ -96,6 +96,7 @@ final class ApprovalCardRegistry {
   private let remoteBatchEnabled: Computed<Bool>
   let mailBatchEnabled: Computed<Bool>
   let mailBounceEnabled: Computed<Bool>
+  private let gmailReviewEnabled: Computed<Bool>
   private let mailIconLifetime = CCState.State(true)
   private let mailIconTasks = LifecycleTasks()
   private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
@@ -151,6 +152,10 @@ final class ApprovalCardRegistry {
     mailBatchEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
+    }
+    gmailReviewEnabled = Computed { get in
+      guard let featureSwitches else { return false }
+      return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
     }
     mailBounceEnabled = Computed { get in
       guard let featureSwitches else { return false }
@@ -240,7 +245,8 @@ final class ApprovalCardRegistry {
         MailDraftCardStore(
           id: key, client: client, readLimit: mailDraftReads, graph: graph, didFail: didFail,
           didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
-          batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true })
+          batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true },
+          gmailReviewEnabled: gmailReviewEnabled)
       },
       activate: { $0.activate() }, close: { $0.close() })
   }
@@ -413,7 +419,8 @@ final class ApprovalCardRegistry {
     active = false
     deviceApprovals.forEachLive { $0.deactivate() }
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
-    mailDraftBatches.forEachLive { $0.deactivate() }
+    // A dismissed Gmail prompt can synchronously release its batch from interactions.
+    for batch in mailDraftBatches.liveCards() { batch.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }

@@ -91,7 +91,11 @@ sealed interface ArtifactStructuredText {
         val label: String,
         val displayText: String,
         val copyText: String,
-    ) : ArtifactStructuredText
+        val truncated: Boolean = false,
+    ) : ArtifactStructuredText {
+        internal val diff =
+            if (language == "diff" && !truncated) indexUnifiedDiff(copyText, displayText) else null
+    }
 }
 
 fun prepareArtifactDocumentText(
@@ -162,7 +166,7 @@ fun prepareArtifactDocumentText(
         }
         is ArtifactDocumentFormat.Code -> {
             val displayText = if (byteTruncated) trimIncompleteTrailingLine(rawText) else rawText
-            val code = prepareCodeForPreview(displayText, format.language)
+            val code = prepareCodeForPreview(displayText, format.language, byteTruncated)
             PreparedArtifactText(
                 text = displayText,
                 structured = code,
@@ -212,7 +216,8 @@ fun parseArtifactStructuredText(
         ArtifactDocumentFormat.Json ->
             formatJsonForPreview(text, truncatedPrefix = byteTruncated)
                 ?.let(ArtifactStructuredText::FormattedJson)
-        is ArtifactDocumentFormat.Code -> prepareCodeForPreview(text, format.language)
+        is ArtifactDocumentFormat.Code ->
+            prepareCodeForPreview(text, format.language, byteTruncated)
         ArtifactDocumentFormat.PlainText,
         ArtifactDocumentFormat.Markdown -> null
     }
@@ -223,7 +228,11 @@ fun parseArtifactStructuredText(
  * source for clipboard copy. Returns `null` for blank or over-budget input so callers fall back
  * cleanly to raw selectable text.
  */
-fun prepareCodeForPreview(text: String, language: String): ArtifactStructuredText.Code? {
+fun prepareCodeForPreview(
+    text: String,
+    language: String,
+    byteTruncated: Boolean = false,
+): ArtifactStructuredText.Code? {
     if (text.isBlank()) return null
     val effectiveLength =
         when {
@@ -275,6 +284,7 @@ fun prepareCodeForPreview(text: String, language: String): ArtifactStructuredTex
         label = codeLanguageName(language),
         displayText = displayText,
         copyText = text,
+        truncated = byteTruncated,
     )
 }
 

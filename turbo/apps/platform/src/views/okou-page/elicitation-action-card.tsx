@@ -10,6 +10,7 @@ import {
   type McpElicitationContentValue,
   type McpElicitationField,
   type McpElicitationFieldIssue,
+  type McpElicitationPayload,
   type McpElicitationStringFormat,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import {
@@ -20,14 +21,17 @@ import {
   Input,
   Radio,
   RadioGroup,
+  ScrollArea,
+  ScrollBar,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertCircle,
@@ -36,6 +40,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Loader2,
 } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -56,7 +61,9 @@ import {
   ConnectorIcon,
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
+import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import { GmailApprovalSummary } from "./gmail-approval-summary.tsx";
 
 export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
@@ -71,7 +78,7 @@ export function ElicitationActionCard({
   readonly signals: ElicitationActionSignals;
   readonly variant?: ElicitationActionCardVariant;
 }) {
-  const form = useGet(signals.form$);
+  const provider = signals.member && !signals.grant;
   return (
     <div
       className={
@@ -84,30 +91,74 @@ export function ElicitationActionCard({
         data-testid="elicitation-action-card"
         className={cn(
           "grid w-full items-start @max-3xs:px-2",
+          provider && "h-96 @max-lg:h-112",
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
-        {form ? (
-          <ElicitationActionCardBody signals={form} variant={variant} />
+        {provider ? (
+          <ScrollArea.Root className="h-full min-h-0 min-w-0">
+            <ScrollArea.Viewport focusable={false} className="h-full w-full">
+              <ScrollArea.Content className="grid min-w-0">
+                <ElicitationFormResource signals={signals} variant={variant} />
+              </ScrollArea.Content>
+            </ScrollArea.Viewport>
+            <ScrollBar />
+          </ScrollArea.Root>
         ) : (
-          <ElicitationPreview signals={signals} unavailable={form === null} />
+          <ElicitationFormResource signals={signals} variant={variant} />
         )}
       </ChatCard>
     </div>
   );
 }
 
-function ElicitationPreview({
+function ElicitationFormResource({
+  signals,
+  variant,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly variant: ElicitationActionCardVariant;
+}) {
+  const request = useLoadable(signals.form$);
+  const form = request.state === "hasData" ? request.data : undefined;
+  const status = (
+    <ElicitationFormLoading
+      signals={signals}
+      unavailable={form === null}
+      failed={request.state === "hasError"}
+    />
+  );
+  if (signals.grant) {
+    return (
+      <ToolGrantCard
+        grant={signals.grant}
+        signals={signals}
+        form={form}
+        status={status}
+        standalone={variant === "standalone"}
+      />
+    );
+  }
+  return form ? (
+    <ElicitationActionCardBody signals={form} variant={variant} />
+  ) : (
+    status
+  );
+}
+
+function ElicitationFormLoading({
   signals,
   unavailable,
+  failed,
 }: {
   readonly signals: ElicitationActionSignals;
   readonly unavailable: boolean;
+  readonly failed: boolean;
 }) {
   const { t } = useTranslation();
   const answered = useGet(signals.answeredInTranscript$);
   const pageSignal = useGet(pageSignal$);
-  const [request, load] = useLoadableSet(signals.load$);
+  const load = useSet(signals.load$);
   if (answered || unavailable) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -121,33 +172,219 @@ function ElicitationPreview({
       </p>
     );
   }
+  if (!failed && signals.grant) {
+    return (
+      <Loader2
+        role="status"
+        aria-busy="true"
+        aria-label={t(($) => {
+          return $.chat.elicitation.loading;
+        })}
+        className="m-1 size-5 animate-spin text-muted-foreground"
+      />
+    );
+  }
+  if (!failed) {
+    return (
+      <div
+        className="grid gap-4"
+        role="status"
+        aria-label={t(($) => {
+          return $.chat.elicitation.loading;
+        })}
+        aria-busy="true"
+      >
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <Skeleton className="size-9 shrink-0" />
+          <Skeleton className="h-4 w-40" />
+        </div>
+        <div className="grid gap-2" aria-hidden="true">
+          <Skeleton className="h-4 w-3/5" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-4/5" />
+        </div>
+        <div className="grid gap-2" aria-hidden="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3" role="alert">
       <ClipboardList
         className="size-5 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1 text-sm font-medium">
-        {mutationFailed(request)
-          ? t(($) => {
-              return $.chat.elicitation.loadFailed;
-            })
-          : t(($) => {
-              return $.chat.elicitation.defaultTitle;
-            })}
+        {t(($) => {
+          return $.chat.elicitation.loadFailed;
+        })}
       </span>
       <Button
         size="sm"
-        pending={request.state === "loading"}
         onClick={() => {
-          detach(load(pageSignal), Reason.DomCallback);
+          load(pageSignal);
         }}
       >
         {t(($) => {
-          return $.chat.cards.viewDetails;
+          return $.chat.workspace.retry;
         })}
       </Button>
     </div>
+  );
+}
+
+type Grant = NonNullable<ElicitationActionSignals["grant"]>;
+
+function ToolGrantCard({
+  signals,
+  grant,
+  form,
+  status,
+  standalone,
+}: {
+  readonly grant: Grant;
+  readonly signals: ElicitationActionSignals;
+  readonly form: ElicitationFormSignals | null | undefined;
+  readonly status: React.ReactNode;
+  readonly standalone: boolean;
+}) {
+  const { t } = useTranslation();
+  const decided = useGet(form?.decided$ ?? signals.answeredInTranscript$);
+  const locked = useGet(form?.locked$ ?? signals.answeredInTranscript$);
+  return (
+    <div className="min-w-0 space-y-3 wrap-anywhere">
+      <h3 className="text-base font-medium leading-5">
+        {t(($) => {
+          return $.chat.elicitation.grantTitle;
+        }, grant.target)}
+      </h3>
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.elicitation.grantScope;
+        })}
+      </p>
+      <div className="flex h-28 overflow-y-auto @xs:h-24 @md:h-14">
+        <div className="my-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+          {!decided && form !== null && (
+            <GrantDuration grant={grant} disabled={locked} />
+          )}
+          {form ? <GrantActions grant={grant} form={form} /> : status}
+        </div>
+      </div>
+      {standalone && form && <ConversationLink threadId={form.threadId} />}
+    </div>
+  );
+}
+
+function GrantDuration({
+  grant,
+  disabled,
+}: {
+  readonly grant: Grant;
+  readonly disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const duration = useGet(grant.duration$);
+  const setDuration = useSet(grant.duration$);
+  return (
+    <PermissionGrantDurationSelect
+      value={duration}
+      onValueChange={setDuration}
+      disabled={disabled}
+      ariaLabel={t(($) => {
+        return $.chat.permissions.duration;
+      })}
+    />
+  );
+}
+
+function GrantActions({
+  grant,
+  form,
+}: {
+  readonly grant: Grant;
+  readonly form: ElicitationFormSignals;
+}) {
+  const { t } = useTranslation();
+  const duration = useGet(grant.duration$);
+  const receipt = resolveReceiptViewState(useLoadable(form.receipt$));
+  const {
+    pageSignal,
+    respond,
+    inFlightAction: pending,
+    savedDecision: saved,
+    isAnswered,
+    unavailable,
+    controlsDisabled: busy,
+    alertKind,
+  } = useElicitationResponse(form, receipt);
+  if (isAnswered || unavailable) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {receipt === "unavailable"
+          ? t(($) => {
+              return $.chat.actionUnavailable.title;
+            })
+          : t(($) => {
+              return $.chat.elicitation.submitted;
+            })}
+      </p>
+    );
+  }
+  return (
+    <>
+      {saved ? (
+        <NotifyButton
+          saved={saved}
+          busy={busy}
+          pending={pending === "notify"}
+          onClick={() => {
+            detach(
+              respond({ action: "notify" }, pageSignal),
+              Reason.DomCallback,
+            );
+          }}
+        />
+      ) : (
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="neutral"
+            disabled={busy}
+            pending={pending === "decline"}
+            onClick={() => {
+              detach(
+                respond({ action: "decline" }, pageSignal),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            {t(($) => {
+              return $.chat.permissions.deny;
+            })}
+          </Button>
+          <Button
+            size="sm"
+            disabled={busy}
+            pending={pending === "accept"}
+            onClick={() => {
+              detach(
+                respond({ action: "accept", duration }, pageSignal),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            {t(($) => {
+              return $.chat.elicitation.allowAndContinue;
+            })}
+          </Button>
+        </div>
+      )}
+      {alertKind && <ElicitationFormAlert kind={alertKind} />}
+    </>
   );
 }
 
@@ -155,9 +392,7 @@ type ElicitationReceiptViewState =
   "loading" | "error" | ElicitationCardReceiptState;
 
 function resolveReceiptViewState(
-  receiptLoadable: ReturnType<
-    typeof useLastLoadable<ElicitationCardReceiptState>
-  >,
+  receiptLoadable: ReturnType<typeof useLoadable<ElicitationCardReceiptState>>,
 ): ElicitationReceiptViewState {
   if (receiptLoadable.state === "hasData") {
     return receiptLoadable.data;
@@ -173,9 +408,7 @@ function ElicitationActionCardBody({
   readonly variant: ElicitationActionCardVariant;
 }) {
   const { t } = useTranslation();
-  const receiptState = resolveReceiptViewState(
-    useLastLoadable(signals.receipt$),
-  );
+  const receiptState = resolveReceiptViewState(useLoadable(signals.receipt$));
   return (
     <>
       <ElicitationCardContent
@@ -199,22 +432,25 @@ function ElicitationActionCardBody({
 
 function ElicitationCardHeader({
   workspaceContext,
-  source,
-  title,
+  payload,
   message,
+  approvalPrompt,
 }: {
   readonly workspaceContext?: string;
-  readonly source?: string;
-  readonly title?: string;
+  readonly payload: McpElicitationPayload;
   readonly message: string;
+  readonly approvalPrompt?: string;
 }) {
-  const { t } = useTranslation();
-  const resolvedTitle =
-    title ??
-    t(($) => {
-      return $.chat.elicitation.defaultTitle;
-    });
-
+  const { source, title } = payload;
+  if (source === "google-gmail-mcp" && workspaceContext) {
+    return (
+      <GmailApprovalSummary
+        context={workspaceContext}
+        message={message}
+        prompt={approvalPrompt ?? title}
+      />
+    );
+  }
   return (
     <div className="flex items-start gap-3">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground @max-3xs:hidden">
@@ -225,16 +461,20 @@ function ElicitationCardHeader({
         )}
       </div>
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[0.9375rem] font-medium leading-5 text-foreground">
-            {resolvedTitle}
-          </h3>
-          {source && (
-            <Badge className="max-w-full whitespace-normal text-xs font-medium text-muted-foreground">
-              {source}
-            </Badge>
-          )}
-        </div>
+        {(title || source) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {title && (
+              <h3 className="text-[0.9375rem] font-medium leading-5 text-foreground">
+                {title}
+              </h3>
+            )}
+            {source && (
+              <Badge className="max-w-full whitespace-normal text-xs font-medium text-muted-foreground">
+                {source}
+              </Badge>
+            )}
+          </div>
+        )}
         {workspaceContext && (
           <p className="whitespace-pre-wrap text-xs text-muted-foreground">
             {workspaceContext}
@@ -265,6 +505,38 @@ interface ElicitationFormButtonsProps {
   readonly onRespond: (action: "decline" | "cancel") => void;
 }
 
+function NotifyButton({
+  saved,
+  busy,
+  pending,
+  onClick,
+}: {
+  readonly saved: "approved" | "refused";
+  readonly busy: boolean;
+  readonly pending: boolean;
+  readonly onClick?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      type={onClick ? "button" : "submit"}
+      size="sm"
+      className="h-auto min-h-8 min-w-0 whitespace-normal break-words py-1"
+      disabled={busy}
+      pending={pending}
+      onClick={onClick}
+    >
+      {saved === "refused"
+        ? t(($) => {
+            return $.chat.elicitation.notifyRefusal;
+          })
+        : t(($) => {
+            return $.chat.elicitation.notifyApproval;
+          })}
+    </Button>
+  );
+}
+
 function ElicitationFormButtons({
   google,
   savedDecision,
@@ -279,21 +551,11 @@ function ElicitationFormButtons({
   const { t } = useTranslation();
   if (savedDecision) {
     return (
-      <Button
-        type="submit"
-        size="sm"
-        className="h-auto min-h-8 min-w-0 whitespace-normal break-words py-1"
-        disabled={busy}
+      <NotifyButton
+        saved={savedDecision}
+        busy={busy}
         pending={pendingAction === "notify"}
-      >
-        {savedDecision === "refused"
-          ? t(($) => {
-              return $.chat.elicitation.notifyRefusal;
-            })
-          : t(($) => {
-              return $.chat.elicitation.notifyApproval;
-            })}
-      </Button>
+      />
     );
   }
   if (google) {
@@ -387,6 +649,21 @@ function ElicitationFormButtons({
   );
 }
 
+function ConversationLink({ threadId }: { readonly threadId: string }) {
+  const { t } = useTranslation();
+  return (
+    <Link
+      pathname={ROUTES.chat}
+      options={{ pathParams: { threadId } }}
+      className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
+    >
+      {t(($) => {
+        return $.chat.elicitation.openConversation;
+      })}
+    </Link>
+  );
+}
+
 function ElicitationFormFooter({
   answered,
   alertKind,
@@ -404,7 +681,7 @@ function ElicitationFormFooter({
     <div
       className={
         buttonProps.google
-          ? "flex flex-col items-start gap-2 border-t border-border/60 pt-3"
+          ? "flex flex-col items-start gap-2"
           : "flex flex-col items-start gap-2 pt-1 @md:flex-row @md:items-center"
       }
     >
@@ -446,17 +723,7 @@ function ElicitationFormFooter({
         </div>
         <ElicitationFormAlert kind={answered ? null : alertKind} />
       </div>
-      {variant === "standalone" && (
-        <Link
-          pathname={ROUTES.chat}
-          options={{ pathParams: { threadId } }}
-          className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
-        >
-          {t(($) => {
-            return $.chat.elicitation.openConversation;
-          })}
-        </Link>
-      )}
+      {variant === "standalone" && <ConversationLink threadId={threadId} />}
     </div>
   );
 }
@@ -573,9 +840,10 @@ function useWorkspaceApproval(
 ) {
   const { payload, toolContext } = signals;
   const inFlightAction = useGet(signals.inFlightAction$);
+  const remediation = useGoogleRemediation();
   // toolContext only comes from an authenticated tool form, never from chat text.
   const choices =
-    useGoogleRemediation() &&
+    (remediation || payload.source === "google-gmail-mcp") &&
     toolContext &&
     payload.source &&
     WORKSPACE_SOURCE.test(payload.source)
@@ -585,6 +853,7 @@ function useWorkspaceApproval(
   const google: GoogleChoiceProps | undefined = choices
     ? {
         choices,
+        showTitle: payload.source !== "google-gmail-mcp",
         submitting:
           inFlightAction === "accept" && typeof selected === "string"
             ? selected
@@ -599,6 +868,7 @@ function useWorkspaceApproval(
     : undefined;
   return {
     google,
+    approvalPrompt: choices?.title,
     workspaceContext: choices ? toolContext : undefined,
     message:
       toolContext && !choices
@@ -815,6 +1085,42 @@ function useQuestionPage(
   };
 }
 
+function useElicitationResponse(
+  signals: ElicitationFormSignals,
+  receiptState: ElicitationReceiptViewState,
+) {
+  const pageSignal = useGet(pageSignal$);
+  const answeredInTranscript = useGet(signals.answeredInTranscript$);
+  const inFlightAction = useGet(signals.inFlightAction$);
+  const [responseOp, respond] = useLoadableSet(signals.respond$);
+  const decision = useGet(signals.savedDecision$);
+
+  const busy = inFlightAction !== null || responseOp.state === "loading";
+  // Keep the original action visible until both writes settle.
+  const savedDecision = busy && inFlightAction !== "notify" ? null : decision;
+  const isAnswered = answeredInTranscript || receiptState === "submitted";
+  const unavailable = receiptState === "unavailable";
+  const controlsDisabled =
+    busy || isAnswered || receiptState === "loading" || unavailable;
+  const alertKind: "submit" | "load" | null = mutationFailed(responseOp)
+    ? "submit"
+    : receiptState === "error"
+      ? "load"
+      : null;
+
+  return {
+    pageSignal,
+    respond,
+    inFlightAction,
+    busy,
+    savedDecision,
+    isAnswered,
+    unavailable,
+    controlsDisabled,
+    alertKind,
+  };
+}
+
 function ElicitationCardContent({
   signals,
   variant,
@@ -824,40 +1130,34 @@ function ElicitationCardContent({
   readonly variant: ElicitationActionCardVariant;
   readonly receiptState: ElicitationReceiptViewState;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const answeredInTranscript = useGet(signals.answeredInTranscript$);
+  const {
+    pageSignal,
+    respond,
+    inFlightAction,
+    busy,
+    savedDecision,
+    isAnswered,
+    unavailable,
+    controlsDisabled,
+    alertKind,
+  } = useElicitationResponse(signals, receiptState);
   const moveStep = useSet(signals.moveStep$);
-  const inFlightAction = useGet(signals.inFlightAction$);
-  const [responseOp, respond] = useLoadableSet(signals.respond$);
-  const decision = useGet(signals.savedDecision$);
-
-  const busy = inFlightAction !== null || responseOp.state === "loading";
-  // Keep the original action visible until both writes settle.
-  const savedDecision = busy && inFlightAction !== "notify" ? null : decision;
-  const isAnswered = answeredInTranscript || receiptState === "submitted";
   const { entries, total, paged, hasNext, needsChoice, inputHandlers } =
     useQuestionPage(signals, variant);
   const spacing = paged ? "space-y-2" : "space-y-4";
-  const unavailable = receiptState === "unavailable";
-  const controlsDisabled =
-    busy || isAnswered || receiptState === "loading" || unavailable;
-  const alertKind = mutationFailed(responseOp)
-    ? "submit"
-    : receiptState === "error"
-      ? "load"
-      : null;
 
   const { payload } = signals;
-  const { google, workspaceContext, message } = useWorkspaceApproval(
-    signals,
-    controlsDisabled || savedDecision !== null,
-    (approvalChoice) => {
-      detach(
-        respond({ action: "accept", approvalChoice }, pageSignal),
-        Reason.DomCallback,
-      );
-    },
-  );
+  const { google, approvalPrompt, workspaceContext, message } =
+    useWorkspaceApproval(
+      signals,
+      controlsDisabled || savedDecision !== null,
+      (approvalChoice) => {
+        detach(
+          respond({ action: "accept", approvalChoice }, pageSignal),
+          Reason.DomCallback,
+        );
+      },
+    );
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
       detach(respond({ action }, pageSignal), Reason.DomCallback);
@@ -898,9 +1198,9 @@ function ElicitationCardContent({
       ) : (
         <ElicitationCardHeader
           workspaceContext={workspaceContext}
-          source={payload.source}
-          title={payload.title}
+          payload={payload}
           message={message}
+          approvalPrompt={approvalPrompt}
         />
       )}
       <form

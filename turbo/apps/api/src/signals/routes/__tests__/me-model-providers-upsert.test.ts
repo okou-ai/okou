@@ -202,9 +202,6 @@ function claudeProfile(profile: Record<string, unknown>) {
     http.get("https://api.anthropic.com/api/oauth/profile", () => {
       return HttpResponse.json(profile);
     }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
-    }),
   );
 }
 
@@ -287,9 +284,6 @@ test("me-model-providers-upsert-006 reuses a legacy Claude account after recover
           organization_type: "claude_pro",
         },
       });
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
     }),
   );
   const client = member();

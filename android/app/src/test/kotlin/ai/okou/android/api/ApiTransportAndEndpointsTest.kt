@@ -8,8 +8,8 @@ import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.historyJson
 import ai.okou.android.chat.readHistoryNdjson
+import ai.okou.android.chat.toHistoryBatch
 import ai.okou.android.historyEventWire
 import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
@@ -28,7 +28,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
@@ -235,9 +234,8 @@ class ApiTransportAndEndpointsTest {
                     }
                     val control = failure<ApiFailure.Network> { api.markAllRead() }
                     assertTrue(control.cause is InterruptedIOException)
-                    val returned = history.await().events.getValue(CHAT_PERSONAL).single()
                     val event =
-                        HistoryEvent.decode(historyJson.encodeToJsonElement(returned).jsonObject)
+                        history.await().toHistoryBatch().events.getValue(CHAT_PERSONAL).single()
                     assertEquals("run.failed", event.type)
                     assertEquals(HistoryEvent.decode(wire), event)
                     assertEquals(HistoryEvent.decode(wire), archive.await().single())

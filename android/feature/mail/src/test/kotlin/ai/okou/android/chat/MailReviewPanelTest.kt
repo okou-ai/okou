@@ -53,6 +53,33 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = MailTestApplication::class)
 class MailReviewPanelTest : MailReviewPanelFixture() {
 
+    @Test
+    fun reviewedDraftDeclineReturnsToEditableDraft() {
+        withMailFixture(
+            false,
+            mailDraft().copy(gmailMessageId = "revision"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) gmailPrompt()
+                    else {
+                        assertEquals(GmailAnswer("first", "DENY_ONCE"), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) { fixture ->
+            openDraft()
+            text("Send").performClick()
+            waitText("Send this email?")
+            panelText("Allow once").assertIsEnabled()
+            panelText("Deny").performClick()
+            waitText("Send")
+            text("Send").assertIsEnabled()
+            onIdle { assertTrue(fixture.sends.isEmpty()) }
+        }
+    }
+
     private fun withAttachment(
         name: String,
         type: String,

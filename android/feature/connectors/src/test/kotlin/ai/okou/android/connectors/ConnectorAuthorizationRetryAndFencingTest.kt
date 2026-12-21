@@ -13,11 +13,6 @@ import ai.okou.android.FixtureCustomField
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,10 +27,8 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -57,7 +50,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class ConnectorAuthorizationRetryAndFencingTest {
+internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFixture() {
     private val customId = "44444444-4444-4444-8444-444444444444"
     private val customConnectionId = "55555555-5555-4555-8555-555555555555"
 
@@ -69,47 +62,30 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
         authorized: () -> Boolean = { true },
         configure: (ConnectorApiFixture) -> Unit = {},
         block: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { fixture ->
-                configure(fixture)
-                val model =
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ConnectorModel(
-                                        fixture.service,
-                                        authorized = authorized,
-                                        clock = clock,
-                                        snapshotClock = testTimeSource,
-                                        wallClock = wallClock,
-                                    ) {
-                                        throw AssertionError("Unexpected session failure", it)
-                                    }
-                                }
-                            },
-                        )[ConnectorModel::class]
-                val modelJob = model.viewModelScope.coroutineContext.job
-                try {
-                    model.setOpen(true)
-                    model.select(ConnectorTarget.Builtin(slug))
-                    model.uiState.first {
-                        it.slug == slug && it.detail.data != null && it.accounts.data != null
-                    }
-                    runCurrent()
-                    block(fixture, model)
-                } finally {
-                    store.clear()
-                    withContext(NonCancellable) { modelJob.join() }
-                }
+    ) =
+        withMainModel(
+            main = StandardTestDispatcher(testScheduler),
+            configure = configure,
+            includeGrantExamples = includeGrantExamples,
+            clock = clock,
+            snapshotClock = testTimeSource,
+            wallClock = wallClock,
+            isAuthorized = authorized,
+        ) { fixture, model ->
+            model.setOpen(true)
+            model.select(ConnectorTarget.Builtin(slug))
+            model.uiState.first {
+                it.slug == slug && it.detail.data != null && it.accounts.data != null
             }
-        } finally {
-            Dispatchers.resetMain()
+            runCurrent()
+            block(fixture, model)
         }
-    }
+
+    private fun pathDispatcher(dispatch: (String) -> MockResponse): Dispatcher =
+        object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                dispatch(checkNotNull(request.requestUrl).encodedPath)
+        }
 
     private suspend fun TestScope.withMockServer(
         dispatch: (String) -> MockResponse,
@@ -118,11 +94,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             MockWebServer().use { server ->
-                server.dispatcher =
-                    object : Dispatcher() {
-                        override fun dispatch(request: RecordedRequest): MockResponse =
-                            dispatch(checkNotNull(request.requestUrl).encodedPath)
-                    }
+                server.dispatcher = pathDispatcher(dispatch)
                 server.start()
                 block(server)
             }
@@ -326,10 +298,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 val accountReads = AtomicInteger()
                 fixture.accountListHandler = {
                     accountReads.incrementAndGet()
-                    MockResponse()
-                        .setResponseCode(200)
-                        .setHeader("Content-Type", "application/json")
-                        .setBody("not-json")
+                    jsonResponse("not-json")
                 }
 
                 model.checkAuthorization()
@@ -430,12 +399,10 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                             readbackCount.incrementAndGet()
                             when (val code = readbackStatus.get()) {
                                 426 ->
-                                    MockResponse()
-                                        .setResponseCode(426)
-                                        .setHeader("Content-Type", "application/json")
-                                        .setBody(
+                                    jsonResponse(
                                             """{"error":{"code":"upgrade_required","minimumSupportedVersion":"9.9.9"}}""",
                                         )
+                                        .setResponseCode(426)
                                 else -> MockResponse().setResponseCode(code)
                             }
                         }
@@ -664,11 +631,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
             ) { fixture, model ->
                 fixture.devicePollHandler = { attempt ->
                     when (attempt) {
-                        1 ->
-                            MockResponse()
-                                .setResponseCode(200)
-                                .setHeader("Content-Type", "application/json")
-                                .setBody("not-json")
+                        1 -> jsonResponse("not-json")
                         2 -> jsonResponse("""{"status":"pending","interval":2}""")
                         else -> null
                     }
@@ -711,10 +674,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 }
                 fixture.failAccountReads = true
                 fixture.externalCodeHandler = {
-                    MockResponse()
-                        .setResponseCode(200)
-                        .setHeader("Content-Type", "application/json")
-                        .setBody("not-json")
+                    jsonResponse("not-json")
                 }
 
                 model.completeExternal(CONNECTOR_EXAMPLE_EXTERNAL_CODE)

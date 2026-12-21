@@ -11,7 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,28 +52,21 @@ class NativeTextSendTest {
             app.composerService = fixture.service
             app.journalStore = journal
             authentication.state.value = testAuthenticationState()
-            var composerJob: Job? = null
-            var listJob: Job? = null
-            onCleanup {
-                runBlocking {
-                    withTimeout(NATIVE_WAIT_MS) {
-                        composerJob?.join()
-                        listJob?.join()
-                    }
-                }
-            }
-            onCleanup {
-                held.countDown()
-                create.countDown()
-                showCreatedChat.countDown()
-                followup.countDown()
-            }
-
-            val scenario = launchMain()
-            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
-            fun click(id: Int) {
-                checkNotNull(device.waitObject(app.pkgText(id))).click()
-            }
+            val scenario =
+                launchMainAndTrackReadyJobs(
+                    readyJobs = { ready ->
+                        listOf(
+                            ready.composer.viewModelScope.coroutineContext[Job],
+                            ready.chats.viewModelScope.coroutineContext[Job],
+                        )
+                    },
+                    releaseBeforeClose = {
+                        held.countDown()
+                        create.countDown()
+                        showCreatedChat.countDown()
+                        followup.countDown()
+                    },
+                )
             val send = app.pkgDesc(UiR.string.composer_send).clickable(true)
             fun editor() =
                 checkNotNull(
@@ -102,15 +94,7 @@ class NativeTextSendTest {
                 )
             }
 
-            click(UiR.string.composer_new)
-            scenario.onActivity {
-                val ready =
-                    checkNotNull(
-                        ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
-                    )
-                composerJob = ready.composer.viewModelScope.coroutineContext[Job]
-                listJob = ready.chats.viewModelScope.coroutineContext[Job]
-            }
+            text(UiR.string.composer_new).click()
             editor().click()
             editor().text = "Native first message\n你好"
             awaitIme(scenario, true)
@@ -124,11 +108,11 @@ class NativeTextSendTest {
             checkNotNull(device.findObject(send)).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
-            checkNotNull(device.waitObject(app.pkgDesc(UiR.string.okou_back))).click()
+            desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
             // Only the New chat action should carry that label before creation completes.
             assertEquals(1, device.findObjects(app.pkgText(UiR.string.composer_new)).size)
-            click(UiR.string.composer_new)
+            text(UiR.string.composer_new).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()
@@ -173,7 +157,7 @@ class NativeTextSendTest {
                     accepted
                 },
             )
-            text(app.getString(R.string.conversation_run_queued))
+            text(R.string.conversation_run_queued)
             text("Native first message\n你好")
             text("Native follow-up")
             assertEquals("", editor().text)

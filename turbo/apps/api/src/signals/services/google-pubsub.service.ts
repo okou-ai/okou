@@ -55,7 +55,12 @@ async function verifiedEmail(
   audience: string,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  const ticket = await new OAuth2Client().verifyIdToken({ idToken, audience });
+  // On Workers, gaxios' Node transport loses the certificate response's
+  // Content-Type, leaving the Google key map as unparsed text.
+  const client = new OAuth2Client({
+    transporterOptions: { fetchImplementation: globalThis.fetch },
+  });
+  const ticket = await client.verifyIdToken({ idToken, audience });
   signal.throwIfAborted();
   const payload = ticket.getPayload();
   return payload?.email_verified === true ? payload.email : undefined;

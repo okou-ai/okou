@@ -888,8 +888,8 @@ describe("CHAT-02: shared user message queue", () => {
       expect(immediateRun.execution.platformEnvironment.OKOU_SANDBOX_NODE).toBe(
         "1",
       );
-      expect(queuedExec.platformEnvironment.OKOU_TUNNEL_V3).toBe("1");
-      expect(immediateRun.execution.platformEnvironment.OKOU_TUNNEL_V3).toBe(
+      expect(queuedExec.platformEnvironment.OKOU_THREAD_NODE).toBe("1");
+      expect(immediateRun.execution.platformEnvironment.OKOU_THREAD_NODE).toBe(
         "1",
       );
       expect(queuedClaimed.runId).toBe(queuedExec.runId);

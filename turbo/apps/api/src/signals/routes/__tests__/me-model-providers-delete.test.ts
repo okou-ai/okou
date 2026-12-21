@@ -47,9 +47,6 @@ function claudeProfile(profile: () => Response): void {
     http.get("https://api.anthropic.com/api/oauth/profile", () => {
       return profile();
     }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
-    }),
   );
 }
 

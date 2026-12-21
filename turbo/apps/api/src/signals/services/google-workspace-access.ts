@@ -1,3 +1,8 @@
+import type { FirewallPolicy } from "@okouai/connectors/firewall-types";
+import {
+  productAllowsTool,
+  isGmailConnector,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   isFeatureEnabled,
   type FeatureSwitchContext,
@@ -43,4 +48,28 @@ export function permitsWorkspaceEndpoint(
     const base = "https://" + id + "mcp.googleapis.com/mcp/v1";
     return endpoint === base || endpoint === base + "self";
   });
+}
+
+// The catalog declares the capability but keeps direct Runner delivery denied.
+// A member denial still wins over server-side forwarding.
+export function canForwardGmail(
+  slug: string,
+  server: { endpoint: string; toolPermissions?: FirewallPolicy["policies"] },
+  features: FeatureSwitchContext | undefined,
+  overrides?: FirewallPolicy["policies"],
+) {
+  return (
+    isGmailConnector(slug) &&
+    features !== undefined &&
+    (slug === "gmail" ||
+      isFeatureEnabled(FeatureSwitchKey.GmailMcpConnector, features)) &&
+    productAllowsTool(slug, "forward", {
+      enabled: workspaceMcpOnly(features),
+      endpoint: server.endpoint,
+    }) &&
+    !!server.toolPermissions &&
+    Object.hasOwn(server.toolPermissions, "forward") &&
+    overrides?.forward !== "deny" &&
+    overrides?.["messages.send"] !== "deny"
+  );
 }

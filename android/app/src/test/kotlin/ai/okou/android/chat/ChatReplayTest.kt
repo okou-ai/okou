@@ -3,14 +3,71 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.ChatReplayFixture.edit
 import ai.okou.android.ChatReplayFixture.event
+import ai.okou.android.ChatReplayFixture.projection
 import ai.okou.android.ChatReplayFixture.replay
+import ai.okou.android.ChatReplayFixture.row
+import ai.okou.android.ChatReplayFixture.time
+import ai.okou.android.ChatReplayFixture.uuid as id
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChatReplayTest {
+    @Test
+    fun pendingOrderingKeepsMetadataFiltersAndProjectDetachmentCurrent() {
+        val projection =
+            projection(row(1, "a1"), row(2), row(3), row(4), row(5, "a2"), row(6, "a3"))
+        projection.addEdits(listOf(edit(2, 1001, ChatRowAction.Pin, "a0")))
+        projection.showOutgoing(id(2001), id(3))
+        val expectedOrder = listOf(2, 1, 5, 6, 3, 4).map(::id)
+        assertEquals(expectedOrder, projection.rows().threads.map { it.id })
+
+        val rename = edit(1, 1002, ChatRowAction.Rename, "Saved title")
+        projection.addEdits(listOf(rename), optimistic = false)
+        projection.acknowledgeRename(rename)
+        val projectId = id(20)
+        projection.addEdits(
+            listOf(
+                edit(3, 1003, ChatRowAction.MoveProject, projectId),
+                edit(4, 1004, ChatRowAction.Mute),
+                edit(5, 1005, ChatRowAction.Archive),
+                edit(6, 1006, ChatRowAction.Delete),
+            ),
+        )
+
+        val rows = projection.rows()
+        assertEquals(expectedOrder, rows.threads.map { it.id })
+        assertEquals(listOf(3, 6, 5, 4, 2, 1).map(::id), rows.byRecency.map { it.id })
+        val byId = rows.threads.associateBy { it.id }
+        assertEquals("Saved title", byId.getValue(id(1)).title)
+        assertEquals(time(1), byId.getValue(id(1)).renamedAt)
+        assertEquals(projectId, byId.getValue(id(3)).projectId)
+        assertEquals(true, byId.getValue(id(4)).muted)
+        assertTrue(byId.getValue(id(5)).archived)
+        assertEquals(true, byId.getValue(id(6)).hidden)
+        val state = ChatListUiState(threads = rows.threads)
+        assertEquals(listOf(3, 2, 1, 4).map(::id), visibleIds(state, ChatListFilter.Inbox))
+        assertEquals(listOf(id(5)), visibleIds(state, ChatListFilter.Archived))
+        assertEquals(listOf(id(4)), visibleIds(state, ChatListFilter.Muted))
+        assertEquals(
+            listOf(2, 1, 5, 6, 4).map(::id),
+            chatListGroups(state).last().rankScope(state).map { it.id },
+        )
+
+        projection.setDetachedProjects(setOf(projectId))
+        val detached = projection.rows()
+        assertEquals(expectedOrder, detached.threads.map { it.id })
+        assertNull(detached.threads.single { it.id == id(3) }.projectId)
+        projection.setDetachedProjects(emptySet())
+        assertEquals(projectId, projection.rows().threads.single { it.id == id(3) }.projectId)
+    }
+
+    private fun visibleIds(state: ChatListUiState, filter: ChatListFilter) =
+        chatListGroups(state, filter).flatMap { it.threads }.map { it.id }
+
     @Test
     fun explicitPinRanksOverrideRecencyAndHiddenRowsRemainInConfirmedStateOnly() {
         val other = "99999999-9999-4999-8999-999999999999"

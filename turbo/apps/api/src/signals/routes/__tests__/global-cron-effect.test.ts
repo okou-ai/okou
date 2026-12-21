@@ -42,6 +42,7 @@ import {
   webhookClerkContract,
   webhookCompleteContract,
   webhookEventsContract,
+  webhookNotionContract,
   webhookSessionOutputContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import {
@@ -123,6 +124,7 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { webhooksNotionRoutes } from "../webhooks-notion";
 import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
@@ -182,6 +184,8 @@ import {
 } from "./helpers/stripe-invoice-grants";
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
+import { signedNotionEvent } from "./helpers/notion-webhook";
+import { checkGmailForwarding } from "./helpers/gmail-forward";
 import { workspaceCatalog } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
@@ -204,6 +208,49 @@ function enforceGlobalCaseLimit({ task }: TestContext) {
 }
 
 beforeEach(enforceGlobalCaseLimit);
+
+describe("Notion webhook enrollment", () => {
+  const context = testContext();
+
+  it("keeps the global Notion webhook key when another registration arrives", async () => {
+    // The initial handshake owns the single active key across all workspaces.
+    const client = (
+      await setupApp({
+        context,
+        routes: webhooksNotionRoutes,
+        isolatePg: true,
+      })
+    )(webhookNotionContract);
+    const incumbent = randomUUID();
+    const candidate = randomUUID();
+    const candidateId = randomUUID();
+    function register(token: string) {
+      return client.post({
+        body: JSON.stringify({ verification_token: token }),
+      });
+    }
+    const first = await accept(register(incumbent), [200]);
+    expect(first.body).toStrictEqual({
+      success: true,
+      kind: "verification",
+      pending: 0,
+      refreshed: 0,
+      duplicates: 0,
+    });
+    await accept(register(randomUUID()), [401]);
+    mockEnv("NOTION_WEBHOOK_STAGING_ID", candidateId);
+    await accept(register(candidate), [200]);
+    await accept(client.post(signedNotionEvent(candidate)), [401]);
+    await accept(client.post(signedNotionEvent(incumbent)), [200]);
+
+    mockEnv("NOTION_WEBHOOK_STAGING_ID", undefined);
+    mockEnv("NOTION_WEBHOOK_TRUSTED_IDS", candidateId);
+    await accept(client.post(signedNotionEvent(incumbent)), [401]);
+    await accept(client.post(signedNotionEvent(candidate)), [200]);
+    mockEnv("NOTION_WEBHOOK_TRUSTED_IDS", undefined);
+    await accept(client.post(signedNotionEvent(incumbent)), [200]);
+  });
+});
 
 describe("usage compaction", () => {
   const context = testContext();
@@ -2132,6 +2179,98 @@ describe("Connector tool catalog promotion", () => {
     await checkTeamApprovals(reviewed);
   });
 
+  it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const catalog = workspaceCatalog(context, { gmailForward: true });
+    expect((await catalog.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+    const connectors = createConnectorBddApi(context);
+    const denied = await prepareWorkspace();
+    createRouteMocks(context).clerk.session(
+      denied.actor.userId,
+      denied.actor.orgId,
+      denied.actor.orgRole,
+    );
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "messages.send", action: "deny" }],
+        },
+      }),
+      [200],
+    );
+    const allowed = await prepareWorkspace();
+    catalog.restoreCandidate();
+    await accept(catalog.promote(), [200]);
+    const calls: unknown[] = [];
+    server.use(
+      http.post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        async ({ request }) => {
+          const { id, params } = (await request.json()) as {
+            id: string;
+            params: unknown;
+          };
+          calls.push(params);
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              resultType: "complete",
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    id: "sent",
+                    threadId: "sent-thread",
+                    originalMessageId: "source",
+                  }),
+                },
+              ],
+            },
+          });
+        },
+      ),
+    );
+    for (const workspace of [denied, allowed]) {
+      await connectors.updateFeatureSwitches(workspace.actor, {
+        _googleOAuthRemediation: true,
+      });
+      const run = await startTools(workspace);
+      const gmail = run.connectors.find((item) => {
+        return item.slug === "gmail";
+      });
+      expect(gmail?.toolPermissions?.allowed.includes("forward")).toBe(
+        workspace === allowed,
+      );
+      const result = await accept(
+        run.api.tools({
+          headers: run.agent,
+          body: {
+            ...run.invoke,
+            action: "forward",
+            toolName: "forward",
+            server: "gmail",
+            arguments: { messageId: "source", to: ["reader@example.com"] },
+          },
+        }),
+        [200, 404],
+      );
+      expect(result.status).toBe(workspace === allowed ? 200 : 404);
+    }
+    expect(calls).toHaveLength(1);
+    await checkGmailForwarding(context);
+  });
+
   async function checkRegionalFirewall(run: ToolRun) {
     const host = { authorization: "Bearer " + run.execution.firewallToken };
     const firewall = createFirewallApi(context);
@@ -3188,7 +3327,11 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a permission request");
     }
     const query = { threadId, requestId: result.body.requestId };
-    for (const { requestId, actionUrl } of [atLimit.body, result.body]) {
+    const grant = { slug: invoke.slug, toolName: invoke.toolName };
+    for (const { requestId, actionUrl, source } of [
+      atLimit.body,
+      result.body,
+    ]) {
       const parsed = parseElicitationActionUrlParts(
         new URL(actionUrl),
         actionUrl,
@@ -3197,8 +3340,7 @@ describe("Connector tool catalog promotion", () => {
       expect(parsed?.payload).toStrictEqual({
         v: 1,
         confirmation: "member",
-        message: "Review this connector request in Okou.",
-        requestedSchema: { type: "object", properties: {} },
+        ...(source === "okou" ? { grant } : {}),
       });
     }
     const form = await accept(api.toolForm({ headers, query }), [200]);
@@ -3206,11 +3348,45 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected an unanswered tool request");
     }
     expect(form.body.source).toBe("okou");
-    const body = { ...query, token: form.body.token };
+    expect(form.body.payload.grant).toStrictEqual(grant);
+    expect(form.body.payload.message).toContain("all your accounts and chats");
+    expect(JSON.stringify(form.body.payload)).not.toContain("review");
+    expect(JSON.stringify(form.body.payload)).not.toContain(
+      invoke.connectionId,
+    );
+    expect(form.body.payload.toolContext).toBeUndefined();
+    const body = { ...query, token: form.body.token, grant };
     const approval = {
       ...body,
       answer: { action: "accept" as const, content: { duration: "always" } },
     };
+    // Another tool can have exactly the same duration options.
+    for (const other of [
+      undefined,
+      { ...grant, slug: "drive" },
+      { ...grant, toolName: "create_label" },
+    ]) {
+      await accept(
+        api.answerToolForm({ headers, body: { ...approval, grant: other } }),
+        [409],
+      );
+    }
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          threadId,
+          requestId: atLimit.body.requestId,
+          token: questionForm.body.token,
+          grant,
+          answer: {
+            action: "accept",
+            content: { approval_choice: "ALLOW_ONCE" },
+          },
+        },
+      }),
+      [409],
+    );
     // Both the member session and the matching one-time token are required.
     await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
     await accept(
@@ -3304,6 +3480,7 @@ describe("Connector tool catalog promotion", () => {
           body: {
             ...query,
             token,
+            grant: form.body.payload.grant,
             answer: { action: "accept", content: { duration } },
           },
         });

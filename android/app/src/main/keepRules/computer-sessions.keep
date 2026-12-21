@@ -1,0 +1,15 @@
+# JNA dispatches through JNI and inspects callbacks, structures and field names.
+-keep class com.sun.jna.** { *; }
+# The Android JNA AAR also contains Native$AWT, an unused desktop window bridge.
+-dontwarn java.awt.Component
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+-dontwarn java.awt.Window
+
+-keep class computer.iroh.** extends com.sun.jna.Structure { *; }
+-keep interface computer.iroh.** extends com.sun.jna.Callback { *; }
+-keep class computer.iroh.** implements com.sun.jna.Callback { *; }
+# UniFFI's Native.register resolves the generated entry points by method name.
+-keepclasseswithmembers class computer.iroh.** {
+    native <methods>;
+}

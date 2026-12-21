@@ -11,6 +11,77 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.95.2](https://github.com/okou-ai/okou/compare/api-v3.95.1...api-v3.95.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** stop querying claude subscription usage ([#58236](https://github.com/okou-ai/okou/issues/58236)) ([220b7ea](https://github.com/okou-ai/okou/commit/220b7eafff9eeae77220f80d959f2f92e1a97dfe))
+
+## [3.95.1](https://github.com/okou-ai/okou/compare/api-v3.95.0...api-v3.95.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** separate middleware requests from route telemetry ([#58155](https://github.com/okou-ai/okou/issues/58155)) ([301f9f5](https://github.com/okou-ai/okou/commit/301f9f51f0bfd0a6d9f05c61a0ef33af33d88e35))
+* **api:** stage and rotate notion webhook signing keys safely ([#58158](https://github.com/okou-ai/okou/issues/58158)) ([0373f46](https://github.com/okou-ai/okou/commit/0373f4658bec293a227ecb5360a27b6848f772e6))
+* **api:** verify Google Pub/Sub push tokens on Cloudflare Workers ([#58154](https://github.com/okou-ai/okou/issues/58154)) ([c53954a](https://github.com/okou-ai/okou/commit/c53954aa0079384450423cba898f127a14242b6c))
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+    * @okouai/core bumped to 8.1015.1
+    * @okouai/db bumped to 3.47.6
+    * @okouai/pi-agent-runtime bumped to 1.59.19
+
+## [3.95.0](https://github.com/okou-ai/okou/compare/api-v3.94.1...api-v3.95.0) (2026-12-21)
+
+
+### Features
+
+* **api:** support native gmail mcp forwarding with google approvals ([#58111](https://github.com/okou-ai/okou/issues/58111)) ([3db77d6](https://github.com/okou-ai/okou/commit/3db77d68dfb6d0f65493f5c745652b92304804a2))
+
+
+### Bug Fixes
+
+* **api:** support legacy ios composer saves during realtime sync ([#58141](https://github.com/okou-ai/okou/issues/58141)) ([38622b7](https://github.com/okou-ai/okou/commit/38622b74f87a3f3aa0144e5d0121bbe26291bfa3))
+* remove global chat form guidance and preserve native codex choices ([#57926](https://github.com/okou-ai/okou/issues/57926)) ([f08113b](https://github.com/okou-ai/okou/commit/f08113bced7fa9992c0da53215c445aa9ae5367a))
+
+
+### Refactoring
+
+* **api:** move cron jobs to cloudflare and retire the traffic split ([#58085](https://github.com/okou-ai/okou/issues/58085)) ([98203bd](https://github.com/okou-ai/okou/commit/98203bd8ffb0e4378f7ffded94e15d34bad58a72))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.88.0
+    * @okouai/connectors bumped to 3.37.0
+    * @okouai/core bumped to 8.1015.0
+    * @okouai/db bumped to 3.47.5
+    * @okouai/pi-agent-runtime bumped to 1.59.18
+
+## [3.94.1](https://github.com/okou-ai/okou/compare/api-v3.94.0...api-v3.94.1) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1014.0
+    * @okouai/db bumped to 3.47.4
+    * @okouai/pi-agent-runtime bumped to 1.59.17
+
 ## [3.94.0](https://github.com/okou-ai/okou/compare/api-v3.93.2...api-v3.94.0) (2026-12-21)
 
 

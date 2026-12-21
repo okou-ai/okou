@@ -303,8 +303,9 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         }
         ([target], None)
             if !payload.owner
+                && thread.is_some()
                 && (target == "svc:agent"
-                    || (thread.is_some() && target == "svc:agent:context")
+                    || target == "svc:agent:context"
                     || super::sandbox::published_port(target).is_some()) =>
         {
             (None, payload.scope)

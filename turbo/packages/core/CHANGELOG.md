@@ -17,6 +17,46 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1015.1](https://github.com/okou-ai/okou/compare/core-v8.1015.0...core-v8.1015.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+
+## [8.1015.0](https://github.com/okou-ai/okou/compare/core-v8.1014.0...core-v8.1015.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add seven styles to the 3d & technical image category ([#57592](https://github.com/okou-ai/okou/issues/57592)) ([f0c7782](https://github.com/okou-ai/okou/commit/f0c7782edcd6499e1ca1bee60d3466d4bbb09f17))
+
+
+### Refactoring
+
+* **api:** move cron jobs to cloudflare and retire the traffic split ([#58085](https://github.com/okou-ai/okou/issues/58085)) ([98203bd](https://github.com/okou-ai/okou/commit/98203bd8ffb0e4378f7ffded94e15d34bad58a72))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.88.0
+
+## [8.1014.0](https://github.com/okou-ai/okou/compare/core-v8.1013.0...core-v8.1014.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
 ## [8.1013.0](https://github.com/okou-ai/okou/compare/core-v8.1012.0...core-v8.1013.0) (2026-12-21)
 
 

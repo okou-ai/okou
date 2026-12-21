@@ -5,11 +5,36 @@ import type { ClientResponseTransform } from "../client-transforms/types";
 import { CLIENT_TYPE_IOS } from "../contracts/client-headers";
 import { iosBuildIdentitySchema } from "../contracts/ios-client-compatibility";
 import { compareRuntimeApiSchemas } from "./compat";
+import usage325 from "./ios-build-325-usage.json" with { type: "json" };
 import { iosFloorAbove } from "./ios-policy";
 import {
   readRuntimeApiSchemaDocument,
   type RuntimeApiSchemaDocument,
 } from "./schema";
+
+// The release snapshot includes routes kept for older installations. Only the
+// audited build can use this projection. Production still compares every route.
+function submissionContracts(
+  build: ReturnType<typeof iosBuildIdentitySchema.parse>,
+  snapshot: RuntimeApiSchemaDocument,
+): RuntimeApiSchemaDocument {
+  if (
+    build.commit !== usage325.commit ||
+    build.version !== usage325.version ||
+    build.build !== usage325.build
+  ) {
+    return snapshot;
+  }
+
+  const routes = snapshot.routes.filter(({ method, path }) => {
+    return !usage325.legacyOnly.includes(`${method} ${path}`);
+  });
+  const removed = snapshot.routes.length - routes.length;
+  if (!routes.length || removed !== usage325.legacyOnly.length) {
+    throw new Error("Build 325 usage does not match the frozen iOS snapshot.");
+  }
+  return { ...snapshot, routes };
+}
 
 export async function checkIosSubmission(
   buildPath: string,
@@ -20,19 +45,20 @@ export async function checkIosSubmission(
   const build = iosBuildIdentitySchema.parse(
     JSON.parse(await readFile(buildPath, "utf8")),
   );
-  const submitted = await readRuntimeApiSchemaDocument(
+  const snapshot = await readRuntimeApiSchemaDocument(
     join(dirname(buildPath), `${build.commit}.json.gz`),
   );
   const label = `Submitted iOS ${build.version} (${build.build})`;
   if (
-    !submitted.routes.length ||
-    submitted.routes.some((route) => {
+    !snapshot.routes.length ||
+    snapshot.routes.some((route) => {
       return route.owner !== "ios";
     })
   ) {
     throw new Error(`${label} needs a nonempty iOS-only API snapshot.`);
   }
 
+  const submitted = submissionContracts(build, snapshot);
   const errors: string[] = [];
   if (iosFloorAbove(appStoreMinimum, build.version)) {
     errors.push(

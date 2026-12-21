@@ -1,14 +1,27 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.model.error.Error
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.organizations.OrganizationMembership
 import com.clerk.api.organizations.UserOrganizationInvitation
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
@@ -17,6 +30,7 @@ import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -335,5 +349,76 @@ class ClerkAuthenticationTest {
                     .trimIndent(),
             )
             .toWorkspaceMembership()
+    }
+
+    @Test
+    fun workspaceStorageKeyNormalizesOriginAndIgnoresSessionChanges() {
+        val first =
+            WorkspaceIdentity(
+                apiOrigin = "https://api.okou.ai",
+                userId = "user-a",
+                sessionId = "session-1",
+                workspaceId = "org-a",
+                authorizationScope = "scope-1",
+            )
+        val second =
+            WorkspaceIdentity(
+                apiOrigin = "https://api.okou.ai/",
+                userId = "user-a",
+                sessionId = "session-2",
+                workspaceId = "org-a",
+                authorizationScope = "scope-2",
+            )
+        val differentWorkspace = first.copy(workspaceId = "org-b")
+
+        assertEquals(first.workspaceStorageKey(), second.workspaceStorageKey())
+        assertNotEquals(first.workspaceStorageKey(), differentWorkspace.workspaceStorageKey())
+    }
+
+    @Test
+    fun initialTimezoneAcceptsKnownIanaIdAndRejectsUnknown() {
+        assertEquals("UTC", initialTimezone("UTC"))
+        assertNull(initialTimezone("Invalid/Timezone_Does_Not_Exist"))
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun concurrentReadsCoalesceAndApplyEffectiveUpdatesSnapshot() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val reads = AtomicInteger()
+            val gate = CompletableDeferred<Unit>()
+            val switches =
+                ViewModelProvider(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            WorkspaceFeatureSwitches(
+                                readEnabled = {
+                                    reads.incrementAndGet()
+                                    gate.await()
+                                    setOf("_debug")
+                                },
+                            )
+                        }
+                    },
+                )[WorkspaceFeatureSwitches::class.java]
+            val first = async { switches.read() }
+            val second = async { switches.read() }
+            runCurrent()
+            assertEquals(1, reads.get())
+            switches.applyEffective(mapOf("markdownHtmlPreview" to true))
+            gate.complete(Unit)
+            assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
+            assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
+            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
+            switches.markDisabled("_debug")
+            assertEquals(false, switches.snapshot.value["_debug"])
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
     }
 }

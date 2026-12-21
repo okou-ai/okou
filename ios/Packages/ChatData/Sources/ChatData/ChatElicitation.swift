@@ -152,6 +152,60 @@ extension String {
   }
 }
 
+public enum ChatGmailSendResult: Sendable {
+  case updated(ChatMailDraft)
+  case approval(ChatGmailApproval)
+  case declined
+}
+
+public struct ChatGmailAnswer: Encodable, Sendable {
+  public let requestId: String
+  public let choice: String
+}
+
+/// Gmail uses the same Google Workspace single-choice schema on each continuation.
+public struct ChatGmailApproval: Equatable, Decodable, Sendable {
+  public let requestID: String
+  public let message: String
+  public let title: String?
+  public let description: String?
+  public let allow: ChatElicitation.Option
+  public let deny: ChatElicitation.Option
+  public let persistent: [ChatElicitation.Option]
+
+  public init(from decoder: Decoder) throws {
+    struct Envelope: Decodable {
+      let requestId: String
+      let payload: ChatElicitation.Value
+    }
+    let envelope = try Envelope(from: decoder)
+    let form = try FormPayload(data: JSONEncoder().encode(envelope.payload))
+    guard UUID(uuidString: envelope.requestId) != nil, form.source == "gmail",
+      form.fields.count == 1, let field = form.fields.first, field.id == "approval_choice",
+      case .single(let options) = field.kind,
+      let allow = options.first(where: { $0.matches("ALLOW_ONCE") }),
+      let deny = options.first(where: { $0.matches("DENY_ONCE") })
+    else { throw APIClientError.incompatibleData }
+    let scopes = [
+      "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "ALLOW_AUDIENCE_ALWAYS", "ALLOW_OWNER_ALWAYS"
+    ]
+    let persistent = options.filter { option in scopes.contains(where: option.matches) }
+    guard options.count == persistent.count + 2 else { throw APIClientError.incompatibleData }
+    requestID = envelope.requestId
+    message = form.message
+    title = field.title == field.id ? nil : field.title
+    description = field.description
+    self.allow = allow
+    self.deny = deny
+    self.persistent = persistent
+  }
+
+  public func answer(_ choice: ChatElicitation.Option) -> ChatGmailAnswer? {
+    guard choice == allow || choice == deny || persistent.contains(choice) else { return nil }
+    return ChatGmailAnswer(requestId: requestID, choice: choice.value)
+  }
+}
+
 private enum FormError: Error {
   case invalid
 }
@@ -169,12 +223,28 @@ private struct FormPayload {
   init(data: Data) throws {
     let names = try Self.propertyNames(in: data)
     let payload = try JSONDecoder().decode(Object.self, from: data)
-    try payload.checkKeys(["v", "title", "source", "message", "requestedSchema", "confirmation"])
-    if let confirmation = payload["confirmation"], confirmation != .string("member") {
-      throw FormError.invalid
-    }
+    guard payload["v"] == .number(1) else { throw FormError.invalid }
     requiresMemberConfirmation = payload["confirmation"] != nil
-    guard payload["v"] == .number(1), let prompt = payload["message"]?.string?.formTrimmed,
+    if requiresMemberConfirmation {
+      try payload.checkKeys(["v", "confirmation", "grant"])
+      guard payload["confirmation"] == .string("member") else { throw FormError.invalid }
+      if let grant = payload["grant"] {
+        guard case .object(let target) = grant, target.count == 2,
+          let slug = target["slug"]?.string, let tool = target["toolName"]?.string,
+          slug.range(of: #"^[a-z0-9][a-z0-9-]{0,63}\z"#, options: .regularExpression) != nil,
+          tool.range(of: #"^[A-Za-z0-9_.-]{1,128}\z"#, options: .regularExpression) != nil
+        else { throw FormError.invalid }
+        title = "\(slug) · \(tool)"
+      } else {
+        title = nil
+      }
+      source = nil
+      message = ""
+      fields = []
+      return
+    }
+    try payload.checkKeys(["v", "title", "source", "message", "requestedSchema"])
+    guard let prompt = payload["message"]?.string?.formTrimmed,
       (1...2000).contains(prompt.utf16.count),
       case .object(let schema) = payload["requestedSchema"]
     else { throw FormError.invalid }

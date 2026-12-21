@@ -392,6 +392,32 @@ describe("Connector catalog firewalls", () => {
     expect(productAllowsTool("gmail", "update_draft")).toBe(true);
   });
 
+  it.each(["gmail", "google-gmail-mcp"])(
+    "limits the %s forward exception to the official full MCP endpoint",
+    (slug) => {
+      const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+      const trusted = { enabled: true, endpoint };
+      expect(productAllowsTool(slug, "forward", trusted)).toBe(true);
+      expect(
+        productAllowsTool(slug, "forward", { ...trusted, enabled: false }),
+      ).toBe(false);
+      expect(
+        productAllowsTool(slug, "forward", {
+          ...trusted,
+          endpoint: endpoint + "self",
+        }),
+      ).toBe(false);
+      for (const name of [
+        "send_message",
+        "reply",
+        "forward_message",
+        "create_forwarding_address",
+      ]) {
+        expect(productAllowsTool(slug, name, trusted)).toBe(false);
+      }
+    },
+  );
+
   it("keeps a Gmail HTTP permission editable when a blocked tool has the same name", () => {
     const mail = toolServer("mail", "messages.read", "deny");
     const stored = prepare({

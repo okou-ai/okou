@@ -45,8 +45,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -253,7 +251,7 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
 
             requestFocus(card1Connect)
             compose.onNode(card1Connect).performClick()
-            gate.awaitEntered()
+            gate.awaitEnteredBlocking()
 
             val card1Connecting =
                 hasText("Starting bank connection…") and hasClickAction() and inCard1
@@ -292,26 +290,6 @@ abstract class BankingActionCardFixture {
     internal val defaultKey = BankingCardKey.forCard(bankingRequest, "message", bankingUrl)
     internal val inSheet: SemanticsMatcher = hasAnyAncestor(isDialog())
 
-    internal class LatchGate(private val timeoutSeconds: Long = 5) {
-        private val entered = CountDownLatch(1)
-        private val release = CountDownLatch(1)
-
-        fun block() {
-            entered.countDown()
-            assertTrue(release.await(timeoutSeconds, TimeUnit.SECONDS))
-        }
-
-        fun awaitEntered() {
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-        }
-
-        fun isEntered(): Boolean = entered.count == 0L
-
-        fun release() {
-            release.countDown()
-        }
-    }
-
     internal fun withBankingSession(
         configure: (BankingTestServer) -> Unit = {},
         block: (BankingTestServer, ViewModelStore) -> Unit,
@@ -329,15 +307,15 @@ abstract class BankingActionCardFixture {
 
     internal fun withHeldSession(
         timeoutSeconds: Long = 5,
-        configure: (BankingTestServer, LatchGate) -> Unit,
-        block: (BankingTestServer, ViewModelStore, LatchGate) -> Unit,
+        configure: (BankingTestServer, BankingTestGate) -> Unit,
+        block: (BankingTestServer, ViewModelStore, BankingTestGate) -> Unit,
     ) {
-        val gate = LatchGate(timeoutSeconds)
+        val gate = BankingTestGate(timeoutSeconds = timeoutSeconds)
         withBankingSession({ api -> configure(api, gate) }) { api, store ->
             try {
                 block(api, store, gate)
             } finally {
-                gate.release()
+                gate.open()
             }
         }
     }
@@ -345,13 +323,13 @@ abstract class BankingActionCardFixture {
     internal fun withHeldWriteSession(
         configure: (BankingTestServer) -> Unit = {},
         timeoutSeconds: Long = 5,
-        block: (BankingTestServer, ViewModelStore, LatchGate) -> Unit,
+        block: (BankingTestServer, ViewModelStore, BankingTestGate) -> Unit,
     ) =
         withHeldSession(
             timeoutSeconds,
             { api, gate ->
                 configure(api)
-                api.beforeWrite = gate::block
+                api.beforeWrite = gate::hold
             },
             block,
         )
@@ -525,13 +503,13 @@ class BankingActionCardTest : BankingActionCardFixture() {
 
     @Test
     fun pendingBankReadLeavesTheNativeCardVisible() =
-        withHeldSession(10, { api, gate -> api.beforeRead = gate::block }) { api, store, gate ->
+        withHeldSession(10, { api, gate -> api.beforeRead = gate::hold }) { api, store, gate ->
             render(api, store)
             compose.waitUntil(5_000) { gate.isEntered() }
             compose.onNodeWithTag("banking-action-card").assertIsDisplayed()
             text("Personal banking access").assertIsDisplayed()
             text(BANK_REASON).assertIsDisplayed()
-            gate.release()
+            gate.open()
             waitForText("Select accounts")
             text("Select accounts").assertIsEnabled()
         }
@@ -560,7 +538,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
             compose.waitUntil(5_000) { gate.isEntered() }
             text("Saving…").assertIsNotEnabled()
             text("Cancel").assertIsNotEnabled()
-            gate.release()
+            gate.open()
             assertEquals(
                 SavedGrantPayload(
                     listOf(BANK_ACCOUNT),
@@ -959,7 +937,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
             requestFocus(sheetRevoke)
             compose.onNode(sheetRevoke).performClick()
             compose.onAllNodesWithText("Revoke").onLast().performClick()
-            gate.awaitEntered()
+            gate.awaitEnteredBlocking()
             compose.waitUntilAtLeastOneExists(
                 hasText("Revoking banking access…") and inSheet,
                 5_000,
@@ -1028,7 +1006,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntilAtLeastOneExists(trigger, 5_000)
                 requestFocus(trigger)
                 compose.onNode(trigger).performClick()
-                gate.awaitEntered()
+                gate.awaitEnteredBlocking()
                 compose.waitUntilAtLeastOneExists(pendingWait, 5_000)
                 compose.onNode(pendingFocused).assertIsNotEnabled().assertIsFocused()
                 if (assertSinglePendingStatus) {

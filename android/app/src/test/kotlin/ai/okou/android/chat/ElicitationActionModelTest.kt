@@ -1,13 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.FollowupState.*
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,26 +13,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
-
-internal class ElicitationTestComposer : ChatComposerService by TestChatComposerService() {
-    val writes = mutableListOf<SendRequestVariant1>()
-    val observations = mutableListOf<Pair<String, String>>()
-    var send: suspend () -> Unit = {}
-    var observe: suspend (String, String) -> InputObservation = { threadId, eventId ->
-        InputObservation(threadId, eventId, null)
-    }
-
-    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-        writes += request
-        send()
-        return AcceptedInput(checkNotNull(request.threadId))
-    }
-
-    override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
-        observations += threadId to eventId
-        return observe(threadId, eventId)
-    }
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ElicitationActionModelTest {
@@ -49,7 +25,7 @@ class ElicitationActionModelTest {
 
     private inner class Env(
         private val scope: TestScope,
-        val api: ElicitationTestComposer,
+        val api: RecordingChatComposerService,
         val model: ElicitationActionModel,
         val history: MutableStateFlow<ConversationUiState>,
         val accepted: List<String>,
@@ -126,28 +102,26 @@ class ElicitationActionModelTest {
     private fun runWithModel(
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         block: suspend Env.() -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val api = ElicitationTestComposer()
+    ) {
+        val api = RecordingChatComposerService()
         val history = MutableStateFlow(ConversationUiState())
         val accepted = mutableListOf<String>()
-        val store = ViewModelStore()
-        val cards = ConversationActionCards.forTesting {
-            ConversationActionCardStores(
-                elicitationActions =
-                    ElicitationActionModel(api, history, { accepted += it }, onSessionFailure, it),
-            )
-        }
-        store.put("elicitation", cards)
-        val model = checkNotNull(cards.elicitationActions)
-        try {
-            Env(this, api, model, history, accepted).block()
-        } finally {
-            val owner = cards.viewModelScope.coroutineContext[Job]
-            store.clear()
-            runCurrent()
-            if (owner != null) owner.join()
-            Dispatchers.resetMain()
+        runActionCardModelTest(
+            key = "elicitation",
+            build = { scope ->
+                ConversationActionCardStores(
+                    elicitationActions =
+                        ElicitationActionModel(
+                            api,
+                            history,
+                            { accepted += it },
+                            onSessionFailure,
+                            scope,
+                        ),
+                )
+            },
+        ) { cards ->
+            Env(this, api, checkNotNull(cards.elicitationActions), history, accepted).block()
         }
     }
 
@@ -245,7 +219,10 @@ class ElicitationActionModelTest {
     fun previouslyRecordedReceiptSettlesTheCardWhenReopened() = runWithModel {
         recordReceipt(run = false)
         model.activate(confirmation)
+        runCurrent()
+        assertTrue(api.observations.isEmpty())
         assertEquals(Sent, entry(confirmation))
+        assertEquals(ElicitationReadStatus.Pending, card(confirmation).readStatus)
         assertTrue(api.writes.isEmpty())
     }
 

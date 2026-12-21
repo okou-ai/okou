@@ -1,5 +1,6 @@
 import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
 import { randomUUID } from "node:crypto";
+import { v5 as uuidv5 } from "uuid";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
 import {
@@ -27,7 +28,6 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import {
   buildElicitationActionUrl,
-  mcpElicitationPayloadSchema,
   validateElicitationContent,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -60,11 +60,13 @@ const formState = object({
   toolName: toolNameSchema,
   server: string(),
   connectionId: uuid(),
+  // Only the trusted Gmail path stamps a non-idempotent forward.
+  forwardRunId: uuid().optional(),
   binding: string().regex(/^[0-9a-f]{64}$/u),
   catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
   arguments: record(string(), json()),
   prompt: discriminatedUnion("kind", [
-    object({ kind: literal("okou"), payload: mcpElicitationPayloadSchema }),
+    object({ kind: literal("okou") }),
     object({
       kind: literal("provider"),
       payload: toolConfirmationPayloadSchema,
@@ -110,45 +112,34 @@ async function encryptToolForm(
   return await encryptPersistentSecretValue(value, owner, signal);
 }
 
-export function permissionPrompt(
-  slug: string,
-  name: string,
-  server: string,
-  account: string,
-  input: PendingToolCall["arguments"],
-) {
-  return {
-    kind: "okou" as const,
-    payload: mcpElicitationPayloadSchema.parse({
-      v: 1,
-      source: "Okou",
-      title: "Allow connector tool?",
-      message:
-        "Allow " +
-        slug +
-        " to use " +
-        name +
-        " across your accounts and chats? This applies to all routes with this name. This request uses server " +
-        server +
-        " with " +
-        account +
-        ".\n" +
-        JSON.stringify(input).slice(0, 1200),
-      requestedSchema: {
-        type: "object",
-        properties: {
-          duration: {
-            type: "string",
-            title: "Allow for",
-            enum: ["1h", "24h", "7d", "always"],
-            enumNames: ["1 hour", "24 hours", "7 days", "Always"],
-            default: "1h",
-          },
+function grantTarget({ slug, toolName, prompt }: PendingToolCall) {
+  return prompt.kind === "okou" ? { slug, toolName } : undefined;
+}
+
+function confirmationPayload(state: PendingToolCall) {
+  if (state.prompt.kind === "provider") {
+    return state.prompt.payload;
+  }
+  return toolConfirmationPayloadSchema.parse({
+    v: 1,
+    grant: grantTarget(state),
+    source: "Okou",
+    title: "Allow connector tool?",
+    message: `Allow ${state.slug} to use ${state.toolName} across all your accounts and chats in this workspace? This covers all routes with this name and lets the current request continue.`,
+    requestedSchema: {
+      type: "object",
+      properties: {
+        duration: {
+          type: "string",
+          title: "Allow for",
+          enum: userPermissionGrantExpiresInSchema.options,
+          enumNames: ["1 hour", "24 hours", "7 days", "Always"],
+          default: "1h",
         },
-        required: ["duration"],
       },
-    }),
-  };
+      required: ["duration"],
+    },
+  });
 }
 
 export const saveToolForm$ = command(
@@ -158,7 +149,11 @@ export const saveToolForm$ = command(
     pending: PendingToolCall,
     signal: AbortSignal,
   ) => {
-    const requestId = randomUUID();
+    // Keep native forward forms in the same UUIDv5 space as their receipts
+    // so neither can displace a pending draft in restoreApproval$.
+    const requestId = pending.forwardRunId
+      ? uuidv5(randomUUID(), pending.forwardRunId)
+      : randomUUID();
     // Neither the invocation nor the member's answer token belongs in Chat.
     const actionUrl = buildElicitationActionUrl({
       origin: env("APP_URL"),
@@ -167,8 +162,7 @@ export const saveToolForm$ = command(
       payload: {
         v: 1,
         confirmation: "member",
-        message: "Review this connector request in Okou.",
-        requestedSchema: { type: "object", properties: {} },
+        grant: grantTarget(pending),
       },
     });
     const encryptedInvocation = await encryptToolForm(
@@ -267,11 +261,12 @@ export const readToolForm$ = command(
     if (!form) {
       return unavailable;
     }
+    const payload = confirmationPayload(form.state);
     if (form.kind === "tool-answered") {
       return {
         status: 200 as const,
         body: {
-          payload: form.state.prompt.payload,
+          payload,
           callback: toolCallback(form.state, requestId, form.answer),
         },
       };
@@ -280,7 +275,7 @@ export const readToolForm$ = command(
       status: 200 as const,
       body: {
         source: form.state.prompt.kind,
-        payload: form.state.prompt.payload,
+        payload,
         token: form.token,
       },
     };
@@ -296,6 +291,13 @@ export const answerToolForm$ = command(
       return unavailable;
     }
     const { state } = pending;
+    const expectedGrant = grantTarget(state);
+    if (
+      body.grant?.slug !== expectedGrant?.slug ||
+      body.grant?.toolName !== expectedGrant?.toolName
+    ) {
+      return conflict("Confirmation does not match the requested tool");
+    }
     let answer: McpElicitationResult;
     if (body.answer.action === "accept") {
       // Only this member-session write may authorize a new connector grant.
@@ -308,7 +310,7 @@ export const answerToolForm$ = command(
         }
       }
       const result = validateElicitationContent(
-        state.prompt.payload.requestedSchema,
+        confirmationPayload(state).requestedSchema,
         body.answer.content,
       );
       if (!result.valid) {
@@ -401,8 +403,8 @@ export const consumeToolForm$ = command(
     { set },
     owner: Owner,
     request: Extract<ToolRequest, { action: "resume" }>,
+    matchesRequest: ((continuation: ToolContinuation) => boolean) | undefined,
     signal: AbortSignal,
-    matchesRequest?: (continuation: ToolContinuation) => boolean,
   ) => {
     const { requestId } = request;
     const form = await set(loadToolForm$, owner, requestId, signal);

@@ -35,15 +35,12 @@ import {
 } from "drizzle-orm";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
-import { now, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
-import {
-  claudeCodeUsageRetryAfterMs,
-  fetchClaudeCodeProfileMetadata,
-} from "./claude-code-usage.service";
+import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
@@ -150,9 +147,12 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
     workspaceName: account.hideAccountIdentity ? null : account.workspaceName,
     planType: account.planType,
     subscriptionResetSupported: type === CODEX_TYPE,
-    subscriptionResetPeriod: account.subscriptionResetPeriod,
+    subscriptionResetPeriod:
+      type === CLAUDE_CODE_TYPE ? null : account.subscriptionResetPeriod,
     subscriptionNextResetAt:
-      account.subscriptionNextResetAt?.toISOString() ?? null,
+      type === CLAUDE_CODE_TYPE
+        ? null
+        : (account.subscriptionNextResetAt?.toISOString() ?? null),
     needsReconnect: account.needsReconnect,
     lastRefreshErrorCode: account.lastRefreshErrorCode,
     createdAt: account.createdAt.toISOString(),
@@ -458,13 +458,7 @@ async function resolveConnectionIdentityMetadata(
     signal,
   );
   signal.throwIfAborted();
-  if (profile.ok) {
-    return profile.value;
-  }
-  const usageRetryAfterMs = claudeCodeUsageRetryAfterMs(profile.error, now());
-  return usageRetryAfterMs !== undefined
-    ? { subscriptionUsageCache: { usageRetryAfterMs } }
-    : undefined;
+  return profile.ok ? profile.value : undefined;
 }
 
 function invalidateAccountExpiry(

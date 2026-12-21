@@ -75,43 +75,6 @@
         }
       }
     },
-    "Action required": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Eingabe erforderlich" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Acción requerida" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Action requise" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कार्रवाई आवश्यक है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tindakan diperlukan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Azione richiesta" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "入力が必要です" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "조치 필요" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ação necessária" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "需要操作" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "需要操作" }
-        }
-      }
-    },
     "Couldn’t load draft": {
       "extractionState": "manual",
       "localizations": {

@@ -109,48 +109,42 @@ provisioning, private-key backup, and rotation remain operator-owned.
 Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
-The `workers.dev` origin is publicly reachable and uses normal production
-authentication. It accesses production data. The API Worker has no custom
-routes or cron triggers. Deploying it leaves the separate API router's traffic
-allocation unchanged.
+The `workers.dev` origin uses production authentication and data. Worker checks,
+deployment and verification are required. Verification checks `/health` and the
+release SHA at `/api/build-info`. It does not run production jobs.
 
-Worker contract checks, deployment, and verification each use
-`continue-on-error: true`. Failures appear as warnings and in the workflow
-summary, while migrations and the canonical Vercel release remain required.
-Verification reads `/health` and `/api/build-info` from the Worker and requires
-the expected release SHA; it does not establish Google authentication or
-business-path readiness. Perform an authorized production happy-path check
-before routing clients to this origin.
+## Production API routing and schedules
 
-The current production rollback workflow only rolls back the canonical API;
-it does not update this auxiliary Worker. Include the Worker in the rollback
-and request-drain plan before a traffic cutover.
+The zone route `api.okou.ai/*` points directly to `okou-api-production`.
+Manage it outside the deployer. When retiring the split router, update that
+route first, verify the release SHA and HTTP and SQL telemetry, then remove the
+old indicators and chat events routes and check both paths again. Keep the DNS
+record and the independent OpenAI verification route. An old App tab can still
+preflight its routing header until reload. It has no effect on the backend.
 
-## Production API router
+[cron-schedules.json](cron-schedules.json) lists each job's UTC schedule. Only
+production installs Cloudflare Cron Triggers, one per distinct expression.
+The scheduled handler calls each due GET endpoint through
+[`ctx.exports`](https://developers.cloudflare.com/workers/runtime-apis/context/#exports),
+with the usual cron authentication and a separate request runtime per job.
+Each request contributes its own result to the scheduled event. A failed job
+does not cause the whole group to retry. Development runs the local subset.
+Vercel builds contain no cron definitions.
 
-[okou-api-router](router/wrangler.json) runs independently of the API release.
-Its wildcard route covers `api.okou.ai/*`. Keep the two existing scoped routes
-and the more specific OpenAI verification route with their current owners.
-Same-zone fetch forwards to Vercel. The `API` service binding forwards to
-`okou-api-production`. Each request goes to a single backend, including on
-errors. Inspect the `X-Okou-API-Route` response header in the Network panel.
+For the first cutover, check the last successful runs before promoting the
+Vercel artifact. The release checks that Vercel has no remaining cron
+definitions before deploying the Worker, then verifies the installed triggers
+against the manifest.
+[Trigger propagation](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+can take up to 15 minutes. Compare due jobs with Worker request logs by path
+and minute, investigate misses and check job state before any replay.
+If deployment fails, check both schedulers before restoring service.
 
-- By default, HTTPS Web sessions sample `GET /api/indicators` at 50% and
-  message sends on `POST /api/chat/events` at 10%. Both cohorts use the same
-  session hash. Other requests go to Vercel.
-- Lab → Alpha → `cloudflareApi` enables `X-Okou-API-Route: worker` on Web
-  contract requests. For `X-Client-Type: App`, this takes priority over both
-  samples on HTTPS `/api/` paths. Preflights and feature-switch operations
-  stay on Vercel so members can turn the switch off. Both backends enforce
-  normal authentication and authorization. The header grants no permissions.
-- Publish the API CORS allowlist before enabling the Web control. Confirm an
-  OPTIONS request from the Web origin permits `X-Okou-API-Route`. Test both
-  routes with `pnpm --dir turbo/apps/api test:worker-build` before rollout.
-
-Deploy the router version and its zone routes separately. To undo only the
-wildcard, detach it and leave the scoped routes intact. For full bypass,
-disable all routes bound to `okou-api-router` and verify the Vercel response
-without the router header. Preserve the independent OpenAI challenge route.
+The rollback workflow selects an immutable Worker version by release SHA.
+Triggers are separate from versions. Before restoring an older Vercel release
+with its own schedules, disable the Cloudflare triggers and verify that
+dispatch has stopped. For a Worker-only schedule change, restore the target
+release's triggers as well as its code.
 
 ## Worker observability
 

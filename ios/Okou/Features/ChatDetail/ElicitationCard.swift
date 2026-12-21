@@ -59,7 +59,7 @@ private struct ElicitationCardPhase: View {
 }
 
 extension ChatElicitation {
-  fileprivate var heading: String { title ?? String(localized: "Action required") }
+  fileprivate var heading: String { title ?? message }
 
   var inlineChoice: Field? {
     guard fields.count == 1, let field = fields.first, field.required,
@@ -115,19 +115,23 @@ private struct ElicitationReview: View {
     }
   }
 
-  private var summaryStatus: String {
+  private var summaryStatus: String? {
     if state.working { return String(localized: "Submitting…") }
     if receipt.data == true { return String(localized: "Response submitted") }
     if state.unconfirmed || receipt.error != nil { return String(localized: "Check status") }
     if receipt.state == .loading { return String(localized: "Checking request…") }
-    return form.message
+    return form.title == nil ? nil : form.message
   }
 
   private var inlineCard: some View {
     ChatActionCard {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
-        ChatCardHeader(title: form.heading, icon: "file-text") {
-          if let source = form.source { Text(verbatim: source) }
+        if let title = form.title {
+          ChatCardHeader(title: title, icon: "file-text") {
+            if let source = form.source { Text(verbatim: source) }
+          }
+        } else if let source = form.source {
+          Text(verbatim: source).font(.okou(.body))
         }
         prompt
         if pending, let choice = form.inlineChoice {
@@ -156,7 +160,9 @@ private struct ElicitationReview: View {
   }
 
   private var editor: some View {
-    OkouApprovalSheet(title: form.heading, detents: [.large]) {
+    OkouApprovalSheet(
+      title: form.title ?? String(localized: "Review and answer this form"), detents: [.large]
+    ) {
       Section {
         if let source = form.source { OkouApprovalDetailRow(title: "Source", value: source) }
         prompt

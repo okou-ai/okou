@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.278.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.278.0...runner-rs-v0.278.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep Thread Node Ably token exchanges out of connector auth ([#58157](https://github.com/okou-ai/okou/issues/58157)) ([2f3fbfb](https://github.com/okou-ai/okou/commit/2f3fbfb21909f6880d07b68897a772c2b9a3e147))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.278.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.4...runner-rs-v0.278.0) (2026-12-21)
+
+
+### Features
+
+* **api:** support native gmail mcp forwarding with google approvals ([#58111](https://github.com/okou-ai/okou/issues/58111)) ([3db77d6](https://github.com/okou-ai/okou/commit/3db77d68dfb6d0f65493f5c745652b92304804a2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.277.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.3...runner-rs-v0.277.4) (2026-12-21)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.277.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.2...runner-rs-v0.277.3) (2026-12-21)
 
 ### Release Dependencies

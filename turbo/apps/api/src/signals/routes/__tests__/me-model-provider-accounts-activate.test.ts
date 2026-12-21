@@ -108,9 +108,6 @@ function providers() {
         },
       });
     }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
-    }),
   );
 }
 

@@ -7,7 +7,6 @@ import ai.okou.android.state.SettingsDestination
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
@@ -24,24 +23,18 @@ import org.junit.Test
 internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() {
     private val primary = SettingsApiFixture.primaryAccount
     private val alternate = SettingsApiFixture.alternateAccount
+    private val shortReset = "2026-12-14T15:00:00Z"
+    private val weekReset = "2026-12-18T00:00:00Z"
+    private val fableReset = "2026-12-19T12:00:00Z"
+    private val sonnetReset = "2026-12-20T06:00:00Z"
 
     private fun WorkspaceSettingsState.account(id: String) =
         accounts.value.orEmpty().single { it.id == id }
 
-    private suspend fun WorkspaceSettingsModel.openAccounts(): WorkspaceSettingsState {
-        visible(SettingsDestination.ModelAccounts)
-        return uiState.first { it.accounts.value != null }
-    }
-
-    private fun WorkspaceSettingsModel.reopenAccounts() {
-        visible(null)
-        visible(SettingsDestination.ModelAccounts)
-    }
-
     private fun WorkspaceSession.withRefreshFailure(shouldFail: () -> Boolean) =
         object : WorkspaceSession by this {
             override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
-                if (shouldFail()) throw ApiFailure.Http(400, null, null, null)
+                if (shouldFail()) throw http(400)
                 return this@withRefreshFailure.recoverySubscriptions()
             }
         }
@@ -59,17 +52,14 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun resetsActiveAndStandbyCodexAccountsPersistsCacheAndRefreshesWithoutSuccessNotice() =
-        withSettingsSession { api ->
-            val fixture =
-                SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[primary] = 2L
-                    resetCreditsByAccount[alternate] = 1L
-                    resetExpiryByAccount[primary] = "2030-12-12T20:00:00Z"
-                    resetExpiryByAccount[alternate] = "2030-12-10T10:00:00Z"
-                }
-
-            val resetStarted = CompletableDeferred<Unit>()
-            val continueReset = CompletableDeferred<Unit>()
+        withSettingsApi({
+            resetCreditsByAccount[primary] = 2L
+            resetCreditsByAccount[alternate] = 1L
+            resetExpiryByAccount[primary] = "2030-12-12T20:00:00Z"
+            resetExpiryByAccount[alternate] = "2030-12-10T10:00:00Z"
+        }) { api, fixture ->
+            val resetStarted = gate()
+            val continueReset = gate()
             var holdFirstReset = true
             val service =
                 object : WorkspaceSession by api.service {
@@ -133,8 +123,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun failedRefreshAfterConfirmedResetReportsRefreshFailureNotResetFailure() =
-        withSettingsSession { api ->
-            val fixture = SettingsApiFixture(api).apply { resetCreditsByAccount[primary] = 2L }
+        withSettingsApi({ resetCreditsByAccount[primary] = 2L }) { api, fixture ->
             var failRefresh = false
             val model = settings(api, service = api.service.withRefreshFailure { failRefresh })
             model.openAccounts()
@@ -160,13 +149,11 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun uncertainResetFailureRetainsIdempotencyKeyAndRetryConvergesOnAlreadyRedeemed() =
-        withSettingsSession { api ->
-            val fixture =
-                SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[primary] = 2L
-                    resetStatus = 500
-                    resetBeforeError = true
-                }
+        withSettingsApi({
+            resetCreditsByAccount[primary] = 2L
+            resetStatus = 500
+            resetBeforeError = true
+        }) { api, fixture ->
             var failRefresh = false
             val model = settings(api, service = api.service.withRefreshFailure { failRefresh })
             model.openAccounts()
@@ -192,7 +179,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             // If another uncertain failure actually consumes a credit and a subsequent refresh
             // observes the lower credit count, the next explicit reset gets a fresh key.
             fixture.resetCreditsByAccount[primary] = 2L
-            model.reopenAccounts()
+            model.reopen(SettingsDestination.ModelAccounts)
             model.uiState.first { it.account(primary).subscriptionResetCredits == 2L }
             fixture.resetStatus = 500
             fixture.resetBeforeError = true
@@ -200,7 +187,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
 
             fixture.resetStatus = 200
-            model.reopenAccounts()
+            model.reopen(SettingsDestination.ModelAccounts)
             model.uiState.first { it.account(primary).subscriptionResetCredits == 1L }
 
             model.reset(primary)
@@ -213,13 +200,10 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun nothingToResetAndNoCreditOutcomesShowExpectedNoticesAndUpdateCache() =
-        withSettingsSession { api ->
-            val fixture =
-                SettingsApiFixture(api).apply {
-                    resetCreditsByAccount[primary] = 2L
-                    resetExpiryByAccount[primary] = "2030-12-12T20:00:00Z"
-                }
-
+        withSettingsApi({
+            resetCreditsByAccount[primary] = 2L
+            resetExpiryByAccount[primary] = "2030-12-12T20:00:00Z"
+        }) { api, fixture ->
             val model = settings(api)
             model.openAccounts()
 
@@ -246,8 +230,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun notFoundClearsIdempotencyKeyAndUnauthorizedNotifiesSessionFailure() =
-        withSettingsSession { api ->
-            val fixture = SettingsApiFixture(api).apply { resetCreditsByAccount[primary] = 2L }
+        withSettingsApi({ resetCreditsByAccount[primary] = 2L }) { api, fixture ->
             var sessionFailure: Exception? = null
             val model = settings(api, onSessionFailure = { sessionFailure = it })
             model.openAccounts()
@@ -274,18 +257,15 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun resetDefersConcurrentRefreshAndIgnoresIneligibleAccountsAndPastExpiry() =
-        withSettingsSession { api ->
-            val fixture =
-                SettingsApiFixture(api).apply {
-                    googleAiLinked = true
-                    resetCreditsByAccount[primary] = 2L
-                    resetCreditsByAccount[alternate] = 0L
-                }
-
-            val resetStarted = CompletableDeferred<Unit>()
-            val continueReset = CompletableDeferred<Unit>()
-            val rereadStarted = CompletableDeferred<Unit>()
-            val continueRead = CompletableDeferred<Unit>()
+        withSettingsApi({
+            googleAiLinked = true
+            resetCreditsByAccount[primary] = 2L
+            resetCreditsByAccount[alternate] = 0L
+        }) { api, fixture ->
+            val resetStarted = gate()
+            val continueReset = gate()
+            val rereadStarted = gate()
+            val continueRead = gate()
             val service =
                 object : WorkspaceSession by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
@@ -319,7 +299,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             // Refresh triggered while reset is in flight waits until reset settles.
             model.reset(primary)
             resetStarted.await()
-            model.reopenAccounts()
+            model.reopen(SettingsDestination.ModelAccounts)
             runCurrent()
             assertFalse(rereadStarted.isCompleted)
 
@@ -382,4 +362,225 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         assertFalse(Instant.DISTANT_PAST.isResetCreditExpiringSoon(now))
         assertFalse(Instant.DISTANT_FUTURE.isResetCreditExpiringSoon(now))
     }
+
+    @Test
+    fun modelWindowsAppearAfterOverallWindowsWithRemainingAndResetAt() {
+        val quotas =
+            claudeQuotas(
+                fiveHour = 80.0,
+                weekly = 60.0,
+                modelWindow("Fable", remaining = 45.0, resetAt = fableReset),
+                modelWindow("Sonnet", used = 30.0, resetAt = sonnetReset),
+            )
+
+        assertEquals(
+            listOf(
+                expectedQuota(QuotaPeriod.Short, 80.0, shortReset, 18_000.0),
+                expectedQuota(QuotaPeriod.Week, 60.0, weekReset),
+                expectedQuota(QuotaPeriod.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
+                expectedQuota(QuotaPeriod.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
+            ),
+            quotas,
+        )
+    }
+
+    @Test
+    fun exhaustedWeeklyClampsFiveHourAndModelWindowsToZero() {
+        val quotas =
+            claudeQuotas(
+                fiveHour = 75.0,
+                weekly = 0.0,
+                modelWindow("Fable", remaining = 55.0, resetAt = fableReset),
+                modelWindow("Opus"),
+            )
+
+        assertEquals(
+            listOf(
+                QuotaPeriod.Short,
+                QuotaPeriod.Week,
+                QuotaPeriod.ModelWeek,
+                QuotaPeriod.ModelWeek,
+            ),
+            quotas.map { it.period },
+        )
+        assertEquals(listOf(0.0, 0.0, 0.0, 0.0), quotas.map { it.remaining })
+        assertEquals(Instant.parse(fableReset), quotas[2].resetAt)
+        assertNull(quotas[3].resetAt)
+    }
+
+    @Test
+    fun exhaustedModelWindowDoesNotClampOverallFiveHourOrWeekly() {
+        val quotas =
+            claudeQuotas(
+                fiveHour = 80.0,
+                weekly = 60.0,
+                modelWindow("Fable", remaining = 0.0, resetAt = fableReset),
+                modelWindow("Sonnet", remaining = 40.0, resetAt = sonnetReset),
+            )
+
+        assertEquals(listOf(80.0, 60.0, 0.0, 40.0), quotas.map { it.remaining })
+    }
+
+    @Test
+    fun modelWindowPreservesOwnResetAtAndCoercesInvalidPercentages() {
+        val models =
+            claudeQuotas(
+                    weekly = 50.0,
+                    models =
+                        arrayOf(
+                            modelWindow("Fable", remaining = 120.0, resetAt = "unavailable"),
+                            modelWindow("Sonnet", remaining = -5.0),
+                            modelWindow("Opus", used = Double.NaN, resetAt = sonnetReset),
+                        ),
+                )
+                .drop(1)
+
+        assertEquals(listOf(100.0, 0.0, null), models.map { it.remaining })
+        assertEquals(listOf(null, null, Instant.parse(sonnetReset)), models.map { it.resetAt })
+    }
+
+    @Test
+    fun blankLabelsAndEmptyModelWindowsAreSkippedWhenWeeklyIsNotExhausted() {
+        val quotas =
+            claudeQuotas(
+                fiveHour = 80.0,
+                weekly = 50.0,
+                modelWindow("   ", remaining = 40.0, key = "blank"),
+                modelWindow("Empty"),
+                modelWindow("  Fable  ", remaining = 65.0, resetAt = fableReset, key = " fable "),
+            )
+
+        assertEquals(
+            listOf(QuotaPeriod.Short, QuotaPeriod.Week, QuotaPeriod.ModelWeek),
+            quotas.map { it.period },
+        )
+        assertEquals("Fable", quotas[2].modelLabel)
+        assertEquals(65.0, quotas[2].remaining)
+    }
+
+    @Test
+    fun modelWindowsOnlyAccountDoesNotFallBackToLegacyResetAt() {
+        val quota =
+            claudeQuotas(
+                    models = arrayOf(modelWindow("Fable", remaining = 45.0, resetAt = fableReset)),
+                    resetPeriod = "weekly",
+                    nextResetAt = weekReset,
+                )
+                .single()
+
+        assertEquals(QuotaPeriod.ModelWeek, quota.period)
+        assertEquals("Fable", quota.modelLabel)
+        assertEquals(45.0, quota.remaining)
+        assertEquals(Instant.parse(fableReset), quota.resetAt)
+    }
+
+    @Test
+    fun fixtureDeserializesModelWindowsWhileOmittedAccountsStayUnchanged() =
+        withSettingsApi({
+            resetRemainingWeekByAccount[SettingsApiFixture.claudeAccount] = 55
+            modelWindowsByAccount[SettingsApiFixture.claudeAccount] =
+                listOf(
+                    SettingsApiFixture.ModelWindowFixture(
+                        key = "fable",
+                        label = "Fable",
+                        remainingPercent = 35,
+                        usedPercent = 65,
+                        resetAt = Instant.parse(fableReset),
+                    ),
+                )
+        }) { api, _ ->
+            val subscriptions = api.service.recoverySubscriptions().subscriptions
+            val claude = subscriptions.single { it.id == SettingsApiFixture.claudeAccount }
+            val codex = subscriptions.single { it.id == primary }
+
+            assertEquals(
+                listOf(QuotaPeriod.Short, QuotaPeriod.Week, QuotaPeriod.ModelWeek),
+                claude.quotas().map { it.period },
+            )
+            assertEquals("Fable", claude.quotas()[2].modelLabel)
+            assertEquals(35.0, claude.quotas()[2].remaining)
+            assertEquals(Instant.parse(fableReset), claude.quotas()[2].resetAt)
+
+            assertNull(codex.subscriptionUsage?.modelWindows)
+            assertEquals(
+                listOf(QuotaPeriod.Short, QuotaPeriod.Week),
+                codex.quotas().map { it.period },
+            )
+        }
+
+    private fun claudeQuotas(
+        fiveHour: Double? = null,
+        weekly: Double? = null,
+        vararg models: SubscriptionModelWindow,
+        resetPeriod: String? = null,
+        nextResetAt: String? = null,
+    ): List<ModelAccountQuota> =
+        ModelAccountSubscription(
+                id = "claude-1",
+                isActive = true,
+                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CLAUDE_CODE,
+                createdAt = "2026-12-01T00:00:00Z",
+                updatedAt = "2026-12-01T00:00:00Z",
+                accountEmail = "claude@example.test",
+                planType = "max",
+                subscriptionResetPeriod = resetPeriod,
+                subscriptionNextResetAt = nextResetAt,
+                subscriptionUsage =
+                    SubscriptionUsage(
+                        fiveHour =
+                            fiveHour?.let {
+                                SubscriptionQuotaWindow(
+                                    usedPercent = null,
+                                    remainingPercent = it,
+                                    resetAt = shortReset,
+                                    windowSeconds = 18_000.0,
+                                )
+                            },
+                        weekly =
+                            weekly?.let {
+                                SubscriptionQuotaWindow(
+                                    usedPercent = null,
+                                    remainingPercent = it,
+                                    resetAt = weekReset,
+                                    windowSeconds = 604_800.0,
+                                )
+                            },
+                        modelWindows = models.toList(),
+                    ),
+                needsReconnect = false,
+                lastRefreshErrorCode = null,
+            )
+            .quotas()
+
+    private fun modelWindow(
+        label: String,
+        remaining: Double? = null,
+        used: Double? = null,
+        resetAt: String? = null,
+        key: String = label.lowercase(),
+    ) =
+        SubscriptionModelWindow(
+            usedPercent = used,
+            remainingPercent = remaining,
+            resetAt = resetAt,
+            windowSeconds = 604_800.0,
+            key = key,
+            label = label,
+        )
+
+    private fun expectedQuota(
+        period: QuotaPeriod,
+        remaining: Double,
+        resetAt: String,
+        windowSeconds: Double = 604_800.0,
+        modelLabel: String? = null,
+    ) =
+        ModelAccountQuota(
+            period = period,
+            remaining = remaining,
+            resetAt = Instant.parse(resetAt),
+            windowSeconds = windowSeconds,
+            modelLabel = modelLabel,
+        )
 }

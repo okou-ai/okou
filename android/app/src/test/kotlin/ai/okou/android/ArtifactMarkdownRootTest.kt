@@ -28,9 +28,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
@@ -49,7 +46,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -82,7 +78,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         expand.performClick()
         desc("Collapse image viewer").assertIsDisplayed()
         assertTrue(viewport.bounds().width > paneWidth)
-        pressBack()
+        back()
         expand.assertIsDisplayed()
         viewer.assertIsDisplayed()
         assertEquals(paneWidth, viewport.bounds().width)
@@ -509,7 +505,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             selection,
             full.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
-        pressBack()
+        back()
         waitExists(hasText("View full code") and isFocused())
         assertEquals(origin, open.bounds())
     }
@@ -575,7 +571,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Checklist", partial = true)
         val checklist = activateLink("Checklist", 1)
         awaitText("Check the release notes")
-        pressBack()
+        back()
         awaitText("Checklist", partial = true)
         checklist.assertIsFocused()
         val paragraph = text("same chat", substring = true).performScrollTo()
@@ -802,66 +798,22 @@ private const val MERMAID_TD =
     "~~~mermaid\nflowchart TD\nA[Draft] --> B[Review]\nB --> C[Publish]\n~~~"
 private const val MERMAID_LR = "~~~mermaid\nflowchart LR\nA[Draft] --> B[Review]\n~~~"
 
-private val ArtifactMarkdownRootFixture.listApp
-    get() = compose.activity.application as ChatListApplication
-
 private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
 private fun SemanticsNodeInteraction.focus() =
     performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
 
-private fun ArtifactMarkdownRootFixture.pressBack() = compose.runOnIdle {
-    compose.activity.onBackPressedDispatcher.onBackPressed()
-}
-
-private fun ArtifactMarkdownRootFixture.tag(tag: String) = compose.onNodeWithTag(tag)
-
-private fun ArtifactMarkdownRootFixture.text(label: String, substring: Boolean = false) =
-    compose.onNodeWithText(label, substring = substring)
-
-private fun ArtifactMarkdownRootFixture.desc(label: String) =
-    compose.onNodeWithContentDescription(label)
-
-private fun ArtifactMarkdownRootFixture.waitExists(matcher: SemanticsMatcher) =
-    compose.waitUntilExactlyOneExists(matcher, 10_000)
-
-private fun ArtifactMarkdownRootFixture.waitTag(tag: String) = waitExists(hasTestTag(tag))
-
-private fun ArtifactMarkdownRootFixture.waitText(label: String, partial: Boolean = false) =
-    compose.waitUntil(10_000) {
-        compose.onAllNodesWithText(label, substring = partial).fetchSemanticsNodes().isNotEmpty()
-    }
-
-private fun ArtifactMarkdownRootFixture.clickAfter(label: String) {
-    waitText(label)
-    text(label).performClick()
-}
-
 private fun ArtifactMarkdownRootFixture.clickBack(to: String = "Back to artifact preview") =
     desc(to).performClick()
 
 private fun ArtifactMarkdownRootFixture.openLink(label: String, partial: Boolean = false) {
-    waitText(label, partial = partial)
+    awaitText(label, partial = partial)
     text(label, substring = partial).performFirstLinkClick()
 }
 
 private fun ArtifactMarkdownRootFixture.assertConversationUnavailable() {
-    waitText(listApp.getString(R.string.conversation_link_unavailable))
+    awaitText(app.getString(R.string.conversation_link_unavailable))
     tag("conversation").assertDoesNotExist()
-}
-
-private fun ArtifactMarkdownRootFixture.interceptCommands(
-    handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-) {
-    val previous = listApp.fixture.commandResponse
-    listApp.fixture.commandResponse = { request -> handler(request, previous) }
-}
-
-private fun ArtifactMarkdownRootFixture.interceptPath(
-    path: String,
-    handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-) = interceptCommands { req, respond ->
-    if (req.requestUrl?.encodedPath == path) handler(req, respond) else respond(req)
 }
 
 private fun ArtifactMarkdownRootFixture.denySummaryRef(whenFlag: AtomicBoolean? = null) =
@@ -892,28 +844,28 @@ private fun ArtifactMarkdownRootFixture.verifyLinkedOverlayRetires(
     val trigger = AtomicBoolean()
     interceptPath(path) { req, respond -> if (trigger.get()) response() else respond(req) }
     openLink("Checklist")
-    waitText("Check the release notes")
+    awaitText("Check the release notes")
     trigger.set(true)
     compose.activityRule.scenario.apply {
         moveToState(Lifecycle.State.CREATED)
         moveToState(Lifecycle.State.RESUMED)
     }
-    waitText(expectedText)
+    awaitText(expectedText)
     text("Check the release notes").assertDoesNotExist()
 }
 
 private fun ArtifactMarkdownRootFixture.openSummaryDocument(
-    images: InlineImageFixture = InlineImageFixture(listApp.fixture),
+    images: InlineImageFixture = InlineImageFixture(app.fixture),
     markdown: String? = null,
     inline: Boolean = false,
     extraReply: ((ArtifactApiFixture) -> String)? = null,
 ): ArtifactApiFixture {
     val fixture =
-        ArtifactApiFixture(listApp.fixture).apply {
+        ArtifactApiFixture(app.fixture).apply {
             install()
             if (inline) installInlineHistory()
         }
-    if (extraReply != null) listApp.fixture.historyReply += extraReply(fixture)
+    if (extraReply != null) app.fixture.historyReply += extraReply(fixture)
     if (!inline && markdown == null) images.install(earlier = false)
     val body =
         markdown
@@ -933,7 +885,7 @@ private fun ArtifactMarkdownRootFixture.openSummaryDocument(
 
 private fun ArtifactMarkdownRootFixture.awaitMarkdownSourceChat(title: String) {
     val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-    val api = listApp.fixture
+    val api = app.fixture
     val milestones = ConcurrentHashMap<String, Long>()
     val start = TimeSource.Monotonic.markNow()
     fun mark(stage: String) {
@@ -947,7 +899,7 @@ private fun ArtifactMarkdownRootFixture.awaitMarkdownSourceChat(title: String) {
             if (request.requestUrl?.queryParameter("sinceSeqId") == null) mark("events prepared")
         }
     }
-    listApp.responseGate.countDown()
+    app.responseGate.countDown()
     try {
         // Let the paused main looper publish the row before synchronizing the semantics tree.
         compose.waitUntil("Markdown source chat title", 10_000) {

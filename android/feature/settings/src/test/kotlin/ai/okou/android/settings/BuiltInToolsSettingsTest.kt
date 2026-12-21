@@ -4,15 +4,19 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import java.net.UnknownHostException
+import java.nio.file.Files
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.SetSerializer
+import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -430,7 +434,7 @@ class BuiltInToolsSettingsTest {
             BuiltInToolsSettings(
                 backgroundScope,
                 fixture,
-                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
+                testIdentity,
                 cache = null,
                 authorized = { true },
                 onSessionFailure = { sessionFailures += it },
@@ -441,6 +445,142 @@ class BuiltInToolsSettingsTest {
         val env = ToolsEnv(this, fixture, settings, notices, sessionFailures)
         if (open) env.showAndRun()
         env.block()
+    }
+
+    @Test
+    fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() = runTest {
+        val dir = Files.createTempDirectory("built-in-tools-read-403").toFile()
+        try {
+            val cache =
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    dir.resolve("settings.preferences_pb")
+                }
+            val service = ToolFixture().apply { disabledToolsOverride = { setOf(webSearchTool) } }
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    service,
+                    testIdentity,
+                    cache,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    catalogClock = TimeSource.Monotonic,
+                    notice = {},
+                )
+
+            settings.show()
+            val _ =
+                settings.state.first {
+                    it.disabled != null &&
+                        it.confirmedImage != null &&
+                        it.paidImageModelsAvailable != null
+                }
+            runCurrent()
+            assertEquals(setOf(webSearchTool), settings.state.value.disabled)
+            assertEquals(initialImage, settings.state.value.confirmedImage)
+            assertEquals(true, settings.state.value.paidImageModelsAvailable)
+            assertEquals(
+                setOf(webSearchTool),
+                cache.load(testIdentity, "built-in-tools-disabled", disabledSerializer)?.value,
+            )
+            assertEquals(
+                initialImage,
+                cache.load(testIdentity, "image-generation-model", String.serializer())?.value,
+            )
+
+            service.disabledToolsOverride = { throw ApiFailure.Http(403, null, null, null) }
+            service.imageModelOverride = { throw ApiFailure.Http(403, null, null, null) }
+            settings.refresh()
+            val evicted = settings.state.first { it.preferencesUnavailable && it.imageUnavailable }
+            runCurrent()
+
+            assertNull(evicted.disabled)
+            assertTrue(evicted.preferencesUnavailable)
+            assertNull(evicted.confirmedImage)
+            assertTrue(evicted.imageUnavailable)
+            assertNull(cache.load(testIdentity, "built-in-tools-disabled", disabledSerializer))
+            assertNull(cache.load(testIdentity, "image-generation-model", String.serializer()))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun readImagePlan403ClearsPaidFlagWhileKeepingUnrestrictedPreferencesUsable() =
+        toolsTest(open = false) {
+            fixture.disabledToolsOverride = { setOf(webSearchTool) }
+            showAndRun()
+            assertEquals(true, ui.paidImageModelsAvailable)
+            assertFalse(ui.imagePlanUnavailable)
+
+            fixture.paidModelsOverride = { throw ApiFailure.Http(403, null, null, null) }
+            refreshAndRun()
+
+            assertNull(ui.paidImageModelsAvailable)
+            assertTrue(ui.imagePlanUnavailable)
+            assertEquals(setOf(webSearchTool), ui.disabled)
+            assertEquals(initialImage, ui.confirmedImage)
+            assertFalse(ui.imageUnavailable)
+        }
+
+    @Test
+    fun write403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() = runTest {
+        val dir = Files.createTempDirectory("built-in-tools-write-403").toFile()
+        try {
+            val cache =
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    dir.resolve("settings.preferences_pb")
+                }
+            val notices = mutableListOf<SettingsNotice>()
+            val service = ToolFixture().apply { disabledToolsOverride = { setOf(webSearchTool) } }
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    service,
+                    testIdentity,
+                    cache,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    catalogClock = TimeSource.Monotonic,
+                    notice = { notices += it },
+                )
+
+            settings.show()
+            val _ =
+                settings.state.first {
+                    it.disabled != null &&
+                        it.confirmedImage != null &&
+                        it.paidImageModelsAvailable != null
+                }
+            runCurrent()
+            assertEquals(true, settings.state.value.enabled(imageGenerationTool))
+
+            service.setEnabledOverride = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            service.selectImageOverride = { _ -> throw ApiFailure.Http(403, null, null, null) }
+
+            settings.chooseImage(otherImage)
+            val _ = settings.state.first { it.imageUnavailable && it.pendingImage == null }
+            runCurrent()
+            assertNull(settings.state.value.confirmedImage)
+            assertNull(settings.state.value.pendingImage)
+            assertTrue(settings.state.value.imageUnavailable)
+            assertNull(cache.load(testIdentity, "image-generation-model", String.serializer()))
+            assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
+
+            settings.toggle(webSearchTool, true)
+            val _ = settings.state.first { it.preferencesUnavailable && it.savingTools.isEmpty() }
+            runCurrent()
+            assertNull(settings.state.value.disabled)
+            assertTrue(settings.state.value.savingTools.isEmpty())
+            assertTrue(settings.state.value.preferencesUnavailable)
+            assertNull(cache.load(testIdentity, "built-in-tools-disabled", disabledSerializer))
+            assertEquals(
+                listOf(SettingsNotice.ImageModelSaveFailed, SettingsNotice.ToolSaveFailed),
+                notices,
+            )
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     private inner class ToolsEnv(
@@ -562,6 +702,8 @@ class BuiltInToolsSettingsTest {
     }
 
     private companion object {
+        val testIdentity = WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a")
+        val disabledSerializer = SetSerializer(String.serializer())
         const val initialImage = "openai/gpt-image-2.6-sunburst"
         const val otherImage = "recraft/recraft-v4.1-vector"
     }

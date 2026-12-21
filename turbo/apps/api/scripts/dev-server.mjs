@@ -165,8 +165,8 @@ function schedule() {
     "/api/cron/project-chat-event-search",
     "/api/cron/reconcile-image-generations",
   ]);
-  const { crons } = JSON.parse(readFileSync("vercel.json", "utf8"));
-  for (const { path, schedule } of crons) {
+  const schedules = JSON.parse(readFileSync("cron-schedules.json", "utf8"));
+  for (const [path, schedule] of Object.entries(schedules)) {
     if (!core.has(path)) {
       continue;
     }
