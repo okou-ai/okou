@@ -285,6 +285,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.GmailFilterScope]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Request filter access when connecting or reconnecting Gmail or Gmail MCP.",
+    enabled: false,
+  },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
     description: "Reserved for upcoming Google OAuth changes.",

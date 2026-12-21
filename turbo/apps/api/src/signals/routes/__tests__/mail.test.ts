@@ -777,10 +777,25 @@ describe("POST /api/mail/drafts/link", () => {
     await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject(expected);
   });
 
-  it("mail-027 keeps Gmail drafts usable without filter access in preview", async () => {
-    mockEnv("ENV", "preview");
-    mockEnv("APP_URL", "https://staging-app.omby.ai");
+  it("mail-027 keeps an existing Gmail grant usable when filter access becomes available", async () => {
     const { actor, gmail, thread } = await gmailMember();
+    await connectors.updateFeatureSwitches(actor, { _gmailFilterScope: true });
+    const diff = await connectors.readDefaultBuiltinScopeDiff(actor, "gmail");
+    expect(diff.addedScopes).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.settings.filters",
+    ]);
+    const list = await accept(
+      accounts.connections({
+        headers: as(actor),
+        query: {
+          kind: "builtin",
+          connectorSlug: "gmail",
+          includeScopeMismatch: "true",
+        },
+      }),
+      [200],
+    );
+    expect(list.body.defaultConnection?.scopeMismatch).toBeTruthy();
     mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
     const saved = await gmailAccounts(actor);
     const expected = {
@@ -794,6 +809,28 @@ describe("POST /api/mail/drafts/link", () => {
     const response = await link(actor, thread.id, "r-draft");
     expect(response.status).toBe(200);
   });
+
+  it("records filter consent separately from the scopes Google actually grants", async () => {
+    const actor = bdd.user();
+    await connectors.updateFeatureSwitches(actor, { _gmailFilterScope: true });
+    const gmail = await connectGmail(actor, {
+      grantedScope: "https://www.googleapis.com/auth/gmail.modify",
+    });
+    const diff = await connectors.readDefaultBuiltinScopeDiff(actor, "gmail");
+    expect(diff.addedScopes).toStrictEqual([]);
+    expect(diff.removedScopes).toStrictEqual([]);
+    expect(diff.storedScopes).toContain(
+      "https://www.googleapis.com/auth/gmail.settings.filters",
+    );
+    const thread = await chats.createThread(actor, { model: null });
+    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
+    expect((await link(actor, thread.id, "r-draft")).status).toBe(200);
+    const saved = await gmailAccounts(actor);
+    expect(saved.defaultConnection?.oauthScopes).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.modify",
+    ]);
+  });
+
   it("rejects a Gmail grant that only permits filter management", async () => {
     const actor = bdd.user();
     const gmail = await connectGmail(actor, {

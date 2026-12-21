@@ -106,6 +106,11 @@ import {
   encryptStoredSecretValue,
 } from "./crypto.utils";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  gmailFilterScopeEnabled,
+  oauthRequestMethod,
+} from "./connector-oauth-scope-snapshot.service";
 import {
   prepareGoogleCalendarWatchStopForConnector$,
   stopPreparedGoogleCalendarWatches,
@@ -2096,6 +2101,7 @@ interface BuiltinConnectorScopeDiffScope {
 export function builtinConnectorScopeDiff(
   scope$: Computed<BuiltinConnectorScopeDiffScope>,
 ): Computed<Promise<ScopeDiffResponse | null>> {
+  const filters$ = gmailFilterScopeEnabled(scope$);
   return computed(async (get): Promise<ScopeDiffResponse | null> => {
     const args = get(scope$);
     const db = get(db$);
@@ -2112,7 +2118,10 @@ export function builtinConnectorScopeDiff(
     return connector === null
       ? null
       : connectorAuthMethodScopeDiff(
-          connector.runtimeMethod.method,
+          oauthRequestMethod(
+            connector.runtimeMethod,
+            isGmailConnector(args.connectorSlug) && (await get(filters$)),
+          ),
           connector.oauthRequestedScopes,
         );
   });
