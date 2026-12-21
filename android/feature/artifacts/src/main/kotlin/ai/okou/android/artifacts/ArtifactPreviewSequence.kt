@@ -3,17 +3,10 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
-import ai.okou.android.R
-import ai.okou.android.chat.ChatDiagramViewer
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
-import ai.okou.android.chat.MermaidDiagramVisit
-import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberReducedMotion
@@ -22,7 +15,6 @@ import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
-import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
 import android.graphics.Bitmap
@@ -36,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,68 +52,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import okio.ByteString
 
-@Composable
-internal fun ChatArtifactSequence(
-    model: ArtifactCatalogModel,
-    visit: ArtifactPreviewVisit,
-    wide: Boolean,
-    onBack: () -> Unit,
-    threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
-    handleSystemBack: Boolean = true,
-    chatReturn: ArtifactChatReturnChannel? = null,
-    quoteHandler: ArtifactQuoteHandler? = null,
-) {
-    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
-    val entry = visit.entries.singleOrNull()
-    val diagram = entry?.diagram as? MermaidDiagramVisit
-    if (entry != null && diagram != null) {
-        key(diagram) {
-            ChatDiagramViewer(
-                diagram,
-                entry.description,
-                wide,
-                onBack,
-                current = {
-                    model.previewVisit === visit && visit.edge != ArtifactPreviewEdge.Denied
-                },
-            )
-        }
-        return
-    }
-    val page = rememberArtifactPageState()
-    val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalDestinationInteractive.current) {
-        LifecycleResumeEffect(model, visit) {
-            model.setActive(true, showCatalog = false)
-            onPauseOrDispose { model.setActive(false) }
-        }
-    }
-    ArtifactPreviewSequence(
-        model,
-        visit,
-        wide,
-        onBack,
-        UiR.string.okou_back,
-        page,
-        saveLauncher,
-        threads,
-        onSource,
-        chatReturn = chatReturn,
-        quoteHandler = quoteHandler,
-        forwardQuoteToDocumentOverlay = quoteHandler != null,
-    )
-}
-
-internal data class StandalonePreviewOptions(
+data class StandalonePreviewOptions(
     val fallbackMode: ArtifactPreviewMode,
     val startupLoading: Boolean? = null,
     val startupBackFocus: ArtifactPreviewBackFocus? = null,
 )
 
+/**
+ * Renders the settled visit and its neighbors. The host keeps [findStore] across document overlays
+ * and supplies chat actions. Selection callbacks receive null when quoting is inactive.
+ */
 @Composable
-internal fun ArtifactPreviewSequence(
+fun ArtifactPreviewPages(
     model: ArtifactCatalogModel,
     visit: ArtifactPreviewVisit,
     wide: Boolean,
@@ -128,70 +73,28 @@ internal fun ArtifactPreviewSequence(
     @StringRes backLabel: Int,
     page: ArtifactPageState,
     saveLauncher: ActivityResultLauncher<Intent>,
-    threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
-    scopeTitle: String? = null,
-    initiallyExpanded: Boolean = false,
-    allowDocumentOverlay: Boolean = true,
-    onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
-    chatReturn: ArtifactChatReturnChannel? = null,
-    standalone: StandalonePreviewOptions? = null,
-    quoteHandler: ArtifactQuoteHandler? = null,
-    forwardQuoteToDocumentOverlay: Boolean = false,
-) {
-    val findStore = remember(visit) { PreviewFindStore() }
-    val content: @Composable () -> Unit = {
-        ArtifactPreviewSequenceContent(
-            model = model,
-            visit = visit,
-            wide = wide,
-            onBack = onBack,
-            backLabel = backLabel,
-            page = page,
-            saveLauncher = saveLauncher,
-            threads = threads,
-            onSource = onSource,
-            scopeTitle = scopeTitle ?: visit.scopeTitleRes?.let { stringResource(it) },
-            initiallyExpanded = initiallyExpanded,
-            allowDocumentOverlay = allowDocumentOverlay,
-            onReplaceDocumentVisit = onReplaceDocumentVisit,
-            chatReturn = chatReturn,
-            standalone = standalone,
-            findStore = findStore,
-            quoteHandler = quoteHandler,
-        )
-    }
-    if (allowDocumentOverlay && (standalone != null || visit.canHostDocumentOverlay)) {
-        ArtifactDocumentHost(
-            model = model,
-            wide = wide,
-            quoteHandler = quoteHandler.takeIf { forwardQuoteToDocumentOverlay },
-            root = content,
-        )
-    } else {
-        content()
-    }
-}
-
-@Composable
-private fun ArtifactPreviewSequenceContent(
-    model: ArtifactCatalogModel,
-    visit: ArtifactPreviewVisit,
-    wide: Boolean,
-    onBack: () -> Unit,
-    @StringRes backLabel: Int,
-    page: ArtifactPageState,
-    saveLauncher: ActivityResultLauncher<Intent>,
-    threads: List<ConfirmedChat>,
-    onSource: ((ArtifactChatSourceRequest) -> Unit)?,
+    resolveSourceChat: (String) -> ArtifactSourceChat?,
+    onSource: ((String, ArtifactDocumentChatOrigin) -> Unit)?,
+    @StringRes unavailableChatLabel: Int,
     scopeTitle: String?,
     initiallyExpanded: Boolean,
     allowDocumentOverlay: Boolean,
-    onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)?,
     chatReturn: ArtifactChatReturnChannel?,
     standalone: StandalonePreviewOptions?,
     findStore: PreviewFindStore,
-    quoteHandler: ArtifactQuoteHandler?,
+    documentActions:
+        @Composable
+        (
+            id: String,
+            revision: ByteString,
+            expanded: Boolean,
+            export: ArtifactExportControls,
+            active: Boolean,
+        ) -> ArtifactDocumentActions,
+    textSelectionModifier:
+        @Composable
+        (ArtifactPreviewState?, () -> Unit) -> (@Composable (SelectionState) -> Modifier)?,
+    pdfSelectionQuote: @Composable (ArtifactPreviewState?, () -> Unit) -> PdfSelectionQuoteAction?,
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
@@ -205,7 +108,6 @@ private fun ArtifactPreviewSequenceContent(
     val selected = selectedEntry.source
     val findPageKey = Triple(visit, settledPage, selected)
     val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
-    val effectiveSource = onSource.takeIf { allowDocumentOverlay }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val current by
         remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
@@ -219,7 +121,6 @@ private fun ArtifactPreviewSequenceContent(
     val image = mode == ArtifactPreviewMode.Image
     val pdf = mode == ArtifactPreviewMode.Pdf
     val presentation = mode == ArtifactPreviewMode.Presentation
-    val fullScreenMedia = mode.isFullScreenMedia
     val fullViewport = mode.isFullViewport
     val context = LocalContext.current
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
@@ -269,7 +170,7 @@ private fun ArtifactPreviewSequenceContent(
     LaunchedWhenInteractive(unavailableChat) {
         if (unavailableChat != null) {
             export.onLinkCopyFeedback(
-                CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
+                CopyFeedbackNotice(unavailableChatLabel, isError = true),
             )
             chatReturn.consumeUnavailable(selected)
         }
@@ -332,28 +233,19 @@ private fun ArtifactPreviewSequenceContent(
         }
         if (visit.edge == ArtifactPreviewEdge.Denied) return
     }
-    fun sourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
-        preview?.info?.sourceChatId?.let { id ->
-            threads.firstOrNull { it.id == id && it.hidden != true }
-        }
-    fun openSource(source: ConfirmedChat) {
-        val handler = effectiveSource ?: return
+    fun authorizedSourceChat(preview: ArtifactPreviewState?): ArtifactSourceChat? =
+        if (onSource == null) null else preview?.info?.sourceChatId?.let(resolveSourceChat)
+    fun openSource(source: ArtifactSourceChat) {
+        val handler = onSource ?: return
         export.leavePreview()
         page.restoreSourceArtifactId = selected
         model.previewStore.clearDocumentReturn()
-        handler(
-            ArtifactChatSourceRequest(
-                ConversationLink.Chat(source.id, null),
-                ArtifactDocumentChatOrigin(selected),
-            ),
-        )
+        handler(source.id, ArtifactDocumentChatOrigin(selected))
     }
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
         chatReturn?.clearSourceChat(selected)
     }
-    fun authorizedSourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
-        if (effectiveSource == null) null else sourceChat(preview)
     val toolbarSource = if (fullViewport) authorizedSourceChat(current) else null
     val presentationBrowserUrl =
         current?.info?.browserUrl.takeIf { presentation && !currentUnavailable }
@@ -479,10 +371,9 @@ private fun ArtifactPreviewSequenceContent(
                         onFeedback = export.onLinkCopyFeedback.takeIf { active },
                     )
                 renderPage(index) {
-                    val quoteTarget =
-                        if (active && LocalDestinationInteractive.current) {
-                            quoteHandler?.rememberTarget(preview)
-                        } else null
+                    val quotePreview = preview.takeIf {
+                        active && LocalDestinationInteractive.current
+                    }
                     val leaveForQuote = {
                         export.leavePreview()
                         page.restoreSourceArtifactId = null
@@ -578,10 +469,7 @@ private fun ArtifactPreviewSequenceContent(
                                 find = find.takeIf { active },
                                 pdfSelectionQuote =
                                     if (entryMode == ArtifactPreviewMode.Pdf) {
-                                        rememberArtifactPdfSelectionQuoteAction(
-                                            quoteTarget,
-                                            leaveForQuote,
-                                        )
+                                        pdfSelectionQuote(quotePreview, leaveForQuote)
                                     } else null,
                             )
                         } else {
@@ -590,18 +478,12 @@ private fun ArtifactPreviewSequenceContent(
                             val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
                             val actions =
                                 if (markdown != null)
-                                    rememberDocumentActions(
-                                        model = model,
-                                        id = entry.source,
-                                        revision = markdown.revision,
-                                        expanded = expanded.value,
-                                        export = export,
-                                        threads = threads,
-                                        onSource = effectiveSource,
-                                        active = active,
-                                        allowDocumentOverlay = allowDocumentOverlay,
-                                        onReplaceDocumentVisit = onReplaceDocumentVisit,
-                                        chatReturn = chatReturn.takeIf { allowDocumentOverlay },
+                                    documentActions(
+                                        entry.source,
+                                        markdown.revision,
+                                        expanded.value,
+                                        export,
+                                        active,
                                     )
                                 else null
                             val pagingModifier =
@@ -681,7 +563,7 @@ private fun ArtifactPreviewSequenceContent(
                                 source = previewSource,
                                 position = position,
                                 wide = wide && !expanded.value,
-                                sourceChat = source?.let { ArtifactSourceChat(it.id, it.title) },
+                                sourceChat = source,
                                 restoreSourceFocus = active && restoreSourceFocus,
                                 onSourceFocusRestored = finishSourceReturn,
                                 onSource = {
@@ -732,10 +614,7 @@ private fun ArtifactPreviewSequenceContent(
                                 openWithEnabled = export.enabled,
                                 find = find.takeIf { active },
                                 textSelectionModifier =
-                                    rememberArtifactTextSelectionModifier(
-                                        quoteTarget,
-                                        leaveForQuote,
-                                    ),
+                                    textSelectionModifier(quotePreview, leaveForQuote),
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {
@@ -826,7 +705,7 @@ private fun PreviewEdgeFeedback(edge: ArtifactPreviewEdge, modifier: Modifier) {
         }
         ArtifactPreviewEdge.Failed -> {
             Text(
-                stringResource(ArtifactsR.string.artifact_catalog_page_failed),
+                stringResource(R.string.artifact_catalog_page_failed),
                 modifier
                     .then(
                         if (interactive) {
