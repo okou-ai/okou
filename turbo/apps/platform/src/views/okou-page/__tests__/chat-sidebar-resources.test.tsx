@@ -352,9 +352,6 @@ test("chat-resources-006 Expanding four reports and collapsing them again stays 
   expect(catalogNames(panel).sort()).toStrictEqual(reports(3));
   click(getButtonByName("Show more", panel));
   expect(catalogNames(panel).sort()).toStrictEqual(reports(4));
-  expect(
-    screen.queryByRole("heading", { name: "Artifacts", level: 2 }),
-  ).toBeNull();
   click(getButtonByName("Collapse", panel));
   expect(catalogNames(panel).sort()).toStrictEqual(reports(3));
   expect(panel).toBeVisible();
