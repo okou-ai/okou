@@ -204,10 +204,13 @@ the screen private in system previews.
     frames per second, desktop upload and download rates, selected path and
     round-trip time. Sample once per second while the panel is visible.
     Exclude clipboard transfers.
-  - **Clipboard** is available during control on supported computers. Read
-    the phone clipboard only on explicit send. Support one plain text item,
+  - **Clipboard** is available during control once the host confirms support
+    for the current desktop. Hide it for unsupported sessions. Keep the
+    actions disabled while locked and resume on unlock. Read the phone
+    clipboard only on explicit send. Support one plain text item,
     PNG or file within the host limits. Skip sensitive items. Confirm the
-    host write before reporting success. Never type or paste automatically.
+    host write before reporting success, even when the computer clipboard
+    changes during the upload. Never type or paste automatically.
     For a new computer copy, show its type or file name before the member
     chooses to copy to the phone. Fetch file bytes only on request. Use the
     system copy feedback when available. Keep transfer actions in place

@@ -91,18 +91,25 @@ internal class DesktopClipboard {
             control
                 .combine(restart) { owner, _ -> owner }
                 .collectLatest { owner ->
-                    current.value = null
-                    if (owner == null) return@collectLatest
+                    if (owner == null) {
+                        current.value = null
+                        return@collectLatest
+                    }
                     val exchange = ClipboardExchange { control.value === owner }
-                    current.value = exchange
+                    // Keep an open panel in its waiting state during a retry.
+                    if (current.value != null) current.value = exchange
                     try {
-                        link.withClipboard { exchange.serve(it) }
+                        link.withClipboard { stream ->
+                            exchange.serve(stream) { current.value = exchange }
+                        }
+                        current.value = null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         // A helper failure must not take down screen capture or expose its
                         // contents.
                         exchange.unavailable()
+                        current.value = exchange
                     }
                 }
         } finally {
@@ -131,9 +138,21 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
         }
     }
 
+    private fun availability(kind: Int): ClipboardStatus {
+        require(kind in 9..11)
+        return ClipboardStatus(if (kind == 10) TransferStatus.Waiting else TransferStatus.Ready)
+    }
+
     /** A single reader owns the header, including while an explicit transfer waits for a reply. */
-    suspend fun serve(stream: ComputerStream): Unit = coroutineScope {
-        var ready = false
+    suspend fun serve(stream: ComputerStream, onAvailable: () -> Unit = {}): Unit = coroutineScope {
+        // A Linux node can advertise clipboard even when its current seat cannot provide it.
+        val hello = ByteBuffer.wrap(stream.read(5))
+        val initialKind = hello.get().toInt()
+        require(hello.int == 0)
+        if (initialKind == 12) return@coroutineScope
+        mutable.value = availability(initialKind)
+        onAvailable()
+
         var header = async { stream.read(5) }
         while (isActive && controls()) {
             select<Unit> {
@@ -142,27 +161,26 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
                     val kind = frame.get().toInt()
                     val size = frame.int
                     require(controls())
-                    mutable.value =
-                        when {
-                            kind in 9..11 && size == 0 -> {
-                                ready = kind != 10
+                    if (kind in 9..11 && size == 0) {
+                        mutable.value = availability(kind)
+                    } else {
+                        check(mutable.value.status != TransferStatus.Waiting)
+                        val next =
+                            handshake(120_000) {
                                 ClipboardStatus(
-                                    if (ready) TransferStatus.Ready else TransferStatus.Waiting,
+                                    TransferStatus.Ready,
+                                    stream.readClipboardOffer(kind, size),
                                 )
                             }
-                            !ready || kind == 12 -> error("Inactive clipboard")
-                            else ->
-                                handshake(120_000) {
-                                    ClipboardStatus(
-                                        TransferStatus.Ready,
-                                        stream.readClipboardOffer(kind, size),
-                                    )
-                                }
+                        mutable.update {
+                            // A host copy invalidates a queued receive, but not a phone upload.
+                            if (it.status == TransferStatus.Busy && it.offer == null) it else next
                         }
+                    }
                     header = async { stream.read(5) }
                 }
                 requests.onReceive { request ->
-                    if (!ready || mutable.value !== request.busy || !controls()) return@onReceive
+                    if (mutable.value !== request.busy || !controls()) return@onReceive
                     val offer = request.busy.offer
                     if (offer != null && offer !is ClipboardOffer.File) {
                         request.phone.receive(offer, stream)
@@ -193,21 +211,27 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
             stream.clipboardHeader(4, 4)
             stream.write(ByteBuffer.allocate(4).putInt(file.id).array())
         }
-        val frame = ByteBuffer.wrap(reply())
-        val kind = frame.get().toInt()
-        val size = frame.int
-        require(controls())
-        return when {
-            kind == 7 && size == 0 -> ClipboardStatus(TransferStatus.Failed)
-            kind == 6 && file == null && size == 4 -> {
-                stream.read(4)
-                ClipboardStatus(TransferStatus.Sent)
+        var bytes = reply()
+        while (true) {
+            val frame = ByteBuffer.wrap(bytes)
+            val kind = frame.get().toInt()
+            val size = frame.int
+            require(controls())
+            when {
+                kind == 7 && size == 0 -> return ClipboardStatus(TransferStatus.Failed)
+                kind == 6 && file == null && size == 4 -> {
+                    stream.read(4)
+                    return ClipboardStatus(TransferStatus.Sent)
+                }
+                kind == 5 && file != null && size == file.size -> {
+                    phone.receive(file, stream)
+                    return ClipboardStatus(TransferStatus.Copied)
+                }
+                // Changes announced before the host commits an upload precede its acknowledgement.
+                file == null -> stream.readClipboardOffer(kind, size)
+                else -> error("Clipboard changed during transfer")
             }
-            kind == 5 && file != null && size == file.size -> {
-                phone.receive(file, stream)
-                ClipboardStatus(TransferStatus.Copied)
-            }
-            else -> error("Clipboard changed during transfer")
+            bytes = stream.read(5)
         }
     }
 }
