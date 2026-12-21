@@ -174,7 +174,7 @@ export function createWebThreadPrompt(
         ...(isFeatureEnabled(FeatureSwitchKey.ChatForms, featureSwitchContext)
           ? {
               chatForms:
-                "Use `okou chat form --help` only for explicit choices or multiple structured fields, and return the form URL verbatim on its own line. Ask open-ended free-text questions in plain text, and do not repeat form questions in prose. Use one form per question set. Never collect secrets or replace required approvals with a form.",
+                "Prefer choices in chat forms (`okou chat form --help`). Ask a single free-text question directly in chat without a form. Multi-question forms can mix choices and free text. Use one form per question set. Return its URL verbatim on its own line without repeating the questions. Never collect secrets or replace required approvals with a form.",
             }
           : {}),
         ...((framework === "codex" || framework === "pi") &&

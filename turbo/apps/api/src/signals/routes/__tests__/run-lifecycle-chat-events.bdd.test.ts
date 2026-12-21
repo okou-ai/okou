@@ -679,7 +679,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toBe(enabled);
           expect(
             execution.appendSystemPrompt?.includes(
-              "open-ended free-text questions in plain text",
+              "Ask a single free-text question directly in chat",
             ),
           ).toBe(enabled);
           const headers = { authorization: `Bearer ${execution.sandboxToken}` };
@@ -709,11 +709,19 @@ describe("run-lifecycle-chat-events.bdd", () => {
             { ...item, id: "regular", text: "Regular message", delivery: null },
             {
               ...item,
-              id: "free-text-only",
+              id: "single-free-text",
               text: "Which port did you plug in?",
               questions: [
                 { title: "Which port did you plug in?", options: null },
-                { title: "Does it light up?" },
+              ],
+            },
+            {
+              ...item,
+              id: "free-text-only",
+              text: "What device are you using?\nWhat do you see?",
+              questions: [
+                { title: "What device are you using?", options: null },
+                { title: "What do you see?" },
               ],
             },
             {
@@ -766,6 +774,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
             "Progress",
             "Regular message",
             "Which port did you plug in?",
+            "What device are you using?\nWhat do you see?",
             "Original question",
             "Long question",
           ]);
