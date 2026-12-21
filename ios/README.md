@@ -409,16 +409,19 @@ for simulator tests only and requires a single PR directly on main.
 
 For hosted builds on an initial or full run with source changes, the
 package runner compiles the App for testing while the simulator
-runner boots the iPhone. The package runner transfers the test specification
+runner prepares the iPhone. The package runner transfers the test specification
 and linked products, then runs the standalone ChatDomain and ChatData suites.
 Top-level object files and Swift modules stay on the build runner. The transfer
 preserves complete bundles, frameworks and debug symbols. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
-results are required. The hosted simulator runner downloads during boot and waits
-for readiness before unpacking the products to avoid competing with startup
-for disk and memory. Both steps must succeed. A failed-job rerun can
-rebuild the App on the simulator runner without waiting for the package job.
+results are required. The hosted simulator runner normally downloads during boot
+and waits for readiness before unpacking the products. On GitHub-hosted image
+`20261216.0451.1`, a [simulator startup regression](https://github.com/actions/runner-images/issues/15553)
+can prevent Xcode from finding an already booted device. CI still selects
+exactly one matching device, but leaves cold startup to `test-without-building`
+on that image. A failed-job rerun can rebuild the App on the simulator runner
+without waiting for the package job.
 
 On PRs, native jobs and source preparation check out `ios/`, `.github/` and
 root files. Keep this selection in sync with native inputs. Merge groups retain
@@ -539,10 +542,10 @@ unknown HTTP origins locally instead of falling through to DNS, while preserving
 the loopback HTTP servers used by attachment integration tests.
 Production services, PR preview provisioning, and deployed end-to-end tests are
 outside this scope. Passing suites do not establish live-server contracts or
-physical-device visual acceptance. When building and testing on the same Mac,
-CI resolves locked dependencies before starting the configured simulator,
-then waits for system boot readiness before asset and App compilation. This
-keeps cold system-service startup out of asset-tool discovery.
+physical-device visual acceptance. When building and testing on the same
+hosted Mac, CI resolves locked dependencies and compiles the App before
+starting the configured simulator. This keeps cold system-service startup
+out of asset-tool discovery.
 When App test execution is required, `build-for-testing` produces the test
 specification and `test-without-building` runs the complete in-process App suite.
 Package suites execute separately. Test results and attachments remain in

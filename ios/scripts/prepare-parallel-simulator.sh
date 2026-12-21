@@ -30,8 +30,7 @@ boot_pid=""
 echo "iOS simulator preparation: $((SECONDS - started)) seconds"
 wait "$receiver_pid"
 receiver_pid=""
-# Download during boot, but keep decompression and the large product writes
-# out of the simulator's busiest startup phase.
-echo "iOS boot and download: $((SECONDS - started)) seconds"
+# Unpack after both the download and simulator preparation have finished.
+echo "iOS simulator preparation and download: $((SECONDS - started)) seconds"
 bash ios/scripts/transfer-ci-test-products.sh unpack
 echo "iOS verified product preparation: $((SECONDS - started)) seconds"
