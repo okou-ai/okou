@@ -51,6 +51,7 @@ legacy_remote_auth_retired_api_floor=$(<"${repo_root}/.github/rollback-floors/le
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
+sandbox_lease_floor=$(<"${repo_root}/.github/rollback-floors/sandbox-lease-independent-api")
 thread_nodes_runner_floor=$(<"${repo_root}/.github/rollback-floors/thread-nodes-runner")
 node_tunnel_v2_floor=$(<"${repo_root}/.github/rollback-floors/node-tunnel-v2")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
@@ -264,6 +265,12 @@ case "${1:-}" in
         ;;
       "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_GA_API_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_SANDBOX_LEASE_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_SANDBOX_LEASE_ON_MAIN:-1}" = "1" ] ;;
+          *) [ "${MOCK_SANDBOX_LEASE_API_VALID:-1}" = "1" ] ;;
+        esac
         ;;
       "$MOCK_THREAD_NODES_RUNNER_FLOOR")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_RUNNER_VALID:-1}" = "1" ]
@@ -1163,6 +1170,9 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/sandbox-lease-independent-api")
+        printf '%s\n' "$MOCK_SANDBOX_LEASE_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/thread-nodes-runner")
         printf '%s\n' "$MOCK_THREAD_NODES_RUNNER_FLOOR"
         ;;
@@ -1374,6 +1384,7 @@ run_resolver() {
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
+    MOCK_SANDBOX_LEASE_FLOOR="$sandbox_lease_floor" \
     MOCK_THREAD_NODES_RUNNER_FLOOR="$thread_nodes_runner_floor" \
     MOCK_NODE_TUNNEL_V2_FLOOR="$node_tunnel_v2_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
@@ -1958,6 +1969,12 @@ queue_rejection "Cannot resolve the Thread nodes GA API floor" '^(curl|ssh) ' ''
   MOCK_THREAD_NODES_GA_COMMIT=
 queue_rejection "Rollback target predates Thread nodes GA" '^(curl|ssh) ' '' '' \
   MOCK_THREAD_NODES_GA_API_VALID=0
+queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
+  MOCK_SANDBOX_LEASE_FLOOR=invalid
+queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
+  MOCK_SANDBOX_LEASE_ON_MAIN=0
+queue_rejection "Rollback target predates sandbox lease retirement" '^(curl|ssh) ' '' '' \
+  MOCK_SANDBOX_LEASE_API_VALID=0
 queue_rejection "Cannot resolve the Thread nodes Runner floor" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_FLOOR=invalid
 queue_rejection "predates Thread node support" '^curl .*releases/tags/|^ssh ' '' '' \

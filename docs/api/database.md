@@ -184,6 +184,9 @@ commands; pure calculations and SQL builders accept ordinary values.
 
 ## Query Shape, Pooling, and Performance
 
+For a slow endpoint or a rise in database load, start with
+[API performance diagnosis](performance.md) to identify the work responsible.
+
 Reduce database work by eliminating unnecessary queries first, keeping queries
 simple, and verifying plan assumptions against production-like data before
 shipping optimizations.

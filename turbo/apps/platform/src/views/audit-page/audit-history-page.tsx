@@ -1,12 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import {
-  Button,
-  buttonVariants,
-  cn,
-  Skeleton,
-  surfaceVariants,
-} from "@okouai/ui";
+import { Button, surfaceVariants } from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
@@ -15,7 +9,6 @@ import {
   useSet,
 } from "ccstate-react";
 import { Loader2 } from "lucide-react";
-import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   browserAuditFormatters$,
@@ -40,89 +33,26 @@ import {
   showAuditPermissions$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
-import {
-  closeSettingsModal$,
-  openSettingsBillingPlansDialog$,
-} from "../../signals/okou-page/settings/settings-dialog.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
-import { ROUTES } from "../../signals/route-paths.ts";
-import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import {
   emptySearchImg,
   noConnectorImg,
   planTeamImg,
 } from "../okou-page/platform-assets.ts";
-import { runAuditCommand } from "./audit-shared.tsx";
+import {
+  AuditRowsSkeleton,
+  AuditStateSurface,
+  runAuditCommand,
+  ViewConnectorsLink,
+} from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
 import { AuditPermissions } from "./audit-permissions.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
 
-const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
-
-// The artifacts list skeleton: a day heading over the inset rows it stands for.
-function AuditLoadingState() {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="status"
-      aria-label={t(($) => {
-        return $.auditHistory.states.loading;
-      })}
-    >
-      <div className="mb-3 flex h-5 items-center">
-        <Skeleton className="h-3.5 w-20" />
-      </div>
-      <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
-        {SKELETON_ROWS.map((index) => {
-          return (
-            <div key={index}>
-              {index > 0 ? <div className="mx-3 h-px bg-divider/50" /> : null}
-              <div className="flex items-center gap-3 px-3 py-3">
-                <Skeleton className="size-8 shrink-0 rounded-lg" />
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <Skeleton className="h-3.5 w-2/5" />
-                  <Skeleton className="h-3 w-1/4" />
-                </div>
-                <Skeleton className="h-3 w-10" />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function ViewConnectorsLink() {
-  const { t } = useTranslation();
-  const closeSettings = useSet(closeSettingsModal$);
-  return (
-    <Link
-      pathname={ROUTES.connectors}
-      onClick={(clickEvent: MouseEvent<HTMLAnchorElement>) => {
-        if (shouldHandleLinkClick(clickEvent)) {
-          closeSettings();
-        }
-      }}
-      className={cn(
-        buttonVariants({ variant: "neutral", size: "sm" }),
-        "mt-4 no-underline",
-      )}
-    >
-      {t(($) => {
-        return $.auditHistory.states.viewConnectors;
-      })}
-    </Link>
-  );
-}
-
-// The workflow and artifact list states: one surface holding the product's
-// empty illustration, a title, one sentence and a small button. A failed read
-// keeps the same footprint without the illustration, as the artifact library
-// does, so a retry that lands either way does not move.
+// The activity tab's copy for the shared state surface.
 function AuditStateMessage({
   kind,
   onRetry,
@@ -159,24 +89,18 @@ function AuditStateMessage({
           });
 
   return (
-    <div
+    <AuditStateSurface
       role={kind === "error" ? "alert" : "status"}
-      className={surfaceVariants({
-        className:
-          "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
-      })}
+      image={
+        kind === "error"
+          ? undefined
+          : kind === "no-results"
+            ? emptySearchImg
+            : noConnectorImg
+      }
+      title={title}
+      description={description}
     >
-      {kind !== "error" && (
-        <img
-          src={kind === "no-results" ? emptySearchImg : noConnectorImg}
-          alt=""
-          className="mb-3 h-24 w-36 object-contain"
-        />
-      )}
-      <h3 className="text-sm font-medium text-foreground">{title}</h3>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        {description}
-      </p>
       {kind === "error" ? (
         <Button
           type="button"
@@ -204,7 +128,7 @@ function AuditStateMessage({
       ) : (
         <ViewConnectorsLink />
       )}
-    </div>
+    </AuditStateSurface>
   );
 }
 
@@ -327,6 +251,7 @@ function AuditHistoryBody({
   readonly onRetry: () => void;
   readonly onClearFilters: () => void;
 }) {
+  const { t } = useTranslation();
   if (isError) {
     return (
       <AuditStateMessage
@@ -337,7 +262,13 @@ function AuditHistoryBody({
     );
   }
   if (pageData === null) {
-    return <AuditLoadingState />;
+    return (
+      <AuditRowsSkeleton
+        label={t(($) => {
+          return $.auditHistory.states.loading;
+        })}
+      />
+    );
   }
   if (pageData.events.length === 0) {
     return (

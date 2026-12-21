@@ -165,6 +165,7 @@ readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-ro
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
+readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
@@ -1804,6 +1805,17 @@ if [[ ! "$thread_nodes_ga_commit" =~ ^[0-9a-f]{40}$ ]] ||
 fi
 if ! git merge-base --is-ancestor "$thread_nodes_ga_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates Thread nodes GA: ${thread_nodes_ga_commit}."
+fi
+
+# The GA API still joins sandbox_nodes during Thread discovery. Rollback
+# restores artifacts only, so require the API that retired both lease tables.
+if ! sandbox_lease_floor=$(git show "origin/main:${SANDBOX_LEASE_INDEPENDENT_API_PATH}") ||
+  [[ ! "$sandbox_lease_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$sandbox_lease_floor" origin/main; then
+  fail "Cannot resolve the sandbox lease independent API floor on main."
+fi
+if ! git merge-base --is-ancestor "$sandbox_lease_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates sandbox lease retirement: ${sandbox_lease_floor}."
 fi
 
 # The App and outgoing CLIs require v2 even during rollback. Require

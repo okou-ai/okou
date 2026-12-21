@@ -3,7 +3,7 @@ import { defineConfig } from "drizzle-kit";
 export const DRIZZLE_MIGRATE_OUT = "./src/migrations";
 
 export default defineConfig({
-  schema: ["./src/schema/*", "./sandbox-lease-ddl.ts"],
+  schema: "./src/schema/*",
   out: DRIZZLE_MIGRATE_OUT,
   dialect: "postgresql",
   dbCredentials: {

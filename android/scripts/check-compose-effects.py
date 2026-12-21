@@ -117,7 +117,6 @@ EXTERNAL_INTENT_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt"),
     }
 )

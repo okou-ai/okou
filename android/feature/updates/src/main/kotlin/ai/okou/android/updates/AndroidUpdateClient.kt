@@ -152,11 +152,31 @@ class AndroidUpdateClient(
             .forEach { it.delete() }
     }
 
+    // A process killed before commit can leave a second APK occupying the space needed
+    // for a replacement download. Sweep once, before this process can stage an APK.
+    private val sessionCleanup = lazy {
+        try {
+            val installer = context.packageManager.packageInstaller
+            for (session in installer.mySessions) {
+                if (session.appPackageName == context.packageName && !session.isSealed) {
+                    installer.abandonSession(session.sessionId)
+                }
+            }
+        } catch (_: SecurityException) {
+            throw UpdateException(UpdateProblem.Install)
+        }
+    }
+
+    private fun preparePackage(release: AndroidUpdatesRelease): File {
+        validateRelease(release)
+        sessionCleanup.value
+        ensureDirectory()
+        return File(directory, "${release.sha256}.apk")
+    }
+
     override suspend fun recover(release: AndroidUpdatesRelease): File? =
         withContext(dispatcher) {
-            ensureDirectory()
-            validateRelease(release)
-            val file = File(directory, "${release.sha256}.apk")
+            val file = preparePackage(release)
             if (!file.isFile) return@withContext null
             try {
                 verify(file, release)
@@ -169,11 +189,9 @@ class AndroidUpdateClient(
 
     override suspend fun download(release: AndroidUpdatesRelease, progress: (Long) -> Unit): File =
         withContext(dispatcher) {
-            validateRelease(release)
-            ensureDirectory()
+            val destination = preparePackage(release)
             val active = currentCoroutineContext()
             val temporary = File(directory, "${UUID.randomUUID()}.part")
-            val destination = File(directory, "${release.sha256}.apk")
             try {
                 transfers.download(release.url.toHttpUrl()) { input ->
                     temporary.outputStream().use { output ->

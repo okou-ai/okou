@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.95.3](https://github.com/okou-ai/okou/compare/api-v3.95.2...api-v3.95.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.90.0
+    * @okouai/core bumped to 8.1015.2
+    * @okouai/db bumped to 3.47.7
+    * @okouai/pi-agent-runtime bumped to 1.59.20
+
 ## [3.95.2](https://github.com/okou-ai/okou/compare/api-v3.95.1...api-v3.95.2) (2026-12-21)
 
 

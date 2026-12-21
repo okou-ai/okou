@@ -1,5 +1,5 @@
 {
-  "id": "1ee7b943-c4f0-4cc6-88e6-6f476a29dc3e",
+  "id": "64f69105-a4a8-482d-b26c-bf32e25c3a09",
   "prevId": "7bdd6794-cec1-46ad-9d26-ec164bcc459e",
   "version": "7",
   "dialect": "postgresql",
@@ -5139,6 +5139,68 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.built_in_skills": {
+      "name": "built_in_skills",
+      "schema": "",
+      "columns": {
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version_hash": {
+          "name": "version_hash",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_bundle": {
+          "name": "content_bundle",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_bundle_source_version_hash": {
+          "name": "content_bundle_source_version_hash",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commit_sha": {
+          "name": "commit_sha",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "authoritative": {
+          "name": "authoritative",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "built_in_skills_bundle_version_check": {
+          "name": "built_in_skills_bundle_version_check",
+          "value": "\"built_in_skills\".\"version_hash\" ~ '^[0-9a-f]{64}$'\n        AND \"built_in_skills\".\"content_bundle_source_version_hash\" = \"built_in_skills\".\"version_hash\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.chat_agentphone_context": {
@@ -36218,189 +36280,6 @@
           "value": "\"x_resource_reads\".\"resource_id\" ~ '^[0-9]{1,32}$'"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.sandbox_nodes": {
-      "name": "sandbox_nodes",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "node_id": {
-          "name": "node_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "runner_generation": {
-          "name": "runner_generation",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "runner_id": {
-          "name": "runner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "targets": {
-          "name": "targets",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pipe_id": {
-          "name": "pipe_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pipe_exp": {
-          "name": "pipe_exp",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claimed": {
-          "name": "claimed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sandbox_nodes_run_id_active_agent_runs_run_id_fk": {
-          "name": "sandbox_nodes_run_id_active_agent_runs_run_id_fk",
-          "tableFrom": "sandbox_nodes",
-          "tableTo": "active_agent_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "run_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sandbox_ports": {
-      "name": "sandbox_ports",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "port": {
-          "name": "port",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "node_id": {
-          "name": "node_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "runner_generation": {
-          "name": "runner_generation",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "runner_id": {
-          "name": "runner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pipe_id": {
-          "name": "pipe_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pipe_exp": {
-          "name": "pipe_exp",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claimed": {
-          "name": "claimed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sandbox_ports_run_id_active_agent_runs_run_id_fk": {
-          "name": "sandbox_ports_run_id_active_agent_runs_run_id_fk",
-          "tableFrom": "sandbox_ports",
-          "tableTo": "active_agent_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "run_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "sandbox_ports_run_id_port_pk": {
-          "name": "sandbox_ports_run_id_port_pk",
-          "columns": [
-            "run_id",
-            "port"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

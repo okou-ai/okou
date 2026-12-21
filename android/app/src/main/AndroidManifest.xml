@@ -6,6 +6,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
@@ -62,13 +63,6 @@
             android:exported="false"
             tools:ignore_warning="true"
             tools:node="remove" />
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
-        </provider>
         <provider
             android:name=".chat.ChatAttachmentFileProvider"
             android:authorities="${applicationId}.chat-attachments"

@@ -611,7 +611,9 @@
     "current": {
       "empty": "Tidak ada izin aktif",
       "error": "Gagal memuat izin",
-      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan",
+      "noResults": "Tidak ada konektor atau perangkat yang cocok",
+      "search": "Cari"
     },
     "dates": {
       "today": "Hari ini, {{date}}",

@@ -611,7 +611,9 @@
     "current": {
       "empty": "目前沒有生效的權限",
       "error": "無法載入權限",
-      "noActions": "所有操作都需要核准或已被禁止"
+      "noActions": "所有操作都需要核准或已被禁止",
+      "noResults": "沒有符合的連接器或裝置",
+      "search": "搜尋"
     },
     "dates": {
       "today": "今天，{{date}}",
