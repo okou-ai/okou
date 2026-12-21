@@ -251,8 +251,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val failure = str(R.string.chat_status_failed)
         waitText(failure)
 
-        withQualifiers("en-rUS-w400dp-h800dp") {
-            recreate()
+        withQualifiers("en-rUS-w400dp-h800dp", recreate = ::recreate) {
             tag("chat_list").assertDoesNotExist()
             text(failure).assertIsDisplayed()
             advance(FEEDBACK_TIMEOUT_MILLIS)

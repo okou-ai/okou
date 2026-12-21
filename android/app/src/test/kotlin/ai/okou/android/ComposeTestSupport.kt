@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
@@ -68,6 +69,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -427,26 +429,41 @@ internal fun runWithCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
 
 internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
     .closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) {
-    val jobs =
-        activityRule.scenario.use {
-            runOnIdle {
-                ViewModelProvider(activity)[SessionModel::class.java]
-                    .uiState
-                    .value
-                    .ready
-                    ?.let { ready ->
-                        listOfNotNull(
-                            ready.chats.viewModelScope.coroutineContext[Job],
-                            ready.composer.viewModelScope.coroutineContext[Job],
-                            ready.search.viewModelScope.coroutineContext[Job],
-                            ready.workflows?.viewModelScope?.coroutineContext?.get(Job),
-                            ready.connectors?.viewModelScope?.coroutineContext?.get(Job),
-                            ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
-                        )
+    val jobs = buildList {
+        activityRule.scenario.use { scenario ->
+            scenario.onActivity { activity ->
+                val session = ViewModelProvider(activity)[SessionModel::class.java]
+                val state = session.uiState.value
+                val models =
+                    buildList<ViewModel> {
+                        add(session)
+                        state.ready?.let { ready ->
+                            add(ready.chats)
+                            add(ready.composer)
+                            add(ready.search)
+                            ready.workflows?.let(::add)
+                            ready.connectors?.let(::add)
+                            ready.forYou?.let(::add)
+                        }
+                        when (val opening = state.opening) {
+                            is OpeningWorkspace.CheckingAccess -> opening.draftComposer?.let(::add)
+                            is OpeningWorkspace.Cached -> {
+                                add(opening.chats)
+                                add(opening.draftComposer)
+                                opening.forYou?.let(::add)
+                            }
+                            is OpeningWorkspace.Authorized -> {
+                                add(opening.chats)
+                                add(opening.composer)
+                                opening.forYou?.let(::add)
+                            }
+                            null -> Unit
+                        }
                     }
-                    .orEmpty()
+                models.mapNotNullTo(this) { it.viewModelScope.coroutineContext[Job] }
             }
         }
+    }
     waitUntil(timeoutMillis) {
         shadowOf(Looper.getMainLooper()).idle()
         jobs.all { it.isCompleted }
