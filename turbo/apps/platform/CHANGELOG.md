@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1335.0](https://github.com/okou-ai/okou/compare/app-v0.1334.1...app-v0.1335.0) (2026-12-21)
+
+
+### Features
+
+* **core:** enable thread nodes by default for eligible runs ([#58077](https://github.com/okou-ai/okou/issues/58077)) ([5b7449d](https://github.com/okou-ai/okou/commit/5b7449d990e001cc2e8537008c612844aa88bf64))
+
+
+### Bug Fixes
+
+* **app:** prevent social image preview flicker on hover ([#58099](https://github.com/okou-ai/okou/issues/58099)) ([2dc58e1](https://github.com/okou-ai/okou/commit/2dc58e14087a31ad8d17ca818feca5f869a78744))
+* explain full google drive storage and keep uploads retryable ([#58091](https://github.com/okou-ai/okou/issues/58091)) ([664a6ac](https://github.com/okou-ai/okou/commit/664a6acc78ae7fdf275d21a9d94d931e1441026a))
+
+
+### Performance Improvements
+
+* **app:** show social image templates while the catalog loads ([#58087](https://github.com/okou-ai/okou/issues/58087)) ([e5ce4d4](https://github.com/okou-ai/okou/commit/e5ce4d4a7e5b412584472be0fd5376659f9a9511))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.87.0
+    * @okouai/core bumped to 8.1013.0
+    * @okouai/ui bumped to 1.33.2
+
 ## [0.1334.1](https://github.com/okou-ai/okou/compare/app-v0.1334.0...app-v0.1334.1) (2026-12-21)
 
 
