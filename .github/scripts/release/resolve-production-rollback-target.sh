@@ -1347,7 +1347,7 @@ if ! git merge-base --is-ancestor "$seed_skill_bundle_only_api_commit" "$TARGET_
   fail "Rollback target predates the Seed Skill bundle-only publisher: ${seed_skill_bundle_only_api_commit}."
 fi
 
-# The rollback API must publish to the independent catalog without the legacy skills mirror.
+# Earlier APIs query built_in_skills during run startup and publish to it from cron.
 if ! built_in_skill_catalog_api_commit=$(git show "origin/main:${BUILT_IN_SKILL_CATALOG_API_PATH}"); then
   fail "Cannot read the built-in Skill catalog API rollback floor from main."
 fi
@@ -1358,7 +1358,7 @@ if ! git merge-base --is-ancestor "$built_in_skill_catalog_api_commit" origin/ma
   fail "Built-in Skill catalog API rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$built_in_skill_catalog_api_commit" "$TARGET_COMMIT"; then
-  fail "Rollback target predates the independent built-in Skill publisher: ${built_in_skill_catalog_api_commit}."
+  fail "Rollback target predates removal of built-in Skill catalog access: ${built_in_skill_catalog_api_commit}."
 fi
 
 # Captured Connector bundles must retain Workflow precedence, even after the
@@ -2042,14 +2042,14 @@ fi
 if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
-# Runner rolls back first. Its Guest and bundled CLI need Thread publication.
+# Runner rolls back first. Its Node must start without the retired dispatch selector.
 if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||
   [[ ! "$thread_nodes_runner_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$thread_nodes_runner_floor" origin/main; then
   fail "Cannot resolve the Thread nodes Runner floor on main."
 fi
 if ! git merge-base --is-ancestor "$thread_nodes_runner_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates Thread node support: ${thread_nodes_runner_floor}."
+  fail "Runner release ${runner_tag} requires the retired Thread node selector: ${thread_nodes_runner_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then

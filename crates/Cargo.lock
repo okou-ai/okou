@@ -3712,6 +3712,7 @@ dependencies = [
  "noq-proto",
  "nucleo-matcher",
  "plist",
+ "raw-http-test-support",
  "rcgen",
  "reqwest",
  "rustix",

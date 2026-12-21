@@ -1089,12 +1089,7 @@ internal class ArtifactSelectionQuoteUiTest {
             ),
         )
         val zipProvider = renderWithContextMenu {
-            ZipEntrySequenceScreen(
-                overlays = overlays,
-                overlay = overlays.zipEntryStack.single(),
-                wide = false,
-                canExportArchive = { true },
-            )
+            PreviewOverlayHost(overlays = overlays, wide = false, exportAccess = { { true } }) {}
         }
         await {
             compose.onAllNodes(hasText("Archived entry text")).fetchSemanticsNodes().isNotEmpty()

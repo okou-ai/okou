@@ -57,10 +57,11 @@ requests) and show up to eight recently opened authorized unarchived chats
 In blank `All`, place four equal-width Material 3 cards—`Workflows`,
 `Connectors`, `Artifacts`, and `Computers`—in a `2 × 2` grid above recents
 (`16dp` outer horizontal inset, `8dp` below the filter strip, `8dp` horizontal
-and vertical gaps between cards, `16dp` corners, `SurfaceContainerLow` surface,
-`28dp` `SecondaryContainer` / `OnSecondaryContainer` leading icon tile with
-`20dp` glyph, single-line `labelLarge` title and `bodySmall` `OnSurfaceVariant`
-subtitle):
+and vertical gaps between cards, `16dp` corners, `SurfaceContainerLow` surface).
+Center the icon tile, title and subtitle horizontally within each card.
+Stack the `28dp` `SecondaryContainer` / `OnSecondaryContainer` tile with its
+`20dp` glyph above a single-line `labelLarge` title and a single-line
+`bodySmall` `OnSurfaceVariant` subtitle.
 
 - Use the workspace's already cached workflow count, connected service count,
   and linked computer count when available (including confirmed zero) without
@@ -128,8 +129,10 @@ with more pages show `N+` with lower-bound TalkBack wording).
 
 - Verify Home ↔ Search toolbar morph, predictive Back cancellation/commit,
   RTL mirroring, and reduced motion.
-- Verify blank `All` directory cards (including narrow `< 19em` fallback to
-  segmented rows), `Top match` ranking, chip counts (`N+`), partial-failure
+- Verify blank `All` cards keep their contents centered and their bounds stable
+  when counts appear. Check that narrow widths and large text still switch to
+  start-aligned segmented rows when needed.
+- Verify `Top match` ranking, chip counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
 - Verify wide-pane hub persistence, dirty workflow and custom connector editor
   discard guards, and focus restoration across phones and two-pane layouts at

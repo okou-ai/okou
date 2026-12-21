@@ -96,8 +96,8 @@ function packSecrets(runtime) {
     bytes += size;
   }
   if (part) parts.push(part);
-  // Reserve Hyperdrive, the part count and optional mTLS.
-  if (parts.length > 126 - Number(Boolean(runtime.GCP_MTLS_CERTIFICATE_CHAIN)))
+  // Reserve Hyperdrive, the part count, all four R2 buckets and optional mTLS.
+  if (parts.length > 122 - Number(Boolean(runtime.GCP_MTLS_CERTIFICATE_CHAIN)))
     throw new Error("Runtime configuration exceeds the Worker binding budget");
   return {
     API_ENV_JSON_PARTS: String(parts.length),
@@ -105,6 +105,21 @@ function packSecrets(runtime) {
       parts.map((value, index) => [`API_ENV_JSON_${index}`, value]),
     ),
   };
+}
+
+// Bind only the four read/write stores owned by this environment. Keep
+// read-only clients on their narrower credentials.
+function storageBindings(runtime, account) {
+  if (runtime.R2_ACCOUNT_ID !== account || runtime.S3_ENDPOINT) return [];
+  const stores = [
+    ["USER_STORAGES_BUCKET", runtime.R2_USER_STORAGES_BUCKET_NAME],
+    ["PUBLIC_ARTIFACTS_BUCKET", runtime.R2_USER_ARTIFACTS_BUCKET_NAME],
+    ["PRIVATE_ARTIFACTS_BUCKET", runtime.R2_PRIVATE_ARTIFACTS_BUCKET_NAME],
+    ["HOSTED_SITES_BUCKET", runtime.R2_HOSTED_SITES_BUCKET_NAME],
+  ];
+  return stores
+    .filter(([, name]) => name)
+    .map(([binding, bucket_name]) => ({ binding, bucket_name }));
 }
 
 function googleCertificateBinding(runtime) {
@@ -655,6 +670,7 @@ async function main(mode) {
     routes: [],
     triggers: { crons },
     mtls_certificates: googleCertificates,
+    r2_buckets: storageBindings(runtime, account),
   };
   const secrets = packSecrets(validated);
   // Wrangler retains omitted secrets on deploy. Overwrite surplus parts in

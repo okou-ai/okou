@@ -378,7 +378,10 @@ private fun ArtifactPreviewSequenceContent(
             linkSource != null ||
             onOpenInBrowser != null
     val restoreToolbarFocus =
-        (restoreSourceFocus && fullViewport) || browserFocus.shouldRestore(hasMediaActions)
+        // When the source disappears, the viewport still owns the return even if
+        // the image page can contribute a details item to the menu.
+        (restoreSourceFocus && fullViewport && hasMediaActions) ||
+            browserFocus.shouldRestore(hasMediaActions)
     val visitBody: @Composable (@Composable (Int, @Composable () -> Unit) -> Unit) -> Unit =
         { renderPage ->
             ImageViewerGroup(

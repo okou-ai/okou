@@ -5139,6 +5139,13 @@
       "when": 1797842562103,
       "tag": "1812_drop_sandbox_lease_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 1813,
+      "version": "7",
+      "when": 1797852127399,
+      "tag": "1813_retire_built_in_skills",
+      "breakpoints": true
     }
   ]
 }

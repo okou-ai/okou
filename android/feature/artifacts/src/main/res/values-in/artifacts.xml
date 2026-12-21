@@ -100,6 +100,11 @@
     <string name="artifact_zip_too_large">Arsip di atas 32 MB tidak dapat dipratinjau</string>
     <string name="artifact_zip_invalid">Arsip ini tidak dapat dibuka</string>
     <string name="artifact_zip_too_many_entries">Arsip ini memiliki terlalu banyak file untuk dipratinjau</string>
+    <string name="artifact_zip_entry_encrypted">File ini terenkripsi dan tidak dapat dipratinjau</string>
+    <string name="artifact_zip_entry_too_large">File ini terlalu besar untuk dipratinjau</string>
+    <string name="artifact_zip_entry_unsafe">File ini tidak dapat dipratinjau dengan aman</string>
+    <string name="artifact_zip_entry_load_failed">File ini tidak dapat dibuka</string>
+    <string name="artifact_zip_back">Kembali ke arsip</string>
     <string name="artifact_text_truncated_of_total_exportable">Menampilkan %1$s pertama dari %2$s. Simpan atau buka file untuk melihat isi lengkap.</string>
     <string name="artifact_text_truncated_of_total">Menampilkan %1$s pertama dari %2$s.</string>
     <string name="artifact_text_truncated_exportable">Menampilkan %1$s pertama. Simpan atau buka file untuk melihat isi lengkap.</string>

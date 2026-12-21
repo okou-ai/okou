@@ -242,18 +242,17 @@ impl Node {
                 relay_token,
                 direct_addrs,
             } => {
-                return tokio::select! {
-                    _ = self.shutdown.cancelled() => Ok(()),
-                    result = super::sandbox_client::dial_v3(
-                        control,
-                        super::sandbox_client::DialV3Target {
-                            endpoint_id,
-                            relay_urls,
-                            relay_token,
-                            direct_addrs,
-                        },
-                    ) => result,
-                };
+                return super::sandbox_client::dial_v3(
+                    control,
+                    super::sandbox_client::DialV3Target {
+                        endpoint_id,
+                        relay_urls,
+                        relay_token,
+                        direct_addrs,
+                    },
+                    &self.shutdown,
+                )
+                .await;
             }
             Request::Publish(value) => value,
         };
@@ -268,11 +267,13 @@ impl Node {
             "threadId": services.dispatch.chat_thread_id,
             "targets": targets,
         });
-        write_json(&mut control, &receipt)
-            .await
-            .map_err(|_| "Publisher closed")?;
         tokio::select! {
-            _ = self.shutdown.cancelled() => (),
+            biased;
+            _ = services.stopped.cancelled() => return Ok(()),
+            result = write_json(&mut control, &receipt) => result.map_err(|_| "Publisher closed")?,
+        }
+        tokio::select! {
+            _ = services.stopped.cancelled() => (),
             _ = control.read_u8() => (),
         }
         Ok(())
@@ -315,17 +316,14 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         let services = node.services.clone();
         let node = node.clone();
         clients.spawn(async move {
-            if let Err(message) = node.host_thread(services).await {
-                tracing::warn!(%message, "Thread host stopped");
-                node.shutdown.cancel();
-            }
+            let _withdraw = services.stopped.clone().drop_guard();
+            node.host_thread(services).await;
         });
     }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));
     loop {
         tokio::select! {
             _=stdin.read_u8()=>break,
-            _=node.shutdown.cancelled()=>break,
             Some(_)=clients.join_next()=>{},
             result=listener.accept(),if clients.len()<64=>{
                 let Ok((control,_))=result else {break;};
@@ -337,6 +335,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
             }
         }
     }
+    node.services.stopped.cancel();
     node.shutdown.cancel();
     // The Guest waits two seconds. Run finalization clears any remaining transport.
     let _ = timeout(Duration::from_secs(1), async {
