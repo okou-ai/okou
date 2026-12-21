@@ -227,7 +227,7 @@ internal class ComposerWorkflowCatalog(
                     null
                 }
             }
-        if (authorized() && saved != null) {
+        if (!hydrated && authorized() && saved != null) {
             confirmedRecent = saved.recent
             mutable.value = ComposerWorkflowState(saved)
         }

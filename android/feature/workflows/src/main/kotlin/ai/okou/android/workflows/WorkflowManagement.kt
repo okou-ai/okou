@@ -27,6 +27,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
@@ -476,18 +477,17 @@ internal fun WorkflowEditor(
     val available = !state.writing && detail.canEdit(editor, state.contentEditable)
     val file = editor as? WorkflowEdit.File
     val readOnly = file?.readOnly == true
-    var confirmReplacement by remember(editing) { mutableStateOf(false) }
-    val replacement = file?.takeIf {
-        it.original == null && detail.files.orEmpty().any { row -> row.path == it.path }
-    }
-    if (confirmReplacement && replacement != null && available) {
+    var confirmReplacement by
+        remember(editing) { mutableStateOf<WorkflowDetailFileContentsItem?>(null) }
+    val replacement = confirmReplacement
+    if (replacement != null && file != null && available) {
         OkouConfirmationDialog(
             title = stringResource(R.string.workflow_replace_file),
             confirm = stringResource(R.string.workflow_replace),
-            onDismiss = { confirmReplacement = false },
+            onDismiss = { confirmReplacement = null },
             onConfirm = {
-                confirmReplacement = false
-                if (model.canEdit(editing)) model.save(replacement)
+                confirmReplacement = null
+                if (model.canEdit(editing)) model.save(file, replacing = replacement)
             },
             destructive = true,
         ) {
@@ -715,8 +715,13 @@ internal fun WorkflowEditor(
                         if (state.writing) savingLabel else saveLabel,
                         onClick = {
                             if (model.canEdit(editing)) {
-                                if (replacement != null) confirmReplacement = true
-                                else model.save(editing.draft)
+                                val draft = editing.draft
+                                val existing =
+                                    if (draft is WorkflowEdit.File && draft.original == null)
+                                        detail.fileContents?.find { it.path == draft.path }
+                                    else null
+                                if (existing != null) confirmReplacement = existing
+                                else model.save(draft)
                             }
                         },
                         enabled = saveEnabled,

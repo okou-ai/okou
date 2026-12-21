@@ -127,8 +127,8 @@ internal constructor(
             this.access?.takeIf {
                 detail != null &&
                     detail.id == this.detail?.id &&
-                    detail.visibility == this.detail?.visibility &&
-                    detail.canManage == this.detail?.canManage
+                    detail.visibility == this.detail.visibility &&
+                    detail.canManage == this.detail.canManage
             },
         deletedId: String? = this.deletedId,
     ): WorkflowState =
@@ -941,6 +941,7 @@ class WorkflowModel(
     }
 
     private fun clearAccess() {
+        imports.close()
         chat.value.threadId?.let(::forgetChatAutomations)
         ruleStore.clear()
         catalogRead.invalidate()
@@ -1215,7 +1216,7 @@ class WorkflowModel(
         }
     }
 
-    internal fun save(editor: WorkflowEdit) {
+    internal fun save(editor: WorkflowEdit, replacing: WorkflowDetailFileContentsItem? = null) {
         val state = mutable.value
         val detail = state.detail ?: return
         if (
@@ -1226,8 +1227,9 @@ class WorkflowModel(
             return
         when (editor) {
             is WorkflowEdit.File -> {
-                val existing = detail.fileContents?.find { it.path == editor.path }?.content
-                changeFile(detail, editor.path, existing, editor.text)
+                val existing = detail.fileContents?.find { it.path == editor.path }
+                if (editor.original == null && existing != replacing) return
+                changeFile(detail, editor.path, editor.original ?: replacing?.content, editor.text)
             }
             is WorkflowEdit.Instructions ->
                 mutate(contentWrite = true) { before ->
@@ -1574,6 +1576,7 @@ class WorkflowModel(
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (error.isUnauthenticatedFailure()) {
+            imports.close()
             if (catalogRead.job !== callerJob) catalogRead.invalidate()
             else {
                 catalogRead.pendingRefresh = false

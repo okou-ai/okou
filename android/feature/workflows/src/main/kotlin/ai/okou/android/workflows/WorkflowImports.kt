@@ -56,8 +56,9 @@ internal class WorkflowImports(
         val pending = before.copy(copying = true, copyFailed = false)
         mutable.value = pending
         try {
+            val previous = session
             val current =
-                session?.takeIf { Instant.parse(it.expiresAt) > now() }
+                previous?.takeIf { Instant.parse(it.expiresAt) > now() }
                     ?: operations.createImport(CreateSkillImportSessionRequest(before.provider))
             currentCoroutineContext().ensureActive()
             if (!active() || mutable.value !== pending) return
@@ -65,13 +66,15 @@ internal class WorkflowImports(
             session = current
             write(current.importPrompt(before.provider))
             if (mutable.value === pending)
-                mutable.value = before.copy(copyFailed = false, copied = true, expired = false)
+                mutable.value =
+                    if (current !== previous) ImportProgress(before.provider, copied = true)
+                    else before.copy(copyFailed = false, copied = true, expired = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             if (active() && mutable.value === pending) {
-                report(error)
                 mutable.value = before.copy(copyFailed = true)
+                report(error)
             }
         } finally {
             if (mutable.value === pending) mutable.value = before

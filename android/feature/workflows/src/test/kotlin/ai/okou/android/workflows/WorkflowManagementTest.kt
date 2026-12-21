@@ -102,6 +102,26 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun uploadCannotReplaceAnExistingFileWithoutConfirmingThatContent() = workflowTest {
+        val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(existing.path, 3.0)),
+                fileContents = listOf(existing),
+            )
+        openWorkflow()
+        val upload = WorkflowEdit.File(existing.path, "two")
+        model.edit(upload)
+        model.save(upload)
+        model.save(upload, replacing = existing.copy(content = "stale"))
+        runCurrent()
+        assertTrue(ui.isEditing)
+        assertFalse(ui.writing)
+        assertTrue(service.workflowUpdates.isEmpty())
+        assertEquals(existing, ui.detail?.fileContents?.single())
+    }
+
+    @Test
     fun fileChangesRequireCompleteContentsAndKeepOtherFiles() {
         val file = WorkflowDetailFileContentsItem("src/example.txt", "one")
         val sibling = WorkflowDetailFileContentsItem("README.md", "newer")
@@ -191,6 +211,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertTrue(imports.progress.value?.expired == true)
         imports.copy { assertTrue(it.contains("temporary-2")) }
         assertEquals(2, created)
+        assertTrue(imports.progress.value?.imported?.isEmpty() == true)
         imports.close()
         assertNull(imports.progress.value)
     }
