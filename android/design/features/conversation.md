@@ -324,6 +324,13 @@ Okou header on ended textless completed turns when actions exist). Order:
 workspace and the turn has a run ID), **Copy reply**, **Share reply**,
 **Fork from here**, **Good response**, **Bad response**, and **Credit usage**.
 
+Keep all eligible actions in place while the Share reply, Fork, Bad response
+or Credit usage panel opens and closes. Once a panel is requested, ignore
+further reply actions across the chat until dismissal, including while the
+share preview prepares.
+Restore keyboard focus to the initiating action when returning to the chat.
+Only conversation-wide Share selection hides the whole row for sharing.
+
 - **Compact pitch exception:** Extra-small `IconButton` controls (`monitoring`,
   `content_copy`, `share`, `fork_right`, `thumb_up`, `thumb_down`—`32 × 32dp` visual circles, `20dp`
   glyphs, `OnSurfaceVariant`) and Extra-small pill `TextButton` (`paid` +

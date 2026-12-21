@@ -179,10 +179,10 @@ internal fun ConversationRoute(
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
+    isSharing: () -> Boolean = { false },
     onShareReply: ((String) -> Boolean)? = null,
-    onForkReply: ((HistoryMessage) -> Boolean)? = null,
+    onForkReply: ((HistoryMessage, ComposerFeedbackSelection?) -> Boolean)? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
-    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
@@ -669,6 +669,20 @@ internal fun ConversationRoute(
                 LaunchedEffect(usageSelection, selectedUsage) {
                     if (selectedUsage == null) usageSelection = null
                 }
+                // A second tap can arrive before recomposition or while Share prepares its preview.
+                val canInvokeReplyAction = {
+                    interactive &&
+                        usageSelection == null &&
+                        composer?.replyFork == null &&
+                        ratingModel?.state?.value?.draft == null &&
+                        !isSharing()
+                }
+                val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
+                    if (onForkReply != null && shareVisit == null && shareReplyId == null) {
+                        { message, selection ->
+                            canInvokeReplyAction() && onForkReply(message, selection)
+                        }
+                    } else null
                 fun turnActionsFor(row: ConversationTimelineRow): ResolvedTurnActions? =
                     resolveTurnActions(
                         row = row,
@@ -1080,6 +1094,26 @@ internal fun ConversationRoute(
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
                     }
+                val replyActionBar: @Composable (ResolvedTurnActions, Dp) -> Unit =
+                    { actions, topGap ->
+                        ConversationReplyActions(
+                            actions = actions,
+                            artifacts = visibleArtifacts,
+                            onCopyFeedback = copyActions.feedback,
+                            canInvoke = canInvokeReplyAction,
+                            onShare = { id -> onShareReply?.invoke(id) == true },
+                            shareOpened =
+                                shareReplyId != null && shareReplyId == actions.shareReplyId,
+                            onFork = { output -> onForkReply?.invoke(output, null) == true },
+                            forkOpened =
+                                forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+                            onUsage = { usageSelection = it },
+                            usageOpened =
+                                actions.usageRunId != null && actions.usageRunId == usageSelection,
+                            active = interactive,
+                            topGap = topGap,
+                        )
+                    }
                 val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
                     ConversationCodeActions(
@@ -1261,19 +1295,7 @@ internal fun ConversationRoute(
                                                             phase = ReplyPhase.Completed,
                                                         )
                                                     }
-                                                    ConversationTurnActionsBar(
-                                                        actions = rowActions,
-                                                        artifacts = visibleArtifacts,
-                                                        onCopyFeedback = copyActions.feedback,
-                                                        onShareReply = onShareReply,
-                                                        shareReplyId = shareReplyId,
-                                                        onForkReply = onForkReply,
-                                                        forkReplyId = forkReplyId,
-                                                        onUsage = { usageSelection = it },
-                                                        usageSelection = usageSelection,
-                                                        active = interactive,
-                                                        topGap = 0.dp,
-                                                    )
+                                                    replyActionBar(rowActions, 0.dp)
                                                     ConversationCompletionRow(
                                                         followup,
                                                         Modifier.padding(
@@ -1328,19 +1350,7 @@ internal fun ConversationRoute(
                                                     )
                                                 }
                                                 if (rowActions != null) {
-                                                    ConversationTurnActionsBar(
-                                                        actions = rowActions,
-                                                        artifacts = visibleArtifacts,
-                                                        onCopyFeedback = copyActions.feedback,
-                                                        onShareReply = onShareReply,
-                                                        shareReplyId = shareReplyId,
-                                                        onForkReply = onForkReply,
-                                                        forkReplyId = forkReplyId,
-                                                        onUsage = { usageSelection = it },
-                                                        usageSelection = usageSelection,
-                                                        active = interactive,
-                                                        topGap = 0.dp,
-                                                    )
+                                                    replyActionBar(rowActions, 0.dp)
                                                 }
                                                 ConversationActivity(
                                                     activityText
@@ -1532,10 +1542,7 @@ internal fun ConversationRoute(
                                                                 if (shareVisit == null)
                                                                     onQuoteSelection
                                                                 else null,
-                                                            onForkSelection =
-                                                                if (shareVisit == null)
-                                                                    onForkSelection
-                                                                else null,
+                                                            onForkSelection = onForkSelection,
                                                             failureContent = recovery,
                                                             motion = motion,
                                                         )
@@ -1549,20 +1556,10 @@ internal fun ConversationRoute(
                                                                 phase = ReplyPhase.Completed,
                                                             )
                                                         }
-                                                        ConversationTurnActionsBar(
-                                                            actions = rowActions,
-                                                            artifacts = visibleArtifacts,
-                                                            onCopyFeedback = copyActions.feedback,
-                                                            onShareReply = onShareReply,
-                                                            shareReplyId = shareReplyId,
-                                                            onForkReply = onForkReply,
-                                                            forkReplyId = forkReplyId,
-                                                            onUsage = { usageSelection = it },
-                                                            usageSelection = usageSelection,
-                                                            active = interactive,
-                                                            topGap =
-                                                                if (isUserTurnActions) 0.dp
-                                                                else ReplyActionTopGap,
+                                                        replyActionBar(
+                                                            rowActions,
+                                                            if (isUserTurnActions) 0.dp
+                                                            else ReplyActionTopGap,
                                                         )
                                                     }
                                                 }
@@ -1744,35 +1741,6 @@ internal fun ConversationRoute(
 
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
-
-@Composable
-private fun ConversationTurnActionsBar(
-    actions: ResolvedTurnActions,
-    artifacts: ChatArtifactActions?,
-    onCopyFeedback: (CopyFeedbackNotice) -> Unit,
-    onShareReply: ((String) -> Boolean)?,
-    shareReplyId: String?,
-    onForkReply: ((HistoryMessage) -> Boolean)?,
-    forkReplyId: String?,
-    onUsage: (String) -> Unit,
-    usageSelection: String?,
-    active: Boolean,
-    topGap: Dp = ReplyActionTopGap,
-) {
-    ConversationReplyActions(
-        actions = actions,
-        artifacts = artifacts,
-        onCopyFeedback = onCopyFeedback,
-        onShare = { id -> onShareReply?.invoke(id) == true },
-        shareOpened = shareReplyId != null && shareReplyId == actions.shareReplyId,
-        onFork = { output -> onForkReply?.invoke(output) == true },
-        forkOpened = forkReplyId != null && forkReplyId == actions.forkMessage?.id,
-        onUsage = onUsage,
-        usageOpened = actions.usageRunId != null && actions.usageRunId == usageSelection,
-        active = active,
-        topGap = topGap,
-    )
-}
 
 internal fun conversationTimeline(
     content: List<ConversationMessage>,

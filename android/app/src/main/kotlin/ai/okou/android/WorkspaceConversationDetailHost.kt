@@ -303,7 +303,6 @@ internal data class WorkspaceDetailChromeSnapshot(
     val projectSubtitle: String?,
     val queueCount: Int,
     val hasToolbarActions: Boolean,
-    val forkSource: ConfirmedChat?,
 )
 
 private data class WorkspaceMainPageContext(
@@ -319,7 +318,6 @@ private data class WorkspaceMainPageContext(
     val pageShareVisit: ConversationShareVisit?,
     val pageReplyShare: ConversationShareVisit?,
     val pageShareChromeConversation: String?,
-    val pageChrome: WorkspaceDetailChromeSnapshot,
 )
 
 @Composable
@@ -860,7 +858,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 projectSubtitle = detailBarMetrics.projectSubtitle.takeIf { liveBarActive },
                 queueCount = if (liveBarActive) queue.countState?.value ?: 0 else 0,
                 hasToolbarActions = liveBarActive && session.actionableThread != null,
-                forkSource = session.forkSource,
             )
         } else null
     val retainedLiveChrome = retainLivePageContent(currentMain, liveChrome)
@@ -872,8 +869,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageThread = pageThread,
                 pageDraft = pageDraft,
                 frame = frame,
-                pageShareVisit = pageShareVisit,
-                pageReplyShare = pageReplyShare,
             )
     if (
         (page.target != WorkspaceTarget.List || session.wideWelcome) &&
@@ -968,7 +963,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageShareVisit = pageShareVisit,
                 pageReplyShare = pageReplyShare,
                 pageShareChromeConversation = pageShareChromeConversation,
-                pageChrome = pageChrome,
             )
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         WorkspaceConversationTranscriptHost(
@@ -1001,8 +995,6 @@ private fun rememberUnderlayChromeSnapshot(
     pageThread: ConfirmedChat?,
     pageDraft: ComposerTarget?,
     frame: WorkspaceFrameSnapshot,
-    pageShareVisit: ConversationShareVisit?,
-    pageReplyShare: ConversationShareVisit?,
 ): WorkspaceDetailChromeSnapshot {
     val models = frame.models
     val session = frame.session
@@ -1051,13 +1043,6 @@ private fun rememberUnderlayChromeSnapshot(
         projectSubtitle = underlayProjectSubtitle,
         queueCount = underlayQueueCount,
         hasToolbarActions = pageThread != null,
-        forkSource =
-            pageThread?.takeIf {
-                frame.workspaceReady &&
-                    session.draftsLoaded &&
-                    pageShareVisit == null &&
-                    pageReplyShare == null
-            },
     )
 }
 
@@ -1140,7 +1125,14 @@ private fun WorkspaceConversationTranscriptHost(
                         } else null
                     }
                 val composer = models.composer
-                val pageChrome = pageContext.pageChrome
+                val canForkReply =
+                    retainLivePageContent(
+                        currentMain,
+                        session.forkReady &&
+                            hasComposer &&
+                            chatTarget != null &&
+                            pageThread?.id == threadId,
+                    )
                 val canQuoteDraft by
                     remember(models.composerInput, confirmedTarget) {
                         derivedStateOf(structuralEqualityPolicy()) {
@@ -1213,6 +1205,7 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
+                    isSharing = { activeListOwner.shareVisit.value != null },
                     onShareReply =
                         if (
                             chatTarget != null &&
@@ -1232,17 +1225,8 @@ private fun WorkspaceConversationTranscriptHost(
                             currentMain && chatTarget != null
                         },
                     onForkReply =
-                        if (
-                            hasComposer &&
-                                composer != null &&
-                                pageChrome.forkSource != null &&
-                                pageChrome.forkSource.id == threadId
-                        ) {
-                            { output ->
-                                composer.startFork(pageChrome.forkSource, output).also {
-                                    if (it) state.platform.cancelNotificationRouting()
-                                }
-                            }
+                        if (canForkReply) {
+                            { output, selection -> actions.openFork(threadId, output, selection) }
                         } else null,
                     onQuoteSelection =
                         if (
@@ -1255,21 +1239,6 @@ private fun WorkspaceConversationTranscriptHost(
                         ) {
                             { selection ->
                                 composer.addFeedback(confirmedTarget, selection).also {
-                                    if (it) state.platform.cancelNotificationRouting()
-                                }
-                            }
-                        } else null,
-                    onForkSelection =
-                        if (
-                            hasComposer &&
-                                composer != null &&
-                                pageChrome.forkSource != null &&
-                                pageChrome.forkSource.id == threadId &&
-                                pageContext.pageShareVisit == null &&
-                                pageContext.pageReplyShare == null
-                        ) {
-                            { output, selection ->
-                                composer.startFork(pageChrome.forkSource, output, selection).also {
                                     if (it) state.platform.cancelNotificationRouting()
                                 }
                             }
