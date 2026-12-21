@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
@@ -152,13 +153,12 @@ class OptionsActionModelTest {
 
     @Test
     fun passiveTranscriptReceiptSkipsStatusApiAndLocksConfirmedOption() = runWithModel {
-        val replacementEventId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
         val transcript =
             projectHistory(
                 checkpoint(
                     promptRow(
-                        id = replacementEventId,
-                        seq = 1L,
+                        id = HISTORY_RUN,
+                        run = HISTORY_RUN,
                         revokesId = request.requestId,
                         parts = part("text", warmPrompt),
                     ),
@@ -174,13 +174,15 @@ class OptionsActionModelTest {
         assertEquals(FollowupState.Sent, settled.followup)
         assertEquals("warm", settled.selectedOption.id)
         assertEquals("Warm intro", settled.confirmedLabel)
+        assertEquals(warmPrompt, transcript.messages.single().blocks.userSummaryText())
     }
 
     @Test
     fun webReplacementRestoresPreviewAndReadableAnswerWithTrailingMetadata() = runWithModel {
         val row =
             promptRow(
-                id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                id = HISTORY_RUN,
+                run = HISTORY_RUN,
                 revokesId = request.requestId,
                 parts = "$metadata,$answer,${part("additional_info", "Presentation preferences")}",
             )
@@ -251,6 +253,7 @@ class OptionsActionModelTest {
                 ),
             )
         assertTrue(transcript.optionsSelections.isEmpty())
+        assertTrue(transcript.messages.isEmpty())
         history.value = uiStateWithTranscript(request.threadId, transcript)
 
         model.activate(request)
@@ -280,6 +283,9 @@ class OptionsActionModelTest {
         model.activate(request)
         runCurrent()
         assertTrue(transcript.optionsSelections.isEmpty())
+        val rejected = transcript.messages.single()
+        assertTrue(rejected.rejected)
+        assertEquals(visibleAnswer, rejected.blocks.userSummaryText())
         assertEquals(FollowupState.Rejected, card().followup)
         assertNull(card().confirmedLabel)
         assertTrue(card().controlsDisabled)
@@ -414,6 +420,7 @@ class OptionsActionModelTest {
     private fun promptRow(
         id: String = request.requestId,
         seq: Long = 1L,
+        run: String? = null,
         revokesId: String? = null,
         type: String = "input.prompt",
         parts: String,
@@ -425,6 +432,7 @@ class OptionsActionModelTest {
                 thread = request.threadId,
                 type = type,
                 payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+                run = run,
                 revoke = revokesId,
             ),
         )
