@@ -311,6 +311,8 @@ impl Node {
             }),
             channel,
         );
+        // The signed request supplies its own authorization through the Runner proxy.
+        config.token_user_agent = Some("okou-node".into());
         config.enter_presence = true;
         config.presence_data = Some(epoch);
         let mut subscription = ably_subscriber::subscribe(config)

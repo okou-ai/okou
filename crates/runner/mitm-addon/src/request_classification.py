@@ -14,6 +14,7 @@ flow and must be popped by terminal, response/error, and final request paths so
 stale decisions cannot leak into later hook handling for the same flow.
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -73,7 +74,7 @@ _BROWSER_USER_AGENT_MARKERS = (
 )
 # User-Agent is only a spoofable business passthrough signal. Values above this
 # budget conservatively continue through ordinary firewall classification.
-_MAX_BROWSER_USER_AGENT_BYTES = 4096
+_MAX_USER_AGENT_BYTES = 4096
 
 
 def _firewall_request_context(
@@ -220,9 +221,9 @@ class PlatformPathDenied:
 
 
 @dataclass(frozen=True)
-class BrowserAllow:
+class ConnectorPassthrough:
     sandbox_info: dict
-    kind: Literal["browser_allow"] = field(init=False, default="browser_allow")
+    kind: Literal["connector_passthrough"] = field(init=False, default="connector_passthrough")
 
 
 @dataclass(frozen=True)
@@ -309,7 +310,7 @@ RequestClassification = (
     | NativeRejected
     | BlockingRequestClassification
     | ApiAllow
-    | BrowserAllow
+    | ConnectorPassthrough
     | FirewallAllow
     | FirewallPolicyAllow
     | Allow
@@ -552,7 +553,8 @@ def _classify_request(
 
     _store_registered_request_metadata(flow, sandbox_info=sandbox_info, run_id=run_id)
 
-    if is_browser_passthrough_heuristic(flow):
+    user_agent = _bounded_user_agent(flow)
+    if _is_browser_user_agent(user_agent):
         flow.metadata[metadata_keys.BROWSER_USER_AGENT] = True
 
     if trusted_authority is None:
@@ -609,11 +611,19 @@ def _classify_request(
             # ordinary platform API path below.
             platform_connector_api_fallback = ApiAllow(sandbox_info=sandbox_info)
 
-    if (
+    # UA opts out of connector credentials. It cannot prove process identity.
+    if platform_connector_api_fallback is None and (
         flow.metadata.get(metadata_keys.BROWSER_USER_AGENT)
-        and platform_connector_api_fallback is None
+        or (
+            user_agent == "okou-node"
+            and flow.request.method == "POST"
+            and re.fullmatch(
+                r"https://rest\.ably\.io/keys/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/requestToken",
+                original_url,
+            )
+        )
     ):
-        return BrowserAllow(sandbox_info=sandbox_info)
+        return ConnectorPassthrough(sandbox_info=sandbox_info)
 
     outlook_decision = outlook_send.classify_outlook_send(trusted_authority.host, flow.request.path)
     if outlook_decision == "block":
@@ -725,7 +735,7 @@ def classification_needs_request_timing(classification: RequestClassification) -
         "authority_denied",
         "api_allow",
         "platform_path_denied",
-        "browser_allow",
+        "connector_passthrough",
         "gmail_send_blocked",
         "outlook_send_blocked",
         "firewall_block",
@@ -741,7 +751,7 @@ def should_stream_request(classification: RequestClassification) -> bool:
     """Header-authorized passthrough streaming is independent of diagnostic capture."""
     if isinstance(classification, FirewallPolicyAllow):
         return not firewall_allow_uses_public_destination(classification.firewall_allow)
-    return isinstance(classification, Allow | ApiAllow | BrowserAllow)
+    return isinstance(classification, Allow | ApiAllow | ConnectorPassthrough)
 
 
 def should_try_firewall_stream_request(classification: RequestClassification) -> bool:
@@ -787,26 +797,27 @@ def current_public_destination_denial(
     )
 
 
-def is_browser_passthrough_heuristic(flow: http.HTTPFlow) -> bool:
-    # Short-term business passthrough heuristic for browser-originated traffic.
-    # This is not trusted browser provenance: any sandbox client can set this
-    # header. The spoofable User-Agent heuristic is currently accepted as a
-    # known tradeoff until runner-owned browser provenance is prioritized again.
+def _bounded_user_agent(flow: http.HTTPFlow) -> str:
     if (
         http_header_syntax.header_value_budget_status(
             flow.request.headers.fields,
             b"user-agent",
-            max_value_bytes=_MAX_BROWSER_USER_AGENT_BYTES,
+            max_value_bytes=_MAX_USER_AGENT_BYTES,
             separator_bytes=len(b", "),
         )
         != "within_budget"
     ):
-        return False
+        return ""
+    return flow.request.headers.get("User-Agent", "")
 
-    user_agent = flow.request.headers.get("User-Agent")
+
+def is_browser_passthrough_heuristic(flow: http.HTTPFlow) -> bool:
+    return _is_browser_user_agent(_bounded_user_agent(flow))
+
+
+def _is_browser_user_agent(user_agent: str) -> bool:
     if not user_agent:
         return False
-
     normalized = f" {user_agent.lower()}"
     return "mozilla/" in normalized and any(
         marker in normalized for marker in _BROWSER_USER_AGENT_MARKERS
