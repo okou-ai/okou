@@ -1,5 +1,6 @@
 package ai.okou.android.updates
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import java.io.File
@@ -8,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -137,6 +139,49 @@ class AppUpdateRecoveryTest {
     }
 
     @Test
+    fun slowRequirementSaveDoesNotRepeatTheVisibleStartupCheck() = runTest {
+        val selected = updateRelease()
+        val saved =
+            UpdateRecord(
+                "0.12.0",
+                AndroidUpdates(null, selected),
+                checkedAt = 999_000,
+                target = selected,
+            )
+        val save = CompletableDeferred<Unit>()
+        val store = MemoryUpdateStore(saved).apply { heldSave = save }
+        val verification = CompletableDeferred<Unit>()
+        val service =
+            ControlledUpdates().apply {
+                heldRecovery = verification
+                checkRejection = ApiFailure.Http(403, null, null, null)
+            }
+        createOwner(service, store).use { owner ->
+            owner.windowStarted()
+            runCurrent()
+            owner.requireUpdate(RequiredUpdate("0.14.0"))
+            runCurrent()
+            assertEquals(0, service.checks)
+            verification.complete(Unit)
+            runCurrent()
+            assertEquals(UpdateCheck.Failed, owner.state.value.check)
+            assertEquals(1, service.checks)
+
+            save.complete(Unit)
+            runCurrent()
+            assertEquals(
+                saved.copy(blocked = true, minimum = "0.14.0", target = null),
+                store.record,
+            )
+            advanceTimeBy(600_000)
+            assertEquals(1, service.checks)
+            runCurrent()
+            assertEquals(2, service.checks)
+            owner.windowStopped()
+        }
+    }
+
+    @Test
     fun failedLoadReleasesThePendingRequirementWrite() = runTest {
         val load = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore().apply { heldLoad = load }
@@ -153,5 +198,13 @@ class AppUpdateRecoveryTest {
     }
 
     private fun TestScope.createOwner(service: ControlledUpdates, store: MemoryUpdateStore) =
-        AppUpdates(service, store, "0.12.0", 35, StandardTestDispatcher(testScheduler))
+        AppUpdates(
+            service,
+            store,
+            "0.12.0",
+            35,
+            StandardTestDispatcher(testScheduler),
+            now = { 1_000_000L + testScheduler.currentTime },
+            clock = testScheduler.timeSource,
+        )
 }

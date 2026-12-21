@@ -234,6 +234,7 @@ class AppUpdates(
     private var visibleWindows = 0
     private var windowCheckJob: Job? = null
     private var checkJob: Job? = null
+    private var completedChecks = 0L
     private var transferJob: Job? = null
     private val checkRetry = InterruptibleRetryWait()
     private val downloadRetry = InterruptibleRetryWait()
@@ -363,7 +364,9 @@ class AppUpdates(
     }
 
     private suspend fun discoverRelease() {
-        val info = readRelease() ?: return
+        val info = readRelease()
+        completedChecks++
+        if (info == null) return
         val floor = higherMinimum(mutable.value.minimum, info.minimumSupportedVersion)
         val blocked =
             mutable.value.required ||
@@ -427,6 +430,7 @@ class AppUpdates(
 
     fun requireUpdate(requirement: RequiredUpdate) {
         scope.launch {
+            val checksAtRejection = completedChecks
             mutable.update {
                 it.withRequirement(blocked = true, floor = requirement.minimumSupportedVersion)
                     .withoutObsoleteFailure(it.candidate)
@@ -438,8 +442,10 @@ class AppUpdates(
                 reportStorageFailure(error)
             }
             initialized.await()
+            // A visible or manual check can finish while the rejection is being saved.
             if (
-                mutable.value.needsRequiredRelease &&
+                completedChecks == checksAtRejection &&
+                    mutable.value.needsRequiredRelease &&
                     checkJob == null &&
                     serverRetryAfter?.hasNotPassedNow() != true
             ) {
