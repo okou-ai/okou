@@ -7,6 +7,12 @@
   /// device without signing in, enrolling a computer or sending real input.
   struct ComputerPicturePreview: View {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--computer-pip")
+    // Keep authentication, chat, workspace ownership and feature gates live. Only
+    // the device service uses the local transport in this opt-in regression run.
+    static let workspaceClient: APIClient? =
+      ProcessInfo.processInfo.arguments.contains("--computer-pip-workspace")
+      ? try? PreviewWorkspace.makeClient() : nil
+
     @State private var preview = Result { try PreviewWorkspace() }
     @State private var settings = false
     @State private var draft = ""
@@ -72,16 +78,20 @@
     let origin: URL
 
     init() throws {
+      let client = try Self.makeClient()
+      origin = client.baseURL
+      workspace = WorkspaceStore(client: client, webURL: origin)
+    }
+
+    static func makeClient() throws -> APIClient {
       guard let origin = URL(string: "https://\(UUID().uuidString).computer-preview.invalid") else {
         throw APIClientError.invalidURL
       }
-      self.origin = origin
       let config = URLSessionConfiguration.ephemeral
       config.protocolClasses = [PicturePreviewTransport.self]
-      let client = APIClient(
+      return APIClient(
         baseURL: origin, clientVersion: "1.0.0", session: URLSession(configuration: config)
       ) { "local-preview" }
-      workspace = WorkspaceStore(client: client, webURL: origin)
     }
   }
 

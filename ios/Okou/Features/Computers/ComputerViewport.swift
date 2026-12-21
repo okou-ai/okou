@@ -28,7 +28,7 @@ struct DesktopGeometry {
 final class ComputerViewport: UIView {
   // A backing layer inherits UIKit's keyboard animation while direct gestures stay immediate.
   private final class PictureView: UIView {
-    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    override static var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
   }
   private let picture = PictureView()
   var layerForVideo: AVSampleBufferDisplayLayer {
