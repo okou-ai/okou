@@ -99,6 +99,10 @@ class ImageDetailsTest {
             setAttribute(ExifInterface.TAG_FLASH, "32")
             setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "0/1")
             setAttribute(ExifInterface.TAG_MODEL, "Camera 1")
+            setLatLong(30.0, 90.0)
+            setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "W")
+            setAltitude(100.0)
+            setAttribute(ExifInterface.TAG_GPS_ALTITUDE_REF, "3")
         }
         val groups = details(file)
         assertEquals(2, groups.size)

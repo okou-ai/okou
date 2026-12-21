@@ -114,6 +114,10 @@ fun ImageViewerPage(
                 sourceFile = remoteOriginal?.source,
                 originalName = preview?.access?.name?.takeIf { it.isNotBlank() },
                 originalSize = preview?.access?.sizeBytes,
+                svgPreview =
+                    preview?.content is ArtifactContent.Image &&
+                        preview.access?.let { artifactFileTypeForFilename(it.type, it.name) } ==
+                            "image/svg+xml",
                 fallbackBitmap = preview?.content?.previewBitmap,
                 thumbnail = source.thumbnail,
                 localFileState = localFileState,

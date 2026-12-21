@@ -28,7 +28,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ImageDetailsAction(filename: String?, file: File?, knownSize: Long?) {
+internal fun ImageDetailsAction(
+    filename: String?,
+    file: File?,
+    knownSize: Long?,
+    svgPreview: Boolean,
+) {
     val open = remember { mutableStateOf(false) }
     val title = stringResource(R.string.image_details_title)
     ViewerAction(title, R.drawable.okou_ic_info, panelOpen = open) { open.value = true }
@@ -37,8 +42,11 @@ internal fun ImageDetailsAction(filename: String?, file: File?, knownSize: Long?
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val sections by
-        produceState<List<ImageDetailSection>?>(null, file, knownSize, locale) {
-            value = withContext(Dispatchers.IO) { readImageDetails(context, file, knownSize) }
+        produceState<List<ImageDetailSection>?>(null, file, knownSize, locale, svgPreview) {
+            value =
+                withContext(Dispatchers.IO) {
+                    readImageDetails(context, file, knownSize, svgPreview)
+                }
         }
     val showLoading = rememberPreparationSkeleton(preparing = sections == null)
     SettingsSheet(
@@ -48,28 +56,23 @@ internal fun ImageDetailsAction(filename: String?, file: File?, knownSize: Long?
     ) {
         filename?.takeIf { it.isNotBlank() }?.let { SettingsSheetDescription(it) }
         val content = sections
-        if (content != null && (file == null || content.isEmpty())) {
+        if (content == null) {
+            if (showLoading) {
+                if (rememberReducedMotion())
+                    SettingsSheetDescription(stringResource(R.string.artifact_image_loading))
+                else repeat(4) { OkouSkeletonLine(MaterialTheme.typography.bodyMedium.lineHeight) }
+            }
+            return@SettingsSheet
+        }
+        if ((file == null && !svgPreview) || content.isEmpty()) {
             SettingsSheetDescription(stringResource(R.string.image_details_unavailable))
         }
-        when {
-            content == null -> {
-                if (showLoading) {
-                    if (rememberReducedMotion())
-                        SettingsSheetDescription(stringResource(R.string.artifact_image_loading))
-                    else
-                        repeat(4) {
-                            OkouSkeletonLine(MaterialTheme.typography.bodyMedium.lineHeight)
-                        }
-                }
+        content.forEach { section ->
+            if (content.size == 1 && section.title == R.string.image_details_basic) {
+                DetailCard(section)
+            } else {
+                SettingsSection(stringResource(section.title)) { DetailCard(section) }
             }
-            else ->
-                content.forEach { section ->
-                    if (content.size == 1 && section.title == R.string.image_details_basic) {
-                        DetailCard(section)
-                    } else {
-                        SettingsSection(stringResource(section.title)) { DetailCard(section) }
-                    }
-                }
         }
     }
 }

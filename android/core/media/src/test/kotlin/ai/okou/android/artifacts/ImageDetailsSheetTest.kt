@@ -6,13 +6,20 @@ import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import org.junit.Rule
 import org.junit.Test
@@ -95,6 +102,44 @@ class ImageDetailsSheetTest {
         compose.runOnIdle { settled.value = true }
         compose.onNodeWithContentDescription("Image actions").assertExists()
         compose.onNodeWithText("Image details").assertDoesNotExist()
+    }
+
+    @Test
+    fun keyboardMenuFocusReturnsAfterDismissingDetails() {
+        val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
+        showViewer(
+            MediaImageSource(isLocalSource = true, localFileState = LocalFileState.Ready(file)),
+        )
+        val actions = compose.onNodeWithContentDescription("Image actions")
+        actions.performSemanticsAction(SemanticsActions.RequestFocus)
+        actions.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithText("Image details").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Original resolution"), 5_000)
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitUntilDoesNotExist(hasText("Image details"), 5_000)
+        actions.assertIsFocused()
+    }
+
+    @Test
+    fun renderedSvgHasNoFixedResolutionOrBitmapMetadata() {
+        showViewer(
+            MediaImageSource(
+                hasCatalog = true,
+                fallbackBitmap = Bitmap.createBitmap(48, 24, Bitmap.Config.ARGB_8888),
+                originalName = "Coast.svg",
+                originalSize = 1200,
+                svgPreview = true,
+            ),
+        )
+        openDetails()
+        compose.waitUntilExactlyOneExists(hasText("No fixed resolution"), 5_000)
+        compose.onNodeWithText("Coast.svg").assertExists()
+        compose.onNodeWithText("SVG").assertExists()
+        compose.onNodeWithText("File size").assertExists()
+        compose.onNodeWithText("Pixel count").assertDoesNotExist()
+        compose.onNodeWithText("Original image details are unavailable.").assertDoesNotExist()
     }
 
     @Test

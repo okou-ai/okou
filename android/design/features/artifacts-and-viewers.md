@@ -457,7 +457,8 @@ access revocation) and the
     when only basic information is available. Read details on demand from
     the current original. Keep known information if metadata is unreadable.
     If only a thumbnail is available, explain that original image details
-    are unavailable. Never substitute preview measurements.
+    are unavailable. Never substitute preview measurements. For SVG, use
+    `No fixed resolution` even when the viewer renders a raster cover.
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses
   [200ms centered fade-and-scale](../shared/motion.md#in-place-transitions) on

@@ -62,6 +62,7 @@ internal fun readImageDetails(
     context: Context,
     file: File?,
     knownSize: Long?,
+    svgPreview: Boolean = false,
 ): List<ImageDetailSection> {
     val locale = context.resources.configuration.locales[0]
     val original = file?.takeIf { it.isFile && it.canRead() }
@@ -82,7 +83,8 @@ internal fun readImageDetails(
                 } else NumberFormat.getIntegerInstance(locale).format(pixels)
             add(ImageDetail(R.string.image_details_count, count))
         }
-        val svg = original != null && info?.mime == null && isSvgDocument(original)
+        val svg =
+            if (original == null) svgPreview else info?.mime == null && isSvgDocument(original)
         if (svg)
             add(
                 ImageDetail(
@@ -165,6 +167,21 @@ private fun ExifInterface.captureTime(locale: Locale): String? {
     }
 }
 
+// ExifInterface 1.4.2 logs the raw coordinates when getLatLong fails to parse them.
+// Check the two hemisphere tags and the three unsigned rationals per coordinate first.
+private fun ExifInterface.coordinates(): DoubleArray? {
+    val ns = getAttribute(ExifInterface.TAG_GPS_LATITUDE_REF)
+    val ew = getAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF)
+    if ((ns != "N" && ns != "S") || (ew != "E" && ew != "W")) return null
+    val dms = Regex("""(\d+/\d+,){2}\d+/\d+""")
+    if (
+        !dms.matches(getAttribute(ExifInterface.TAG_GPS_LATITUDE) ?: return null) ||
+            !dms.matches(getAttribute(ExifInterface.TAG_GPS_LONGITUDE) ?: return null)
+    )
+        return null
+    return latLong
+}
+
 private fun ExifInterface.sections(context: Context, locale: Locale): List<ImageDetailSection> {
     val decimal =
         NumberFormat.getNumberInstance(locale).apply {
@@ -238,7 +255,7 @@ private fun ExifInterface.sections(context: Context, locale: Locale): List<Image
         }
     val location =
         buildList<ImageDetail> {
-            latLong?.let { (latitude, longitude) ->
+            coordinates()?.let { (latitude, longitude) ->
                 if (abs(latitude) <= 90 && abs(longitude) <= 180) {
                     field(
                         R.string.image_details_latitude,
@@ -261,7 +278,10 @@ private fun ExifInterface.sections(context: Context, locale: Locale): List<Image
                 }
             }
             val altitude = getAltitude(Double.NaN)
-            if (altitude.isFinite())
+            if (
+                altitude.isFinite() &&
+                    getAttributeInt(ExifInterface.TAG_GPS_ALTITUDE_REF, -1) in 0..1
+            )
                 field(R.string.image_details_altitude, decimal.format(altitude) + " m")
         }
     val other =

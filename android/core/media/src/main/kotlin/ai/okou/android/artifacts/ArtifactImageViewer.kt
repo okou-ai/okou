@@ -316,18 +316,21 @@ fun ImageViewerPage(
                 R.string.artifact_image_load_failed
             else -> null
         }
+    val previewOnlyDetails =
+        image != null && (source.svgPreview || (source.hasCatalog && problem != null))
     if (
         !adjacent &&
             !unavailable &&
+            (data != null || previewOnlyDetails) &&
             LocalPagerSettled.current &&
-            LocalDestinationInteractive.current &&
-            (data != null || (source.hasCatalog && image != null && problem != null))
+            LocalDestinationInteractive.current
     ) {
-        key(data, sourceFile?.cacheKey, source.originalName) {
+        key(data, sourceFile?.cacheKey, source.originalName, source.svgPreview) {
             ImageDetailsAction(
                 filename = source.originalName ?: description,
                 file = data,
                 knownSize = source.originalSize,
+                svgPreview = source.svgPreview,
             )
         }
     }
