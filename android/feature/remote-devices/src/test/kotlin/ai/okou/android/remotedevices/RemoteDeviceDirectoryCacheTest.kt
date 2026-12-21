@@ -542,8 +542,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             assertEquals(1, h.service.orgMemberCalls)
 
             // At minute 11 (>10m since orgMembers, only 5m since directory), re-entry keeps
-            // directory
-            // fresh but expires stale orgMembers.
+            // directory fresh but expires stale orgMembers.
             h.model.setOpen(open = false)
             h.clock += 5.minutes
             h.service.orgMembersHandler = { secondMembers }
@@ -556,5 +555,47 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             runCurrent()
             assertEquals(secondMembers, h.model.uiState.value.orgMembers)
             assertEquals(2, h.service.orgMemberCalls)
+        }
+
+    @Test
+    fun overlappingNonForcedOrgMembersCallsJoinInFlightReadWithoutDuplicateRequest() =
+        runHarness { h ->
+            val firstMembers =
+                listOf(WorkspaceMemberSummary("u1", "alice@example.com", "Alice", null, "", false))
+            val coldGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
+            h.service.orgMembersHandler = { coldGate.await() }
+
+            // Overlapping non-forced cold calls join the single in-flight request.
+            h.model.loadOrgMembers()
+            runCurrent()
+            h.model.loadOrgMembers()
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(1, h.service.orgMemberCalls)
+            assertTrue(h.model.uiState.value.orgMembersLoading)
+
+            coldGate.complete(firstMembers)
+            runCurrent()
+            assertEquals(1, h.service.orgMemberCalls)
+            assertEquals(firstMembers, h.model.uiState.value.orgMembers)
+            assertFalse(h.model.uiState.value.orgMembersLoading)
+
+            // Overlapping non-forced calls after 10m expiry also join without queueing a duplicate.
+            h.clock += 11.minutes
+            val staleGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
+            h.service.orgMembersHandler = { staleGate.await() }
+            h.model.loadOrgMembers()
+            runCurrent()
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(2, h.service.orgMemberCalls)
+
+            val refreshedMembers =
+                listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+            staleGate.complete(refreshedMembers)
+            runCurrent()
+            assertEquals(2, h.service.orgMemberCalls)
+            assertEquals(refreshedMembers, h.model.uiState.value.orgMembers)
+            assertFalse(h.model.uiState.value.orgMembersLoading)
         }
 }

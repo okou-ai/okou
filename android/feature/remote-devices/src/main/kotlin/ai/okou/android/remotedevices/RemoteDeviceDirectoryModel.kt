@@ -380,8 +380,7 @@ class RemoteDeviceDirectoryModel(
         ) {
             return
         }
-        if (force) startOrgMembersRead(supersede = true)
-        else orgMembersRead.invalidate(::startOrgMembersRead)
+        startOrgMembersRead(supersede = force)
     }
 
     fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {

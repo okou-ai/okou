@@ -19,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -1041,6 +1042,25 @@ class WorkspaceSettingsModel(
         creditUsage.synchronizeAfterSessionFailure()
     }
 }
+
+internal fun <T> SettingsRead<T>.startingRead(
+    clock: TimeSource,
+    stale: Boolean,
+    keepFailure: Boolean = false,
+): SettingsRead<T> =
+    copy(
+        unavailable = keepFailure && value != null && unavailable,
+        refreshFailure = if (keepFailure) refreshFailure else null,
+        refreshing = value != null && stale,
+        initialReadStartedAt = if (value == null) markContentReadStart(clock) else null,
+    )
+
+internal fun <T> SettingsRead<T>.failedRead(
+    denied: Boolean,
+    notice: () -> SettingsRefreshFailure? = ::SettingsRefreshFailure,
+): SettingsRead<T> =
+    if (denied || value == null) SettingsRead(unavailable = true)
+    else SettingsRead(value, unavailable = true, readAt = readAt, refreshFailure = notice())
 
 internal fun <T> SettingsRead<T>.withoutActiveRead(): SettingsRead<T> =
     if (refreshing || initialReadStartedAt != null) {
