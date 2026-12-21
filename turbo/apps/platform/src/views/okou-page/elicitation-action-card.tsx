@@ -25,6 +25,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   cn,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
@@ -71,7 +72,7 @@ export function ElicitationActionCard({
   readonly signals: ElicitationActionSignals;
   readonly variant?: ElicitationActionCardVariant;
 }) {
-  const form = useGet(signals.form$);
+  const form = useLastLoadable(signals.form$);
   return (
     <div
       className={
@@ -84,30 +85,36 @@ export function ElicitationActionCard({
         data-testid="elicitation-action-card"
         className={cn(
           "grid w-full items-start @max-3xs:px-2",
+          signals.memberConfirmation && "min-h-96 @max-xs:min-h-112",
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
-        {form ? (
-          <ElicitationActionCardBody signals={form} variant={variant} />
+        {form.state === "hasData" && form.data ? (
+          <ElicitationActionCardBody signals={form.data} variant={variant} />
         ) : (
-          <ElicitationPreview signals={signals} unavailable={form === null} />
+          <ElicitationFormLoading
+            signals={signals}
+            unavailable={form.state === "hasData" && form.data === null}
+            failed={form.state === "hasError"}
+          />
         )}
       </ChatCard>
     </div>
   );
 }
 
-function ElicitationPreview({
+function ElicitationFormLoading({
   signals,
   unavailable,
+  failed,
 }: {
   readonly signals: ElicitationActionSignals;
   readonly unavailable: boolean;
+  readonly failed: boolean;
 }) {
   const { t } = useTranslation();
   const answered = useGet(signals.answeredInTranscript$);
-  const pageSignal = useGet(pageSignal$);
-  const [request, load] = useLoadableSet(signals.load$);
+  const reload = useSet(signals.reload$);
   if (answered || unavailable) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -121,30 +128,52 @@ function ElicitationPreview({
       </p>
     );
   }
+  if (!failed) {
+    return (
+      <div
+        className="grid gap-4"
+        role="status"
+        aria-label={t(($) => {
+          return $.chat.elicitation.defaultTitle;
+        })}
+        aria-busy="true"
+      >
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <Skeleton className="size-9 shrink-0" />
+          <Skeleton className="h-4 w-40" />
+        </div>
+        <div className="grid gap-2" aria-hidden="true">
+          <Skeleton className="h-4 w-3/5" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-4/5" />
+        </div>
+        <div className="grid gap-2" aria-hidden="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3" role="alert">
       <ClipboardList
         className="size-5 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1 text-sm font-medium">
-        {mutationFailed(request)
-          ? t(($) => {
-              return $.chat.elicitation.loadFailed;
-            })
-          : t(($) => {
-              return $.chat.elicitation.defaultTitle;
-            })}
+        {t(($) => {
+          return $.chat.elicitation.loadFailed;
+        })}
       </span>
       <Button
         size="sm"
-        pending={request.state === "loading"}
         onClick={() => {
-          detach(load(pageSignal), Reason.DomCallback);
+          reload();
         }}
       >
         {t(($) => {
-          return $.chat.cards.viewDetails;
+          return $.chat.workspace.retry;
         })}
       </Button>
     </div>
@@ -404,7 +433,7 @@ function ElicitationFormFooter({
     <div
       className={
         buttonProps.google
-          ? "flex flex-col items-start gap-2 border-t border-border/60 pt-3"
+          ? "flex flex-col items-start gap-2"
           : "flex flex-col items-start gap-2 pt-1 @md:flex-row @md:items-center"
       }
     >
@@ -573,9 +602,10 @@ function useWorkspaceApproval(
 ) {
   const { payload, toolContext } = signals;
   const inFlightAction = useGet(signals.inFlightAction$);
+  const remediation = useGoogleRemediation();
   // toolContext only comes from an authenticated tool form, never from chat text.
   const choices =
-    useGoogleRemediation() &&
+    (remediation || payload.source === "google-gmail-mcp") &&
     toolContext &&
     payload.source &&
     WORKSPACE_SOURCE.test(payload.source)

@@ -4,17 +4,9 @@ import {
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  cn,
-} from "@okouai/ui";
+import { Button } from "@okouai/ui";
 import { useLastResolved } from "ccstate-react";
-import { ChevronDown, ShieldCheck } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 
 export function useGoogleRemediation() {
@@ -80,79 +72,41 @@ export function GoogleApprovalButtons({
   busy,
   submitting,
 }: GoogleChoiceProps & { readonly busy: boolean }) {
-  const { t } = useTranslation();
-  const split = choices.persistent.length > 0;
-  const menuLabel = t(($) => {
-    return $.chat.elicitation.selectPlaceholder;
-  });
+  const options = [choices.allow, ...choices.persistent, choices.deny];
   return (
     <>
-      <div className="mr-auto flex min-w-0 items-center gap-2 text-sm font-medium">
-        <ShieldCheck aria-hidden className="size-4 shrink-0 text-brand-text" />
+      <div className="flex w-full min-w-0 items-start gap-2 text-sm font-medium">
+        <ShieldCheck
+          aria-hidden
+          className="mt-0.5 size-4 shrink-0 text-brand-text"
+        />
         {choices.title}
       </div>
-      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-        <Button
-          type="button"
-          variant="quiet"
-          size="sm"
-          className="h-auto min-h-8 whitespace-normal break-words text-foreground"
-          disabled={busy}
-          pending={submitting === choices.deny.value}
-          onClick={() => {
-            choose(choices.deny.value);
-          }}
-        >
-          {choices.deny.label}
-        </Button>
-        <div className="flex max-w-full">
-          <Button
-            type="button"
-            size="sm"
-            className={cn(
-              "h-auto min-h-8 min-w-0 whitespace-normal break-words",
-              split ? "min-w-20 rounded-r-none" : "min-w-28",
-            )}
-            disabled={busy}
-            pending={!!submitting && submitting !== choices.deny.value}
-            onClick={() => {
-              choose(choices.allow.value);
-            }}
-          >
-            {choices.allow.label}
-          </Button>
-          {split && (
-            <DropdownMenu disabled={busy}>
-              <DropdownMenuTrigger
-                aria-label={menuLabel}
-                render={
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-auto min-h-8 w-8 shrink-0 rounded-l-none border-l border-primary-foreground/30 px-0"
-                  />
-                }
-              >
-                <ChevronDown aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" aria-label={menuLabel}>
-                {choices.persistent.map((option) => {
-                  return (
-                    <DropdownMenuItem
-                      key={option.value}
-                      className="max-w-72 whitespace-normal wrap-anywhere"
-                      onClick={() => {
-                        choose(option.value);
-                      }}
-                    >
-                      {option.label}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
+      <div className="grid w-full min-w-0 gap-2">
+        {options.map((option) => {
+          return (
+            <Button
+              key={option.value}
+              type="button"
+              variant={
+                option.value === choices.allow.value
+                  ? "default"
+                  : option.value === choices.deny.value
+                    ? "quiet"
+                    : "neutral"
+              }
+              className="h-auto min-h-10 w-full justify-between gap-3 whitespace-normal break-words px-3 py-2 text-left"
+              disabled={busy}
+              pending={submitting === option.value}
+              onClick={() => {
+                choose(option.value);
+              }}
+            >
+              <span className="min-w-0">{option.label}</span>
+              <ArrowRight aria-hidden className="shrink-0" />
+            </Button>
+          );
+        })}
       </div>
     </>
   );
