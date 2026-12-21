@@ -177,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:testDebugUnitTest --no-daemon \
-            -Pokou.debugUnitTestForks=3 \
+            -Pokou.debugUnitTestForks=4 \
             "-Pokou.debugUnitTestShardIndex=$SHARD_INDEX" \
             "-Pokou.debugUnitTestShardCount=$SHARD_COUNT"
       - name: Check JVM test class size
