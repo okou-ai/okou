@@ -1,9 +1,6 @@
 import { createAgentActivity } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
-import {
-  parseChatOptionsSelectionMessage,
-  type ChatOptionsSelection,
-} from "@okouai/api-contracts/validators/chat-options";
+import type { ChatOptionsSelection } from "@okouai/api-contracts/validators/chat-options";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -109,10 +106,7 @@ import { isServiceTierAvailableForSelection } from "../okou-page/model-default-s
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
 import { createBrowserPresenceSignals } from "./browser-presence.ts";
-import {
-  messageDocumentToDisplayText,
-  trimUserMessageForSend,
-} from "../okou-page/user-message-document-codec.ts";
+import { trimUserMessageForSend } from "../okou-page/user-message-document-codec.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
   createArtifactCardSignalsRegistry,
@@ -123,7 +117,10 @@ import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
-import { readQuestionAnswer } from "./chat-question-answer.ts";
+import {
+  readOptionsReceipt,
+  readQuestionAnswer,
+} from "./chat-question-answer.ts";
 import {
   createElicitationActionCardSignalsRegistry,
   type ElicitationActionDescriptor,
@@ -611,7 +608,7 @@ const registerUserMessageRenderDocument$ = command(
     { set },
     document: UserMessageDocument,
     registries: UserMessagePartRegistries,
-    contextType: ChatEvent["contextType"],
+    event: ChatEvent,
     question: ElicitationActionDescriptor | undefined,
   ): UserMessageRenderDocument => {
     const readableDocument = userMessageDocumentSchema.parse(document);
@@ -627,17 +624,20 @@ const registerUserMessageRenderDocument$ = command(
     const clips = readableDocument.parts.flatMap((part) => {
       return part.type === "voice" ? part.clips : [];
     });
+    const optionsReceipt = readOptionsReceipt(event);
     const parts = readableDocument.parts.flatMap<UserMessageRenderPart>(
       (part, index) => {
         if (part.type === "additional_info" || part.type === "voice") {
           return [];
         }
         if (part.type === "text") {
-          const answer = readQuestionAnswer(
-            readableDocument.parts[index - 1],
-            part.text,
-            question,
-          );
+          const answer =
+            optionsReceipt?.answer ??
+            readQuestionAnswer(
+              readableDocument.parts[index - 1],
+              part.text,
+              question,
+            );
           if (answer) {
             return [answer];
           }
@@ -701,7 +701,7 @@ const registerUserMessageRenderDocument$ = command(
         ];
       },
     );
-    if (contextType === "email") {
+    if (event.contextType === "email") {
       parts.push({
         type: "source",
         kind: "external",
@@ -1425,7 +1425,7 @@ function createUserMessageRenderDocumentSignals(
             registerUserMessageRenderDocument$,
             document,
             { artifactCardSignals },
-            event.contextType,
+            event,
             question &&
               (question.requestId === event.id ||
                 question.requestId === event.revokesEventId)
@@ -1480,25 +1480,9 @@ function createOptionsSelectionReceipts(
       if (event.seqId === undefined || event.eventType !== "input.prompt") {
         continue;
       }
-      const text =
-        event.content ??
-        messageDocumentToDisplayText(chatEventUserMessage(event)) ??
-        "";
-      if (!text.includes('"optionId"')) {
-        continue;
-      }
-      const selection = parseChatOptionsSelectionMessage(text, event.id);
-      if (selection) {
-        selections.set(event.id.toLowerCase(), selection);
-      }
-      if (event.revokesEventId !== undefined) {
-        const revokedSelection = parseChatOptionsSelectionMessage(
-          text,
-          event.revokesEventId,
-        );
-        if (revokedSelection) {
-          selections.set(event.revokesEventId.toLowerCase(), revokedSelection);
-        }
+      const receipt = readOptionsReceipt(event);
+      if (receipt) {
+        selections.set(receipt.selection.requestId, receipt.selection);
       }
     }
     return selections;

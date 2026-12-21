@@ -359,6 +359,12 @@ test("existing inline forms stay on one page when chat forms are disabled", asyn
     '"content":{"q1":"Compact","q2":"Fits on mobile"}',
   );
   await expectSubmitted(view);
+  await screen.findByText("Layout", { selector: '[data-role="user"] dt' });
+  expect(screen.getByText("Compact", { selector: "dd" })).toBeInTheDocument();
+  expect(
+    screen.getByText("Fits on mobile", { selector: "dd" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/elicitationId/u)).toBeNull();
 });
 
 function questionUrl(title: string, requestId = crypto.randomUUID()) {
