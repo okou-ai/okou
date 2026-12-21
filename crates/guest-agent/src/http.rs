@@ -108,6 +108,20 @@ enum RetryableFailure {
     Transport,
 }
 
+impl std::fmt::Display for RetryableFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::HttpStatus(status) => write!(f, "HTTP {status}"),
+            Self::Timeout {
+                connect_observed: true,
+            } => f.write_str("connect timeout"),
+            Self::Timeout { .. } => f.write_str("timeout"),
+            Self::Connect => f.write_str("connection error"),
+            Self::Transport => f.write_str("transport error"),
+        }
+    }
+}
+
 impl RetryableFailure {
     fn from_status(status: reqwest::StatusCode) -> Self {
         Self::HttpStatus(status.as_u16())
@@ -920,9 +934,12 @@ impl HttpClient {
                 retry_delay: self.retry_delay,
             },
             pool,
-            {
-                let final_error = format!("POST failed after {max_attempts} attempts to {url}");
-                move |_| AgentError::Http(final_error)
+            |last_failure| {
+                let message = format!("POST failed after {max_attempts} attempts to {url}");
+                AgentError::Http(match last_failure {
+                    Some(failure) => format!("{message} (last attempt: {failure})"),
+                    None => message,
+                })
             },
             || {
                 let active_client = pool.current();
