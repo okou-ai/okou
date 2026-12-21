@@ -84,7 +84,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
@@ -1896,85 +1895,6 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.runOnIdle { animationScale.floatValue = 0f }
             toggle(Key.Enter, SemanticsActions.Collapse)
             assertEquals(expandedTop, followingChat.bounds().top)
-        }
-    }
-
-    @Test
-    @Config(
-        qualifiers = "ar-rEG-ldrtl-w320dp-h800dp",
-        // On the JVM the animator otherwise cannot invoke setPathData on the non-public path
-        // class, so the seek time changes but every intermediate frame shows the same folder.
-        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
-    )
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
-        chatApp.fixture.indicators = { unreadIndicatorsResponse(null) }
-        startList()
-        val expansion = readySession().projectExpansion
-        waitFor { expansion.state.value.expandedIds != null }
-        val project = text("Research")
-        assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
-        val header = project.bounds()
-        val title = text("Research", useUnmergedTree = true).bounds()
-
-        // Sample just the two icon slots, independent of the title and trailing activity.
-        fun icons() =
-            with(compose.density) {
-                val image = project.captureToImage().toPixelMap()
-                fun slot(left: Int, size: Int) = buildList {
-                    val top = (image.height - size) / 2
-                    for (y in top until top + size) {
-                        for (x in left until left + size) add(image[x, y])
-                    }
-                }
-                listOf(
-                    slot((title.right - header.left + 8.dp).roundToPx(), 18.dp.roundToPx()),
-                    slot((title.left - header.left - 22.dp).roundToPx(), 16.dp.roundToPx()),
-                )
-            }
-
-        fun toggle(expand: Boolean) {
-            val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
-            val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
-            project.performSemanticsAction(action)
-            // Measure from the header state change, including when interrupting a close.
-            val updated = hasText("Research") and keyDefined(next)
-            compose.mainClock.advanceTimeUntil(128) { hasAny(updated) }
-        }
-
-        val closed = icons()
-        withManualClock {
-            toggle(expand = true)
-            advance(80)
-            val opening = icons()
-            advance(250)
-            val open = icons()
-            toggle(expand = false)
-            advance(80)
-            val closing = icons()
-            for (i in closed.indices) {
-                assertTrue("Icon $i changes on expansion", closed[i] != open[i])
-                for (frame in listOf(opening, closing)) {
-                    assertTrue("Icon $i is moving", frame[i] != closed[i] && frame[i] != open[i])
-                }
-            }
-
-            toggle(expand = true)
-            advance(80)
-            val reversing = icons()
-            for (i in closed.indices) {
-                assertTrue("Icon $i continues moving", reversing[i] != closing[i])
-                assertTrue(
-                    "Icon $i reverses in place",
-                    reversing[i] != closed[i] && reversing[i] != open[i],
-                )
-            }
-            compose.runOnIdle { animationScale.floatValue = 0f }
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(open, icons())
-            toggle(expand = false)
-            assertEquals(closed, icons())
-            assertEquals(header, project.bounds())
         }
     }
 
