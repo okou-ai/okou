@@ -102,13 +102,13 @@ final class ComputerViewport: UIView {
       waiting = true
       renderer.requestMediaDataWhenReady(on: .main) { [weak self] in
         MainActor.assumeIsolated {
-          guard let self, waiting else { return }
-          stopWaiting()
-          guard stream?.pip.paused == false else { return }
+          guard let self, self.waiting else { return }
+          self.stopWaiting()
+          guard self.stream?.pip.paused == false else { return }
           do {
-            try presentLatest()
+            try self.presentLatest()
           } catch {
-            stream?.update(ComputerFrame(phase: "nativeUnavailable"))
+            self.stream?.update(ComputerFrame(phase: "nativeUnavailable"))
           }
         }
       }
