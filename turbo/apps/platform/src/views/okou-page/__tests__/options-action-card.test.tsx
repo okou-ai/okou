@@ -304,85 +304,81 @@ test("prefill button inserts option text into the composer without auto-sending 
   );
 });
 
-test.each(["legacy", "structured"])(
-  "restores the %s selection and readable answer on reload",
-  async (format) => {
-    const clipboard = context.mocks.browser.clipboardWriteText();
-    const requestId = crypto.randomUUID();
-    const actionUrl = buildChatOptionsActionUrl({
-      origin: ORIGIN,
-      requestId,
-      threadId: RUN_THREAD_ID,
-      payload: reportStructurePayload(),
-    });
-
-    const confirmationMessage = formatChatOptionsSelectionMessage({
-      requestId,
-      title: "Report structure",
-      optionId: "deep-dive",
-      optionLabel: "Deep dive",
-    });
-
-    const text = "Report structure\nDeep dive";
-    const event = promptEvent({
-      id: requestId,
-      seqId: 3,
-      text: confirmationMessage,
-    });
-    if (format === "structured") {
-      event.content = text;
-      event.userMessage = {
-        version: 1,
-        parts: [
-          { type: "additional_info", text: confirmationMessage },
-          { type: "text", text },
-        ],
-      };
-    }
-    event.userMessage!.parts.push(
-      presentationPreferenceContextPart({ format: "pptx" }),
-    );
-    await openChatWithAssistantText(actionUrl, { extraEvents: [event] });
-    await expectSelectionBubble();
-    const user = document.querySelector<HTMLElement>('[data-role="user"]')!;
-    click(await findEnabledButton("Copy message", user));
-    await waitFor(() => {
-      expect(clipboard.writes).toStrictEqual([text]);
-    });
-
-    const card = await screen.findByTestId("options-action-card");
-    const view = within(card);
-    const status = await view.findByTestId("options-action-card-confirmed");
-    expect(status).toHaveTextContent("Deep dive");
-    expect(card.textContent).toContain("Deep dive title");
-    expect(queryButton("Generate report", card)).toBeNull();
-  },
-);
-
-test("keeps pasted option receipts and surrounding user prose intact", async () => {
+test("restores confirmed option label from transcript on reload", async () => {
   const requestId = crypto.randomUUID();
+  const actionUrl = buildChatOptionsActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: reportStructurePayload(),
+  });
+
+  const confirmationMessage = formatChatOptionsSelectionMessage({
+    requestId,
+    title: "Report structure",
+    optionId: "deep-dive",
+    optionLabel: "Deep dive",
+  });
+
+  await openChatWithAssistantText(actionUrl, {
+    extraEvents: [
+      promptEvent({
+        id: requestId,
+        seqId: 3,
+        text: confirmationMessage,
+      }),
+    ],
+  });
+
+  await screen.findByText(/"optionId"/u, { selector: '[data-role="user"] *' });
+  expect(screen.queryByText("Deep dive", { selector: "dd" })).toBeNull();
+  const card = await screen.findByTestId("options-action-card");
+  const view = within(card);
+  const status = await view.findByTestId("options-action-card-confirmed");
+  expect(status).toHaveTextContent("Deep dive");
+  expect(card.textContent).toContain("Deep dive title");
+  expect(queryButton("Generate report", card)).toBeNull();
+});
+
+test("restores and copies a structured option answer on reload", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const requestId = crypto.randomUUID();
+  const actionUrl = buildChatOptionsActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: reportStructurePayload(),
+  });
+  const text = "Report structure\nDeep dive";
   const receipt = formatChatOptionsSelectionMessage({
     requestId,
     title: "Report structure",
     optionId: "deep-dive",
     optionLabel: "Deep dive",
   });
-  await openChatWithAssistantText("What did you see?", {
+  await openChatWithAssistantText(actionUrl, {
     extraEvents: [
-      promptEvent({ id: crypto.randomUUID(), seqId: 3, text: receipt }),
-      promptEvent({
-        id: requestId,
-        seqId: 4,
-        text: receipt + "\nWhy is this here?",
-      }),
+      {
+        ...promptEvent({ id: requestId, seqId: 3, text }),
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "additional_info", text: receipt },
+            { type: "text", text },
+            presentationPreferenceContextPart({ format: "pptx" }),
+          ],
+        },
+      },
     ],
   });
-  await expect(
-    screen.findAllByText(/"optionId"/u, {
-      selector: '[data-role="user"] *',
-    }),
-  ).resolves.toHaveLength(2);
-  expect(screen.queryByText("Deep dive", { selector: "dd" })).toBeNull();
+  await expectSelectionBubble();
+  const status = await screen.findByTestId("options-action-card-confirmed");
+  expect(status).toHaveTextContent("Deep dive");
+  const user = document.querySelector<HTMLElement>('[data-role="user"]')!;
+  click(await findEnabledButton("Copy message", user));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([text]);
+  });
 });
 
 test("cross-thread or tampered options URL renders unavailable action card", async () => {

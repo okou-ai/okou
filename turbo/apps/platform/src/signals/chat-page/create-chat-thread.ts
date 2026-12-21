@@ -118,7 +118,8 @@ import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import {
-  readOptionsReceipt,
+  readOptionsAnswer,
+  readOptionsSelection,
   readQuestionAnswer,
 } from "./chat-question-answer.ts";
 import {
@@ -624,20 +625,16 @@ const registerUserMessageRenderDocument$ = command(
     const clips = readableDocument.parts.flatMap((part) => {
       return part.type === "voice" ? part.clips : [];
     });
-    const optionsReceipt = readOptionsReceipt(event);
     const parts = readableDocument.parts.flatMap<UserMessageRenderPart>(
       (part, index) => {
         if (part.type === "additional_info" || part.type === "voice") {
           return [];
         }
         if (part.type === "text") {
+          const context = readableDocument.parts[index - 1];
           const answer =
-            optionsReceipt?.answer ??
-            readQuestionAnswer(
-              readableDocument.parts[index - 1],
-              part.text,
-              question,
-            );
+            readOptionsAnswer(event, context, part.text) ??
+            readQuestionAnswer(context, part.text, question);
           if (answer) {
             return [answer];
           }
@@ -1480,9 +1477,13 @@ function createOptionsSelectionReceipts(
       if (event.seqId === undefined || event.eventType !== "input.prompt") {
         continue;
       }
-      const receipt = readOptionsReceipt(event);
-      if (receipt) {
-        selections.set(receipt.selection.requestId, receipt.selection);
+      const [part] = event.userMessage.parts;
+      if (part?.type !== "additional_info" && part?.type !== "text") {
+        continue;
+      }
+      const selection = readOptionsSelection(event, part.text);
+      if (selection) {
+        selections.set(selection.requestId, selection);
       }
     }
     return selections;

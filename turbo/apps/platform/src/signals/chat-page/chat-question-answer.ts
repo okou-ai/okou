@@ -2,10 +2,7 @@ import type {
   UserMessageInputDocument,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  formatChatOptionsSelectionMessage,
-  parseChatOptionsSelectionMessage,
-} from "@okouai/api-contracts/validators/chat-options";
+import { parseChatOptionsSelectionMessage } from "@okouai/api-contracts/validators/chat-options";
 import {
   formatElicitationIntentMessage,
   mcpElicitationFieldOptions,
@@ -174,73 +171,44 @@ function readTextReceipt(
     : undefined;
 }
 
-// Options formerly put the entire callback in the visible text. Check the
-// event identity and round-trip the receipt before replacing any user prose.
-export function readOptionsReceipt(event: ChatEvent) {
-  if (
-    event.eventType !== "input.prompt" &&
-    event.eventType !== "input.rejected"
-  ) {
+export function readOptionsSelection(event: ChatEvent, text: string) {
+  if (!text.includes('"optionId"')) {
     return;
   }
-  const message = optionMessage(event.userMessage.parts);
-  if (!message) {
+  return (
+    parseChatOptionsSelectionMessage(text, event.id) ??
+    (event.revokesEventId
+      ? parseChatOptionsSelectionMessage(text, event.revokesEventId)
+      : null)
+  );
+}
+
+export function readOptionsAnswer(
+  event: ChatEvent,
+  context: UserMessagePart | undefined,
+  text: string,
+): ChatQuestionAnswer | undefined {
+  if (context?.type !== "additional_info") {
     return;
   }
-  const { receipt, transcript } = message;
-  const selection =
-    parseChatOptionsSelectionMessage(receipt, event.id) ??
-    (event.revokesEventId &&
-      parseChatOptionsSelectionMessage(receipt, event.revokesEventId));
+  const selection = readOptionsSelection(event, context.text);
   if (!selection) {
     return;
   }
   const { requestId, optionId, optionLabel } = selection;
-  const title =
-    transcript === undefined
-      ? legacyOptionTitle(receipt, optionLabel)
-      : transcript.slice(0, -optionLabel.length - 1);
-  if (
-    !title ||
-    formatChatOptionsSelectionMessage({ ...selection, title }) !== receipt
-  ) {
+  const suffix = `\n${optionLabel}`;
+  if (!text.endsWith(suffix) || text.length === suffix.length) {
     return;
   }
-  const answer: ChatQuestionAnswer = {
+  return {
     type: "ai_question_answer",
     elicitationId: requestId,
-    items: [{ key: optionId, question: title, answers: [optionLabel] }],
+    items: [
+      {
+        key: optionId,
+        question: text.slice(0, -suffix.length),
+        answers: [optionLabel],
+      },
+    ],
   };
-  if (transcript !== undefined && answerText(answer) !== transcript) {
-    return;
-  }
-  return { selection, answer };
-}
-
-function optionMessage(parts: readonly UserMessagePart[]) {
-  const [first, second] = parts;
-  const context = first?.type === "additional_info" ? first : undefined;
-  const body = context ? second : first;
-  if (body?.type !== "text") {
-    return;
-  }
-  const receipt = context?.text ?? body.text;
-  // The server appends run context. Never consume extra user-authored text.
-  if (
-    !receipt.startsWith('Selected "') ||
-    parts.some((part) => {
-      return part !== body && part.type === "text";
-    })
-  ) {
-    return;
-  }
-  return { receipt, transcript: context ? body.text : undefined };
-}
-
-// The label itself may contain quotes or "for". Only the JSON label
-// identifies where the title starts in a legacy callback.
-function legacyOptionTitle(receipt: string, label: string): string {
-  const prefix = `Selected "${label.replace(/\s+/gu, " ")}" for "`;
-  const heading = receipt.split("\n", 1)[0]!;
-  return heading.slice(prefix.length, -2);
 }
