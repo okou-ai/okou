@@ -408,14 +408,15 @@ readers. iOS and Desktop registrations of a shared route are separate consumers,
 so a proof for one never proves compatibility for the other.
 
 The required job runs `lint-ios-api-consumption` for API changes and pure
-iOS PRs, including their merge groups. It checks Swift `APIClient.request`
-and `data` calls against the iOS inventory by HTTP method and path.
+iOS PRs, including their merge groups. It checks Swift `APIClient.request`,
+`data` and `streamNDJSON` calls against the iOS inventory by HTTP method and path.
 Write the API path and HTTP method explicitly at the call site. Use Swift
-interpolation for every path parameter and only for those parameters.
+interpolation for each complete path parameter and only for those parameters.
 Literal paths such as `/api/chat-threads/snapshot` need their own registration
-even when `/api/chat-threads/:id` is registered. Enumerate endpoint or method
-choices in branches.
-Computed paths, unknown methods, and unregistered calls fail with their source
+even when `/api/chat-threads/:id` is registered. Where a parameter can shadow
+a literal, use a direct ID or slug reference such as `\(threadID)` or
+`\(item.slug)`. Enumerate endpoint or method choices in branches.
+Computed paths, unknown methods, ambiguous and unregistered calls fail with their source
 location. First-party API requests belong in this shared transport; direct
 storage downloads and browser navigation remain separate operations.
 
@@ -461,9 +462,27 @@ full inventory, including routes used by older or newer clients. Retire the
 audit and its selection logic when replacing this pin. A new submission
 starts with its full snapshot.
 
-Match the submitted version and build to the commit recorded by the TestFlight
-publisher. Use that commit's `runtime-api-schema.json` release artifact to
-save the iOS routes alongside the manifest.
+After TestFlight verifies internal availability, `report-ios-api-usage` checks
+out the exact release commit and freezes its iOS contracts. The release summary
+compares Swift references with the submission pinned at that commit. Download
+`ios-api-usage-<version>-<build>` from that workflow run within 90 days.
+Match the version, build and commit to the publisher's verification step before
+copying `build.json` and `<commit>.json.gz` into `ios-submission/`.
+
+The artifact also contains `usage.json` with source locations per method and
+path and `summary.md` with new, restored and missing references. When the pin
+changes, PR CI repeats the comparison against the base branch's pin. Each scan
+uses that build's Git tree and snapshot. Missing inputs, unresolved calls,
+empty scans or discrepancies with the reviewed 325 audit fail the report.
+Re-run a failed release report separately from the TestFlight publisher.
+
+Static references do not establish runtime reachability. Check dynamic
+selectors and transport changes during review. A missing reference alone
+never authorizes an exclusion. The compatibility gate does not consume these
+reports. Any narrower protection requires a reviewed, build-specific change.
+
+For older builds, use the verified release commit's `runtime-api-schema.json`
+artifact to save the iOS routes alongside the manifest.
 
 ```sh
 jq -c '.routes |= map(select(.owner == "ios"))' runtime-api-schema.json |
