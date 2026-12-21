@@ -13,12 +13,12 @@ fn low_space(cache: &HomeImageCache) {
 
 #[tokio::test]
 async fn foreground_target_and_cheap_background_watermarks_remain_independent() {
-    for capacity_gib in [100, 1024, 2048] {
+    for (capacity_gib, trigger_gib) in [(100, 75), (1024, 85), (2048, 85)] {
         let f = Fixture::new().await;
         let committed = f.commit("home", b"home", "2026-10-09T09:00:00Z").await;
         f.cache.set_fs_stats_for_test(FsStats {
             total_bytes: capacity_gib * GIB,
-            available_bytes: 75 * GIB,
+            available_bytes: trigger_gib * GIB,
             ..FsStats::default()
         });
         f.cache.reset_gc_root_scan_count();
@@ -27,7 +27,7 @@ async fn foreground_target_and_cheap_background_watermarks_remain_independent() 
         assert_eq!(f.cache.gc_root_scan_count(), 0);
         f.cache.set_fs_stats_for_test(FsStats {
             total_bytes: capacity_gib * GIB,
-            available_bytes: 70 * GIB,
+            available_bytes: trigger_gib * GIB - 1,
             ..FsStats::default()
         });
         let demand = f.cache.reclaim_foreground_for_test(51 * GIB).await.unwrap();
@@ -228,7 +228,12 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
         f.commit(&format!("home-{i:02}"), b"home", "2026-10-09T09:00:00Z")
             .await;
     }
-    low_space(&f.cache);
+    let mut stats = FsStats {
+        total_bytes: 400 * GIB,
+        available_bytes: 80 * GIB,
+        ..FsStats::default()
+    };
+    f.cache.set_fs_stats_for_test(stats);
     let gate = HomeImagePrepareLockTestGate::default();
     let cache = f.cache.clone().with_pressure_turn_test_gate(gate.clone());
     f.cache.reset_gc_root_scan_count();
@@ -260,11 +265,8 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
         .unwrap()
         .count();
     // Recovery above the trigger is not enough to stop an accepted collection.
-    f.cache.set_fs_stats_for_test(FsStats {
-        total_bytes: 100 * GIB,
-        available_bytes: 99 * GIB,
-        ..FsStats::default()
-    });
+    stats.available_bytes = 110 * GIB - 1;
+    f.cache.set_fs_stats_for_test(stats);
     gate.release();
     gate.wait_entered(Duration::from_secs(5)).await;
     gate.release();
@@ -273,11 +275,8 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
         .unwrap()
         .count();
     assert!(at_target > 0 && at_target < before_recovery);
-    f.cache.set_fs_stats_for_test(FsStats {
-        total_bytes: 100 * GIB,
-        available_bytes: 100 * GIB,
-        ..FsStats::default()
-    });
+    stats.available_bytes = 110 * GIB;
+    f.cache.set_fs_stats_for_test(stats);
     let published = f
         .commit("intervening", b"new-home", "2026-10-09T10:00:00Z")
         .await;
