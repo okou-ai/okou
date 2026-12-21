@@ -34,6 +34,7 @@ from logging_utils import log_proxy_entry
 
 MAX_DECODED_BYTES = 64 * 1024
 MAX_COMPACT_JSON_BYTES = 16 * 1024
+CLAUDE_CODE_USAGE_FIREWALL_NAME = "model-provider:claude-code-oauth-usage"
 
 _WEBHOOK_PATH = "/api/webhooks/subscription-usage"
 _FORWARD_TIMEOUT_SECONDS = 5.0
@@ -64,9 +65,9 @@ class _TargetSpec:
 
 
 _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
-    "model-provider:claude-code-oauth-usage": (
+    CLAUDE_CODE_USAGE_FIREWALL_NAME: (
         _TargetSpec(
-            firewall_name="model-provider:claude-code-oauth-usage",
+            firewall_name=CLAUDE_CODE_USAGE_FIREWALL_NAME,
             provider_type="claude-code-oauth-token",
             required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
             require_metadata_map_entries=True,
