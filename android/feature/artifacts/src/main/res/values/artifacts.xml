@@ -103,6 +103,11 @@
     <string name="artifact_zip_too_large">Archives over 32 MB can’t be previewed</string>
     <string name="artifact_zip_invalid">Couldn’t open this archive</string>
     <string name="artifact_zip_too_many_entries">This archive has too many files to preview</string>
+    <string name="artifact_zip_entry_encrypted">This file is encrypted and can’t be previewed</string>
+    <string name="artifact_zip_entry_too_large">This file is too large to preview</string>
+    <string name="artifact_zip_entry_unsafe">This file can’t be previewed safely</string>
+    <string name="artifact_zip_entry_load_failed">Couldn’t open this file</string>
+    <string name="artifact_zip_back">Back to archive</string>
     <string name="artifact_text_truncated_of_total_exportable">Showing first %1$s of %2$s. Save or open the file for the full content.</string>
     <string name="artifact_text_truncated_of_total">Showing first %1$s of %2$s.</string>
     <string name="artifact_text_truncated_exportable">Showing first %1$s. Save or open the file for the full content.</string>

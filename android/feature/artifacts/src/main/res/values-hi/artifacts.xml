@@ -102,6 +102,11 @@
     <string name="artifact_zip_too_large">32 MB से बड़े संग्रह का पूर्वावलोकन नहीं किया जा सकता</string>
     <string name="artifact_zip_invalid">यह संग्रह नहीं खुल सका</string>
     <string name="artifact_zip_too_many_entries">इस संग्रह में पूर्वावलोकन के लिए बहुत अधिक फ़ाइलें हैं</string>
+    <string name="artifact_zip_entry_encrypted">यह फ़ाइल एन्क्रिप्टेड है और इसका पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_zip_entry_too_large">यह फ़ाइल पूर्वावलोकन के लिए बहुत बड़ी है</string>
+    <string name="artifact_zip_entry_unsafe">इस फ़ाइल का सुरक्षित पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_zip_entry_load_failed">यह फ़ाइल नहीं खुल सकी</string>
+    <string name="artifact_zip_back">संग्रह पर वापस जाएं</string>
     <string name="artifact_text_truncated_of_total_exportable">कुल %2$s में से पहले %1$s दिखाए जा रहे हैं। पूरी सामग्री देखने के लिए फ़ाइल सहेजें या खोलें।</string>
     <string name="artifact_text_truncated_of_total">कुल %2$s में से पहले %1$s दिखाए जा रहे हैं।</string>
     <string name="artifact_text_truncated_exportable">पहले %1$s दिखाए जा रहे हैं। पूरी सामग्री देखने के लिए फ़ाइल सहेजें या खोलें।</string>

@@ -1,18 +1,23 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.chat.normalizeExportMediaType
-import ai.okou.android.chat.sanitizeAttachmentFilename
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
-internal data class PreviewFileExport(
+fun normalizeExportMediaType(contentType: String, filename: String): String =
+    normalizeConcreteMimeType(artifactFileTypeForFilename(contentType, filename))
+        ?: FALLBACK_BINARY_MIME_TYPE
+
+fun sanitizeAttachmentFilename(filename: String): String =
+    sanitizeExternalFilename(filename, fallback = "attachment")
+
+data class PreviewFileExport(
     val filename: String,
     val mediaType: String,
     val openType: String?,
 )
 
 @Composable
-internal fun rememberPreviewFileExport(
+fun rememberPreviewFileExport(
     contentType: String,
     filename: String,
     inspection: ArtifactContent.FilePreview?,

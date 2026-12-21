@@ -11,9 +11,4 @@
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">メッセージ</string>
-    <string name="artifact_zip_entry_encrypted">このファイルは暗号化されているためプレビューできません</string>
-    <string name="artifact_zip_entry_too_large">サイズが大きすぎるためプレビューできません</string>
-    <string name="artifact_zip_entry_unsafe">このファイルは安全にプレビューできません</string>
-    <string name="artifact_zip_entry_load_failed">このファイルを開けませんでした</string>
-    <string name="artifact_zip_back">アーカイブに戻る</string>
 </resources>
