@@ -41,8 +41,8 @@ final class ChatThreadPinTests: XCTestCase {
   }
 
   private func pinnedRows(_ store: WorkspaceStore) throws -> [String] {
-    try store.sidebar.stateStore.get(store.sidebar.presentation).chats.rows
-      .filter(\.isPinned).map(\.id)
+    try store.sidebar.stateStore.get(store.sidebar.presentation).chats.threads
+      .filter { store.sidebar.row(for: $0).marks.isPinned }.map(\.id)
   }
 }
 

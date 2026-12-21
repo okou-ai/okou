@@ -9,40 +9,22 @@ enum ChatListFilter: CaseIterable, Equatable, Sendable {
 
 /// Pure presentation over the business owners' original confirmed inputs.
 struct ChatSidebarPresentation {
-  struct Row: Identifiable {
-    let thread: ChatThread
-    let title: String
-    let emoji: String?
-    let isWorking: Bool
-    let isUnread: Bool
-    let isMuted: Bool
-    let isPinned: Bool
-    var id: String { thread.id }
-
-    init(_ thread: ChatThread) {
-      self.thread = thread
-      let parts = thread.titleParts
-      title = parts.text
-      emoji = parts.emoji
-      isWorking = thread.indicator == .active
-      isUnread = !thread.isMuted && thread.indicator == .unread
-      isMuted = thread.isMuted
-      isPinned = thread.pinnedAt != nil
-    }
-  }
-
-  struct Section {
-    let rows: [Row]
-    let showsStatusColumn: Bool
+  final class Section {
+    let threads: [ChatThread]
+    let threadIDs: [String]
     let isWorking: Bool
     let hasUnread: Bool
-    var isEmpty: Bool { rows.isEmpty }
+    var isEmpty: Bool { threads.isEmpty }
 
-    init(_ threads: [ChatThread]) {
-      rows = threads.map(Row.init)
-      showsStatusColumn = rows.contains { $0.emoji != nil }
-      isWorking = rows.contains(where: \.isWorking)
-      hasUnread = rows.contains(where: \.isUnread)
+    private let rows: ChatSidebarRows
+    @MainActor private(set) lazy var showsStatusColumn = threads.contains { rows.hasEmoji($0) }
+
+    init(_ threads: [ChatThread], rows: ChatSidebarRows) {
+      self.threads = threads
+      self.rows = rows
+      threadIDs = threads.map(\.id)
+      isWorking = threads.contains { $0.indicator == .active }
+      hasUnread = threads.contains { !$0.isMuted && $0.indicator == .unread }
     }
   }
 
@@ -83,7 +65,7 @@ struct ChatSidebarPresentation {
     self.projects = projects
     self.chats = chats
     self.hasHiddenArchivedChats = hasHiddenArchivedChats
-    let pins = { (section: Section) in section.rows.filter(\.isPinned).map(\.id) }
+    let pins = { (section: Section) in section.threads.filter { $0.pinnedAt != nil }.map(\.id) }
     reorderablePins =
       filter == .recent
       ? [(nil, pins(chats))] + projects.map { ($0.id, pins($0.section)) } : []
@@ -105,6 +87,7 @@ struct ChatSidebarPresentation {
 @MainActor
 final class ChatSidebarStore {
   let stateStore: CCState.Store
+  private let rows = ChatSidebarRows()
   private let selection = CCState.State(ChatListFilter.recent)
   private let lifetime = CCState.State(true)
   private let selectFilter: Command<Bool, ChatListFilter>
@@ -144,17 +127,24 @@ final class ChatSidebarStore {
       guard try get(lifetime) else { throw CancellationError() }
       return try ChatListContents.hasUnreadThreads(projects: get(projects), threads: get(threads))
     }
+    let rows = rows
     presentation = Computed { get in
       let contents = try get(contents)
+      rows.reconcile(try get(threads))
       return try ChatSidebarPresentation(
         filter: get(selection),
         projects: contents.projects.map {
           .init(
-            project: $0.project, section: .init($0.threads),
+            project: $0.project, section: .init($0.threads, rows: rows),
             hasHiddenArchivedChats: $0.hasHiddenArchivedThreads)
         },
-        chats: .init(contents.threads), hasHiddenArchivedChats: contents.hasHiddenArchivedThreads)
+        chats: .init(contents.threads, rows: rows),
+        hasHiddenArchivedChats: contents.hasHiddenArchivedThreads)
     }
+  }
+
+  func row(for thread: ChatThread) -> ChatSidebarRows.Row {
+    rows.row(for: thread)
   }
 
   var filter: ChatListFilter {
@@ -172,6 +162,7 @@ final class ChatSidebarStore {
   }
 
   func close() {
+    rows.reconcile([])
     do { try stateStore.set(retire) } catch {
       preconditionFailure("Cannot retire the local sidebar graph: \(error)")
     }

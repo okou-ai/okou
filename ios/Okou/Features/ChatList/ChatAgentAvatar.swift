@@ -4,6 +4,16 @@ import ChatDomain
 import SwiftUI
 
 extension ChatThread {
+  /// Alignment only needs existence, even when the match is in the last offscreen chat.
+  var hasTitleEmoji: Bool {
+    // ASCII digits, # and * are emoji scalars but never title marks. Skip grapheme
+    // segmentation for ordinary text, then use the same sequence rule as titleParts.
+    guard title.unicodeScalars.contains(where: { !$0.isASCII && $0.properties.isEmoji }) else {
+      return false
+    }
+    return title.contains(where: \.isTitleEmoji)
+  }
+
   /// The title's status emoji (the web's ✅ Done, ⏳ Waiting, …) split from its text,
   /// matching the web's first-emoji rule so both clients agree on the same title.
   var titleParts: (emoji: String?, text: String) {
