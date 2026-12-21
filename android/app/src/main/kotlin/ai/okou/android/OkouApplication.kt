@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.artifacts.ArtifactMediaCache
 import ai.okou.android.artifacts.ArtifactMediaHost
-import ai.okou.android.artifacts.configureAnimatedImageDecoding
+import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
@@ -152,15 +152,13 @@ open class OkouApplication :
         if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
     }
 
-    protected open val animatedImageDecodingEnabled: Boolean = true
-
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
                     .serviceLoaderEnabled(false)
-                    .configureAnimatedImageDecoding { animatedImageDecodingEnabled }
                     .components {
                         add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+                        add(GatedAnimatedImageDecoderFactory())
                         add(SvgDecoder.Factory())
                         add(VideoFrameDecoder.Factory())
                     }

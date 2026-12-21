@@ -91,7 +91,6 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.imageLoader
 import coil3.memory.MemoryCache
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.github.panpf.zoomimage.ZoomImage
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -667,10 +666,9 @@ private fun rememberDecodedViewerImage(
             ImageRequest.Builder(context)
                 .data(data)
                 .size(size.width, size.height)
-                .allowAnimatedImage(playAnimated)
                 .apply {
                     if (playAnimated) {
-                        memoryCachePolicy(CachePolicy.DISABLED)
+                        allowAnimatedImage()
                     } else {
                         if (cacheKey != null) {
                             memoryCacheKey(cacheKey)
