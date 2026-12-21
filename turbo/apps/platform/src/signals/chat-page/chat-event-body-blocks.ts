@@ -43,6 +43,7 @@ export function planChatEventBody(
 export function chatEventTreePlan(
   event: ChatEvent,
   chatActionContext: ChatActionContext,
+  chatFormsEnabled = false,
 ) {
   const content = chatEventTreeContent(event);
   if (content === null) {
@@ -51,7 +52,7 @@ export function chatEventTreePlan(
   const body = {
     content,
     streaming: isTransientOutputMessage(event),
-    chatFormsEnabled: false,
+    chatFormsEnabled,
     mailDraftBatchEnabled: false,
   };
   return { content, ...planChatEventBody(body, event.id, chatActionContext) };
