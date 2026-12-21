@@ -20,6 +20,32 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+## Embedded Android host
+
+The Rust library exposes [`node::embedded::Host`](src/node/embedded.rs) for a
+single app-owned session. There is no Android CLI, browser loopback listener
+or built-in file or network handler on this path.
+
+1. Create an `IrohIdentity::ephemeral()` and send its `registration(installation_id)`
+   proof through the app's authenticated registration API. The proof needs no
+   listener or direct addresses.
+2. Call `Host::start` with the same identity, registered node ID, presence channel,
+   ticket keys, endpoint configuration and handlers. Set `relay_only` and supply
+   the authorized relays when direct traffic is unavailable.
+3. Drive `next_event` while the host is running. Reply to `RealtimeToken` and
+   `Access` with the JSON responses from `realtime-token` and `v3-access` for
+   this registration. Drop the sender on failure. Publish updated transport
+   hints from `registration` on address changes and pass refreshed relay
+   credentials to `configure_relays`.
+4. Await `shutdown` before starting another session. Use a new identity each time.
+
+Only versioned, non-shared Run sessions can reach the handlers. The signed
+operation and the matching local handler are both required. `Handlers::default()`
+denies all streams. A file handler must enforce the user's local selection.
+A TCP handler must authorize the exact numeric address and port and connect
+on the approved network. Cancellation drops the handler future, so keep
+resources and work within that future.
+
 ## Native remote desktop on Linux
 
 When the node starts in an X11 or Wayland session, you and authorized

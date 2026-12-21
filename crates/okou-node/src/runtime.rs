@@ -117,6 +117,7 @@ pub async fn run_node_service(
             }
         }
     };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let diagnostics = match crate::doctor::listen(&options.config_path, node.clone()) {
         Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
         Err(err) => {
@@ -328,6 +329,7 @@ pub async fn run_node_service(
         } => {}
     }
     let _ = running.set_connected(false);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     drop(diagnostics);
     runtime_cancel.cancel();
     if let Some(updates) = updates {

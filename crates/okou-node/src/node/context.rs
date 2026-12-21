@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::directories::DirectoryBrowser;
 use crate::node::fs_search::WorkspaceFileIndex;
@@ -13,6 +14,7 @@ use crate::node::ticket::{TicketClaims, TicketError, TicketKeys, now_unix};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
+    Android,
     Desktop,
     Standalone,
     Sandbox,
@@ -21,6 +23,7 @@ pub enum NodeKind {
 impl NodeKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Android => "android",
             Self::Sandbox => "sandbox",
             Self::Desktop => "desktop",
             Self::Standalone => "standalone",
@@ -97,6 +100,9 @@ impl Drop for Activity {
 
 pub struct NodeContext {
     pub(super) updates: Arc<UpdateWindow>,
+    pub(super) handlers: super::embedded::Handlers,
+    // Connections can outlive their accept loop during relay credential renewal.
+    pub(super) tunnel_tasks: TaskTracker,
     pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
@@ -114,7 +120,7 @@ pub struct NodeContext {
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
-    shutdown: CancellationToken,
+    pub(super) shutdown: CancellationToken,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
@@ -135,10 +141,20 @@ impl NodeContext {
         options: NodeContextOptions,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ) -> Arc<Self> {
+        Self::with_handlers(options, clock, Default::default())
+    }
+
+    pub(super) fn with_handlers(
+        options: NodeContextOptions,
+        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+        handlers: super::embedded::Handlers,
+    ) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
         let updates = Arc::new(UpdateWindow::default());
         Arc::new(Self {
+            handlers,
+            tunnel_tasks: TaskTracker::new(),
             thread_services: Default::default(),
             kind: options.kind,
             desktop_version: options.desktop_version,
@@ -210,9 +226,23 @@ impl NodeContext {
         let Some(node_id) = self.node_id() else {
             return Err(TicketError::Invalid);
         };
-        self.keys
+        let claims = self
+            .keys
             .verify_with_clock(ticket, &node_id, || self.now_unix())
-            .await
+            .await?;
+        // Apply this to both Hello and Reauth. Interactive tickets skip the
+        // agent grant counters, and shared members have separate authority.
+        if self.kind == NodeKind::Android
+            && (claims.owner
+                || claims.bridge.is_some()
+                || claims
+                    .access_version
+                    .as_ref()
+                    .is_none_or(|v| v.member_id.is_some()))
+        {
+            return Err(TicketError::Invalid);
+        }
+        Ok(claims)
     }
 
     /// Token that is cancelled when access is revoked or the node shuts down.
@@ -281,6 +311,9 @@ impl NodeContext {
     }
 
     pub fn services(&self) -> Vec<&'static str> {
+        if self.kind == NodeKind::Android {
+            return self.handlers.services();
+        }
         crate::node::registry::services()
     }
 }

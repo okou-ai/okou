@@ -61,8 +61,12 @@ pub fn spawn_server(
             let ctx_conn = ctx.clone();
             let endpoint = loop_endpoint.clone();
             let local_id = local_endpoint_id.clone();
-            tokio::spawn(async move {
-                let conn = match incoming.await {
+            ctx.tunnel_tasks.spawn(async move {
+                let accepted = tokio::select! {
+                    _ = ctx_conn.shutdown.cancelled() => return,
+                    result = incoming => result,
+                };
+                let conn = match accepted {
                     Ok(conn) => conn,
                     Err(err) => {
                         tracing::warn!(error = %err, "Inbound iroh connection failed handshake");
@@ -95,7 +99,7 @@ pub fn spawn_server(
                 let mut path_events = conn.path_events();
                 let log_local = local_id.clone();
                 let log_remote = remote_endpoint_id.clone();
-                let path_monitor = tokio::spawn(async move {
+                let path_monitor = ctx_conn.tunnel_tasks.spawn(async move {
                     while let Some(event) = path_events.next().await {
                         if let PathEvent::Selected { remote_addr, .. } = event {
                             tracing::info!(

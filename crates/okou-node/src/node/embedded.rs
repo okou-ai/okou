@@ -1,0 +1,221 @@
+//! In-process Android host for one registration. The app makes authenticated
+//! API calls. Rust owns the ephemeral transport, presence and V3 sessions.
+
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use serde_json::Value;
+use tokio::net::TcpStream;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+use tokio_util::sync::DropGuard;
+use tokio_util::task::AbortOnDropHandle;
+
+use super::context::{NodeContext, NodeContextOptions, NodeKind};
+use super::frame::{Control, write_json};
+use super::iroh::endpoint::IrohEndpointConfig;
+use super::iroh::host::{HostEvent, IrohHost};
+use super::iroh::identity::{IrohIdentity, IrohTransportRegistration};
+use super::iroh::stream::IrohBiStream;
+use super::registry::Target;
+use super::session::{TARGET_CONNECT_TIMEOUT, reject};
+use super::ticket::{SCOPE_FS, SCOPE_TCP, TicketKeys, now_unix};
+use super::v3_presence;
+use crate::directories::DirectoryBrowser;
+
+/// Serve one file request within the app's current selection. The future is
+/// dropped on revocation. Keep the work and its resources inside the future.
+pub trait Files: Send + Sync {
+    fn serve<'a>(&'a self, stream: &'a mut IrohBiStream) -> BoxFuture<'a, io::Result<()>>;
+}
+
+/// Authorize the exact destination and connect on the approved Android network.
+/// Cancellation must release any pending connection.
+pub trait Tcp: Send + Sync {
+    fn connect(&self, address: SocketAddr) -> BoxFuture<'_, io::Result<TcpStream>>;
+}
+
+#[derive(Default)]
+pub struct Handlers {
+    pub files: Option<Box<dyn Files>>,
+    pub tcp: Option<Box<dyn Tcp>>,
+}
+
+impl Handlers {
+    pub(super) fn services(&self) -> Vec<&'static str> {
+        let mut services = Vec::new();
+        if self.files.is_some() {
+            services.push(SCOPE_FS);
+        }
+        if self.tcp.is_some() {
+            services.push(SCOPE_TCP);
+        }
+        services
+    }
+
+    // The V3 policy has already checked the signed operation. Never fall
+    // through to the desktop dispatcher, even for a valid broader ticket.
+    pub(super) async fn serve(
+        &self,
+        target: Target<'_>,
+        stream: &mut IrohBiStream,
+    ) -> io::Result<()> {
+        match target {
+            Target::Service(SCOPE_FS) if let Some(files) = &self.files => {
+                write_json(stream, &Control::Opened).await?;
+                return files.serve(stream).await;
+            }
+            Target::Tcp { host, port }
+                if let Some(tcp) = &self.tcp
+                    && let Ok(ip) = host.parse() =>
+            {
+                let connect = tcp.connect(SocketAddr::new(ip, port));
+                match timeout(TARGET_CONNECT_TIMEOUT, connect).await {
+                    Ok(Ok(mut socket)) => {
+                        write_json(stream, &Control::Opened).await?;
+                        tokio::io::copy_bidirectional(stream, &mut socket).await?;
+                    }
+                    Ok(Err(_)) => {
+                        reject(stream, "refused", "Connection refused").await;
+                    }
+                    Err(_) => {
+                        reject(stream, "timeout", "Connection timed out").await;
+                    }
+                }
+            }
+            _ => {
+                reject(stream, "policy_denied", "Operation unavailable").await;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The app replies with the authenticated API response for this registration.
+/// Drop the reply sender on failure.
+pub enum Event {
+    AddressChanged,
+    RefreshCredentials,
+    Ready,
+    Offline,
+    AccessChanged,
+    RealtimeToken(oneshot::Sender<Value>),
+    Access(oneshot::Sender<Value>),
+}
+
+pub struct Host {
+    transport: IrohHost,
+    node: Arc<NodeContext>,
+    requests: mpsc::Receiver<v3_presence::Request>,
+    presence: AbortOnDropHandle<()>,
+    _stop: DropGuard,
+}
+
+impl Host {
+    /// Register an [ephemeral identity](IrohIdentity::ephemeral) using
+    /// [its proof](IrohIdentity::registration) before calling this method.
+    /// Supply the registered node ID, presence channel and relay configuration.
+    /// The endpoint always accepts inbound V3 sessions. Set `relay_only` when
+    /// the app lacks permission for direct traffic.
+    pub async fn start(
+        identity: IrohIdentity,
+        node_id: String,
+        channel: String,
+        keys: Arc<TicketKeys>,
+        config: IrohEndpointConfig,
+        handlers: Handlers,
+    ) -> Result<Self, String> {
+        Self::bind(
+            identity,
+            node_id,
+            keys,
+            config,
+            handlers,
+            v3_presence::Client::start(channel),
+        )
+        .await
+    }
+
+    pub(super) async fn bind(
+        identity: IrohIdentity,
+        node_id: String,
+        keys: Arc<TicketKeys>,
+        config: IrohEndpointConfig,
+        handlers: Handlers,
+        (client, requests, presence): v3_presence::Subscription,
+    ) -> Result<Self, String> {
+        let node = NodeContext::with_handlers(
+            NodeContextOptions {
+                kind: NodeKind::Android,
+                node_id: Some(node_id),
+                keys,
+                desktop_version: None,
+                directories: Arc::new(DirectoryBrowser::new(Default::default())),
+            },
+            Arc::new(now_unix),
+            handlers,
+        );
+        node.set_v3(client);
+        let shutdown = node.shutdown.clone();
+        let transport =
+            IrohHost::bind_with(identity, node.clone(), shutdown.clone(), config).await?;
+        Ok(Self {
+            transport,
+            node,
+            requests,
+            presence,
+            _stop: shutdown.drop_guard(),
+        })
+    }
+
+    /// Return the current transport hints and a fresh proof for a state update.
+    pub async fn registration(&mut self, installation_id: &str) -> IrohTransportRegistration {
+        self.transport.registration(installation_id).await
+    }
+
+    pub async fn configure_relays(
+        &mut self,
+        urls: &[String],
+        token: Option<String>,
+        online_timeout: Duration,
+    ) -> Result<bool, String> {
+        self.transport.configure(urls, token, online_timeout).await
+    }
+
+    /// Drive this throughout the session, including during admission.
+    pub async fn next_event(&mut self) -> Option<Event> {
+        loop {
+            tokio::select! {
+                event = self.transport.next_event() => return Some(match event? {
+                    HostEvent::AddressChanged => Event::AddressChanged,
+                    HostEvent::RefreshCredentials => Event::RefreshCredentials,
+                }),
+                request = self.requests.recv() => {
+                    let request = request?;
+                    return Some(match request.route {
+                        "realtime-token" => Event::RealtimeToken(request.reply),
+                        "v3-access" => Event::Access(request.reply),
+                        "v3Ready" => Event::Ready,
+                        "v3Offline" => Event::Offline,
+                        "accessChanged" => Event::AccessChanged,
+                        // Desktop workspace sync and updates do not apply.
+                        _ => continue,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Wait for this generation's listeners, sessions and handler futures to exit.
+    pub async fn shutdown(mut self) {
+        self.node.shutdown();
+        self.requests.close();
+        self.transport.shutdown().await;
+        let _ = self.presence.await;
+        self.node.tunnel_tasks.close();
+        self.node.tunnel_tasks.wait().await;
+    }
+}

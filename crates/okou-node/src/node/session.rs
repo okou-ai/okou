@@ -14,7 +14,7 @@ use tokio::time::{Instant, timeout};
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
-use crate::node::context::NodeContext;
+use crate::node::context::{NodeContext, NodeKind};
 use crate::node::frame::{
     Control, Limits, OpenPayload, StreamAuthorization, read_json, write_json,
 };
@@ -26,7 +26,7 @@ use crate::node::services;
 
 pub const MAX_STREAMS: usize = 128;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The link a session runs on.
@@ -173,7 +173,7 @@ async fn reject_session(stream: &mut TunnelStream, code: &str, message: &str) ->
     reason
 }
 
-async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String {
+pub(super) async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String {
     let _ = write_json(stream, &error(code, message)).await;
     let _ = stream.shutdown().await;
     format!("rejected: {code}")
@@ -213,7 +213,7 @@ async fn serve_session(
     // It must never enter device admission, even with a valid device ticket.
     let mut withdrawal = None;
     let kind = match kind {
-        LinkKind::Iroh { endpoint_id, path } if ctx.kind == super::context::NodeKind::Sandbox => {
+        LinkKind::Iroh { endpoint_id, path } if ctx.kind == NodeKind::Sandbox => {
             let Some((publication, cancelled)) = ctx
                 .thread_services
                 .get()
@@ -227,6 +227,9 @@ async fn serve_session(
         }
         other => other,
     };
+    if ctx.kind == NodeKind::Android && client.kind != "cli" {
+        return reject_session(&mut control, "unauthorized", "Expected a Run client").await;
+    }
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
         Err(err) => return reject_session(&mut control, err.code, &err.message).await,
@@ -292,6 +295,18 @@ async fn serve_session(
         handshake_ms = started.elapsed().as_millis() as u64,
         "Tunnel session admitted"
     );
+    let mut services = match policy.claims().service {
+        Some(service) => vec![service.name().to_owned()],
+        None => policy.claims().scope.clone(),
+    };
+    if ctx.kind == NodeKind::Android
+        && !ctx
+            .services()
+            .iter()
+            .any(|scope| policy.claims().allows(scope))
+    {
+        services.clear();
+    }
     let welcome = Control::Welcome {
         version,
         node_id,
@@ -302,10 +317,7 @@ async fn serve_session(
         } else {
             Vec::new()
         },
-        services: match policy.claims().service {
-            Some(service) => vec![service.name().to_owned()],
-            None => policy.claims().scope.clone(),
-        },
+        services,
         session_http: true,
         stream_grants: policy.claims().owner && policy.claims().access_version.is_some(),
         limits: Limits {
@@ -398,14 +410,14 @@ async fn serve_session(
                             continue;
                         }
                         tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
-                        tasks.spawn(serve_stream(
+                        tasks.spawn(ctx.tunnel_tasks.track_future(serve_stream(
                             stream,
                             ctx.clone(),
                             policy.clone(),
                             forwards.clone(),
                             interactive.clone(),
                             draining,
-                        ));
+                        )));
                     }
                 }
             };
@@ -482,6 +494,9 @@ async fn serve_stream(
             return Ok(());
         }
     };
+    if ctx.kind == NodeKind::Android {
+        return ctx.handlers.serve(target, &mut stream).await;
+    }
     match target {
         Target::Tcp { host, port } => {
             let mut socket =
