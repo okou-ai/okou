@@ -13,6 +13,7 @@ import ai.okou.android.settings.DefaultModelNotice as Notice
 import ai.okou.android.settings.ModelEffort as Effort
 import ai.okou.android.settings.ModelProvider as Provider
 import ai.okou.android.state.SettingsDestination as Dest
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import java.net.NoRouteToHostException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -742,6 +743,49 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
 }
 
 internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture() {
+    @Test
+    fun lateCacheRestoreDoesNotRetryADeniedChatRead() = withDefaultModel { api, _ ->
+        val catalog = api.service.userModels()
+        val file = temporary.newFolder().resolve("default-model.preferences_pb")
+        val prefs = PreferenceDataStoreFactory.create(scope = backgroundScope) { file }
+        val restoring = gate()
+        val release = gate()
+        val delayed =
+            object : DataStore<Preferences> by prefs {
+                override val data =
+                    prefs.data.onEach {
+                        restoring.complete(Unit)
+                        release.await()
+                    }
+            }
+        var reads = 0
+        val service =
+            api.service.onModels {
+                if (++reads == 1) throw http(403)
+                catalog
+            }
+        val m =
+            model(api, DefaultModelStore(delayed, backgroundScope), service = service) {
+                assertEquals(403, (it as ApiFailure.Http).status)
+            }
+        restoring.await()
+        m.showSettings(null)
+        m.showConversation(true)
+        m.foreground(true)
+        runCurrent()
+        assertTrue(m.ui.catalogUnavailable)
+
+        release.complete(Unit)
+        advance(599_999)
+        assertNull(m.ui.record)
+        assertNull(m.ui.options)
+        assertEquals(1, reads)
+
+        advance(1)
+        assertEquals(2, reads)
+        assertEquals(GPT, m.ui.selectedModel)
+    }
+
     @Test
     fun returningDirectlyToChatRefreshesBothModelsAndDefaultWithoutANotice() =
         withDefaultModel { api, fixture ->

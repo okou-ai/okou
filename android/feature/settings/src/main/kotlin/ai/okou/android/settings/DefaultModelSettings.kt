@@ -147,8 +147,6 @@ class DefaultModelSettings(
     private var readSource = ReadSource.Scheduled
     private var refreshPending = false
     private var confirmedSaves = 0L
-    private var storeLoaded = false
-    private var deniedSinceLoad = false
     private var presented = false
     private var foreground = false
     private var destination: SettingsDestination? = null
@@ -160,10 +158,7 @@ class DefaultModelSettings(
         if (!authorized()) return@launch
         val record = store.load(identity)
         currentCoroutineContext().ensureActive()
-        if (!authorized()) return@launch
-        storeLoaded = true
-        if (!deniedSinceLoad) mutable.value = mutable.value.copy(record = record)
-        synchronizeReads()
+        if (authorized()) mutable.value = mutable.value.copy(record = record)
     }
 
     fun showSettings(page: SettingsDestination?) {
@@ -267,7 +262,7 @@ class DefaultModelSettings(
                 (mutable.value.options == null || mutable.value.catalogUnavailable)
 
     private val periodicEnabled: Boolean
-        get() = presented && destination == null && storeLoaded
+        get() = presented && destination == null
 
     /** A confirmed change requires a response from a request started after it. */
     internal fun accountsChanged() {
@@ -325,6 +320,8 @@ class DefaultModelSettings(
 
     private suspend fun runReads() {
         if (readSource == ReadSource.Scheduled) {
+            // Only the initial timer needs the cached age. Restore must not restart a failed read.
+            restore.join()
             val age = mutable.value.record?.lastRefreshMillis?.let { nowMillis() - it }
             if (age != null && age in 0 until ContentReadFreshnessMillis) {
                 delay(ContentReadFreshnessMillis - age)
@@ -366,7 +363,7 @@ class DefaultModelSettings(
                 try {
                     val response = service.userModels()
                     // Let the network start alongside cache restore, but only publish after it.
-                    if (!storeLoaded) restore.join()
+                    restore.join()
                     currentCoroutineContext().ensureActive()
                     if (authorized()) applyModels(response, savesAtStart)
                     else synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
@@ -543,7 +540,7 @@ class DefaultModelSettings(
         evictRecord: Boolean = false,
     ) {
         if (evictRecord) {
-            deniedSinceLoad = true
+            restore.cancel()
             refreshPending = false
             saving?.cancel()
             store.clear(identity)

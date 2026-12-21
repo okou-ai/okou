@@ -17,7 +17,9 @@ Settings, Chat and the periodic sync share each successful models response.
 Publish the available choices and the member's default together, even on first
 load. A page that needs models can replace a slow periodic request. Other
 visible consumers share the page request, and its success starts the next
-ten-minute interval. A superseded response cannot change the selection or
+ten-minute interval. A late cache restore must never restart a failed request
+or bring back a selection after access is denied.
+A superseded response cannot change the selection or
 restore unavailable choices. Keep explicit draft and conversation settings
 independent of the member default.
 
