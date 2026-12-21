@@ -84,4 +84,19 @@
         <item quantity="one">%1$d quote</item>
         <item quantity="other">%1$d quotes</item>
     </plurals>
+    <string name="response_feedback_good">Good response</string>
+    <string name="response_feedback_bad">Bad response</string>
+    <string name="response_feedback_title">What could be better?</string>
+    <string name="response_feedback_reasons">Reasons (optional)</string>
+    <string name="response_feedback_formatting">Poor formatting</string>
+    <string name="response_feedback_inaccurate">Inaccurate result</string>
+    <string name="response_feedback_incomplete">Incomplete content</string>
+    <string name="response_feedback_instructions">Didn’t follow instructions</string>
+    <string name="response_feedback_other">Other</string>
+    <string name="response_feedback_slow">Too slow or stuck</string>
+    <string name="response_feedback_comment">Additional feedback (optional)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Submit feedback</string>
+    <string name="response_feedback_load_failed">Couldn’t load feedback.</string>
+    <string name="response_feedback_save_failed">Couldn’t save feedback.</string>
 </resources>

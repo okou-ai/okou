@@ -185,7 +185,7 @@ internal fun ConversationRoute(
     onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
-    usageAuthorized: Boolean = true,
+    remoteAccessVerified: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
     htmlPreviewEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
@@ -218,6 +218,7 @@ internal fun ConversationRoute(
                 LaunchedEffect(actionCards, overlayDismissEpoch) {
                     handledDismissEpoch = overlayDismissEpoch
                     actionCards?.dismissOverlays()
+                    model.responseFeedback?.dismiss()
                 }
             }
             fun nativeMail(link: ConversationLink): MailReviewLink? {
@@ -592,11 +593,29 @@ internal fun ConversationRoute(
                         positionOnFirstMeasure ||
                         restored != null && (waitingForAnchor || waitingForSearch)
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
+                val ratingModel =
+                    model.responseFeedback?.takeIf {
+                        thread != null && !missing && remoteAccessVerified
+                    }
+                val ratings =
+                    ratingModel?.state?.collectAsStateWithLifecycle()?.value?.takeIf {
+                        it.threadId == threadId
+                    }
+                LaunchedWhenInteractive(
+                    ratingModel,
+                    visit,
+                    enabled =
+                        visit != null &&
+                            !transcript?.responseRunIds.isNullOrEmpty() &&
+                            shareVisit == null,
+                ) {
+                    ratingModel?.load(threadId)
+                }
                 val usageStore = model.runUsage
                 val terminatedRuns =
                     transcript
                         ?.terminatedRunIds
-                        ?.takeIf { usageStore != null && usageAuthorized && !missing }
+                        ?.takeIf { usageStore != null && remoteAccessVerified && !missing }
                         .orEmpty()
                 val usageAnchors =
                     remember(visibleTimeline, terminatedRuns, shareVisit) {
@@ -610,10 +629,10 @@ internal fun ConversationRoute(
                     threadId,
                     position,
                     lifecycle,
-                    usageAuthorized,
+                    remoteAccessVerified,
                     shareVisit,
                 ) {
-                    if (usageStore == null || !usageAuthorized || shareVisit != null)
+                    if (usageStore == null || !remoteAccessVerified || shareVisit != null)
                         return@LaunchedWhileInteractive
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         val viewport = Any()
@@ -636,7 +655,7 @@ internal fun ConversationRoute(
                         ?.state
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
+                        ?.takeIf { it.threadId == threadId && remoteAccessVerified && !missing }
                         ?.results
                         .orEmpty()
                 var usageSelection by
@@ -658,6 +677,8 @@ internal fun ConversationRoute(
                         shareSelectionActive = shareVisit != null,
                         canShareReply = onShareReply != null,
                         canForkReply = onForkReply != null,
+                        ratingModel = ratingModel,
+                        ratings = ratings,
                     )
                 val tail = timeline.firstOrNull()
                 val tailHasTurnActions = tail != null && turnActionsFor(tail)?.isVisible == true
@@ -1666,6 +1687,14 @@ internal fun ConversationRoute(
                     )
                 if (selectedUsage != null) {
                     ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
+                }
+                if (
+                    interactive &&
+                        shareVisit == null &&
+                        ratingModel != null &&
+                        ratings?.draft != null
+                ) {
+                    ResponseFeedbackSheet(ratings.draft, ratings.pending != null, ratingModel)
                 }
                 val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
                 val activeMail = overlayState?.activeMailReview?.takeIf { it.threadId == threadId }

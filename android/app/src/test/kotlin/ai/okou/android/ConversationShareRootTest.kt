@@ -150,7 +150,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         closeToDraft()
         assertEquals(bounds, reply.bounds())
         startShareSelection()
-        listOf("Share reply", "Copy reply").forEach { desc(it).assertDoesNotExist() }
+        listOf("Share reply", "Copy reply", "Good response", "Bad response").forEach {
+            desc(it).assertDoesNotExist()
+        }
     }
 
     @Test

@@ -77,4 +77,19 @@
     <plurals name="composer_quote_count">
         <item quantity="other">%1$d kutipan</item>
     </plurals>
+    <string name="response_feedback_good">Tanggapan bagus</string>
+    <string name="response_feedback_bad">Tanggapan kurang baik</string>
+    <string name="response_feedback_title">Apa yang bisa diperbaiki?</string>
+    <string name="response_feedback_reasons">Alasan (opsional)</string>
+    <string name="response_feedback_formatting">Format kurang rapi</string>
+    <string name="response_feedback_inaccurate">Hasil tidak akurat</string>
+    <string name="response_feedback_incomplete">Konten tidak lengkap</string>
+    <string name="response_feedback_instructions">Tidak mengikuti instruksi</string>
+    <string name="response_feedback_other">Lainnya</string>
+    <string name="response_feedback_slow">Terlalu lambat atau macet</string>
+    <string name="response_feedback_comment">Masukan tambahan (opsional)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Kirim masukan</string>
+    <string name="response_feedback_load_failed">Masukan tidak dapat dimuat.</string>
+    <string name="response_feedback_save_failed">Masukan tidak dapat disimpan.</string>
 </resources>

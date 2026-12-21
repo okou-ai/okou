@@ -90,7 +90,7 @@ class ConversationHistoryModel(
     private val canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     private val recentTimelineBudget: Long = RecentTimelineBudget,
     runUsageService: ConversationRunUsageService? = null,
-    usageAuthorized: () -> Boolean = { true },
+    remoteAccessVerified: () -> Boolean = { true },
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
@@ -103,16 +103,27 @@ class ConversationHistoryModel(
         ConversationRunUsageStore(
             it,
             scope,
-            { current(generation) && usageAuthorized() },
+            { current(generation) && remoteAccessVerified() },
             onFailure = ::reportAuthorization,
             onDenied = { threadId, error -> evictHistory(threadId, error) },
         )
     }
 
+    internal val responseFeedback =
+        service.responseFeedback?.let {
+            ResponseFeedbackModel(
+                it,
+                scope,
+                { current(generation) && remoteAccessVerified() },
+                ::reportAuthorization,
+            )
+        }
+
     /** Passive key-addressed observation; never changes active selection or triggers reads. */
     fun observe(threadId: String): StateFlow<ConversationUiState> = observed.observe(threadId)
 
     private fun publish(next: ConversationUiState) {
+        responseFeedback?.historyChanged(next)
         mutable.value = next
         next.thread?.id?.let { observed.publish(it, next) }
         output.reconcile()
@@ -1013,6 +1024,7 @@ class ConversationHistoryModel(
         retired = true
         output.close()
         runUsage?.close()
+        responseFeedback?.close()
         invalidationJob.cancel()
         invalidations.close()
         clearPendingCatchUp()

@@ -89,4 +89,19 @@
         <item quantity="many">%1$d citations</item>
         <item quantity="other">%1$d citations</item>
     </plurals>
+    <string name="response_feedback_good">Bonne réponse</string>
+    <string name="response_feedback_bad">Mauvaise réponse</string>
+    <string name="response_feedback_title">Que pourrait-on améliorer ?</string>
+    <string name="response_feedback_reasons">Motifs (facultatifs)</string>
+    <string name="response_feedback_formatting">Mise en forme peu soignée</string>
+    <string name="response_feedback_inaccurate">Résultat inexact</string>
+    <string name="response_feedback_incomplete">Contenu incomplet</string>
+    <string name="response_feedback_instructions">Consignes non respectées</string>
+    <string name="response_feedback_other">Autre</string>
+    <string name="response_feedback_slow">Trop lent ou bloqué</string>
+    <string name="response_feedback_comment">Commentaire supplémentaire (facultatif)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Envoyer mon avis</string>
+    <string name="response_feedback_load_failed">Impossible de charger les avis.</string>
+    <string name="response_feedback_save_failed">Impossible d’enregistrer votre avis.</string>
 </resources>

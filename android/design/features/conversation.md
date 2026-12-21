@@ -317,10 +317,10 @@ Share selection and on non-ended bare user-only steers; shown under a standard
 Okou header on ended textless completed turns when actions exist). Order:
 **View run logs** (only when Developer options debug access is enabled for the
 workspace and the turn has a run ID), **Copy reply**, **Share reply**,
-**Fork from here**, and **Credit usage**.
+**Fork from here**, **Good response**, **Bad response**, and **Credit usage**.
 
 - **Compact pitch exception:** Extra-small `IconButton` controls (`monitoring`,
-  `content_copy`, `share`, `fork_right`—`32 × 32dp` visual circles, `20dp`
+  `content_copy`, `share`, `fork_right`, `thumb_up`, `thumb_down`—`32 × 32dp` visual circles, `20dp`
   glyphs, `OnSurfaceVariant`) and Extra-small pill `TextButton` (`paid` +
   tabular count for Credit usage) sit at a **`32dp` horizontal pitch** (`0dp`
   horizontal gap, `4dp` vertical wrap gap, `6dp` start outset aligning the
@@ -364,6 +364,33 @@ untouched when no normalized selection exists. Pair message/range metadata only
 when the selection matches uniquely. `Quote` appends a
 [quoted passage](composer.md#quoted-passages) and focuses its note; `Fork` opens
 the fork composer prefilled with that quote.
+
+### Response feedback
+
+Keep the two rating toggles together. Show them once per run, under the latest
+turn with reply content, as soon as the run has a saved nonempty response.
+An additional instruction can move the controls to a new reply without
+changing the rating or closing an open form. A status alone does not move
+them. Keep feedback private and outside shared conversations.
+
+Read ratings together for the open conversation. Keep the controls in place
+and disable them while their history is unknown. New replies can be rated
+without waiting for older ratings. A failed read shows `Couldn’t load feedback.`
+in a Snackbar. Reopening the chat refreshes ratings.
+
+- `Good response` saves immediately. Selecting the checked rating again
+  removes it. Switching to good clears the previous reasons and comment.
+  Show progress in the action slot. Keep the last confirmed selection and show
+  `Couldn’t save feedback.` in a Snackbar if the action fails.
+- `Bad response` opens the [shared mixed form](../shared/components.md#mixed-form-sheets)
+  titled `What could be better?`. Wrap multi-select chips under `Reasons (optional)`
+  in this order: `Inaccurate result`, `Didn’t follow instructions`, `Incomplete content`,
+  `Poor formatting`, `Too slow or stuck`, `Other`. Follow with the multiline
+  `Additional feedback (optional)` field and a character count up to 2,000.
+- `Cancel` or dismissal leaves the existing rating unchanged. `Submit feedback`
+  accepts even an empty form. Follow [editing and saving](../shared/state-and-feedback.md#editing-and-saving)
+  while submitting. Close on confirmation. On failure show `Couldn’t save feedback.`
+  above the actions and keep the form editable with all input intact.
 
 ### Credit usage
 
@@ -458,6 +485,10 @@ state when no rules deliver here.
 - System-managed rules are read-only.
 
 ## Verification
+
+- Verify rating placement through live replies and additional instructions,
+  cancellation, replacement, removal, failed saves, and share selection.
+  Check that reasons and actions remain reachable with the keyboard and large text.
 
 - Check that a paused, never-run rule appears in Automations without any
   trigger in Chat resources. Verify rule targeting, Back, single submission

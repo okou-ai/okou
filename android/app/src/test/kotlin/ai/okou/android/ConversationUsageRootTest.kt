@@ -184,6 +184,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             )
         val shareButton = actionButton("Share reply")
         val forkButton = actionButton("Fork from here")
+        val up = actionButton("Good response")
+        val down = actionButton("Bad response")
         val usageButton = compose.onNodeWithContentDescription("Credit usage")
         val usageText = compose.onNodeWithText("148", useUnmergedTree = true)
         val finishMark = boundsByTag("conversation_finish_mark")
@@ -193,6 +195,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         forkButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        up.assertTouchHeightIsEqualTo(48.dp)
+        down.assertTouchHeightIsEqualTo(48.dp)
         usageButton.assertTouchHeightIsEqualTo(48.dp)
 
         val copyButtonBounds = copyButton.getUnclippedBoundsInRoot()
@@ -219,7 +223,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         )
         assertEquals(32f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
         assertEquals(32f, (forkButtonBounds.left - shareButtonBounds.left).value, 1f)
-        assertEquals(0f, (usageButtonBounds.left - forkButtonBounds.right).value, 1f)
+        val upBounds = up.getUnclippedBoundsInRoot()
+        val downBounds = down.getUnclippedBoundsInRoot()
+        assertEquals(32f, (upBounds.left - forkButtonBounds.left).value, 1f)
+        assertEquals(32f, (downBounds.left - upBounds.left).value, 1f)
+        assertEquals(0f, (usageButtonBounds.left - downBounds.right).value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,

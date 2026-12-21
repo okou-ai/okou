@@ -300,6 +300,32 @@ class ConversationTurnsTest {
     }
 
     @Test
+    fun feedbackFollowsTheLatestReplyOnceTheRunHasSavedText() {
+        val prompt = prompt(1)
+        val saved = row(2)
+        val steer = prompt(3)
+        val live = liveOutput(assistantMsg("live", "Typing", streaming = true))
+        assertTrue(
+            transcript(prompt, row(2, payload = """{"content":" "}"""), done(3))
+                .responseRunIds
+                .isEmpty(),
+        )
+        assertTrue(transcript(prompt, errorRow(2)).responseRunIds.isEmpty())
+        assertEquals(setOf(HISTORY_RUN), transcript(prompt, saved).responseRunIds)
+        fun target(content: ConversationContent) =
+            content.messages
+                .single { it.turnActions?.latestResponse == true }
+                .turnActions
+                ?.reply
+                ?.message
+                ?.id
+
+        assertEquals("event-2", target(content(prompt, saved, steer, done(4))))
+        assertEquals("live", target(content(prompt, saved, steer, output = live)))
+        assertEquals("event-4", target(content(prompt, saved, steer, row(4), errorRow(5))))
+    }
+
+    @Test
     fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToFinalSteer() {
         val timeline = content(prompt(1), row(2), prompt(3), done(4))
         assertEquals(listOf("event-1", "event-2", "event-3"), timeline.keys())

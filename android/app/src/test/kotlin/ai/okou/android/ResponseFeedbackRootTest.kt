@@ -1,0 +1,141 @@
+package ai.okou.android
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp", application = ChatListApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
+internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
+    private val path = "/api/chat-threads/$CHAT_PERSONAL/response-feedback"
+    private val good = hasContentDescription("Good response")
+    private val bad = hasContentDescription("Bad response")
+    private val sheet = hasTestTag("response_feedback_sheet")
+    private val comment = hasSetTextAction() and hasAnyAncestor(sheet)
+    private val writes = CopyOnWriteArrayList<JsonObject>()
+
+    private fun open(rejectFirst: Boolean = false) {
+        ConversationUsageApiFixture(app.fixture)
+        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "PUT") { request ->
+            val body = request.jsonBody()
+            writes.add(body)
+            if (rejectFirst && writes.size == 1) httpStatusResponse(403)
+            else jsonResponse(JsonObject(body + ("runId" to JsonPrimitive(HISTORY_RUN))).toString())
+        }
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText(USAGE_REPLY)
+    }
+
+    private fun openForm() {
+        compose.waitUntilExactlyOneExists(bad and isEnabled() and isOff(), 10_000)
+        compose.onNode(bad).performClick()
+        awaitText("What could be better?")
+    }
+
+    @Test
+    fun restoredVoteSurvivesDismissalAndRejectedSubmissionThenCanBeChangedAndRemoved() {
+        val read = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.fixture.interceptCommandPath(path, "GET") {
+            read.countDown()
+            check(release.await(15, TimeUnit.SECONDS))
+            jsonResponse(
+                """{"feedback":[{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}]}""",
+            )
+        }
+        releaseLatchesResult(release) {
+            open(rejectFirst = true)
+            waitUntilMainIdle { read.count == 0L }
+            compose.onNodeWithText(USAGE_REPLY).assertIsDisplayed()
+            compose.onNode(good).assertIsNotEnabled()
+        }
+        compose.waitUntilExactlyOneExists(good and isOn(), 10_000)
+        openForm()
+        compose.onNodeWithText("Other").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntilDoesNotExist(sheet, 10_000)
+        compose.onNode(good and isOn()).assertIsDisplayed()
+        assertTrue(writes.isEmpty())
+
+        openForm()
+        compose.onNodeWithText("Incomplete content").performClick()
+        compose.onNodeWithText("Other").performClick()
+        compose.onNode(comment).performTextInput("Keep the checklist.")
+        val submit = compose.onNodeWithText("Submit feedback")
+        submit.performClick()
+        awaitText("Couldn’t save feedback.")
+        compose.onNodeWithText("Incomplete content").assertIsSelected()
+        compose.onNodeWithText("Other").assertIsSelected()
+        compose.onNode(comment).assertTextContains("Keep the checklist.")
+        assertEquals(1, writes.size)
+        submit.performClick()
+        compose.waitUntilExactlyOneExists(bad and isOn() and isEnabled(), 10_000)
+        val expected =
+            Json.parseToJsonElement(
+                """{"rating":"down","reasons":["incomplete","other"],"comment":"Keep the checklist."}""",
+            )
+        assertEquals(listOf(expected, expected), writes.toList())
+
+        compose.onNode(good).performClick()
+        compose.waitUntilExactlyOneExists(good and isOn() and isEnabled(), 10_000)
+        assertEquals(
+            Json.parseToJsonElement("""{"rating":"up","reasons":[],"comment":""}"""),
+            writes.last(),
+        )
+        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "DELETE") {
+            MockResponse().setResponseCode(204)
+        }
+        compose.onNode(good).performClick()
+        compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
+        compose.onNode(bad and isOff()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun downvoteAllowsEmptyDetailsAndTappingItAgainRemovesWithoutOpeningAnEditor() {
+        open()
+        openForm()
+        compose.onNodeWithText("Submit feedback").assertIsDisplayed().performClick()
+        compose.waitUntilExactlyOneExists(bad and isOn() and isEnabled(), 10_000)
+        assertEquals(
+            Json.parseToJsonElement("""{"rating":"down","reasons":[],"comment":""}"""),
+            writes.single(),
+        )
+        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "DELETE") {
+            MockResponse().setResponseCode(204)
+        }
+        compose.onNode(bad).performClick()
+        compose.waitUntilExactlyOneExists(bad and isOff() and isEnabled(), 10_000)
+        compose.onNode(sheet).assertDoesNotExist()
+    }
+}

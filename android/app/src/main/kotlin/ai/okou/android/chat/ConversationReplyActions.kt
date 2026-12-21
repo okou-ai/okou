@@ -104,6 +104,7 @@ internal data class ResolvedTurnActions(
     val copyReply: List<HistoryMessage> = emptyList(),
     val shareReplyId: String? = null,
     val forkMessage: HistoryMessage? = null,
+    val feedback: ReplyFeedback? = null,
     val usageRunId: String? = null,
     val usageResult: RunUsageResult? = null,
 ) {
@@ -125,6 +126,7 @@ internal data class ResolvedTurnActions(
                 activeCopyReply != null ||
                 shareReplyId != null ||
                 forkMessage != null ||
+                feedback != null ||
                 credits != null ||
                 waitingForUsage
 }
@@ -138,6 +140,8 @@ internal fun resolveTurnActions(
     shareSelectionActive: Boolean,
     canShareReply: Boolean,
     canForkReply: Boolean,
+    ratingModel: ResponseFeedbackModel? = null,
+    ratings: ResponseFeedbackState? = null,
 ): ResolvedTurnActions? {
     if (shareSelectionActive) return null
     val turnActions = row.turnActions ?: return null
@@ -158,11 +162,24 @@ internal fun resolveTurnActions(
     val forkMessage = if (canForkReply) reply?.forkMessage else null
     val usageRunId = usageAnchors[row.key]
     val usageResult = usageRunId?.let { usageResults[it] }
+    val run = turnActions.runId
+    val feedback =
+        if (
+            turnActions.latestResponse &&
+                run != null &&
+                transcript != null &&
+                run in transcript.responseRunIds &&
+                ratingModel != null &&
+                ratings != null
+        ) {
+            ReplyFeedback(run, ratings, ratingModel)
+        } else null
     return ResolvedTurnActions(
         debugRunId = debugRunId,
         copyReply = reply?.results.orEmpty(),
         shareReplyId = shareReplyId,
         forkMessage = forkMessage,
+        feedback = feedback,
         usageRunId = usageRunId,
         usageResult = usageResult,
     )
@@ -311,6 +328,7 @@ internal fun ConversationReplyActions(
                     if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
                 }
             }
+            actions.feedback?.let { ReplyFeedbackButtons(it, active) }
             val usageTextStyle =
                 MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {

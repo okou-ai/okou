@@ -1,0 +1,192 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouFilterChip
+import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
+import ai.okou.android.OkouFormLabel
+import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouOutlinedTextField
+import ai.okou.android.R
+import ai.okou.android.SettingsSheet
+import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
+import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouFormFooterAllowance
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+internal data class ReplyFeedback(
+    val runId: String,
+    val state: ResponseFeedbackState,
+    val model: ResponseFeedbackModel,
+)
+
+@Composable
+internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
+    val (runId, state, model) = feedback
+    val editing = state.draft?.runId == runId
+    val inputMode = LocalInputModeManager.current
+    val downFocus = remember { FocusRequester() }
+    var restore by remember(runId, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
+    LaunchedEffect(editing, active) {
+        if (active && !editing && restore && inputMode.inputMode == InputMode.Keyboard) {
+            downFocus.requestFocus()
+        }
+        restore = active && editing && inputMode.inputMode == InputMode.Keyboard
+    }
+    val colors = MaterialTheme.colorScheme
+    Row {
+        for (rating in Rating.entries) {
+            val up = rating == Rating.UP
+            val label =
+                stringResource(
+                    if (up) R.string.response_feedback_good else R.string.response_feedback_bad,
+                )
+            val iconSize = Modifier.size(IconButtonDefaults.extraSmallIconSize)
+            IconToggleButton(
+                checked = state.ratings[runId] == rating,
+                onCheckedChange = { model.rate(runId, rating) },
+                enabled = active && state.canRate(runId),
+                modifier =
+                    Modifier.size(IconButtonDefaults.extraSmallContainerSize())
+                        .then(if (up) Modifier else Modifier.focusRequester(downFocus))
+                        .semantics { contentDescription = label },
+                colors =
+                    IconButtonDefaults.iconToggleButtonColors(
+                        contentColor = colors.onSurfaceVariant,
+                        checkedContainerColor = colors.secondaryContainer,
+                        checkedContentColor = colors.onSecondaryContainer,
+                    ),
+            ) {
+                if (!editing && state.pending == (runId to rating)) {
+                    OkouCircularProgressIndicator(iconSize, strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        painterResource(
+                            if (up) R.drawable.ic_thumb_up else R.drawable.ic_thumb_down,
+                        ),
+                        null,
+                        iconSize,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val Reason.label: Int
+    get() =
+        when (this) {
+            Reason.INACCURATE -> R.string.response_feedback_inaccurate
+            Reason.INSTRUCTIONS -> R.string.response_feedback_instructions
+            Reason.INCOMPLETE -> R.string.response_feedback_incomplete
+            Reason.FORMATTING -> R.string.response_feedback_formatting
+            Reason.SLOW -> R.string.response_feedback_slow
+            Reason.OTHER -> R.string.response_feedback_other
+        }
+
+@Composable
+internal fun ResponseFeedbackSheet(
+    draft: FeedbackDraft,
+    pending: Boolean,
+    model: ResponseFeedbackModel,
+) {
+    val submit = stringResource(R.string.response_feedback_submit)
+    val submitting = stringResource(UiR.string.okou_action_submitting)
+    SettingsSheet(
+        title = stringResource(R.string.response_feedback_title),
+        modifier = Modifier.testTag("response_feedback_sheet"),
+        onDismiss = model::dismiss,
+        contentKey = draft.runId,
+        dismissible = !pending,
+        pinActions = true,
+        actionStatusHeight = okouFormFooterAllowance(),
+        actions = {
+            OkouFormFooter(
+                statusLabels = listOf(R.string.response_feedback_save_failed),
+                status = {
+                    if (draft.failed)
+                        ConversationActionNote(
+                            stringResource(R.string.response_feedback_save_failed),
+                            error = true,
+                        )
+                },
+            ) {
+                OkouFormActions(
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
+                    confirmLabel = if (pending) submitting else submit,
+                    cancel = model::dismiss,
+                    confirm = model::submit,
+                    confirmEnabled = !pending,
+                    cancelEnabled = !pending,
+                    confirmLayoutLabels = listOf(submit, submitting),
+                    confirmPending = pending,
+                )
+            }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap)) {
+            Column {
+                OkouFormLabel(
+                    stringResource(R.string.response_feedback_reasons),
+                    Modifier.padding(horizontal = 4.dp),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (reason in Reason.entries) {
+                        OkouFilterChip(
+                            selected = reason in draft.reasons,
+                            onClick = { model.toggle(reason) },
+                            enabled = !pending,
+                            multiSelect = true,
+                            label = { Text(stringResource(reason.label)) },
+                        )
+                    }
+                }
+            }
+            OkouOutlinedTextField(
+                state = draft.comment,
+                label = stringResource(R.string.response_feedback_comment),
+                readOnly = pending,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                minInputHeight = 112.dp,
+                inputTransformation = InputTransformation.maxLengthReject(FeedbackCommentLimit),
+                supportingText =
+                    stringResource(
+                        R.string.response_feedback_count,
+                        draft.comment.text.length,
+                        FeedbackCommentLimit,
+                    ),
+            )
+        }
+    }
+}

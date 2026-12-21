@@ -258,6 +258,14 @@ internal fun WorkspaceChatFeedback(
             edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
         }
     }
+    val feedbackModel = chats.history.responseFeedback
+    val ratingFailure =
+        feedbackModel
+            ?.state
+            ?.collectAsStateWithLifecycle()
+            ?.value
+            ?.takeIf { it.threadId == visibleConversationId }
+            ?.failure
     val copyError = copyFeedback.firstOrNull { it.value.isError }
     val copyResult = copyFeedback.firstOrNull { !it.value.isError }
     PaneFeedback(
@@ -302,6 +310,17 @@ internal fun WorkspaceChatFeedback(
                             stringResource(receipt.value),
                         ) {
                             chats.dismissConversationModelFailure(id, receipt)
+                        }
+                    }
+                },
+                ratingFailure?.let { error ->
+                    PaneFeedbackError(error.order) {
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            error,
+                            stringResource(error.value),
+                        ) {
+                            feedbackModel?.dismissFailure(error)
                         }
                     }
                 },
