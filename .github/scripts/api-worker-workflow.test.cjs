@@ -168,6 +168,7 @@ test("preview verification requires the correct origin and live revision before 
       [
         "-c",
         `
+      sleep() { SERVED_SHA="\${NEXT_SHA:-$SERVED_SHA}"; }
       curl() {
         echo "probe" >&2
         read -r header
@@ -199,10 +200,22 @@ test("preview verification requires the correct origin and live revision before 
 
   const current = verify();
   assert.equal(current.status, 0, current.stderr);
-  const stale = verify({ SERVED_SHA: "b".repeat(40) });
+  assert.equal(current.stderr.match(/^probe$/gm)?.length, 1);
+  const oldSha = "b".repeat(40);
+  const updated = verify({ SERVED_SHA: oldSha, NEXT_SHA: sha });
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(updated.stderr.match(/^probe$/gm)?.length, 2);
+  const stale = verify({ SERVED_SHA: oldSha });
   assert.equal(stale.status, 1);
-  assert.equal(stale.stderr.match(/^probe$/gm)?.length, 1);
+  assert.equal(stale.stderr.match(/^probe$/gm)?.length, 15);
+  assert.ok(stale.stderr.includes(oldSha));
   assert.match(stale.stdout, /did not serve/);
+  const invalid = verify({ SERVED_SHA: "private-body-value" });
+  assert.equal(invalid.status, 1);
+  assert.doesNotMatch(
+    invalid.stdout + invalid.stderr,
+    /private-body-value|fixture-only/,
+  );
   const other = url.replace("pr-42", "pr-43");
   const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });
   assert.equal(mismatched.status, 1);

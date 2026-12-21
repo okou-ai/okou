@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.190.0](https://github.com/okou-ai/okou/compare/android-v0.189.0...android-v0.190.0) (2026-12-21)
+
+
+### Features
+
+* **android:** animate project folder and chevron with chat list expansion ([#58290](https://github.com/okou-ai/okou/issues/58290)) ([47479b1](https://github.com/okou-ai/okou/commit/47479b1551abe1f01ba9aa692465b7fd78aae3d4))
+
+
+### Bug Fixes
+
+* **android:** report update storage failures separately from download errors ([#58257](https://github.com/okou-ai/okou/issues/58257)) ([76e69df](https://github.com/okou-ai/okou/commit/76e69df0d5165ea9853a4f67d37ffa1ff0b0e6d6))
+
 ## [0.189.0](https://github.com/okou-ai/okou/compare/android-v0.188.0...android-v0.189.0) (2026-12-21)
 
 

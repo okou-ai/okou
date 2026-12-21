@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
+import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
 import ai.okou.android.jsonResponse
@@ -16,6 +17,7 @@ import ai.okou.android.releaseLatches
 import ai.okou.android.testPngBytes
 import ai.okou.android.withKeyboardInput
 import android.graphics.Bitmap
+import android.graphics.drawable.Animatable
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
+import coil3.BitmapImage
+import coil3.DrawableImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -115,6 +122,28 @@ internal class AnimatedImageBadgeTest {
         val bytes: ByteArray,
         val fileId: String,
     )
+
+    @Test
+    fun applicationLoaderDecodesAnimatedOriginalsAfterStaticPreviews() = runBlocking {
+        val context = compose.activity
+        val loader = context.imageLoader
+        for ((format, bytes) in listOf("gif" to animatedGif, "webp" to animatedWebP)) {
+            val file = temporary.newFile("animation.$format").apply { writeBytes(bytes) }
+            val request = ImageRequest.Builder(context).data(file).build()
+            val preview = loader.execute(request)
+            assertTrue(
+                "Expected a static $format preview, got $preview",
+                preview is SuccessResult && preview.image is BitmapImage,
+            )
+
+            val original = loader.execute(request.newBuilder().allowAnimatedImage().build())
+            assertTrue(
+                "Expected a playable $format original, got $original",
+                original is SuccessResult &&
+                    (original.image as? DrawableImage)?.drawable is Animatable,
+            )
+        }
+    }
 
     @Test
     @OptIn(ExperimentalTestApi::class)

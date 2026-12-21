@@ -97,12 +97,13 @@ final class WorkspaceSynchronization {
     realtime?.stop()
     realtime = nil
     defer {
+      list.discardStartupList(for: generation)
       if Task.isCancelled, startupGeneration == generation {
         realtime?.stop()
         realtime = nil
       }
     }
-    async let cachedList: Void = list.restoreCached()
+    async let cachedList: Void = list.restoreCached(forStartup: generation)
     async let cachedProjects: Void = projects.restore()
     async let cachedDraft = workspace.readWorkspaceDraft()
     await cachedList

@@ -185,6 +185,59 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
+async def test_claude_usage_only_forwards_bound_successful_oauth_reads() -> None:
+    firewall = "model-provider:claude-code-oauth-usage"
+    provider = "claude-code-oauth-token"
+    secret = "CLAUDE_CODE_OAUTH_TOKEN"
+    url = "https://api.anthropic.com/api/oauth/usage"
+    payload = b'{"five_hour": {"utilization": 25}}'
+    sandbox = _sandbox(
+        provider_type=provider,
+        metadata_map={
+            secret: {
+                "sourceType": "model-provider",
+                "sourceUserId": USER_ID,
+                "sourceId": ACCOUNT_ID,
+                "metadataKey": provider,
+            }
+        },
+    )
+
+    async def observe(
+        target: str = url,
+        *,
+        method: str = "GET",
+        status: int = 200,
+        injected: bool = True,
+    ) -> list[tuple[str, str, dict[str, object]]]:
+        flow = _make_flow(
+            url=target,
+            trusted_host="api.anthropic.com",
+            method=method,
+            status_code=status,
+            content=payload,
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = firewall
+        flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = [secret] if injected else []
+        return await _run_and_capture(flow, firewall_name=firewall, sandbox=sandbox)
+
+    [(webhook, auth, body)] = await observe()
+    assert webhook == "https://api.okou.ai/api/webhooks/subscription-usage"
+    assert auth == f"Bearer {FIREWALL_TOKEN}"
+    assert body["endpoint"] == "claude_code_usage"
+    assert body["accountId"] == ACCOUNT_ID
+    assert body["responseBody"] == '{"five_hour":{"utilization":25}}'
+    assert not await observe(url + "?other=1")
+    assert not await observe("https://api.anthropic.com/api/oauth/profile")
+    assert not await observe("https://api.anthropic.com/v1/messages", method="POST")
+    assert not await observe(method="POST")
+    assert not await observe(injected=False)
+    for status in (401, 403, 429):
+        assert not await observe(status=status)
+    sandbox["secretConnectorMetadataMap"][secret]["sourceId"] = OTHER_ACCOUNT_ID
+    assert not await observe()
+
+
 async def test_skips_observation_when_missing_token_or_personal_identity() -> None:
     for sandbox in (
         _sandbox(provider_type=None, account_id=None),

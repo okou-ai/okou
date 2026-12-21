@@ -41,8 +41,6 @@ import {
   mailDrafts,
   type MailConnectorSlug,
 } from "@okouai/db/schema/mail-draft";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed } from "ccstate";
 import {
   and,
@@ -88,7 +86,6 @@ import {
   chatConnectorExecutionReadPlan,
 } from "./chat-connector-execution";
 import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   loadBuiltinConnectorCredentialValues$,
   refreshBuiltinConnectorCredentialAccess$,
@@ -4474,36 +4471,6 @@ const writeMailBounces$ = command(
 
 type MailBounceCheckOutcome = "checked" | "bounced" | "skipped" | "failed";
 
-/** Bounce checks run only for owners with the bounce status switch. */
-const mailBounceChecksEnabled$ = command(
-  async (
-    { set },
-    args: {
-      readonly item: DueMailBounceCheck;
-      readonly enabledCache: Map<string, boolean>;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const key = `${args.item.orgId}:${args.item.userId}`;
-    const cached = args.enabledCache.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      args.item.orgId,
-      args.item.userId,
-      signal,
-    );
-    const enabled = isFeatureEnabled(
-      FeatureSwitchKey.MailBounceStatus,
-      features,
-    );
-    args.enabledCache.set(key, enabled);
-    return enabled;
-  },
-);
-
 /**
  * Runs one claimed check. The next check is already scheduled, so a failed
  * read waits for it instead of retrying.
@@ -4516,19 +4483,12 @@ const checkMailDraftBounces$ = command(
       readonly claimedRow: MailDraftRow | null;
       readonly snapshot: ConnectorRuntimeSelection;
       readonly accessCache: Map<string, MailAccess | MailAccessFailure>;
-      readonly enabledCache: Map<string, boolean>;
     },
     signal: AbortSignal,
   ): Promise<MailBounceCheckOutcome> => {
-    const { item, accessCache } = args;
-    const enabled = await set(
-      mailBounceChecksEnabled$,
-      { item, enabledCache: args.enabledCache },
-      signal,
-    );
-    const row = enabled ? args.claimedRow : null;
+    const { item, accessCache, claimedRow: row } = args;
     signal.throwIfAborted();
-    // Switched off, or the chat thread was deleted with its emails.
+    // The chat thread was deleted with its emails.
     if (!row) {
       await set(stopMailBounceChecks$, item.id, signal);
       return "skipped";
@@ -4639,7 +4599,6 @@ export const processMailBounceChecks$ = command(
     const snapshot = await set(loadMailCatalog$, "gmail");
     signal.throwIfAborted();
     const accessCache = new Map<string, MailAccess | MailAccessFailure>();
-    const enabledCache = new Map<string, boolean>();
     for (const item of due) {
       if (
         nowDate().getTime() - currentTime.getTime() >=
@@ -4658,7 +4617,7 @@ export const processMailBounceChecks$ = command(
       }
       const outcome = await set(
         checkMailDraftBounces$,
-        { item, claimedRow: claimed.row, snapshot, accessCache, enabledCache },
+        { item, claimedRow: claimed.row, snapshot, accessCache },
         signal,
       );
       counts[outcome] += 1;

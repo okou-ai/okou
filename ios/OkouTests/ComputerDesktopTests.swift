@@ -163,6 +163,28 @@ final class ComputerDesktopTests: XCTestCase {
     }
   }
 
+  func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {
+    let display = CGSize(width: 320, height: 180)
+    let bounds = CGRect(x: 0, y: 0, width: 320, height: 460)
+    let center = CGPoint(x: 0.5, y: 0.5)
+    func desktop(visibleHeight: CGFloat) -> DesktopGeometry {
+      let visible = CGRect(x: 0, y: 0, width: bounds.width, height: visibleHeight)
+      return DesktopGeometry(
+        fitted: DesktopGeometry.fit(display, in: bounds, visible: visible),
+        scale: 1, anchor: center)
+    }
+
+    let original = CGPoint(x: 160, y: 230)
+    XCTAssertEqual(desktop(visibleHeight: 460).point(original), center)
+    XCTAssertEqual(desktop(visibleHeight: 340).point(original), center)
+    let shifted = desktop(visibleHeight: 210)
+    XCTAssertEqual(shifted.point(CGPoint(x: 160, y: 120)), center)
+    XCTAssertNil(shifted.point(original))
+    let reduced = desktop(visibleHeight: 135)
+    XCTAssertEqual(reduced.point(CGPoint(x: 160, y: 67.5)), center)
+    XCTAssertNil(reduced.point(CGPoint(x: 30, y: 60)))
+  }
+
   func testScrollUsesNegotiatedPixelOrWheelEvents() async {
     let mac = DesktopPeer()
     let linux = DesktopPeer()
@@ -181,6 +203,52 @@ final class ComputerDesktopTests: XCTestCase {
     let buttons = await linux.received
     XCTAssertEqual(pixels, Data([5, 3, 192, 2, 28, 255, 254, 0, 3]))
     XCTAssertEqual(buttons, Data([3, 8, 3, 192, 2, 28, 3, 0, 3, 192, 2, 28]))
+  }
+
+  func testKeyboardAndAccessoryStopSendingWhenTheReceiverIsRemoved() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(mode: .desktop) { action, value in
+      switch action {
+      case "text": desktop.text(value)
+      case "key": desktop.key(value)
+      default: XCTFail("Unexpected keyboard action")
+      }
+    }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    receiver.insertText("a")
+    keys.shortcut("ArrowLeft", "\u{1B}[D")
+    receiver.deleteBackward()
+    ComputerKeyboard.dismantleUIView(receiver, coordinator: ())
+    receiver.insertText("late")
+    keys.shortcut("Tab", "\t")
+    await desktop.flush()
+    let bytes = await peer.received
+    XCTAssertEqual(
+      bytes,
+      Data([
+        2, 1, 0, 0, 0, 97, 2, 0, 0, 0, 0, 97,
+        2, 1, 0, 0, 255, 81, 2, 0, 0, 0, 255, 81,
+        2, 1, 0, 0, 255, 8, 2, 0, 0, 0, 255, 8
+      ]))
+  }
+
+  func testTerminalAccessoryAndKeyboardShareOneControlStroke() {
+    var output = ""
+    let keys = ComputerKeyInput(mode: .terminal) { action, value in
+      XCTAssertEqual(action, "text")
+      output += value
+    }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    defer { ComputerKeyboard.dismantleUIView(receiver, coordinator: ()) }
+    keys.control = true
+    receiver.insertText("c")
+    receiver.insertText("c")
+    keys.shortcut("ArrowLeft", "\u{1B}[D")
+    receiver.deleteBackward()
+    receiver.insertText("\n")
+    XCTAssertEqual(output, "\u{03}c\u{1B}[D\u{7F}\r")
   }
 
   func testWatchReleasesDragAndDiscardsPendingInputAcrossControlPeriods() async {

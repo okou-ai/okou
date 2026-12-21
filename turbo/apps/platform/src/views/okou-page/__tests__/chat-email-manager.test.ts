@@ -1,7 +1,6 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   screen,
   within,
@@ -353,7 +352,7 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     }
   }
 });
-test("Recipient-less registered drafts remain deletable in Manage emails with batch sending off", async () => {
+test("Recipient-less registered drafts remain deletable in Manage emails", async () => {
   const mail = mailbox();
   const deleted: string[] = [];
   context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
@@ -383,7 +382,6 @@ test("Recipient-less registered drafts remain deletable in Manage emails with ba
   await setupPage({
     context,
     path: "/chats/" + left,
-    featureSwitches: { [FeatureSwitchKey.MailBatchSend]: false },
   });
   await findFastControl("button", "Open draft email: Proposal 1");
   await manage();
@@ -455,7 +453,6 @@ test("Opening Manage emails with a batch card lists thread mails without fetchin
   await setupPage({
     context,
     path: "/chats/" + left,
-    featureSwitches: { [FeatureSwitchKey.MailBatchSend]: true },
   });
   await screen.findByTestId("mail-draft-batch-card-shell");
   await manage();

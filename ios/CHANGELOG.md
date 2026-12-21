@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.117.1](https://github.com/okou-ai/okou/compare/ios-v0.117.0...ios-v0.117.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ios:** stabilize the desktop keyboard and restore picture in picture over the workspace ([#58301](https://github.com/okou-ai/okou/issues/58301)) ([25a0970](https://github.com/okou-ai/okou/commit/25a0970339f99984cbf167c89ffc90c01b1a4579))
+
+
+### Performance Improvements
+
+* **ios:** reuse the restored chat list for the first refresh ([#58316](https://github.com/okou-ai/okou/issues/58316)) ([2bdf8d0](https://github.com/okou-ai/okou/commit/2bdf8d0440a4e597aad46bb8336c83e4e7a5568e))
+
 ## [0.117.0](https://github.com/okou-ai/okou/compare/ios-v0.116.0...ios-v0.117.0) (2026-12-21)
 
 

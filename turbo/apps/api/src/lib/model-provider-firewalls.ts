@@ -87,14 +87,18 @@ function getFirewallBaseUrl(type: SingleSecretFirewallProvider): string {
   return `${ANTHROPIC_API_BASE}/v1/messages`;
 }
 
+function bearerAuth(secretName: string) {
+  return {
+    headers: { Authorization: `Bearer \${{ secrets.${secretName} }}` },
+  };
+}
+
 function mpFirewall(
   type: SingleSecretFirewallProvider,
   placeholderValue: string,
 ): ExpandedFirewallConfig {
   const secretName = MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type].secretName;
-  const auth = {
-    headers: { Authorization: `Bearer \${{ secrets.${secretName} }}` },
-  };
+  const auth = bearerAuth(secretName);
   const config: SingleSecretFirewallProviderConfig =
     MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
   const piInferenceUrls = (config.piApis ?? []).flatMap((api) => {
@@ -117,8 +121,8 @@ function mpFirewall(
  * Firewall gateway configs for model providers with static base URLs.
  * Used to auto-generate firewall entries that protect API tokens from sandbox exposure.
  *
- * Claude Code scopes to /v1/messages so credentials are only injected on LLM
- * inference paths, not vendor admin endpoints.
+ * Claude inference stays scoped to /v1/messages. Personal quota reads have
+ * their own GET-only policy below.
  */
 export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
   "claude-code-oauth-token": mpFirewall(
@@ -268,6 +272,30 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     },
   },
 } as const satisfies Record<FirewallSupportedProvider, ExpandedFirewallConfig>;
+
+export const CLAUDE_CODE_USAGE_FIREWALL = {
+  name: "model-provider:claude-code-oauth-usage",
+  apis: [
+    {
+      base: `${ANTHROPIC_API_BASE}/api/oauth/usage`,
+      auth: bearerAuth(
+        MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS["claude-code-oauth-token"]
+          .secretName,
+      ),
+      permissions: [
+        {
+          name: "claude-code:oauth-usage",
+          description:
+            "Read the current Claude Code account's subscription usage.",
+          rules: ["GET /"],
+        },
+      ],
+    },
+  ],
+  defaultPolicies: { unknownPolicy: "deny" },
+  placeholders:
+    MODEL_PROVIDER_FIREWALL_CONFIGS["claude-code-oauth-token"].placeholders,
+} satisfies ExpandedFirewallConfig;
 
 function isFirewallSupported(
   type: ModelProviderType,

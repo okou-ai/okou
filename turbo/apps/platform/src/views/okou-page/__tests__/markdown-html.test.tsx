@@ -189,17 +189,22 @@ async function openScrollablePreview() {
   const reportHeight = (height: number) => {
     report({ type: "markdown-html-height", height });
   };
-  return { frame, pane, report, reportHeight };
+  const reportHeightAtBottom = async (height: number) => {
+    reportHeight(height);
+    await waitFor(() => {
+      expect(frame.height).toBe(String(height));
+      expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+    });
+  };
+
+  // Opening alignment can still be in flight at the placeholder's bottom.
+  await reportHeightAtBottom(1600);
+  fireEvent.scroll(pane);
+  return { frame, pane, report, reportHeight, reportHeightAtBottom };
 }
 
 test("Opening a chat follows late HTML preview heights until the reader scrolls up", async () => {
   const { frame, pane, reportHeight } = await openScrollablePreview();
-  reportHeight(1600);
-  await waitFor(() => {
-    expect(frame.height).toBe("1600");
-    expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
-  });
-  fireEvent.scroll(pane);
   fireEvent.wheel(pane, { deltaY: -pane.scrollTop });
   pane.scrollTop = 0;
   fireEvent.scroll(pane);
@@ -212,9 +217,8 @@ test("Opening a chat follows late HTML preview heights until the reader scrolls 
 test.each(["before", "after"])(
   "The bottom button follows preview wheel input delivered %s the chat scroll",
   async (delivery) => {
-    const { pane, report, reportHeight } = await openScrollablePreview();
-    reportHeight(1600);
-    fireEvent.scroll(pane);
+    const { pane, report, reportHeightAtBottom } =
+      await openScrollablePreview();
     const bottom = pane.scrollHeight - pane.clientHeight;
 
     // A wheel in the sandbox scrolls the parent without bubbling to it.
@@ -241,10 +245,23 @@ test.each(["before", "after"])(
     await waitFor(() => {
       expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
     });
-    reportHeight(1800);
-    expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+    await reportHeightAtBottom(1800);
   },
 );
+
+test("A stale preview gesture cannot turn a layout shift into a reading position", async () => {
+  const { pane, report, reportHeightAtBottom } = await openScrollablePreview();
+  pane.scrollTop -= 180;
+  fireEvent.scroll(pane);
+  fireEvent(pane, new Event("scrollend"));
+  report({
+    type: "markdown-html-wheel",
+    direction: -1,
+    startedAt: performance.timeOrigin + performance.now() - 1000,
+  });
+  await reportHeightAtBottom(1800);
+  expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
+});
 
 test("A chat preview follows theme changes and keeps authored colors", async () => {
   const media = context.mocks.browser.matchMedia(false);

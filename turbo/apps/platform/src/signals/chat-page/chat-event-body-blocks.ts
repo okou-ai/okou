@@ -27,7 +27,6 @@ export function planChatEventBody(
     readonly content: string;
     readonly streaming: boolean;
     readonly chatFormsEnabled: boolean;
-    readonly mailDraftBatchEnabled: boolean;
   },
   eventId: string,
   chatActionContext: ChatActionContext,
@@ -36,7 +35,6 @@ export function planChatEventBody(
     requireUrlTerminator: body.streaming,
     optionsFences: body.chatFormsEnabled,
     chatActionContext: { ...chatActionContext, eventId },
-    mailDraftBatchEnabled: body.mailDraftBatchEnabled,
   });
 }
 
@@ -53,7 +51,6 @@ export function chatEventTreePlan(
     content,
     streaming: isTransientOutputMessage(event),
     chatFormsEnabled,
-    mailDraftBatchEnabled: false,
   };
   return { content, ...planChatEventBody(body, event.id, chatActionContext) };
 }

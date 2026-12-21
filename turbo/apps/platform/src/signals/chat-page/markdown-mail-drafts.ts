@@ -13,7 +13,6 @@ import {
 
 interface MarkdownMailDraftBatchOptions {
   readonly registry: MailDraftBatchCardSignalsRegistry;
-  readonly enabled: boolean;
   readonly sourceLinks: readonly MarkdownMailDraftBatchLink[];
 }
 
@@ -25,7 +24,6 @@ export const embedMarkdownMailDrafts$ = command(
     registry: MailDraftCardSignalsRegistry,
     {
       registry: batchRegistry,
-      enabled: batchEnabled,
       sourceLinks: sourceBatchLinks,
     }: MarkdownMailDraftBatchOptions,
   ) => {
@@ -52,7 +50,7 @@ export const embedMarkdownMailDrafts$ = command(
       }
       const batch = batches.get(node.properties.href)?.shift();
       if (batch) {
-        if (batchEnabled && batch.descriptor) {
+        if (batch.descriptor) {
           const card = {
             kind: "mail-draft-batch" as const,
             signals: set(batchRegistry.register$, batch.descriptor.batchId),

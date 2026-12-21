@@ -84,7 +84,8 @@ enum class UpdateProblem {
     Install,
 }
 
-class UpdateException(val problem: UpdateProblem) : IOException("App update failed: $problem")
+class UpdateException(val problem: UpdateProblem, cause: IOException? = null) :
+    IOException("App update failed: $problem", cause)
 
 data class UpdateUiState(
     val installedVersion: String,
@@ -476,6 +477,16 @@ class AppUpdates(
     }
 
     private suspend fun downloadSelected(release: AndroidUpdatesRelease, ticket: Long) {
+        try {
+            persist()
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            val failure = classify(error, UpdateProblem.Storage)
+            if (ticket == transferTicket)
+                mutable.update { it.withDownloadFailure(release, failure) }
+            return
+        }
+
         var retrying = false
         val error =
             retryBoundedRead(
@@ -502,7 +513,6 @@ class AppUpdates(
                 }
                 retrying = true
                 try {
-                    persist()
                     service.download(release) { bytes ->
                         mutable.update {
                             val transfer = it.transfer

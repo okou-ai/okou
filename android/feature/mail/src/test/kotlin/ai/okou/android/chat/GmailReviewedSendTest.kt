@@ -29,7 +29,7 @@ class GmailReviewedSendTest {
 
     private fun MailTestScope.enable() {
         fixture[firstMailId] = reviewed
-        fixture.onSwitches = { setOf("mailBatchSend", "_googleOAuthRemediation") }
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
     }
 
     @Test

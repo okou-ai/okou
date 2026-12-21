@@ -195,7 +195,7 @@ const setupPaneThread$ = command(
       threadId,
       draftOwner: set(ensureThreadDraft$, threadId),
     });
-    await set(thread.mail.prepareLocation$, parentSignal);
+    set(thread.mail.prepareLocation$, parentSignal);
     await set(
       resolvePaneThread$,
       {

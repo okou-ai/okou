@@ -229,6 +229,9 @@ final class RemoteDeviceResources {
   ) {
     self.graph = graph
     self.lifecycleTasks = lifecycleTasks
+    #if DEBUG || STAGING
+      let client = ComputerPicturePreview.workspaceClient ?? client
+    #endif
     let service = ChatRemoteDevices(client: client)
     self.service = service
     let read = WorkspaceRead(

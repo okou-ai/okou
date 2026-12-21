@@ -3,15 +3,23 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-/// Disabled/unconfirmed clients retain the portable web URL without constructing batch resources.
 struct MailDraftBatchEntry: View {
   let action: ChatMailDraftBatchAction
   let approvals: ApprovalCardRegistry
   let loadsState: Bool
+  @State private var link: MailDraftBatchLinkStore?
 
   var body: some View {
-    StoreProvider(approvals.stateStore) {
-      MailDraftBatchGate(action: action, approvals: approvals, loadsState: loadsState)
+    if let link {
+      StoreProvider(approvals.stateStore) {
+        MailDraftBatchLinkPhase(link: link, approvals: approvals, loadsState: loadsState)
+      }
+    } else {
+      MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
+        .task {
+          guard !Task.isCancelled else { return }
+          link = approvals.mailDraftBatchLink(action)
+        }
     }
   }
 }
@@ -22,38 +30,6 @@ struct MailDraftBatchWebLink: View {
 
   var body: some View {
     Link(String(localized: "Batch email"), destination: action.url)
-  }
-}
-
-private struct MailDraftBatchGate: View {
-  let action: ChatMailDraftBatchAction
-  let approvals: ApprovalCardRegistry
-  let loadsState: Bool
-  @LoadableValue private var enabled: Loadable<Bool>
-  @State private var link: MailDraftBatchLinkStore?
-
-  init(action: ChatMailDraftBatchAction, approvals: ApprovalCardRegistry, loadsState: Bool) {
-    self.action = action
-    self.approvals = approvals
-    self.loadsState = loadsState
-    _enabled = LoadableValue(approvals.mailBatchEnabled)
-  }
-
-  var body: some View {
-    // Keep the resolving task mounted while the enabled card has no link store to display.
-    VStack(alignment: .leading, spacing: 0) {
-      if enabled.data == true {
-        if let link {
-          MailDraftBatchLinkPhase(link: link, approvals: approvals, loadsState: loadsState)
-            .id(action.batchID)
-        }
-      } else {
-        MailDraftBatchWebLink(action: action)
-      }
-    }
-    .task(id: enabled.data == true ? action.batchID : nil) {
-      link = enabled.data == true ? approvals.mailDraftBatchLink(action) : nil
-    }
   }
 }
 
@@ -84,14 +60,12 @@ private struct MailDraftBatchLinkValue: View {
   let link: MailDraftBatchLinkStore
   let approvals: ApprovalCardRegistry
   @LoadableValue private var batch: Loadable<ChatMailDraftBatch?>
-  @LoadableValue private var bounceEnabled: Loadable<Bool>
   @State private var store: MailDraftBatchStore?
 
   init(link: MailDraftBatchLinkStore, approvals: ApprovalCardRegistry) {
     self.link = link
     self.approvals = approvals
     _batch = LoadableValue(task: link.batch, keepLast: true)
-    _bounceEnabled = LoadableValue(approvals.mailBounceEnabled)
   }
 
   private var loaded: ChatMailDraftBatch? { batch.data ?? nil }
@@ -102,7 +76,7 @@ private struct MailDraftBatchLinkValue: View {
       // failed or missing re-read never dismisses an open review or stops its sends.
       if let store {
         MailDraftBatchCard(
-          store: store, link: link, batch: batch, showsBounce: bounceEnabled.data == true,
+          store: store, link: link, batch: batch,
           icon: approvals.mailBatchIcon(for: loaded))
       } else {
         switch batch {
@@ -210,7 +184,6 @@ private struct MailDraftBatchCard: View {
   let link: MailDraftBatchLinkStore
   /// The latest batch read; its members' statuses are Okou's record as of that read.
   let batch: Loadable<ChatMailDraftBatch?>
-  let showsBounce: Bool
   let icon: Computed<Task<ChatConnectorIcon?, Error>>?
   @LoadableValue private var values: Loadable<[MailDraftBatchStore.Item]>
   @LoadableValue private var working: Loadable<Bool>
@@ -226,13 +199,12 @@ private struct MailDraftBatchCard: View {
 
   init(
     store: MailDraftBatchStore, link: MailDraftBatchLinkStore,
-    batch: Loadable<ChatMailDraftBatch?>, showsBounce: Bool,
+    batch: Loadable<ChatMailDraftBatch?>,
     icon: Computed<Task<ChatConnectorIcon?, Error>>?
   ) {
     self.store = store
     self.link = link
     self.batch = batch
-    self.showsBounce = showsBounce
     self.icon = icon
     _values = LoadableValue(store.items)
     _working = LoadableValue(store.workingValue)
@@ -260,7 +232,7 @@ private struct MailDraftBatchCard: View {
     switch batch {
     case .hasData(let value?):
       return mailBatchSummaryStatus(
-        items: items, stored: value.drafts, showsBounce: showsBounce)
+        items: items, stored: value.drafts)
     case .hasData(nil):
       return String(localized: "Email batch unavailable")
     case .loading:
@@ -311,7 +283,7 @@ private struct MailDraftBatchCard: View {
       ForEach(visible) { item in
         if let card = store.cards.first(where: { $0.id == item.id }) {
           MailDraftBatchRow(
-            store: store, card: card, item: item, showsBounce: showsBounce,
+            store: store, card: card, item: item,
             selected: selection(item), expanded: expansion(item.id),
             confirmation: $confirmation,
             commandsDisabled: isWorking || confirmation != nil
@@ -459,7 +431,6 @@ private struct MailDraftBatchRow: View {
   let store: MailDraftBatchStore
   let card: MailDraftCardStore
   let item: MailDraftBatchStore.Item
-  let showsBounce: Bool
   @Binding var selected: Bool
   @Binding var expanded: Bool
   @Binding var confirmation: MailDraftBatchConfirmation?
@@ -468,13 +439,12 @@ private struct MailDraftBatchRow: View {
 
   init(
     store: MailDraftBatchStore, card: MailDraftCardStore, item: MailDraftBatchStore.Item,
-    showsBounce: Bool, selected: Binding<Bool>, expanded: Binding<Bool>,
+    selected: Binding<Bool>, expanded: Binding<Bool>,
     confirmation: Binding<MailDraftBatchConfirmation?>, commandsDisabled: Bool
   ) {
     self.store = store
     self.card = card
     self.item = item
-    self.showsBounce = showsBounce
     _selected = selected
     _expanded = expanded
     _confirmation = confirmation
@@ -497,7 +467,7 @@ private struct MailDraftBatchRow: View {
             Text(verbatim: "\(provider(summary.provider)) · \(status(summary))")
               .font(.okou(.footnote))
               .foregroundStyle(
-                showsBounce && summary.hasBounces
+                summary.hasBounces
                   ? OkouColor.destructive : OkouColor.mutedForeground)
           }
         }
@@ -542,7 +512,7 @@ private struct MailDraftBatchRow: View {
 
   @ViewBuilder private var details: some View {
     if let summary = item.summary {
-      if showsBounce, let bounces = summary.bounces, !bounces.isEmpty {
+      if let bounces = summary.bounces, !bounces.isEmpty {
         OkouApprovalStatusRow(
           message: mailBounceSummary(bounces), icon: "circle-alert", tone: .destructive)
       }
@@ -615,7 +585,7 @@ private struct MailDraftBatchRow: View {
 
   private func status(_ summary: ChatMailReviewDraft) -> String {
     if item.attempt.requiresReadback { return String(localized: "Check draft status") }
-    if showsBounce, summary.hasBounces { return String(localized: "Bounced") }
+    if summary.hasBounces { return String(localized: "Bounced") }
     return switch summary.status {
     case .draft: String(localized: "Draft · not sent")
     case .queued: String(localized: "Queued")
@@ -647,7 +617,7 @@ private struct MailDraftBatchDetailErrorRow: View {
 }
 
 private func mailBatchSummaryStatus(
-  items: [MailDraftBatchStore.Item], stored: [ChatMailDraftBatch.Member], showsBounce: Bool
+  items: [MailDraftBatchStore.Item], stored: [ChatMailDraftBatch.Member]
 ) -> String {
   let reviews = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
   var sent = 0
@@ -663,7 +633,7 @@ private func mailBatchSummaryStatus(
     case .draft: unsent += 1
     case .sending, .deleted, nil: break
     }
-    if showsBounce, summary?.hasBounces == true || member.bounced == true {
+    if summary?.hasBounces == true || member.bounced == true {
       bounced += 1
     }
   }

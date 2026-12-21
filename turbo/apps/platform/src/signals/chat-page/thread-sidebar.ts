@@ -1,7 +1,5 @@
 import { createNodeSidebar, type NodeSidebarSlot } from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   attachmentPreviewSignalsFor,
   createAttachmentPreviewSignals,
@@ -528,11 +526,6 @@ function createThreadSidebarTargetSignals(
               ? location.fromBatchId
               : undefined;
         if (!batchId) {
-          return;
-        }
-        const features = await get(featureSwitches$);
-        signal.throwIfAborted();
-        if (!features[FeatureSwitchKey.MailBatchSend]) {
           return;
         }
         const signals = set(mailBatchRegistry.register$, batchId);

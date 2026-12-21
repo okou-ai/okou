@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatDraftAttachmentSummary
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
@@ -11,6 +12,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ForYouEntry
+import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.updates.UpdateToolbarAction
@@ -28,12 +30,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
@@ -51,6 +56,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -62,7 +68,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -427,6 +437,117 @@ class UiFocusAndTintConformanceTest {
     }
 
     @Test
+    @Config(
+        qualifiers = "ar-rEG-ldrtl-w320dp-h800dp",
+        // On the JVM the animator otherwise cannot invoke setPathData on the non-public path
+        // class, so the seek time changes but every intermediate frame shows the same folder.
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
+    fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
+        val animationScale = mutableFloatStateOf(1f)
+        val expansion = compose.runOnUiThread {
+            val app = compose.activity.application as TestOkouApplication
+            val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
+            val factory = viewModelFactory {
+                initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
+            }
+            ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
+        }
+        val child = chat(ACTION_COLOR_CHAT_A, "Child").copy(projectId = ACTION_COLOR_PROJECT)
+        renderChatListScreen(
+            state = { projectList(child) },
+            projectExpansion = expansion,
+            platformScale = animationScale,
+        )
+        compose.waitUntil(10_000) { expansion.state.value.expandedIds != null }
+        val project = compose.onNodeWithText("Research")
+        assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
+        val header = project.getUnclippedBoundsInRoot()
+        val title =
+            compose.onNodeWithText("Research", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        // Sample just the two icon slots, independent of the title and trailing activity.
+        fun icons() =
+            with(compose.density) {
+                val image = project.captureToImage().toPixelMap()
+                fun slot(left: Int, size: Int) = buildList {
+                    val top = (image.height - size) / 2
+                    for (y in top until top + size) {
+                        for (x in left until left + size) add(image[x, y])
+                    }
+                }
+                listOf(
+                    slot((title.right - header.left + 8.dp).roundToPx(), 18.dp.roundToPx()),
+                    slot((title.left - header.left - 22.dp).roundToPx(), 16.dp.roundToPx()),
+                )
+            }
+
+        fun toggle(expand: Boolean) {
+            val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
+            val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
+            project.performSemanticsAction(action)
+            // Measure from the header state change, including when interrupting a close.
+            compose.mainClock.advanceTimeUntil(128) { next in project.fetchSemanticsNode().config }
+        }
+
+        val closed = icons()
+        compose.runWithManualClock {
+            toggle(expand = true)
+            compose.mainClock.advanceTimeBy(80)
+            val opening = icons()
+            compose.mainClock.advanceTimeBy(250)
+            val open = icons()
+            toggle(expand = false)
+            compose.mainClock.advanceTimeBy(80)
+            val closing = icons()
+            for (i in closed.indices) {
+                assertTrue("Icon $i changes on expansion", closed[i] != open[i])
+                for (frame in listOf(opening, closing)) {
+                    assertTrue("Icon $i is moving", frame[i] != closed[i] && frame[i] != open[i])
+                }
+            }
+
+            toggle(expand = true)
+            compose.mainClock.advanceTimeBy(80)
+            val reversing = icons()
+            for (i in closed.indices) {
+                assertTrue("Icon $i continues moving", reversing[i] != closing[i])
+                assertTrue(
+                    "Icon $i reverses in place",
+                    reversing[i] != closed[i] && reversing[i] != open[i],
+                )
+            }
+            compose.runOnIdle { animationScale.floatValue = 0f }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(open, icons())
+            toggle(expand = false)
+            assertEquals(closed, icons())
+            assertEquals(header, project.getUnclippedBoundsInRoot())
+        }
+    }
+
+    @Test
+    fun projectIconsMatchTheFirstFrameOfAnImmediateExpansion() {
+        val expanded = mutableStateOf(emptySet<String>())
+        renderChatListScreen(state = { projectList() }, expandProjects = { expanded.value })
+        val header = compose.onNodeWithText("Research")
+        val child = compose.onNodeWithText("New chat in this Project")
+        fun icons() = header.captureToImage().asAndroidBitmap()
+
+        val closed = icons()
+        compose.runWithManualClock {
+            compose.runOnIdle { expanded.value = setOf(ACTION_COLOR_PROJECT) }
+            // Stop on the first frame that actually lays out the new lazy item.
+            compose.mainClock.advanceTimeUntil(128) { child.isDisplayed() }
+            val first = icons()
+            compose.mainClock.advanceTimeBy(250)
+            val settled = icons()
+            assertFalse(closed.sameAs(settled))
+            assertTrue("The icons must open with the child row", first.sameAs(settled))
+        }
+    }
+
+    @Test
     fun enabledRowUsesPrimaryContentAndHoverWithOnSurfaceKeyboardFocusInBothModes() =
         withTouchModeDisabled {
             compose.activityRule.scenario.recreate()
@@ -435,7 +556,7 @@ class UiFocusAndTintConformanceTest {
             renderChatListScreen(
                 dark = { dark.value },
                 state = { uiState.value },
-                expandProjects = setOf(ACTION_COLOR_PROJECT),
+                expandProjects = { setOf(ACTION_COLOR_PROJECT) },
             )
 
             val action = compose.onNodeWithText("New chat in this Project")
@@ -485,7 +606,7 @@ class UiFocusAndTintConformanceTest {
             state = { uiState.value },
             newChat = { clicks += it },
             newChatEnabled = { false },
-            expandProjects = setOf(ACTION_COLOR_PROJECT),
+            expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
 
         val action = compose.onNodeWithText("New chat in this Project")
@@ -547,7 +668,7 @@ class UiFocusAndTintConformanceTest {
         renderChatListScreen(
             state = { uiState.value },
             newChatEnabled = { enabledState.value },
-            expandProjects = setOf(ACTION_COLOR_PROJECT),
+            expandProjects = { setOf(ACTION_COLOR_PROJECT) },
             performRowAction = { id, action ->
                 assertEquals(ACTION_COLOR_CHAT_A, id)
                 assertEquals(ChatRowAction.Archive, action)
@@ -658,7 +779,9 @@ class UiFocusAndTintConformanceTest {
         newChatEnabled: () -> Boolean = { true },
         chatActionsEnabled: () -> Boolean = { true },
         forYou: () -> ForYouEntry? = { null },
-        expandProjects: Set<String> = emptySet(),
+        expandProjects: () -> Set<String> = { emptySet() },
+        projectExpansion: ProjectExpansionModel? = null,
+        platformScale: FloatState? = null,
     ) {
         compose.setContent {
             val content: @Composable () -> Unit = {
@@ -681,7 +804,7 @@ class UiFocusAndTintConformanceTest {
                     onRenameFocusFinished = {},
                     requestDeleteProject = {},
                     confirmingProjectDelete = null,
-                    projectExpansion = null,
+                    projectExpansion = projectExpansion,
                     listState = rememberLazyListState(),
                     undoReturnFocus = remember { DirectoryReturnFocus() },
                     newChat = newChat,
@@ -695,7 +818,7 @@ class UiFocusAndTintConformanceTest {
                     startupPending = false,
                     startupRecovery = null,
                     forYou = forYou(),
-                    expandProjects = expandProjects,
+                    expandProjects = expandProjects(),
                     feedback = {},
                 )
             }
@@ -706,7 +829,13 @@ class UiFocusAndTintConformanceTest {
                     }
                 }
             } else {
-                OkouTheme(dark = dark()) { content() }
+                OkouTheme(dark = dark()) {
+                    CompositionLocalProvider(
+                        LocalPlatformAnimationScale provides
+                            (platformScale ?: LocalPlatformAnimationScale.current),
+                        content = content,
+                    )
+                }
             }
         }
     }

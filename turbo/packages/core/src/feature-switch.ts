@@ -113,16 +113,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use Chrome profiles on a Mac through Okou Desktop with Computer Control.",
     enabled: false,
   },
-  [FeatureSwitchKey.MailBatchSend]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Review and send multiple email drafts in one card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.MailBounceStatus]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Check emails sent through Gmail for bounced recipients.",
-    enabled: true,
-  },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
     description:

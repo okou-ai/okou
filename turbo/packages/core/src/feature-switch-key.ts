@@ -11,8 +11,6 @@ export enum FeatureSwitchKey {
   ComposerImageCategories = "composerImageCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   OkouChromeExtension = "okouChromeExtension",
-  MailBatchSend = "mailBatchSend",
-  MailBounceStatus = "mailBounceStatus",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",

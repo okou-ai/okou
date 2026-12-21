@@ -56,6 +56,13 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailAppIntegrationTest : MailAppPanelFixture() {
     private val mailCard = hasTestTag("mail-review-card")
+
+    private fun openReconnectDraft() {
+        val card = mailCard and hasText("Reconnect required")
+        waitDisplayed(card)
+        node(card).performClick()
+    }
+
     private val batchRow = hasTestTag("mail-review-batch-row")
     private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
     private val connectorSheet = hasTestTag("connector-sheet")
@@ -80,7 +87,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
 
     @Test
     fun markdownPromotesStandaloneDraftAndBatchCardsWhileKeepingInlineAndListLinksClickable() =
-        withMailFixture(batchEnabled = true) {
+        withMailFixture {
             compose.waitUntilNodeCount(mailCard, 2, 10_000)
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(2)
@@ -103,29 +110,8 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
         }
 
     @Test
-    fun disabledBatchFallsBackToClickableMarkdownLink() =
-        withMailFixture(batchEnabled = false) { fixture ->
-            waitNode(hasText("Release review"))
-            waitNode(hasText("Release campaign"))
-            compose.onAllNodes(mailCard).assertCountEquals(1)
-            text("Release campaign").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
-            compose.runOnIdle {
-                assertEquals(
-                    listOf(
-                        "${BuildConfig.WEB_ORIGIN.trimEnd('/')}/mail/drafts/batch?batch=$mailBatchId",
-                    ),
-                    fixture.externalLinks,
-                )
-            }
-        }
-
-    @Test
     fun unavailableStoredBatchFallsBackToClickableMarkdownLink() =
-        withMailFixture(
-            batchEnabled = true,
-            batchFailure = ApiFailure.Http(404, null, null, null),
-        ) { fixture ->
+        withMailFixture(batchFailure = ApiFailure.Http(404, null, null, null)) { fixture ->
             compose.waitUntil(10_000) { fixture.model.isBatchUnavailable(mailBatchId) }
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(1)
@@ -158,7 +144,6 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
             transport.server.start()
             val iconUrl = transport.server.url("/gmail-provider-mark.png")
             withMailFixture(
-                batchEnabled = false,
                 providerMark = {
                     ConnectorMailProviderMark(ConnectorBrandIcon(iconUrl, false, 1f))
                 },
@@ -182,8 +167,8 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
             it.addAccount("gmail", defaultId, "Default mailbox")
             it.selectDefaultAccount(defaultId)
         }) { _, authorization ->
-            withMailFixture(false, reconnectDraft(), authorization) {
-                compose.onNodeWithTag("mail-review-card").performClick()
+            withMailFixture(reconnectDraft(), authorization) {
+                openReconnectDraft()
                 text("Reconnect").performClick()
                 waitDisplayed(hasText("Draft mailbox") and inSheet)
                 assertTextNotShown("Default mailbox", "Send")
@@ -196,7 +181,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
         }) { _, authorization ->
-            withMailFixture(true, reconnectDraft(MailDraftStatus.QUEUED, false), authorization) {
+            withMailFixture(reconnectDraft(MailDraftStatus.QUEUED, false), authorization) {
                 waitDisplayed(mailCard and hasText("Reconnect required"))
                 openBatch()
                 node(batchRow and hasText("Reconnect required")).assertIsDisplayed().performClick()
@@ -219,7 +204,6 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
         }) { _, authorization ->
             val release = CompletableDeferred<Unit>()
             withMailFixture(
-                true,
                 reconnectDraft(detail = false),
                 authorization,
                 onFinally = { release.complete(Unit) },
@@ -252,7 +236,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
             val repaired = mailDraft()
             val draft = repaired.copy(accessStatus = MailDraftAccessStatus.RECONNECT)
             val holdAccountRead = CountDownLatch(1)
-            withMailFixture(false, draft, authorization, mount = false) { fixture ->
+            withMailFixture(draft, authorization, mount = false) { fixture ->
                 val navigation =
                     CoroutineScope(Dispatchers.Unconfined).launch {
                         authorization.uiState.first {
@@ -262,7 +246,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                     }
                 try {
                     content(fixture)
-                    compose.onNodeWithTag("mail-review-card").performClick()
+                    openReconnectDraft()
                     text("Reconnect").performClick()
                     val submit = hasText("Continue to provider") and inSheet and isEnabled()
                     compose.waitUntilExactlyOneExists(submit, 5_000)
@@ -324,8 +308,8 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
         }) { _, authorization ->
-            withMailFixture(false, reconnectDraft(), authorization, keyboard = true) {
-                compose.onNodeWithTag("mail-review-card").performClick()
+            withMailFixture(reconnectDraft(), authorization, keyboard = true) {
+                openReconnectDraft()
                 val reconnectButton = node(hasText("Reconnect") and hasClickAction() and inPanel)
                 reconnectButton.assertIsDisplayed().performClick()
                 waitNode(hasText("Draft mailbox") and inSheet)
@@ -344,9 +328,8 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
             withConnectorAuthorization({
                 it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
             }) { _, authorization ->
-                withMailFixture(false, reconnectDraft(), authorization, keyboard = true) { fixture
-                    ->
-                    compose.onNodeWithTag("mail-review-card").performClick()
+                withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
+                    openReconnectDraft()
                     val reconnectButton =
                         node(hasText("Reconnect") and hasClickAction() and inPanel)
                     reconnectButton.assertIsDisplayed().performClick()

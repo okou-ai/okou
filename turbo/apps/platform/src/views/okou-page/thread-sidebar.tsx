@@ -2,16 +2,14 @@ import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   closeThreadMailDraft$,
@@ -601,15 +599,6 @@ export function ThreadSidebarSlot({
   readonly thread: ChatPanelSignals;
   readonly target: ThreadSidebarTarget;
 }) {
-  const features = useLoadable(featureSwitches$);
-  if (
-    (target.type === "email-batch" ||
-      (target.type === "email-draft" && target.fromMailBatchId)) &&
-    (features.state !== "hasData" ||
-      !features.data[FeatureSwitchKey.MailBatchSend])
-  ) {
-    return null;
-  }
   switch (target.type) {
     case "artifacts": {
       return <ThreadArtifactsPanel thread={thread} />;

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
 import android.os.Looper
@@ -37,7 +36,7 @@ import org.robolectric.shadows.ShadowDialog
 class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun pausingMailReviewCancelsInFlightReadWithoutEvictingMountedContent() =
-        withMailFixture(batchEnabled = false, standalone = true) { fixture ->
+        withMailFixture(standalone = true) { fixture ->
             val refreshGate = fixture.gate()
             waitText("Release review")
             onIdle {
@@ -78,7 +77,6 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
                 partId = "att-1",
             )
         withMailFixture(
-            batchEnabled = false,
             draft = mailDraft().copy(attachments = listOf(attachment)),
             standalone = true,
             configure = { it.partText = "Quarterly summary contents" },
@@ -116,7 +114,6 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun mailReviewSkeletonsExposeLoadingEmailDraftDescription() =
         withMailFixture(
-            batchEnabled = true,
             configure = {
                 it.firstDraftReadGate = it.gate()
                 it.batchReadGate = it.gate()
@@ -157,18 +154,17 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         }
 
     @Test
-    fun inlineBatchLinkKeepsSameDialogWindowAcrossCapabilityResolution() =
+    fun inlineBatchLinkKeepsSameDialogWindowWhileLoadingBatch() =
         withMailFixture(
-            batchEnabled = true,
             inlineBatch = true,
-            configure = { it.switchGate = it.gate() },
+            configure = { it.batchReadGate = it.gate() },
         ) { fixture ->
             text("inline batch", substring = true).performFirstLinkClick()
             waitUnmergedTag("mail-review-batch-skeleton")
             assertPanelVisible()
             val initialDialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
 
-            onIdle { checkNotNull(fixture.switchGate).complete(Unit) }
+            onIdle { checkNotNull(fixture.batchReadGate).complete(Unit) }
             waitNode(hasText("Quarterly follow-up") and inPanel)
             val resolvedDialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
             assertSame(initialDialog, resolvedDialog)
@@ -178,7 +174,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     fun singleDraftWriteFailureRendersDirectlyAbovePinnedSendButton() {
         val longBody = List(40) { "Paragraph $it of the draft email body." }.joinToString("\n\n")
         withMailFixture(
-            batchEnabled = false,
+            standalone = true,
             draft = mailDraft().copy(body = longBody),
             sendFailure = httpError(400),
         ) {
@@ -204,7 +200,6 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         val queuedProgress = hasText("1 queued")
         val sentProgress = hasText("1 of 3 sent")
         withMailFixture(
-            batchEnabled = true,
             draft = queued,
             configure = {
                 it.setSecondDraft(
@@ -232,7 +227,6 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun allQueuedBatchHasQueuedStatusInBothSummaries() =
         withMailFixture(
-            batchEnabled = true,
             draft = mailDraft().copy(status = MailDraftStatus.QUEUED),
             singleMemberBatch = true,
         ) {
@@ -248,32 +242,8 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         }
 
     @Test
-    fun batchCapabilityFailureUsesSupportingColor() =
-        withMailFixture(
-            batchEnabled = true,
-            mount = false,
-            configure = { it.switchFailure = ApiFailure.IncompatibleResponse() },
-        ) { fixture ->
-            compose.setContent {
-                OkouTheme(dark = true) {
-                    MailReviewPanel(
-                        fixture.model,
-                        MailReviewLink.Batch(mailBatchId),
-                        TestMailAttachmentHost,
-                    ) {}
-                }
-            }
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-            waitText("Couldn’t load this mail batch.")
-            text("Couldn’t load this mail batch.").assertTextColor(colors.onSurfaceVariant)
-        }
-
-    @Test
     fun batchDetailsReadFailureUsesSupportingColor() =
-        withMailFixture(
-            batchEnabled = true,
-            batchFailure = ApiFailure.IncompatibleResponse(),
-        ) {
+        withMailFixture(batchFailure = ApiFailure.IncompatibleResponse()) {
             val card = mailCard and hasText("Couldn’t load this mail batch.")
             waitNode(card)
             node(card).assert(politeLiveRegion).performClick()
@@ -286,7 +256,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun draftReadFailureAndThrottlingUseSupportingColorWhileKeepingDetails() {
         val draft = mailDraft()
-        withMailFixture(batchEnabled = false, draft = draft) { fixture ->
+        withMailFixture(standalone = true, draft = draft) { fixture ->
             waitText(draft.subject)
             node(mailCard).assert(politeLiveRegion)
             openDraft()
@@ -310,7 +280,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     fun temporarySendRejectionKeepsTheDraftReadyAndUsesSupportingColor() {
         val draft = mailDraft()
         withMailFixture(
-            batchEnabled = false,
+            standalone = true,
             draft = draft,
             sendFailure = ApiFailure.Http(400, "MAIL_SEND_TEMPORARILY_REJECTED", null, null),
             dark = true,

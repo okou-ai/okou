@@ -20,18 +20,23 @@ stores seven core cache-mechanism fields (`formatVersion`, `cacheScope`,
 plus one business-coupled optimization hint (`storageFingerprints`). Classify
 every cache change before modifying `CACHE_FORMAT_VERSION`:
 
-| Change type                                                             | Bump `formatVersion`? | Required transition pattern                                                                                                                               |
-| ----------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `storageFingerprints` internal schema or semantics change               | **No**                | Rely on fault-tolerant hint decoding, or use additive reader-first rollout when avoiding a single degraded re-sync.                                       |
-| Non-business `metadata.json` field addition/removal (ext4 unchanged)    | **No**                | Two-release metadata cutover: Release 1 tolerant reader (legacy write preserved) -> drain + `.github/rollback-floors/` -> Release 2 writer cutover/clean. |
+| Change type                                                             | Bump `formatVersion`? | Required transition pattern                                                                                                                                    |
+| ----------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storageFingerprints` internal schema or semantics change               | **No**                | Rely on fault-tolerant hint decoding, or use additive reader-first rollout when avoiding a single degraded re-sync.                                            |
+| Non-business `metadata.json` field addition/removal (ext4 unchanged)    | **No**                | Two-release metadata cutover: Release 1 tolerant reader (legacy write preserved) -> drain + `.github/rollback-floors/` -> Release 2 writer cutover/clean.      |
 | Incompatible Home ext4 filesystem layout, path, symlink, or permissions | **Yes (`N -> N+1`)**  | Follow the [On-Demand In-Guest Upgrade Contract](#on-demand-in-guest-upgrade-contract) and [Two-Release Rollout SOP](#two-release-rollout-and-retirement-sop). |
 
 ### `storageFingerprints` Changes
 
-`RawHomeCacheMetadata` deserializes `storageFingerprints` as an optional JSON
-value through `decode_storage_fingerprints`. Missing fields, decode errors, and
-out-of-scope mount paths log a warning and degrade to
+`RawHomeCacheMetadata` reads `storageFingerprints` as an optional JSON value.
+Missing hints, decode errors and out-of-scope mount paths degrade to
 `StorageFingerprints::default()` without deleting the cached Home entry.
+
+Inventory and inspection scans emit one warning with `reason="missing"` and
+the affected entry `count` when the first pass encounters missing hints.
+Watcher classification, refill and startup reconciliation do not repeat this
+warning. Direct entry reads retain the path in their missing-hint warning.
+Decode errors and unsafe paths retain per-file warnings in all reads.
 
 Keep two semantic boundaries in mind when changing `storageFingerprints`
 ([`crates/runner-types/src/storage_fingerprints.rs`](../../crates/runner-types/src/storage_fingerprints.rs)):

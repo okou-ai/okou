@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { Command } from "commander";
 import { array, string, uuid } from "zod";
 import {
@@ -9,10 +6,6 @@ import {
   mailDraftBatchSchema,
 } from "@okouai/core/mail-draft-batch";
 
-import {
-  getClientConfig,
-  handleError,
-} from "../../lib/api/core/client-factory";
 import {
   createMailDraftBatch,
   linkMailDraft,
@@ -103,19 +96,6 @@ Notes:
             "For raw Gmail or Outlook draft IDs, specify --provider gmail or --provider outlook.",
           ),
         });
-      }
-      const client = initClient(
-        featureSwitchesContract,
-        await getClientConfig(),
-      );
-      const features = await client.enabled({});
-      if (features.status !== 200) {
-        handleError(features, "Unable to verify batch email access.");
-      }
-      if (!features.body.enabled.includes(FeatureSwitchKey.MailBatchSend)) {
-        throw new Error(
-          "Batch email review is not available for this account.",
-        );
       }
       const resolvedIds: string[] = [];
       for (const draftId of new Set(input.data)) {

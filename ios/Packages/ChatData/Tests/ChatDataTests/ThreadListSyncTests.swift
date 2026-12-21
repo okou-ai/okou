@@ -41,10 +41,13 @@ final class ThreadListSyncTests: XCTestCase {
     XCTAssertEqual(updated.eventIDs, Set((1...10).map(eventIdentity)))
     XCTAssertEqual(updated.cursor, ChatCacheCursor(eventID: eventIdentity(10), seqID: 10))
 
+    let cached = await app.restoreThreadList()
+    let restored = try XCTUnwrap(cached)
+    XCTAssertEqual(restored.list.threads, updated.threads)
     let other = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
     try await other.markThreadUnavailable(newThread)
     try await other.markThreadUnavailable(deletedThread)
-    let refreshed = try await app.threadList()
+    let refreshed = try await app.threadList(reusing: restored.seed)
     XCTAssertEqual(refreshed.threads.map(\.id), [fixtureThread])
     XCTAssertEqual(refreshed.cursor, updated.cursor)
     XCTAssertEqual(refreshed.eventIDs, updated.eventIDs)
@@ -53,6 +56,64 @@ final class ThreadListSyncTests: XCTestCase {
     XCTAssertEqual(refreshed.removalsToAcknowledge, [deletedThread])
     XCTAssertTrue(refreshed.isPersisted)
     XCTAssertEqual(cursors.withLock { $0 }, [0, 4, 10])
+  }
+
+  func testStartupChecksTheSharedSnapshotBeforeApplyingTheServerTail() async throws {
+    let fixture = ChatHTTPFixture.api { request in
+      guard try listEventsCursor(request, path: eventsPath) == 1 else {
+        throw URLError(.unsupportedURL)
+      }
+      return try listEventsResponse(
+        request, path: eventsPath,
+        events: [threadEventJSON(seq: 2, kind: "renamed", thread: newThread, title: "Updated")])
+    }
+    let directory = CacheTestDirectory(owner: self)
+    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
+    let writer = directory.cache(scope: listScope(fixture))
+    try await replaceSnapshot(in: writer, thread: fixtureThread)
+    let cached = await app.restoreThreadList()
+    let restored = try XCTUnwrap(cached)
+    XCTAssertEqual(restored.list.threads.map(\.id), [fixtureThread])
+
+    try await replaceSnapshot(in: writer, thread: newThread)
+    let refreshed = try await app.threadList(reusing: restored.seed)
+    XCTAssertEqual(refreshed.threads.map(\.id), [newThread])
+    XCTAssertEqual(refreshed.threads.first?.title, "Updated")
+    XCTAssertTrue(refreshed.removedThreadIDs.isEmpty)
+    XCTAssertEqual(refreshed.cursor, ChatCacheCursor(eventID: eventIdentity(2), seqID: 2))
+  }
+
+  func testStartupAdoptsASameCursorReplacementDuringAnEmptyRead() async throws {
+    let started = expectation(description: "Startup catch-up reached the server")
+    let gate = HTTPResponseGate()
+    let fixture = ChatHTTPFixture.api { request in
+      guard try listEventsCursor(request, path: eventsPath) == 1 else {
+        throw URLError(.unsupportedURL)
+      }
+      started.fulfill()
+      await gate.wait()
+      return try listEventsResponse(request, path: eventsPath, events: [])
+    }
+    let directory = CacheTestDirectory(owner: self)
+    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
+    let writer = directory.cache(scope: listScope(fixture))
+    try await replaceSnapshot(in: writer, thread: fixtureThread)
+    let cached = await app.restoreThreadList()
+    let restored = try XCTUnwrap(cached)
+    XCTAssertEqual(restored.list.threads.map(\.id), [fixtureThread])
+    let refresh = Task { try await app.threadList(reusing: restored.seed) }
+    addTeardownBlock {
+      gate.open()
+      refresh.cancel()
+      _ = await refresh.result
+    }
+    await fulfillment(of: [started], timeout: 2)
+    try await replaceSnapshot(in: writer, thread: newThread)
+    gate.open()
+    let list = try await refresh.value
+    XCTAssertEqual(list.cursor, restored.list.cursor)
+    XCTAssertEqual(list.threads.map(\.id), [newThread])
+    XCTAssertEqual(list.removedThreadIDs, [fixtureThread])
   }
 
   func testEmptyResponseAdoptsTheExtensionCommitMadeDuringTheRequest() async throws {
@@ -180,6 +241,14 @@ final class ThreadListSyncTests: XCTestCase {
 }
 
 private let eventsPath = "/api/chat-threads/events"
+
+private func replaceSnapshot(in cache: ChatCache, thread: String) async throws {
+  let snapshot = #"{"cacheFormat":"projectEvents","chatThreads":[\#(threadJSON(id: thread))]}"#
+  let cursor = ChatCacheCursor(eventID: eventIdentity(1), seqID: 1)
+  let saved = try await cache.replaceThreadList(
+    snapshot: Data(snapshot.utf8), cursor: cursor, events: [])
+  XCTAssertTrue(saved)
+}
 
 private func listScope(_ fixture: ChatHTTPFixture) -> ChatCacheScope {
   ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace")

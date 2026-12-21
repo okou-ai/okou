@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.96.1](https://github.com/okou-ai/okou/compare/api-v3.96.0...api-v3.96.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** keep run completion alive when the guest disconnects ([#58262](https://github.com/okou-ai/okou/issues/58262)) ([771d8be](https://github.com/okou-ai/okou/commit/771d8bef986cd9db73dab418546715670d61f0e0))
+* **api:** register a rejecting fetch handler for the private APNs Worker ([#58326](https://github.com/okou-ai/okou/issues/58326)) ([6f170dc](https://github.com/okou-ai/okou/commit/6f170dc6cef2c35a130f6211260cc36d597e0bce))
+
+
+### Performance Improvements
+
+* **api:** reuse connector diagnostic reads and narrow environment checks ([#58270](https://github.com/okou-ai/okou/issues/58270)) ([238f752](https://github.com/okou-ai/okou/commit/238f7522f6c5655e05bd4d18c192aace2176844f)) [#58264](https://github.com/okou-ai/okou/issues/58264)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.1
+    * @okouai/connectors bumped to 3.37.1
+    * @okouai/core bumped to 8.1016.1
+    * @okouai/db bumped to 3.47.9
+    * @okouai/pi-agent-runtime bumped to 1.59.22
+
 ## [3.96.0](https://github.com/okou-ai/okou/compare/api-v3.95.3...api-v3.96.0) (2026-12-21)
 
 

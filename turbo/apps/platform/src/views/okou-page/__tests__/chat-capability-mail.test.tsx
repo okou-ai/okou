@@ -553,7 +553,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
 });
 
 test.each(["cc", "bcc"] as const)(
-  "A %s-only single draft remains sendable with batch mail disabled",
+  "A %s-only single draft remains sendable",
   async (recipientType) => {
     const id = "a0000000-0000-4000-a000-000000000751";
     const draft = gmailDraft({
@@ -583,7 +583,6 @@ test.each(["cc", "bcc"] as const)(
       context,
       path: RUN_PATH,
       host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.MailBatchSend]: false },
     });
     await readyChat();
     const panel = await openMail("Open draft email: Recipient-only review");

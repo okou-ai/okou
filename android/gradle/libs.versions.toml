@@ -52,6 +52,7 @@ ktfmt = { module = "org.jetbrains.kotlinx:ktfmt", version = "0.65.1" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
+vectordrawable-seekable = { module = "androidx.vectordrawable:vectordrawable-seekable", version = "1.0.0" }
 webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 clerk-api = { module = "com.clerk:clerk-android-api", version.ref = "clerk" }
 clerk-ui = { module = "com.clerk:clerk-android-ui", version.ref = "clerk" }
