@@ -4,7 +4,7 @@ import Foundation
 /// Only a control message from the host enables input, including terminal query replies.
 @MainActor
 final class ComputerTerminalSession {
-  struct Grid: Equatable {
+  struct Grid: Equatable, Sendable {
     let columns: Int
     let rows: Int
   }
@@ -264,5 +264,38 @@ final class ComputerTerminalSession {
   private func disconnect() {
     close()
     update(ComputerFrame(phase: "disconnected"))
+  }
+}
+
+/// A surface reports its proposed size immediately. Only the IO callback
+/// confirms that Ghostty has actually reflowed the grid that parses output.
+@MainActor
+final class ComputerTerminalGrid {
+  typealias Size = ComputerTerminalSession.Grid
+  private(set) var applied: Size?
+  private let reports = AsyncStream<Size>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+  func confirm(_ size: Size) {
+    applied = size
+    reports.continuation.yield(size)
+  }
+
+  func finish() { reports.continuation.finish() }
+
+  func wait(for size: Size) async throws {
+    guard applied != size else { return }
+    let stream = reports.stream
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      group.addTask {
+        for await reported in stream where reported == size { return }
+        throw CancellationError()
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(5))
+        throw ComputerConnectionFailure.disconnected
+      }
+      defer { group.cancelAll() }
+      _ = try await group.next()
+    }
   }
 }

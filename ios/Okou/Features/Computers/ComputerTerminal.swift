@@ -33,6 +33,9 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
   private var permission = TerminalInputPermission()
   private var remoteGrid: ComputerTerminalSession.Grid?
   private var metrics: TerminalGridMetrics?
+  private var grid = ComputerTerminalGrid()
+  private var pendingReplay: Data?
+  private var wantsControl = false
   private lazy var controller = TerminalController(
     configuration: TerminalConfiguration.default
       .fontSize(13).windowPaddingX(0).windowPaddingY(0)
@@ -79,6 +82,18 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
       try Task.checkCancellation()
       guard session === active else { return }
       try active.receive(message)
+      if let remoteGrid, grid.applied != remoteGrid || pendingReplay != nil {
+        // Hold the channel here so even the first live packet follows the replay.
+        try await grid.wait(for: remoteGrid)
+        try Task.checkCancellation()
+        guard session === active else { return }
+        if let replay = pendingReplay, let backend {
+          pendingReplay = nil
+          backend.receiveReplay(replay)
+          guard backend.waitForPendingOutput() else { throw ComputerConnectionFailure.disconnected }
+          if wantsControl { enableControl() }
+        }
+      }
     }
   }
 
@@ -112,23 +127,32 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
       remoteGrid = size
       layoutTerminal()
     case .control(let allowed):
-      permission.set(allowed)
-      terminal?.canType = allowed
-      if allowed {
-        remoteGrid = nil
-        layoutTerminal()
-        resizeHost()
-      } else {
+      wantsControl = allowed
+      if !allowed {
+        permission.set(false)
+        terminal?.canType = false
         terminal?.resignFirstResponder()
+      } else if pendingReplay == nil {
+        enableControl()
       }
     case .clear:
       clear()
     }
   }
 
+  private func enableControl() {
+    permission.set(true)
+    terminal?.canType = true
+    remoteGrid = nil
+    layoutTerminal()
+    resizeHost()
+  }
+
   private func mount(_ size: ComputerTerminalSession.Grid, replay: Data) {
     clear()
     remoteGrid = size
+    pendingReplay = replay
+    grid = ComputerTerminalGrid()
     let access = TerminalInputPermission()
     permission = access
     let backend = InMemoryTerminalSession(
@@ -141,7 +165,13 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
           self.session?.input(bytes)
         }
       },
-      resize: { _ in })  // The grid delegate also provides cell sizes needed to fit watchers.
+      resize: { [weak self] viewport in
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.permission === access else { return }
+          self.grid.confirm(.init(columns: Int(viewport.columns), rows: Int(viewport.rows)))
+          self.resizeHost()
+        }
+      })
     self.backend = backend
     let terminal = RemoteTerminalView(frame: bounds)
     self.terminal = terminal
@@ -159,12 +189,12 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
     // The host grid can end above the bottom of the viewer in portrait.
     backgroundColor = UIColor(Color(controller.backgroundColor))
     layoutTerminal()
-    // Replay at the host's grid before a new controller fits its own keyboard.
-    backend.receiveReplay(replay)
-    backend.waitForPendingOutput()
   }
 
   private func clear() {
+    grid.finish()
+    pendingReplay = nil
+    wantsControl = false
     permission.set(false)
     terminal?.canType = false
     terminal?.resignFirstResponder()
@@ -180,16 +210,14 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
 
   func terminalDidResize(_ size: TerminalGridMetrics) {
     metrics = size
-    if remoteGrid == nil {
-      resizeHost()
-    } else {
-      setNeedsLayout()
-    }
+    if remoteGrid != nil { setNeedsLayout() }
   }
 
   private func resizeHost() {
-    guard terminal?.canType == true, let metrics, stream?.isActive(self) == true else { return }
-    session?.resize(columns: Int(metrics.columns), rows: Int(metrics.rows))
+    guard terminal?.canType == true, let size = grid.applied, stream?.isActive(self) == true else {
+      return
+    }
+    session?.resize(columns: size.columns, rows: size.rows)
   }
 
   /// Keep the host's exact grid while watching. Reflowing 80 columns into
@@ -199,7 +227,7 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
     guard let terminal, viewport.width > 0, viewport.height > 0 else { return }
     var size = viewport.size
     if let remoteGrid, let metrics, metrics.cellWidthPixels > 0, metrics.cellHeightPixels > 0 {
-      let scale = traitCollection.displayScale
+      let scale = window?.screen.nativeScale ?? traitCollection.displayScale
       size = CGSize(
         width: (CGFloat(remoteGrid.columns) * CGFloat(metrics.cellWidthPixels) + 0.5) / scale,
         height: (CGFloat(remoteGrid.rows) * CGFloat(metrics.cellHeightPixels) + 0.5) / scale)

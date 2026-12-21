@@ -108,6 +108,27 @@ final class ComputerTerminalTests: XCTestCase {
     XCTAssertEqual(requests.compactMap(\.data).joined(), text)
   }
 
+  func testReplayRequiresTheHostGridEvenWhenTheSurfaceHasAlreadyReportedItsLocalSize()
+    async throws
+  {
+    let host = ComputerTerminalGrid.Size(columns: 60, rows: 24)
+    let closed = ComputerTerminalGrid()
+    closed.confirm(.init(columns: 26, rows: 8))
+    closed.finish()
+    do {
+      try await closed.wait(for: host)
+      XCTFail("A local resize cannot release a remote snapshot")
+    } catch is CancellationError {}
+
+    let grid = ComputerTerminalGrid()
+    defer { grid.finish() }
+    let report = Task { grid.confirm(host) }
+    try await grid.wait(for: host)
+    await report.value
+    try await grid.wait(for: host)
+    XCTAssertEqual(grid.applied, host)
+  }
+
   func testFullScreenExitReplacesOnlyTheSnapshotAndPreservesLiveBytes() throws {
     var rendered = Data()
     let client = ComputerTerminalSession(
