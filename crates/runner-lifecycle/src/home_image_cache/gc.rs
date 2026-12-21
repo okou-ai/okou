@@ -254,13 +254,17 @@ impl HomeImageCache {
 
         let stats = self.fs_stats().await?;
         let pressure = self.pressure_thresholds(stats);
-        let low = pressure.reserve_feasible && stats.available_bytes < pressure.low_free_bytes;
+        // The low watermark only starts new work. A probe accepted during
+        // discovery already has a target, even if cleanup freed some space.
+        let space_target = (pressure.reserve_feasible
+            && stats.available_bytes < pressure.low_free_bytes)
+            .then_some(pressure.high_free_bytes)
+            .or_else(|| self.inner.pressure_reclamation.queued_probe_target());
         let over_limit = entry_count > MAX_HELD_HOME_STATES;
-        if low {
+        if let Some(required) = space_target {
             // Offer the completed scan before a queued probe can start discovery.
             // Release both collector guards before waiting for the shared sweep.
-            let sweep =
-                self.start_routine_pressure(pressure.high_free_bytes, inventory, minimum_interval);
+            let sweep = self.start_routine_pressure(required, inventory, minimum_interval);
             drop(turn);
             let outcome = sweep.await?;
             if matches!(
@@ -291,7 +295,7 @@ impl HomeImageCache {
         info!(
             entry_count,
             inventory_us = inventory_duration.as_micros() as u64,
-            budget_gc = low || over_limit,
+            budget_gc = space_target.is_some() || over_limit,
             freed_bytes,
             "home image cache routine GC completed"
         );

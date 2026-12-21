@@ -51,23 +51,23 @@ impl PressureDemand {
                 self.pending_source = incoming.pending_source;
             }
             let required = self
-                .background
-                .as_ref()
-                .filter(|(_, previous)| previous.is_active())
-                .map_or(required, |(previous, _)| required.max(*previous));
+                .background_required()
+                .map_or(required, |previous| required.max(previous));
             self.background = Some((required, activity));
         } else {
             self.foreground = self.foreground.max(incoming.foreground);
         }
     }
 
+    fn background_required(&self) -> Option<u64> {
+        self.background
+            .as_ref()
+            .filter(|(_, activity)| activity.is_active())
+            .map(|(required, _)| *required)
+    }
+
     fn required(&self) -> Option<u64> {
-        self.foreground.max(
-            self.background
-                .as_ref()
-                .filter(|(_, activity)| activity.is_active())
-                .map(|(required, _)| *required),
-        )
+        self.foreground.max(self.background_required())
     }
 }
 
@@ -76,11 +76,14 @@ impl PressureWork {
         self.completion.borrow().is_none() && self.completion.has_changed().is_ok()
     }
 
-    fn required(&self) -> Option<u64> {
+    fn demand(&self) -> std::sync::MutexGuard<'_, PressureDemand> {
         self.demand
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .required()
+    }
+
+    fn required(&self) -> Option<u64> {
+        self.demand().required()
     }
 }
 
@@ -92,6 +95,22 @@ pub(super) struct PressureReclamation {
 }
 
 impl PressureReclamation {
+    // Routine maintenance holds the filesystem turn until it offers the scan.
+    // A queued probe cannot consume its source in between.
+    pub(super) fn queued_probe_target(&self) -> Option<u64> {
+        let accepted = self
+            .accepted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let work = accepted.as_ref().filter(|work| work.running())?;
+        let demand = work.demand();
+        if matches!(demand.pending_source, Some(PressureSource::Probe)) {
+            demand.background_required()
+        } else {
+            None
+        }
+    }
+
     pub(super) fn recovering_space(&self) -> bool {
         self.accepted
             .lock()
@@ -334,10 +353,7 @@ impl HomeImageCache {
             // A fresh Running generation must never revive a pre-drain inventory.
             && (foreground || work.required().is_some())
         {
-            work.demand
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .merge(demand);
+            work.demand().merge(demand);
             return work.completion.clone();
         }
         let (sender, completion) = watch::channel(None);
@@ -411,10 +427,7 @@ impl HomeImageCache {
             // the try-only collector race. Share only the filesystem turn.
             let turn = self.inner.pressure_reclamation.turn.lock().await;
             let (required, source) = {
-                let mut demand = work
-                    .demand
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut demand = work.demand();
                 (demand.required(), demand.pending_source.take())
             };
             let Some(required) = required else {

@@ -130,6 +130,14 @@ async fn pressure_keeps_the_high_watermark_across_backup_batches_and_stops_befor
 
 #[tokio::test]
 async fn a_probe_arriving_during_routine_inventory_reuses_the_completed_scan() {
+    // By the end of discovery free space can still be low, be between the
+    // watermarks, or already satisfy the probe's target.
+    for available in [65, 94, 100] {
+        check_queued_probe(available).await;
+    }
+}
+
+async fn check_queued_probe(available: u64) {
     let fixture = Fixture::new().await;
     let server = MockServer::start();
     let grant = server.mock(|when, then| {
@@ -156,13 +164,22 @@ async fn a_probe_arriving_during_routine_inventory_reuses_the_completed_scan() {
     // A new publication after both observations is outside this sweep.
     space(&cache, 150);
     let replacement = promote_real_ext4_at(&fixture, THREAD, "new", 2).await;
-    space(&cache, 65);
+    space(&cache, available);
     release.add_permits(1);
     probe.await.unwrap();
-    assert!(worker.await.unwrap().unwrap().unwrap() > 0);
-    grant.assert_calls(1);
+    let freed = worker.await.unwrap().unwrap().unwrap();
+    let needs_space = available < 100;
     let cold_key = cache.scoped_cache_key(PROFILE, &cold, EXT4_SIZE);
-    assert!(!cache.entry_paths(&cold_key).metadata().exists());
+    assert_eq!(
+        cache.entry_paths(&cold_key).metadata().exists(),
+        !needs_space
+    );
+    assert!(
+        entry(&cache).metadata().exists(),
+        "new generation evicted at {available} GiB after {} scans and {} grant requests",
+        cache.gc_root_scan_count(),
+        grant.calls(),
+    );
     assert_eq!(
         cache
             .read_metadata_file(&entry(&cache).metadata())
@@ -171,6 +188,8 @@ async fn a_probe_arriving_during_routine_inventory_reuses_the_completed_scan() {
             .image_generation,
         replacement.to_string()
     );
+    grant.assert_calls(usize::from(needs_space));
+    assert_eq!(freed > 0, needs_space);
     assert_eq!(cache.gc_root_scan_count(), 1);
     assert_eq!(fs::metadata(cache.routine_gc_lock_path()).unwrap().len(), 1);
 }

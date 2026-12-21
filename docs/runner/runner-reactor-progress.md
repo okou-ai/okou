@@ -219,7 +219,8 @@ The five-second probe and routine maintenance can both detect low free space.
 Within one Runner they share a single background pressure task. Routine
 maintenance offers its completed inventory before releasing the collector
 lock, then waits for the task with no locks held. A probe queued behind the
-scan uses that inventory. A sweep that already started keeps its original
+scan uses that inventory even if cleanup has already raised free space
+above the low watermark. A sweep that already started keeps its original
 order and high watermark. With the usual thresholds, a sweep started below
 75 GiB continues through 94 GiB toward 100 GiB. A new probe at 94 GiB does
 no work. A sweep ends when space recovers, candidates run out, or the task
