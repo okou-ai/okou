@@ -56,6 +56,10 @@ async fn claude_error_result_is_written_to_system_log() -> Result<(), Box<dyn st
             Some(FailureReason::ReconnectRequired),
         ),
         (
+            "Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`, or unset it and run `claude auth login`.",
+            Some(FailureReason::ReconnectRequired),
+        ),
+        (
             "Failed to authenticate. API Error: 4010 OAuth access token is invalid.",
             None,
         ),

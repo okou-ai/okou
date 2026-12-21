@@ -394,11 +394,12 @@ internal fun SessionRoot(
                                         )
                                     }
                                 },
-                                settingsVisibility = { destination, settingsMounted ->
+                                settingsVisibility = { destination, settingsMounted, fromSettings ->
                                     WorkspaceSettingsVisibility(
                                         settingsModel,
                                         destination,
                                         settingsMounted,
+                                        fromSettings = fromSettings,
                                     )
                                     LaunchedEffect(destination) {
                                         if (destination == null) {
@@ -425,6 +426,7 @@ internal fun SessionRoot(
                                 feedbackInOverlay = feedbackInOverlay,
                                 debugRunLinksEnabled = switches?.debug == true,
                                 htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
+                                chatFormsEnabled = switches?.chatForms == true,
                                 actionOrgId = identity.workspaceId,
                                 actionUserId = identity.userId,
                                 workspaceName = ready?.organization?.name ?: workspace?.name,
@@ -775,8 +777,6 @@ private fun WorkspaceSettingsContent(
                 workspace = workspaceName,
                 model = settings,
                 viewportHeight = viewportHeight,
-                snackbar = snackbar,
-                webOrigin = BuildConfig.WEB_ORIGIN,
                 actionsEnabled = actionsEnabled,
                 startupReadFailed = startupReadFailed,
                 onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
@@ -813,7 +813,12 @@ private fun WorkspaceSettingsContent(
             AccountSettings(
                 account,
                 state.entryFailure == SessionEntryFailure.SignOut,
-                settingsWebClick(BuildConfig.WEB_ORIGIN, "preference", snackbar),
+                settingsWebClick(
+                    BuildConfig.WEB_ORIGIN,
+                    "preference",
+                    snackbar,
+                    title = stringResource(SettingsR.string.settings_account_web),
+                ),
                 signOut,
             )
         SettingsDestination.DeveloperOptions -> {

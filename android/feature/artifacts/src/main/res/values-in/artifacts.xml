@@ -33,6 +33,14 @@
     <string name="chat_resources_related_load_failed">Chat terkait tidak dapat dimuat untuk sementara</string>
     <string name="chat_resources_workflows_load_failed">Alur kerja terkait tidak dapat dimuat untuk sementara</string>
     <string name="artifact_copy_link">Salin tautan</string>
+    <string name="artifact_copy_content">Salin konten</string>
+    <string name="artifact_copy_preview">Salin pratinjau</string>
+    <string name="artifact_content_copied">Konten disalin</string>
+    <string name="artifact_content_copy_failed">Konten tidak dapat disalin.</string>
+    <string name="artifact_wrap_lines">Bungkus teks</string>
+    <string name="artifact_diff_jump">Buka perubahan</string>
+    <string name="artifact_diff_previous">Perubahan sebelumnya</string>
+    <string name="artifact_diff_next">Perubahan berikutnya</string>
     <string name="artifact_share_link">Bagikan tautan</string>
     <string name="artifact_manage_access">Kelola akses</string>
     <string name="artifact_link_private">Orang yang diundang</string>

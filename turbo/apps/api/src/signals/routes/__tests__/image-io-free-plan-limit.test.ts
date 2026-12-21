@@ -30,8 +30,8 @@ const mocks = createRouteMocks(context);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GENERATE_PATH = "/api/image-io/generate";
-const FAL_GPT_IMAGE_2_URL = "https://queue.fal.run/openai/gpt-image-2";
-const FAL_GPT_MEDIA_URL = "https://fal.media/files/test/free-plan-image.webp";
+const FAL_NANO_BANANA_URL = "https://queue.fal.run/google/nano-banana-3";
+const FAL_MEDIA_URL = "https://fal.media/files/test/free-plan-image.webp";
 const IMAGE_REQUEST = JSON.stringify({
   prompt: "a small robot painting a sunflower",
   size: "1024x1024",
@@ -39,13 +39,13 @@ const IMAGE_REQUEST = JSON.stringify({
   background: "opaque",
   outputFormat: "webp",
 });
-function completedImage(): Record<string, unknown> {
+function completedImage() {
   return {
     status: "COMPLETED",
     payload: {
       images: [
         {
-          url: FAL_GPT_MEDIA_URL,
+          url: FAL_MEDIA_URL,
           width: 1024,
           height: 1024,
           content_type: "image/webp",
@@ -64,7 +64,7 @@ function authHeaders() {
 function serveFalImages(): string[] {
   const requestUrls: string[] = [];
   server.use(
-    http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
+    http.post(FAL_NANO_BANANA_URL, ({ request }) => {
       requestUrls.push(request.url);
       const requestId = `free-plan-image-${requestUrls.length}`;
       return HttpResponse.json({
@@ -73,7 +73,12 @@ function serveFalImages(): string[] {
         response_url: `https://queue.fal.run/test/requests/${requestId}/response`,
       });
     }),
-    http.get(FAL_GPT_MEDIA_URL, () => {
+    http.get("https://queue.fal.run/test/requests/:id/response", () => {
+      return HttpResponse.json(completedImage().payload, {
+        headers: { "x-fal-billable-units": "0.041" },
+      });
+    }),
+    http.get(FAL_MEDIA_URL, () => {
       return new HttpResponse(Buffer.from("fake image bytes"), {
         headers: { "Content-Type": "image/webp" },
       });
@@ -138,7 +143,11 @@ describe("free-plan built-in image limits", () => {
   });
 
   it("allows four images per free-plan Run and does not count failed images", async () => {
-    const fixture = await createImageRun(context, "gpt-image-2", 10_000);
+    const fixture = await createImageRun(
+      context,
+      "google/gemini-nano-banana-3",
+      10_000,
+    );
     await fixture.run(async () => {
       await cancelPlan(fixture, fixture.subscriptionId);
       mockClerkUsers(context, [{ id: fixture.userId, createdAt: now() }]);
@@ -234,7 +243,11 @@ describe("free-plan built-in image limits", () => {
   });
 
   it("does not limit a paid workspace and clears the free-plan count it replaces", async () => {
-    const fixture = await createImageRun(context, "gpt-image-2", 10_000);
+    const fixture = await createImageRun(
+      context,
+      "google/gemini-nano-banana-3",
+      10_000,
+    );
     await fixture.run(async () => {
       const registeredAt = now();
       const requestUrls = serveFalImages();

@@ -1,20 +1,35 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -23,13 +38,18 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,7 +60,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class CustomConnectorConversationCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -126,7 +146,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun customConnectManualCardRendersValidPngIconAndSubmitsRequiredFields() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
@@ -167,7 +186,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun customReconnectCardShowsMonogramConfiguredHintAndSubmitsMissingField() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         withCustomServer(
@@ -204,7 +222,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
         withCustomServer(customApi(authMode = "manual", failListStatus = 500)) { service ->
             renderCard(service, reconnectBlock())
@@ -226,7 +243,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
         withCustomServer(customApi(authMode = "none", fieldsJson = "[]")) { service ->
             renderCard(service, connectBlock())
@@ -241,7 +257,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun oauthCustomConnectorShowsBrowserActionsAndCompletesOnCheck() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         withCustomServer(
@@ -269,7 +284,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun customMemberApprovalRendersPngIconAndMonogramFallbackAndApproves() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
@@ -321,7 +335,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun integrationManagedCustomReconnectRendersUnavailableActionCard() {
         withCustomServer(
             customApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
@@ -332,7 +345,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun cancellingManualSheetClearsSecretInputOnReopen() {
         withCustomServer(customApi(authMode = "manual")) { service ->
             renderCard(service, connectBlock())
@@ -371,7 +383,6 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun unhealthyCustomReconnectShowsDistinctEmailAndReauthorizationRequired() {
         withCustomServer(
             customApi(
@@ -390,6 +401,152 @@ class CustomConnectorConversationCardTest {
                 .onNodeWithText("Reauthorization required")
                 .assertIsDisplayed()
                 .assertTextColor(colors.error)
+        }
+    }
+
+    private fun button(label: String) = compose.onNode(hasText(label) and hasClickAction())
+
+    private fun withKeyboardFooter(
+        id: String,
+        @StringRes button: Int,
+        appliesInline: Boolean = false,
+        block: (MutableState<ConnectorCardPhase>, MutableState<FollowupState>) -> Unit,
+    ) =
+        compose.withKeyboardInput(recreate = true) {
+            val phase = mutableStateOf(ConnectorCardPhase.Ready)
+            val followup = mutableStateOf(FollowupState.Idle)
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    ConnectorCardFooter(
+                        id = id,
+                        phase = phase.value,
+                        followup = followup.value,
+                        hasDetails = true,
+                        applied = R.string.chat_connector_saved,
+                        button = button,
+                        appliesInline = appliesInline,
+                        onClick = {},
+                    )
+                }
+            }
+            block(phase, followup)
+        }
+
+    @Test
+    fun readyPhaseSendingFollowupRetainsSendingButtonAndKeyboardFocus() =
+        withKeyboardFooter("footer-ready-sending", UiR.string.conversation_action_continue) {
+            _,
+            followup ->
+            val continueButton = button("Continue")
+            continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                assertTrue(it())
+            }
+            continueButton.assertIsFocused()
+
+            compose.runOnIdle { followup.value = FollowupState.Sending }
+            button("Sending…")
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+                .assertIsFocused()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            assertEquals(1, compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().size)
+        }
+
+    @Test
+    fun applyingPhaseSwapsButtonLabelWithoutDuplicateStatusNote() =
+        withKeyboardFooter(
+            "footer-applying",
+            UiR.string.access_allow,
+            appliesInline = true,
+        ) { phase, _ ->
+            val allowButton = button("Allow")
+            allowButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            allowButton.assertIsFocused()
+
+            compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
+            button("Saving request…").assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
+            assertEquals(
+                1,
+                compose.onAllNodesWithText("Saving request…").fetchSemanticsNodes().size,
+            )
+            compose.onNodeWithText("Allow").assertDoesNotExist()
+        }
+
+    @Test
+    fun sheetBackedFooterKeepsReviewButtonIdleAndShowsStatusNoteWhileApplying() =
+        withKeyboardFooter("footer-review-applying", R.string.chat_connector_review) { phase, _ ->
+            compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
+            compose.onNodeWithText("Saving request…").assertIsDisplayed()
+            button("Saving request…").assertDoesNotExist()
+            button("Review").assertIsDisplayed().assertIsNotEnabled().assert(isNotFocusable())
+        }
+
+    @Test
+    fun unhealthyBuiltinAuthorizationShowsDistinctEmailAndReauthorizationRequired() {
+        ConnectorApiFixture().use { fixture ->
+            fixture.expiredExactAccountId = CONNECTOR_CALENDAR_PRIMARY
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/reconnect/$CONNECTOR_CALENDAR_PRIMARY?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(
+                            CONNECTOR_CALENDAR,
+                            CONNECTOR_CALENDAR_PRIMARY,
+                        ),
+                    ),
+                )
+            compose.renderConnectorActionCard(fixture.service, block)
+            await(hasText("Reauthorization required"))
+            compose.onNodeWithText("工作日历").assertIsDisplayed()
+            compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose
+                .onNodeWithText("Reauthorization required")
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+                .assertTextColor(colors.error)
+        }
+    }
+
+    @Test
+    fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() {
+        ConnectorApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
+                    ),
+                )
+            compose.renderConnectorActionCard(fixture.service, block, invalidations = changes)
+            await(hasText("Connected"))
+            val gate = CountDownLatch(1)
+            fixture.accountsReplyGate = gate
+            releaseLatches(gate) {
+                compose.runOnIdle {
+                    check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+                }
+                await(hasText("Checking request…"))
+                compose.onNodeWithText("Connected").assertDoesNotExist()
+                gate.countDown()
+                await(hasText("Connected"))
+                compose.onNodeWithText("Checking request…").assertDoesNotExist()
+            }
         }
     }
 

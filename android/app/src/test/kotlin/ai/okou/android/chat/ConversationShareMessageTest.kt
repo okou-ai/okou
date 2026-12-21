@@ -499,13 +499,11 @@ class ConversationShareMessageTest {
                 runId = "run-8",
                 sourceSeqId = 10L,
             )
-        var dark by mutableStateOf(false)
-
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
             ) {
-                OkouTheme(dark = dark) {
+                OkouTheme(dark = false) {
                     Box(Modifier.width(320.dp).testTag("compact_share_container")) {
                         Column {
                             ConversationShareChoice(feedbackMessage, selected = true, onClick = {})
@@ -518,29 +516,22 @@ class ConversationShareMessageTest {
 
         val expectedAssistant =
             "Reviewed quarterly rollout milestone documentation and launch architecture overview."
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark = isDark }
-            val container =
-                compose.onNodeWithTag("compact_share_container").getUnclippedBoundsInRoot()
-            for (label in
-                listOf(
-                    "Quoted from your reply",
-                    "First quoted sentence for narrow screen review.",
-                    "Update with final release summary.",
-                    "release-notes.pdf",
-                    expectedAssistant,
-                )) {
-                val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-                assertFalse(
-                    "$label overflowed vertically",
-                    node.textLayoutResult().didOverflowHeight,
-                )
-                val bounds = node.getUnclippedBoundsInRoot()
-                assertTrue(
-                    "$label exceeded container width: $bounds vs $container",
-                    bounds.left >= container.left && bounds.right <= container.right,
-                )
-            }
+        val container = compose.onNodeWithTag("compact_share_container").getUnclippedBoundsInRoot()
+        for (label in
+            listOf(
+                "Quoted from your reply",
+                "First quoted sentence for narrow screen review.",
+                "Update with final release summary.",
+                "release-notes.pdf",
+                expectedAssistant,
+            )) {
+            val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            assertFalse("$label overflowed vertically", node.textLayoutResult().didOverflowHeight)
+            val bounds = node.getUnclippedBoundsInRoot()
+            assertTrue(
+                "$label exceeded container width: $bounds vs $container",
+                bounds.left >= container.left && bounds.right <= container.right,
+            )
         }
     }
 

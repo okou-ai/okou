@@ -37,10 +37,9 @@ internal class ChatFilePreviewFixture(private val api: ChatListApiFixture) {
                 ),
             ),
         )
-        val previous = api.commandResponse
         val previewUrl = api.server.url("/chat-file/preview")
         val originalUrl = api.server.url("/chat-file/download")
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath
             if (path == "/api/web/file-url" || path?.startsWith("/chat-file/") == true) {
                 requests += checkNotNull(path)
@@ -56,7 +55,7 @@ internal class ChatFilePreviewFixture(private val api: ChatListApiFixture) {
                     }
                 "/chat-file/preview" -> MockResponse().setBody(preview)
                 "/chat-file/download" -> MockResponse().setBody(original)
-                else -> previous(request)
+                else -> null
             }
         }
     }

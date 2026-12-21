@@ -5,6 +5,7 @@ import {
   enum as zEnum,
   literal,
   object,
+  record,
   string,
   union,
   url,
@@ -66,6 +67,7 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { remoteDevicesContract } from "../contracts/remote-devices";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
@@ -98,6 +100,9 @@ import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
+import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
+import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
+import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import {
   personalModelProviderAccountsByIdContract,
   personalSubscriptionsContract,
@@ -184,6 +189,8 @@ export interface KotlinRouteBinding {
   readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
+  /** A distinct JSON body on HTTP 202. Decode by status before reading either DTO. */
+  readonly acceptedResponse?: string;
   readonly request?: string;
   /** Native query projection when the canonical route accepts additional provider parameters. */
   readonly querySchema?: ZodType;
@@ -462,6 +469,28 @@ const connectorBindings = [
   },
 ] as const satisfies readonly KotlinRouteBinding[];
 
+const accountAuthBindings = [
+  ["Codex", codexDeviceAuthContract],
+  ["Claude", claudeCodeDeviceAuthContract],
+  ["GoogleAi", antigravityDeviceAuthContract],
+] as const;
+
+const accountAuthRoutes = accountAuthBindings.flatMap(
+  ([provider, contract]) => {
+    return (["start", "complete", "cancel"] as const).map((action) => {
+      const name = `${action}${provider}AccountAuth`;
+      const type = name.charAt(0).toUpperCase() + name.slice(1);
+      return {
+        domain: "settings",
+        name,
+        request: `${type}Request`,
+        response: `${type}Result`,
+        route: contract[action],
+      } as const;
+    });
+  },
+);
+
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
@@ -555,6 +584,14 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "reviewMailDraftBatch",
     response: "ResponseBody",
     route: mailContract.reviewBatch,
+  },
+  {
+    domain: "mail",
+    name: "sendReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    acceptedResponse: "GmailApproval",
+    route: mailContract.sendReviewedDraft,
   },
   {
     domain: "mail",
@@ -987,6 +1024,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "UsageSubscriptionTokens",
     route: usageSubscriptionTokensContract.get,
   },
+  ...accountAuthRoutes,
+  {
+    domain: "settings",
+    name: "disconnectModelAccount",
+    response: "Unit",
+    route: personalModelProviderAccountsByIdContract.delete,
+  },
   {
     domain: "settings",
     name: "usageRecord",
@@ -1068,6 +1112,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "inputStatus",
     response: "InputStatus",
     route: chatInputStatusContract.get,
+  },
+  {
+    name: "connectComputer",
+    domain: "remote-devices",
+    request: "ConnectComputerRequest",
+    response: "ComputerConnection",
+    route: nodeTunnelContract.connectV3,
+  },
+  {
+    name: "authorizeComputerStream",
+    domain: "remote-devices",
+    request: "ComputerStreamRequest",
+    response: "ComputerStreamGrant",
+    route: nodeTunnelContract.authorizeStream,
   },
   {
     name: "remoteDeviceDirectory",
@@ -1713,7 +1771,50 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
   },
 ];
 
+// The subscription list owns account data. Completion only needs a receipt.
+const accountAuthTypes = accountAuthRoutes.flatMap(
+  ({ request, response, domain, route }): KotlinTypeBinding[] => {
+    const schema = route.responses[200];
+    return [
+      { name: request, domain, direction: "input", schema: route.body },
+      {
+        name: response,
+        domain,
+        direction: "output",
+        schema,
+        readSchema:
+          "options" in schema
+            ? object({
+                status: union([
+                  schema.options[0].shape.status,
+                  schema.options[1].shape.status,
+                ]),
+                errorMessage: schema.options[0].shape.errorMessage.optional(),
+              })
+            : "provider" in schema.shape
+              ? object({ status: schema.shape.status })
+              : schema,
+      },
+    ];
+  },
+);
+
+// Catalog reads and preference saves return the same member preference.
+const modelPreferenceReadSchema = v2ModelPreferenceSchema
+  .pick({
+    selectedModel: true,
+    serviceTier: true,
+    modelSettings: true,
+    updatedAt: true,
+  })
+  // Image catalog changes must remain decodable by the chat-model picker.
+  .extend({
+    selectedImageModel: string().nullish(),
+    selectedExpandedImageModel: string().nullish(),
+  });
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  ...accountAuthTypes,
   ...customConnectorTypeBindings,
   {
     domain: "browser",
@@ -1894,6 +1995,42 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: mailContract.getDraft.responses[200],
     readSchema: mailContract.getDraft.responses[200].omit({
       mailDraftUrl: true,
+    }),
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "ReviewedSendRequest",
+    schema: mailContract.sendReviewedDraft.body,
+    direction: "input",
+  },
+  {
+    domain: "mail",
+    name: "GmailApproval",
+    schema: mailContract.sendReviewedDraft.responses[202],
+    readSchema: object({
+      requestId: uuid(),
+      payload: object({
+        v: literal(1),
+        source: string(),
+        message: string(),
+        requestedSchema: object({
+          type: string(),
+          properties: record(
+            string(),
+            object({
+              type: string(),
+              title: string().optional(),
+              description: string().optional(),
+              enum: array(string()).optional(),
+              enumNames: array(string()).optional(),
+              oneOf: array(
+                object({ const: string(), title: string() }),
+              ).optional(),
+            }),
+          ),
+        }),
+      }),
     }),
     direction: "output",
   },
@@ -2274,18 +2411,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UserModels",
     schema: modelsV2Contract.list.responses[200],
     readSchema: v2ModelsResponseSchema.extend({
-      preference: v2ModelPreferenceSchema
-        .pick({
-          selectedModel: true,
-          serviceTier: true,
-          modelSettings: true,
-          updatedAt: true,
-        })
-        // Image catalog changes must remain decodable by the chat-model picker.
-        .extend({
-          selectedImageModel: string().nullish(),
-          selectedExpandedImageModel: string().nullish(),
-        }),
+      preference: modelPreferenceReadSchema,
     }),
     direction: "output",
   },
@@ -2293,13 +2419,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "DefaultModelPreference",
     schema: userModelPreferenceContract.update.responses[200],
-    readSchema: userModelPreferenceContract.update.responses[200]
-      .pick({ selectedModel: true, serviceTier: true, modelSettings: true })
-      // Image catalog changes must remain decodable by the chat-model picker.
-      .extend({
-        selectedImageModel: string().nullish(),
-        selectedExpandedImageModel: string().nullish(),
-      }),
+    readSchema: modelPreferenceReadSchema,
     direction: "output",
   },
   {
@@ -2689,6 +2809,30 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "InputStatus",
     schema: chatInputStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ConnectComputerRequest",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.connectV3.body,
+    direction: "input",
+  },
+  {
+    name: "ComputerConnection",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.connectV3.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ComputerStreamRequest",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.authorizeStream.body,
+    direction: "input",
+  },
+  {
+    name: "ComputerStreamGrant",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.authorizeStream.responses[200],
     direction: "output",
   },
   {

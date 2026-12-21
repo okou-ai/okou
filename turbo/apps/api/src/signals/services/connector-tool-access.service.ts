@@ -1,8 +1,9 @@
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { array, string } from "zod";
 import type { CatalogMcp } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { command } from "ccstate";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
@@ -127,7 +128,15 @@ export const runningToolAccount$ = command(
         grants,
         name === undefined
           ? sql`false`
-          : and(toolRulesWhere(owner), eq(grants.permission, name)),
+          : and(
+              toolRulesWhere(owner),
+              name === "forward" && isGmailConnector(owner.slug)
+                ? and(
+                    inArray(grants.permission, ["forward", "messages.send"]),
+                    eq(grants.action, "deny"),
+                  )
+                : eq(grants.permission, name),
+            ),
       )
       .where(and(currentCatalogSchema, selectedAccount(owner)));
     if (!row?.mcp || !row.binding || !row.externalId) {

@@ -33,6 +33,14 @@
     <string name="chat_resources_related_load_failed">Chargement des conversations associées temporairement indisponible</string>
     <string name="chat_resources_workflows_load_failed">Impossible de charger les workflows associés pour le moment</string>
     <string name="artifact_copy_link">Copier le lien</string>
+    <string name="artifact_copy_content">Copier le contenu</string>
+    <string name="artifact_copy_preview">Copier l’aperçu</string>
+    <string name="artifact_content_copied">Contenu copié</string>
+    <string name="artifact_content_copy_failed">Impossible de copier le contenu.</string>
+    <string name="artifact_wrap_lines">Retour à la ligne automatique</string>
+    <string name="artifact_diff_jump">Accéder à une modification</string>
+    <string name="artifact_diff_previous">Modification précédente</string>
+    <string name="artifact_diff_next">Modification suivante</string>
     <string name="artifact_share_link">Partager le lien</string>
     <string name="artifact_manage_access">Gérer les accès</string>
     <string name="artifact_link_private">Personnes invitées</string>

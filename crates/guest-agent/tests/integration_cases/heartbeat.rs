@@ -234,6 +234,40 @@ async fn heartbeat_first_failure_fatal() {
 }
 
 #[tokio::test]
+async fn initial_heartbeat_exhausts_connect_retries_in_one_cycle() {
+    // Reserve a loopback port without listening so every connect is refused.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let http = guest_agent::http::HttpClient::with_api_config(
+        format!("http://{}", socket.local_addr().unwrap()),
+        "test-token",
+        TEST_RUN_ID,
+        Duration::ZERO,
+    )
+    .unwrap();
+    let failure = tokio::time::timeout(
+        Duration::from_secs(5),
+        guest_agent::heartbeat::heartbeat_loop_for_run(
+            TEST_RUN_ID.to_owned(),
+            http,
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .expect("the first failed cycle should terminate the loop")
+    .expect_err("a refused connection cannot pass the initial heartbeat");
+
+    assert_eq!(failure.diagnostic.failed_cycles.len(), 1);
+    let attempts = &failure.diagnostic.failed_cycles[0].attempts;
+    assert_eq!(attempts.len(), 3);
+    for attempt in attempts {
+        assert_eq!(attempt.failure_kind, HttpAttemptFailureKind::Connect);
+        assert_eq!(attempt.http_status, None);
+        assert_eq!(attempt.timeout_observed, Some(false));
+    }
+}
+
+#[tokio::test]
 async fn heartbeat_consecutive_failures_fatal() {
     let api = SharedApiMock::new().await;
     let server = api.server();

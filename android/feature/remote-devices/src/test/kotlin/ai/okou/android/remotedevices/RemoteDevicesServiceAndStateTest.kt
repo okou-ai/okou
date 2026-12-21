@@ -1,12 +1,11 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.requireRequest
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.state.ComputersDirectoryState
+import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -96,164 +95,144 @@ class RemoteDevicesServiceAndStateTest {
     }
 
     @Test
-    fun canonicalServiceReadsReleasesPresenceAndRunsMutations() = runTest {
-        var reverifyCount = 0
-        val resources =
-            object : RemoteDeviceWorkspaceResources {
-                override suspend fun orgMembers(): List<WorkspaceMemberSummary> = emptyList()
+    fun canonicalServiceReadsReleasesPresenceAndRunsMutations() =
+        withDirectoryService(CloudComputersUsage(limit = 3, active = 1, available = 2)) {
+            server,
+            service,
+            reverifyCount ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"desktop":"1.5.0","node":"0.9.1"}"""),
+            )
+            val releases = service.releases()
+            assertEquals("1.5.0", releases.desktop)
+            assertEquals("0.9.1", releases.node)
+            assertEquals("/api/remote-devices/releases", server.requireRequest().path)
 
-                override suspend fun cloudComputersUsage(): CloudComputersUsage =
-                    CloudComputersUsage(limit = 3, active = 1, available = 2)
-            }
-        MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "session-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    val service =
-                        CanonicalRemoteDeviceDirectoryService(
-                            transport = transport,
-                            reverify = { reverifyCount++ },
-                            workspaceResources = resources,
-                        )
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(
+                        """{"id":"$hostId","displayName":"Mac","appVersion":"1.4.0","osVersion":"15.2","status":"online","lastSeenAt":"2026-12-18T12:00:00Z"}""",
+                    ),
+            )
+            val presence = service.hostPresence(hostId)
+            assertEquals(RemoteDeviceHostLiveState.Online, presence.state)
+            assertEquals("/api/computer-use/hosts/$hostId", server.requireRequest().path)
 
-                    server.enqueue(
-                        MockResponse()
-                            .setResponseCode(200)
-                            .setBody("""{"desktop":"1.5.0","node":"0.9.1"}"""),
-                    )
-                    val releases = service.releases()
-                    assertEquals("1.5.0", releases.desktop)
-                    assertEquals("0.9.1", releases.node)
-                    assertEquals("/api/remote-devices/releases", server.requireRequest().path)
+            // Update accepts HTTP 202
+            server.enqueue(MockResponse().setResponseCode(202))
+            service.updateDevice(deviceId, "1.4.0")
+            val updateReq = server.requireRequest()
+            assertEquals("POST", updateReq.method)
+            assertEquals("/api/remote-devices/$deviceId/update", updateReq.path)
+            assertEquals(
+                "1.4.0",
+                Json.parseToJsonElement(updateReq.body.readUtf8())
+                    .jsonObject["currentVersion"]
+                    ?.jsonPrimitive
+                    ?.content,
+            )
 
-                    server.enqueue(
-                        MockResponse()
-                            .setResponseCode(200)
-                            .setBody(
-                                """{"id":"$hostId","displayName":"Mac","appVersion":"1.4.0","osVersion":"15.2","status":"online","lastSeenAt":"2026-12-18T12:00:00Z"}""",
-                            ),
-                    )
-                    val presence = service.hostPresence(hostId)
-                    assertEquals(RemoteDeviceHostLiveState.Online, presence.state)
-                    assertEquals("/api/computer-use/hosts/$hostId", server.requireRequest().path)
+            // Rename
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(
+                        """{"id":"$deviceId","displayName":"New Mac","accessAllowed":true,"accessExpiresAt":null}""",
+                    ),
+            )
+            assertEquals("New Mac", service.renameDevice(deviceId, "New Mac"))
+            val renameReq = server.requireRequest()
+            assertEquals("PATCH", renameReq.method)
+            assertEquals("/api/remote-devices/$deviceId", renameReq.path)
 
-                    // Update accepts HTTP 202
-                    server.enqueue(MockResponse().setResponseCode(202))
-                    service.updateDevice(deviceId, "1.4.0")
-                    val updateReq = server.requireRequest()
-                    assertEquals("POST", updateReq.method)
-                    assertEquals("/api/remote-devices/$deviceId/update", updateReq.path)
-                    assertEquals(
-                        "1.4.0",
-                        Json.parseToJsonElement(updateReq.body.readUtf8())
-                            .jsonObject["currentVersion"]
-                            ?.jsonPrimitive
-                            ?.content,
-                    )
-
-                    // Rename
-                    server.enqueue(
-                        MockResponse()
-                            .setResponseCode(200)
-                            .setBody(
-                                """{"id":"$deviceId","displayName":"New Mac","accessAllowed":true,"accessExpiresAt":null}""",
-                            ),
-                    )
-                    assertEquals("New Mac", service.renameDevice(deviceId, "New Mac"))
-                    val renameReq = server.requireRequest()
-                    assertEquals("PATCH", renameReq.method)
-                    assertEquals("/api/remote-devices/$deviceId", renameReq.path)
-
-                    // Delete returns HTTP 204
-                    server.enqueue(MockResponse().setResponseCode(204))
-                    service.deleteDevice(deviceId)
-                    val deleteReq = server.requireRequest()
-                    assertEquals("DELETE", deleteReq.method)
-                    assertEquals("/api/remote-devices/$deviceId", deleteReq.path)
-                    assertEquals(0, reverifyCount)
-                }
+            // Delete returns HTTP 204
+            server.enqueue(MockResponse().setResponseCode(204))
+            service.deleteDevice(deviceId)
+            val deleteReq = server.requireRequest()
+            assertEquals("DELETE", deleteReq.method)
+            assertEquals("/api/remote-devices/$deviceId", deleteReq.path)
+            assertEquals(0, reverifyCount())
         }
-    }
 
     @Test
-    fun canonicalServiceDelegatesReverifyAndEncodesServiceAccessAndSharingRequests() = runTest {
+    fun canonicalServiceDelegatesReverifyAndEncodesServiceAccessAndSharingRequests() =
+        withDirectoryService(CloudComputersUsage(limit = 1, active = 0, available = 1)) {
+            server,
+            service,
+            reverifyCount ->
+            service.reverify()
+            assertEquals(1, reverifyCount())
+
+            // Allow request body encodes target service, action, and duration without
+            // calling reverify inside the transport write.
+            server.enqueue(MockResponse().setResponseCode(204))
+            service.setServiceAccess(
+                deviceId,
+                RemoteDeviceAccessTarget.CONTROL,
+                RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.DAYS_7),
+            )
+            val allowReq = server.requireRequest()
+            assertEquals("/api/remote-devices/$deviceId/service-access", allowReq.path)
+            val allowBody = Json.parseToJsonElement(allowReq.body.readUtf8()).jsonObject
+            assertEquals("control", allowBody["service"]?.jsonPrimitive?.content)
+            assertEquals("allow", allowBody["action"]?.jsonPrimitive?.content)
+            assertEquals("7d", allowBody["expiresIn"]?.jsonPrimitive?.content)
+            assertEquals(1, reverifyCount())
+
+            // Stop network encodes forward/ask (HTTP 204)
+            server.enqueue(MockResponse().setResponseCode(204))
+            service.setServiceAccess(
+                deviceId,
+                RemoteDeviceAccessTarget.CONTROL,
+                RemoteDevicePolicyChoice.StopNetwork,
+            )
+            val stopBody =
+                Json.parseToJsonElement(server.requireRequest().body.readUtf8()).jsonObject
+            assertEquals("forward", stopBody["service"]?.jsonPrimitive?.content)
+            assertEquals("ask", stopBody["action"]?.jsonPrimitive?.content)
+            assertEquals(1, reverifyCount())
+
+            // Sharing writes send the audience payload directly without re-entering
+            // reverify.
+            server.enqueue(MockResponse().setResponseCode(204))
+            service.setSharing(deviceId, RemoteDeviceSharingAudience.Organization)
+            assertEquals(
+                "/api/remote-devices/$deviceId/sharing",
+                server.requireRequest().path,
+            )
+            assertEquals(1, reverifyCount())
+
+            server.enqueue(MockResponse().setResponseCode(204))
+            service.setSharing(deviceId, RemoteDeviceSharingAudience.Private)
+            assertEquals(
+                "/api/remote-devices/$deviceId/sharing",
+                server.requireRequest().path,
+            )
+            assertEquals(1, reverifyCount())
+        }
+
+    private fun withDirectoryService(
+        usage: CloudComputersUsage,
+        block: suspend (MockWebServer, CanonicalRemoteDeviceDirectoryService, () -> Int) -> Unit,
+    ) = runTest {
         var reverifyCount = 0
         val resources =
             object : RemoteDeviceWorkspaceResources {
                 override suspend fun orgMembers(): List<WorkspaceMemberSummary> = emptyList()
 
-                override suspend fun cloudComputersUsage(): CloudComputersUsage =
-                    CloudComputersUsage(limit = 1, active = 0, available = 1)
+                override suspend fun cloudComputersUsage(): CloudComputersUsage = usage
             }
-        MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "session-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
+        withMockApiTransport(tokens = { "session-token" }, version = "0.1.0") { server, transport ->
+            val service =
+                CanonicalRemoteDeviceDirectoryService(
+                    transport = transport,
+                    reverify = { reverifyCount++ },
+                    workspaceResources = resources,
                 )
-                .use { transport ->
-                    val service =
-                        CanonicalRemoteDeviceDirectoryService(
-                            transport = transport,
-                            reverify = { reverifyCount++ },
-                            workspaceResources = resources,
-                        )
-
-                    service.reverify()
-                    assertEquals(1, reverifyCount)
-
-                    // Allow request body encodes target service, action, and duration without
-                    // calling reverify inside the transport write.
-                    server.enqueue(MockResponse().setResponseCode(204))
-                    service.setServiceAccess(
-                        deviceId,
-                        RemoteDeviceAccessTarget.CONTROL,
-                        RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.DAYS_7),
-                    )
-                    val allowReq = server.requireRequest()
-                    assertEquals("/api/remote-devices/$deviceId/service-access", allowReq.path)
-                    val allowBody = Json.parseToJsonElement(allowReq.body.readUtf8()).jsonObject
-                    assertEquals("control", allowBody["service"]?.jsonPrimitive?.content)
-                    assertEquals("allow", allowBody["action"]?.jsonPrimitive?.content)
-                    assertEquals("7d", allowBody["expiresIn"]?.jsonPrimitive?.content)
-                    assertEquals(1, reverifyCount)
-
-                    // Stop network encodes forward/ask (HTTP 204)
-                    server.enqueue(MockResponse().setResponseCode(204))
-                    service.setServiceAccess(
-                        deviceId,
-                        RemoteDeviceAccessTarget.CONTROL,
-                        RemoteDevicePolicyChoice.StopNetwork,
-                    )
-                    val stopBody =
-                        Json.parseToJsonElement(server.requireRequest().body.readUtf8()).jsonObject
-                    assertEquals("forward", stopBody["service"]?.jsonPrimitive?.content)
-                    assertEquals("ask", stopBody["action"]?.jsonPrimitive?.content)
-                    assertEquals(1, reverifyCount)
-
-                    // Sharing writes send the audience payload directly without re-entering
-                    // reverify.
-                    server.enqueue(MockResponse().setResponseCode(204))
-                    service.setSharing(deviceId, RemoteDeviceSharingAudience.Organization)
-                    assertEquals(
-                        "/api/remote-devices/$deviceId/sharing",
-                        server.requireRequest().path,
-                    )
-                    assertEquals(1, reverifyCount)
-
-                    server.enqueue(MockResponse().setResponseCode(204))
-                    service.setSharing(deviceId, RemoteDeviceSharingAudience.Private)
-                    assertEquals(
-                        "/api/remote-devices/$deviceId/sharing",
-                        server.requireRequest().path,
-                    )
-                    assertEquals(1, reverifyCount)
-                }
+            block(server, service) { reverifyCount }
         }
     }
 }

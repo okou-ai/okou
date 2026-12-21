@@ -55,7 +55,9 @@
         <item quantity="one">%1$d pièce jointe sera retirée du brouillon avant l’envoi :</item>
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
-    <string name="elicitation_title">Action requise</string>
+    <string name="elicitation_grant_title">Autoriser %1$s à utiliser %2$s ?</string>
+    <string name="elicitation_grant_scope">S’applique à tous vos comptes et chats de cet espace de travail et à toutes les routes portant ce nom d’outil.</string>
+    <string name="elicitation_allow">Autoriser et continuer</string>
     <string name="elicitation_answer">Répondre</string>
     <string name="elicitation_decline">Refuser</string>
     <string name="elicitation_decline_answer">Refuser de répondre</string>
@@ -79,7 +81,6 @@
     <string name="elicitation_min_length">Doit contenir au moins %1$s caractères.</string>
     <string name="elicitation_min_number">Doit être au moins %1$s.</string>
     <string name="elicitation_select_at_least_one">Sélectionnez au moins une option.</string>
-    <string name="elicitation_view_details">Voir les détails</string>
     <string name="elicitation_load_failed">Impossible de charger cette demande.</string>
     <string name="elicitation_notify_approval">Envoyer l’accord enregistré dans la discussion</string>
     <string name="elicitation_notify_refusal">Envoyer le refus enregistré dans la discussion</string>

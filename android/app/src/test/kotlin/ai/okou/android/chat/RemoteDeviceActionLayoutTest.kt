@@ -93,11 +93,7 @@ class RemoteDeviceActionLayoutTest {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val history = MutableStateFlow(ConversationUiState())
         var granted = false
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1): Nothing =
-                    error("Passive refresh must not send")
-            }
+        val composer = TestChatComposerService { error("Passive refresh must not send") }
         val service =
             remoteDeviceService(
                 directory = {
@@ -133,14 +129,11 @@ class RemoteDeviceActionLayoutTest {
         )
         fun makeCase(failed: Boolean): Case {
             val sent = mutableListOf<SendRequestVariant1>()
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        sent += request
-                        if (failed) throw ApiFailure.Http(403, null, null, null)
-                        return AcceptedInput(threadId)
-                    }
-                }
+            val composer = TestChatComposerService { request ->
+                sent += request
+                if (failed) throw ApiFailure.Http(403, null, null, null)
+                AcceptedInput(threadId)
+            }
             val service =
                 remoteDeviceService(
                     directory = {
@@ -659,12 +652,7 @@ class RemoteDeviceActionLayoutTest {
     fun failedDirectoryRefreshAfterFollowupFailureExplainsDisabledContinue() {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var failDirectory = false
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    throw ApiFailure.Http(503, null, null, null)
-                }
-            }
+        val composer = TestChatComposerService { throw ApiFailure.Http(503, null, null, null) }
         val service =
             remoteDeviceService(
                 directory = {
@@ -770,20 +758,15 @@ class RemoteDeviceActionLayoutTest {
                         },
                     )
                 var failFirstSend = true
-                val composer =
-                    object : ChatComposerService by TestChatComposerService() {
-                        override suspend fun sendInput(
-                            request: SendRequestVariant1,
-                        ): AcceptedInput {
-                            if (failFirstSend) {
-                                failFirstSend = false
-                                releaseFirstSend.await()
-                                throw ApiFailure.Network(ConnectException("Offline"))
-                            }
-                            releaseRetrySend.await()
-                            return AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
-                        }
+                val composer = TestChatComposerService {
+                    if (failFirstSend) {
+                        failFirstSend = false
+                        releaseFirstSend.await()
+                        throw ApiFailure.Network(ConnectException("Offline"))
                     }
+                    releaseRetrySend.await()
+                    AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
+                }
                 setApprovalCard(
                     service,
                     request = request(followup = "Continue"),
@@ -866,26 +849,14 @@ class RemoteDeviceActionLayoutTest {
             error("Unexpected service approval")
         },
     ): RemoteDeviceActionService =
-        object : RemoteDeviceActionService {
-            override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectorySnapshot =
-                directory()
-
-            override suspend fun approveRemoteConnection(
-                threadId: String,
-                deviceId: String,
-            ): ApprovedRemoteDevice = approveConnection(threadId, deviceId)
-
-            override suspend fun approveRemoteDeviceService(
-                deviceId: String,
-                target: RemoteDeviceAccessTarget,
-                threadId: String,
-                duration: RemoteDeviceDuration,
-                batch: RemoteDeviceRequest?,
-            ) {
+        testRemoteDeviceService(
+            directory = directory,
+            approveConnection = approveConnection,
+            approveService = { deviceId, target, threadId, duration, _ ->
                 recordDuration(duration)
                 approveService(deviceId, target, threadId)
-            }
-        }
+            },
+        )
 
     private fun setApprovalCard(
         service: RemoteDeviceActionService,

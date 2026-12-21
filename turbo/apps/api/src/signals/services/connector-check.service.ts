@@ -30,6 +30,7 @@ import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { variables } from "@okouai/db/schema/variable";
 import { command } from "ccstate";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -49,7 +50,7 @@ import {
 import { userFeatureSwitchOverrides } from "./feature-switches.service";
 import {
   getConnectorRuntimeConnector,
-  listConnectorRuntimeVisibleSlugs,
+  isConnectorRuntimeVisible,
   materializeConnectorRuntimeSnapshot,
   type ConnectorRuntimeSnapshot,
   type ConnectorRuntimeMethod,
@@ -59,7 +60,11 @@ import {
   resolveConnectorRuntimeDiagnosticTargets$,
   type ConnectorRuntimeDiagnosticResult,
 } from "./connector-runtime-sync.service";
-import type { FirewallRoutingRouteMetadata } from "./connector-server-firewall-catalog.service";
+import type {
+  ConnectorServerFirewallSelection,
+  FirewallRoutingRouteMetadata,
+} from "./connector-server-firewall-catalog.service";
+import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
 import {
   resolveBuiltinConnectorCredentialAccess,
   type BuiltinConnectorCredentialAccess,
@@ -130,8 +135,18 @@ interface RunDiagnosticState {
 }
 
 type ConnectorCheckTimeline =
-  | { readonly kind: "stored"; readonly state: StoredRuntimeState }
-  | { readonly kind: "run"; readonly state: RunDiagnosticState };
+  | {
+      readonly kind: "stored";
+      readonly state: StoredRuntimeState;
+      readonly snapshot: ConnectorRuntimeSnapshot;
+    }
+  | {
+      readonly kind: "run";
+      readonly state: RunDiagnosticState;
+      readonly snapshot:
+        | Pick<ConnectorRuntimeSnapshot, "connectors" | "catalogIdentity">
+        | undefined;
+    };
 
 interface ResolveConnectorCheckArgs {
   readonly request: ConnectorCheckRequestBody;
@@ -155,9 +170,10 @@ interface DecisionPermission {
   readonly rules: readonly string[];
 }
 
-interface ConnectorCheckCatalogContext {
-  readonly snapshot: ConnectorRuntimeSnapshot;
-  readonly visibleConnectorSlugs: ReadonlySet<ConnectorSlug>;
+type DiagnosticConnectors = Pick<ConnectorRuntimeSnapshot, "connectors">;
+
+interface ConnectorCheckCatalogContext extends DiagnosticConnectors {
+  readonly featureStates: FeatureStates;
 }
 
 function isConnectorSlug(
@@ -184,24 +200,22 @@ function connectorCredentialResolution(
 function builtinTargetIdentity(
   connectorSlug: ConnectorSlug,
   catalogContext: ConnectorCheckCatalogContext,
+  credentialResolution: ConnectorCheckTargetIdentity["credentialResolution"],
 ): ConnectorCheckTargetIdentity {
-  const connector = getConnectorRuntimeConnector(
-    catalogContext.snapshot,
-    connectorSlug,
-  );
+  const connector = getConnectorRuntimeConnector(catalogContext, connectorSlug);
   if (!connector) {
     throw new Error(`Missing connector runtime metadata: ${connectorSlug}`);
   }
   return {
     target: { kind: "builtin", connectorSlug },
     label: connector.catalogConnector.label,
-    visibility: catalogContext.visibleConnectorSlugs.has(connectorSlug)
+    visibility: isConnectorRuntimeVisible(
+      connector,
+      catalogContext.featureStates,
+    )
       ? "available"
       : "unavailable",
-    credentialResolution: connectorCredentialResolution(
-      catalogContext.snapshot,
-      connectorSlug,
-    ),
+    credentialResolution,
   };
 }
 
@@ -210,10 +224,11 @@ function targetIdentity(
   catalogContext: ConnectorCheckCatalogContext,
 ): ConnectorCheckTargetIdentity {
   if (config.target.kind === "builtin") {
-    return {
-      ...builtinTargetIdentity(config.target.connectorSlug, catalogContext),
-      credentialResolution: config.credentialResolution,
-    };
+    return builtinTargetIdentity(
+      config.target.connectorSlug,
+      catalogContext,
+      config.credentialResolution,
+    );
   }
   return {
     target: config.target,
@@ -669,7 +684,7 @@ async function loadRunDiagnosticState(args: {
   readonly scope: RunDiagnosticRegistration;
   readonly targets: readonly ConnectorRuntimeTargetRegistration[];
   readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
-  readonly snapshot: ConnectorRuntimeSnapshot;
+  readonly serverFirewalls: ConnectorServerFirewallSelection | undefined;
 }): Promise<RunDiagnosticState> {
   const { targets, runtimes } = args;
   const runtimeByTargetKey = new Map(
@@ -701,10 +716,12 @@ async function loadRunDiagnosticState(args: {
       continue;
     }
     const connectorSlug = runtime.target.connectorSlug;
-    const view = await loadConnectorDiagnosticCatalogView(
-      args.snapshot.serverFirewalls,
-      connectorSlug,
-    );
+    const view = args.serverFirewalls
+      ? await loadConnectorDiagnosticCatalogView(
+          args.serverFirewalls,
+          connectorSlug,
+        )
+      : null;
     if (!view) {
       unavailableReasonByTargetKey.set(key, "connector-unavailable");
       continue;
@@ -905,7 +922,7 @@ function environmentNamesForWinningCandidates(
 }
 
 function connectorEnvironmentBindings(
-  snapshot: ConnectorRuntimeSnapshot,
+  snapshot: DiagnosticConnectors,
   connectorSlug: ConnectorSlug,
 ): readonly ConnectorRuntimeBindingEntry[] {
   const connector = getConnectorRuntimeConnector(snapshot, connectorSlug);
@@ -923,7 +940,7 @@ function connectorEnvironmentBindings(
 }
 
 function environmentValueRefs(
-  snapshot: ConnectorRuntimeSnapshot,
+  snapshot: DiagnosticConnectors,
   connectorSlug: ConnectorSlug,
   environmentName: string,
 ): ReadonlySet<string> {
@@ -939,7 +956,7 @@ function environmentValueRefs(
 }
 
 function environmentNameSupportsRoute(
-  snapshot: ConnectorRuntimeSnapshot,
+  snapshot: DiagnosticConnectors,
   connectorSlug: ConnectorSlug,
   environmentName: string,
   routeEnvironmentNames: readonly string[],
@@ -1136,7 +1153,7 @@ function displayBaseForDecision(
 }
 
 function connectorSlugForEnvironmentName(
-  snapshot: ConnectorRuntimeSnapshot,
+  snapshot: DiagnosticConnectors,
   environmentName: string,
 ): ConnectorSlug | null {
   const owners = [...snapshot.connectors.keys()].filter((connectorSlug) => {
@@ -1292,7 +1309,7 @@ function selectUrlEnvironmentNames(args: {
   }
   const connectorSlug = args.config.target.connectorSlug;
   const owned = connectorEnvironmentBindings(
-    args.catalogContext.snapshot,
+    args.catalogContext,
     connectorSlug,
   ).some((entry) => {
     return entry.envName === args.requestedEnvironmentName;
@@ -1309,7 +1326,7 @@ function selectUrlEnvironmentNames(args: {
   if (
     environmentNames !== null &&
     !environmentNameSupportsRoute(
-      args.catalogContext.snapshot,
+      args.catalogContext,
       connectorSlug,
       args.requestedEnvironmentName,
       environmentNames,
@@ -1422,26 +1439,73 @@ interface UrlModeResolution {
   readonly awsContextIncomplete?: true;
 }
 
+const isKnownLegacySelector$ = command(
+  async (
+    { get, set },
+    request: Extract<ConnectorCheckRequestBody, { readonly mode: "url" }>,
+    timeline: ConnectorCheckTimeline,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    if (targetAwareUrlRequest(request) || !request.connectorSlug) {
+      return true;
+    }
+    const { connectorSlug } = request;
+    if (timeline.snapshot?.connectors.has(connectorSlug)) {
+      return true;
+    }
+    if (
+      timeline.kind === "stored" ||
+      timeline.state.admittedTargetKeys.has(
+        connectorRuntimeTargetKey({ kind: "builtin", connectorSlug }),
+      )
+    ) {
+      return false;
+    }
+    // A legacy selector may be outside the Run. Check only its existence
+    // against the same immutable release used for routing.
+    if (timeline.snapshot) {
+      const [entry] = await get(db$)
+        .select({ slug: connectorCatalogEntries.slug })
+        .from(connectorCatalogEntries)
+        .where(
+          and(
+            eq(
+              connectorCatalogEntries.hash,
+              timeline.snapshot.catalogIdentity.catalogDigest,
+            ),
+            eq(connectorCatalogEntries.slug, connectorSlug),
+          ),
+        );
+      signal.throwIfAborted();
+      return entry !== undefined;
+    }
+    // With no built-ins there is no captured release or built-in route.
+    const selection = await set(
+      readConnectorRuntimeAuthSelection$,
+      { connectorSlugs: [connectorSlug] },
+      signal,
+    );
+    signal.throwIfAborted();
+    return selection.connectors.has(connectorSlug);
+  },
+);
+
 async function resolveUrlMode(
   request: Extract<ConnectorCheckRequestBody, { readonly mode: "url" }>,
   parsed: ParsedConnectorDiagnosticRequest,
   timeline: ConnectorCheckTimeline,
-  catalogContext: ConnectorCheckCatalogContext,
+  featureStates: FeatureStates,
 ): Promise<UrlModeResolution> {
+  const catalogContext: ConnectorCheckCatalogContext = {
+    connectors: timeline.snapshot?.connectors ?? new Map(),
+    featureStates,
+  };
   const targetAware = targetAwareUrlRequest(request);
   const requestedTarget = requestedUrlTarget(request);
   const requestedConnectorSlug =
     requestedTarget?.kind === "builtin"
       ? requestedTarget.connectorSlug
       : undefined;
-  if (
-    !targetAware &&
-    requestedConnectorSlug !== undefined &&
-    !isConnectorSlug(catalogContext.snapshot, requestedConnectorSlug)
-  ) {
-    return { diagnostic: { outcome: "unknown-connector" } };
-  }
-
   const configs =
     timeline.kind === "run"
       ? timeline.state.configs
@@ -1449,7 +1513,7 @@ async function resolveUrlMode(
           parsed,
           requestedConnectorSlug,
           timeline.state,
-          catalogContext.snapshot,
+          timeline.snapshot,
         );
   if (
     targetAware &&
@@ -1532,10 +1596,11 @@ async function resolveUrlMode(
 function resolveEnvironmentMode(
   request: Extract<ConnectorCheckRequest, { readonly mode: "environment" }>,
   timeline: ConnectorCheckTimeline,
-  catalogContext: ConnectorCheckCatalogContext,
+  snapshot: ConnectorRuntimeSnapshot,
+  featureStates: FeatureStates,
 ): ConnectorCheckDiagnosticResult {
   const connectorSlug = connectorSlugForEnvironmentName(
-    catalogContext.snapshot,
+    snapshot,
     request.environmentName,
   );
   if (!connectorSlug) {
@@ -1551,7 +1616,11 @@ function resolveEnvironmentMode(
   return {
     outcome: "resolved",
     mode: "environment",
-    connector: builtinTargetIdentity(connectorSlug, catalogContext),
+    connector: builtinTargetIdentity(
+      connectorSlug,
+      { connectors: snapshot.connectors, featureStates },
+      connectorCredentialResolution(snapshot, connectorSlug),
+    ),
     environmentName: request.environmentName,
     run: runStatus(timeline, config),
     permission:
@@ -1576,19 +1645,39 @@ function storedConnectorReadScope(
   return { orgId: args.orgId, userId: args.userId, snapshot };
 }
 
-function runDiagnosticRuntimeArgs(
-  registration: RunDiagnosticRegistration,
-  args: Pick<ResolveConnectorCheckArgs, "request" | "orgId" | "userId">,
-) {
-  return {
-    scope: {
-      orgId: args.orgId,
-      userId: args.userId,
-      runId: registration.runId,
-    },
-    targets: runtimeTargetsForRequest(registration, args.request),
-  };
-}
+const runDiagnosticTimeline$ = command(
+  async (
+    { set },
+    registration: RunDiagnosticRegistration,
+    args: Pick<ResolveConnectorCheckArgs, "request" | "orgId" | "userId">,
+    globalSnapshot: ConnectorRuntimeSnapshot | undefined,
+    signal: AbortSignal,
+  ) => {
+    const targets = runtimeTargetsForRequest(registration, args.request);
+    const { runtimes, builtinCatalogSelection } = await set(
+      resolveConnectorRuntimeDiagnosticTargets$,
+      {
+        scope: {
+          orgId: args.orgId,
+          userId: args.userId,
+          runId: registration.runId,
+        },
+        targets,
+      },
+    );
+    signal.throwIfAborted();
+    const snapshot = globalSnapshot ?? builtinCatalogSelection;
+    const state = await loadRunDiagnosticState({
+      mode: args.request.mode,
+      scope: registration,
+      targets,
+      runtimes,
+      serverFirewalls: snapshot?.serverFirewalls,
+    });
+    signal.throwIfAborted();
+    return { kind: "run" as const, state, snapshot };
+  },
+);
 
 export const resolveConnectorCheck$ = command(
   async (
@@ -1622,29 +1711,26 @@ export const resolveConnectorCheck$ = command(
       runRegistration = registration.registration;
     }
 
-    const snapshot = materializeConnectorRuntimeSnapshot(
-      await set(loadAcceptedConnectorCatalogSnapshot$),
-    );
+    const snapshot =
+      runRegistration && args.request.mode === "url"
+        ? undefined
+        : materializeConnectorRuntimeSnapshot(
+            await set(loadAcceptedConnectorCatalogSnapshot$),
+          );
     signal.throwIfAborted();
     let timeline: ConnectorCheckTimeline;
     if (runRegistration) {
-      const runtimeArgs = runDiagnosticRuntimeArgs(runRegistration, args);
-      const runtimes =
-        runtimeArgs.targets.length === 0
-          ? []
-          : await set(resolveConnectorRuntimeDiagnosticTargets$, runtimeArgs);
-      const state = await loadRunDiagnosticState({
-        mode: args.request.mode,
-        scope: runRegistration,
-        targets: runtimeArgs.targets,
-        runtimes,
+      timeline = await set(
+        runDiagnosticTimeline$,
+        runRegistration,
+        args,
         snapshot,
-      });
+        signal,
+      );
       signal.throwIfAborted();
-      timeline = { kind: "run", state };
     } else {
-      if (args.stateSource.kind !== "stored") {
-        throw new Error("Missing active run diagnostic registration");
+      if (!snapshot) {
+        throw new Error("Missing global catalog for stored connector check");
       }
       let state: StoredRuntimeState;
       if (args.request.mode === "url") {
@@ -1682,7 +1768,7 @@ export const resolveConnectorCheck$ = command(
         };
       }
       signal.throwIfAborted();
-      timeline = { kind: "stored", state };
+      timeline = { kind: "stored", state, snapshot };
     }
 
     const featureStates = await set(
@@ -1691,32 +1777,33 @@ export const resolveConnectorCheck$ = command(
       args.userId,
     );
     signal.throwIfAborted();
-    const visibleConnectorSlugs = listConnectorRuntimeVisibleSlugs({
-      snapshot,
-      featureStates,
-    });
-    signal.throwIfAborted();
-    const catalogContext: ConnectorCheckCatalogContext = {
-      snapshot,
-      visibleConnectorSlugs: new Set(visibleConnectorSlugs),
-    };
-    if (args.request.mode === "environment") {
-      const diagnostic = await resolveEnvironmentMode(
+    if (args.request.mode === "environment" && snapshot) {
+      const diagnostic = resolveEnvironmentMode(
         args.request,
         timeline,
-        catalogContext,
+        snapshot,
+        featureStates,
       );
-      signal.throwIfAborted();
       return { kind: "ok", diagnostic };
     }
-    if (!parsed) {
+    if (args.request.mode !== "url" || !parsed) {
       throw new Error("Missing parsed connector diagnostic request");
+    }
+    const knownSelector = await set(
+      isKnownLegacySelector$,
+      args.request,
+      timeline,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!knownSelector) {
+      return { kind: "ok", diagnostic: { outcome: "unknown-connector" } };
     }
     const resolution = await resolveUrlMode(
       args.request,
       parsed,
       timeline,
-      catalogContext,
+      featureStates,
     );
     signal.throwIfAborted();
     return { kind: "ok", ...resolution };

@@ -4,15 +4,17 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.state.SavedStatePolicy
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
 import android.text.TextPaint
-import android.view.View
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -52,6 +54,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -63,6 +67,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
@@ -76,11 +81,10 @@ internal class ArtifactPdfViewerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun tempPdf(name: String, content: String = "%PDF-1.7"): File =
-        temporary.newFile(name).apply { writeText(content) }
-
     private fun pdfHandle(name: String, content: String = "%PDF-1.7", pages: Int = 2) =
-        tempPdf(name, content).let { it to FakePdfDocumentHandle(Uri.fromFile(it), pages) }
+        temporary.tempPdf(name, content).let {
+            it to FakePdfDocumentHandle(Uri.fromFile(it), pages)
+        }
 
     private fun localSource(file: File) = ViewerMediaSource.Local(LocalFileState.Ready(file))
 
@@ -107,6 +111,7 @@ internal class ArtifactPdfViewerTest {
         opener: (suspend (Uri, String?) -> PdfDocument)? = null,
         unlock: Boolean? = null,
         launcher: ((PdfExternalLink) -> Boolean)? = null,
+        authenticatedWebOpener: AuthenticatedWebOpener? = null,
         interactive: (() -> Boolean)? = null,
         dark: (() -> Boolean)? = null,
         visible: () -> Boolean = { true },
@@ -123,6 +128,9 @@ internal class ArtifactPdfViewerTest {
                 if (documentOpener != null) add(LocalPdfDocumentOpener provides documentOpener)
                 if (unlock != null) add(LocalPdfPasswordUnlockSupported provides unlock)
                 if (linkLauncher != null) add(LocalPdfExternalLinkLauncher provides linkLauncher)
+                if (authenticatedWebOpener != null) {
+                    add(LocalAuthenticatedWebOpener provides authenticatedWebOpener)
+                }
             }
             val body: @Composable () -> Unit = {
                 CompositionLocalProvider(*locals.toTypedArray()) {
@@ -148,6 +156,7 @@ internal class ArtifactPdfViewerTest {
         content: String = "%PDF-1.7",
         pages: Int = 2,
         launcher: ((PdfExternalLink) -> Boolean)? = null,
+        authenticatedWebOpener: AuthenticatedWebOpener? = null,
         dark: (() -> Boolean)? = null,
         visible: () -> Boolean = { true },
         chrome: @Composable () -> ViewerPageChrome = { ViewerPageChrome() },
@@ -158,6 +167,7 @@ internal class ArtifactPdfViewerTest {
             name,
             opener = { _, _ -> handle.document },
             launcher = launcher,
+            authenticatedWebOpener = authenticatedWebOpener,
             dark = dark,
             visible = visible,
             chrome = chrome,
@@ -277,7 +287,7 @@ internal class ArtifactPdfViewerTest {
 
     @Test
     fun unsupportedPasswordDeviceShowsNonRetryableMessageWithoutPrompt() {
-        val file = tempPdf("locked-old-api.pdf", "%PDF-locked")
+        val file = temporary.tempPdf("locked-old-api.pdf", "%PDF-locked")
         showPdf(
             { localSource(file) },
             "Old API PDF",
@@ -291,7 +301,7 @@ internal class ArtifactPdfViewerTest {
 
     @Test
     fun corruptPdfShowsOpenFailedWithoutRetryButton() {
-        val file = tempPdf("corrupt.pdf", "not-a-pdf")
+        val file = temporary.tempPdf("corrupt.pdf", "not-a-pdf")
         showPdf(
             { localSource(file) },
             "Corrupt PDF",
@@ -361,6 +371,39 @@ internal class ArtifactPdfViewerTest {
         clickExternalLink(listener, "javascript:alert(1)")
         waitForText("Couldn’t open this link.")
         assertNoText("Open link?")
+    }
+
+    @Test
+    fun confirmedFirstPartyLinkRoutesThroughAuthenticatedWebOpenerAndThirdPartyUsesCustomTabs() {
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+        openReadyPdf(
+            "routing.pdf",
+            authenticatedWebOpener = opener,
+            chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
+        )
+        val listener = requireLinkListener()
+        val activity = shadowOf(compose.activity)
+
+        clickExternalLink(listener, "https://app.okou.ai/settings/billing")
+        waitForText("Open link?")
+        clickText("Open")
+        compose.waitForIdle()
+        assertEquals(listOf("https://app.okou.ai/settings/billing".toHttpUrl() to ""), openedInApp)
+        assertNull(activity.nextStartedActivity)
+
+        clickExternalLink(listener, "https://example.com/guide")
+        waitForText("Open link?")
+        clickText("Open")
+        compose.waitForIdle()
+        val intent = checkNotNull(activity.nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://example.com/guide", intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
     }
 
     @Test
@@ -499,7 +542,7 @@ internal class ArtifactPdfViewerTest {
 
     @Test
     fun unpinnablePdfAndNonPdfContentReportTerminalErrorsInsteadOfSpinning() {
-        val cachedFile = tempPdf("evicted-handle.pdf")
+        val cachedFile = temporary.tempPdf("evicted-handle.pdf")
         val item = pdfItem("pdf-terminal-1", "Report.pdf")
         val preview = mutableStateOf(pdfPreview(item, cachedFile, "k-evicted") { null })
         showPdf({ ViewerMediaSource.Artifact(preview.value, model = null) }, item.title)
@@ -559,7 +602,7 @@ internal class ArtifactPdfViewerTest {
                             return false
                         }
                     }
-                val corruptLocal = tempPdf("corrupt-before-preview.pdf", "corrupt-local")
+                val corruptLocal = temporary.tempPdf("corrupt-before-preview.pdf", "corrupt-local")
                 val corruptAttempted = CompletableDeferred<Unit>()
                 val (remotePdf, remoteHandle) = pdfHandle("healthy-remote.pdf", "%PDF-1.7 remote")
                 val item = pdfItem("pdf-fallback-1", "Sent.pdf")
@@ -675,7 +718,7 @@ internal class ArtifactPdfViewerTest {
     @Test
     fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
         val item = pdfItem("pdf-missing", "Missing.pdf")
-        val lockedFile = tempPdf("locked-polite.pdf", "%PDF-locked")
+        val lockedFile = temporary.tempPdf("locked-polite.pdf", "%PDF-locked")
         val sourceState =
             mutableStateOf<ViewerMediaSource>(
                 ViewerMediaSource.Artifact(
@@ -709,17 +752,6 @@ internal class ArtifactPdfViewerTest {
         compose.runOnIdle { interactive.value = false }
         compose.waitForIdle()
         card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
-    }
-
-    private fun findPdfView(view: View): PdfView? {
-        if (view is PdfView) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val found = findPdfView(view.getChildAt(index))
-                if (found != null) return found
-            }
-        }
-        return null
     }
 
     private fun readField(target: Any, match: (Field) -> Boolean): Any? =

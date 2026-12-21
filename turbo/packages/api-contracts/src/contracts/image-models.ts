@@ -47,11 +47,32 @@ export const imageModelIdSchema = zEnum(IMAGE_MODEL_IDS);
 
 const IMAGE_MODEL_ID_SET: ReadonlySet<string> = new Set(IMAGE_MODEL_IDS);
 
-/** Returns whether a stored value still names a selectable image model. */
+/** Includes models pinned to existing runs and historical usage records. */
 export function isImageModelId(
   model: string | null | undefined,
 ): model is ImageModelId {
   return typeof model === "string" && IMAGE_MODEL_ID_SET.has(model);
+}
+
+/** Old clients and stored preferences can still name the previous models.
+ * Resolve them only for new selections. Existing runs keep their pinned ID.
+ */
+const IMAGE_MODEL_REPLACEMENTS: ReadonlyMap<ImageModelId, ImageModelId> =
+  new Map([
+    ["gpt-image-2", "openai/gpt-image-2.6-sunburst"],
+    ["gpt-image-2.5-flare", "openai/gpt-image-2.6-sunburst"],
+    ["gpt-image-2.5-sunburst", "openai/gpt-image-2.6-sunburst"],
+    ["fal-ai/nano-banana-2", "google/gemini-nano-banana-3"],
+    ["google/nano-banana-2-lite", "google/gemini-nano-banana-3"],
+    ["google/gemini-nano-banana-2.1", "google/gemini-nano-banana-3"],
+  ]);
+
+export function currentImageModelId(
+  model: string | null | undefined,
+): ImageModelId | null {
+  return isImageModelId(model)
+    ? (IMAGE_MODEL_REPLACEMENTS.get(model) ?? model)
+    : null;
 }
 
 /** Keep the preference field readable by installed native clients. */
@@ -63,7 +84,7 @@ export const imageModelPreferenceFields = {
 export function imageModelPreferenceFieldsFor(
   model: string | null | undefined,
 ) {
-  const selected = isImageModelId(model) ? model : null;
+  const selected = currentImageModelId(model);
   return selected !== null && isExpandedImageModel(selected)
     ? { selectedImageModel: null, selectedExpandedImageModel: selected }
     : { selectedImageModel: selected, selectedExpandedImageModel: undefined };
@@ -173,11 +194,6 @@ export const IMAGE_MODEL_CONFIGS = {
 
 /** Base candidates before applying the picker visibility and vendor order. */
 export const PUBLIC_IMAGE_MODELS = [
-  "gpt-image-2",
-  "gpt-image-2.5-flare",
-  "gpt-image-2.5-sunburst",
-  "fal-ai/nano-banana-2",
-  "google/nano-banana-2-lite",
   "fal-ai/flux-2-pro",
   "ideogram/v4",
   "alibaba/qwen-image-3/text-to-image",
@@ -193,7 +209,7 @@ export const PICKER_VENDORS = [
 ] as const;
 
 const REPLACED_PICKER_MODELS: ReadonlySet<ImageModelId> = new Set([
-  "fal-ai/nano-banana-2",
+  ...IMAGE_MODEL_REPLACEMENTS.keys(),
   "fal-ai/flux-2-pro",
   "fal-ai/bytedance/seedream/v4/text-to-image",
 ]);
@@ -221,4 +237,5 @@ export function imageModelPickerOptions(current: ImageModelId | null) {
 }
 
 /** Global fallback when no more specific image model default exists. */
-export const DEFAULT_IMAGE_MODEL = "gpt-image-2" satisfies ImageModelId;
+export const DEFAULT_IMAGE_MODEL =
+  "google/gemini-nano-banana-3" satisfies ImageModelId;

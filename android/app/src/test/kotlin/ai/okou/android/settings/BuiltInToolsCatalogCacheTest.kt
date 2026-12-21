@@ -8,9 +8,6 @@ import ai.okou.android.api.HttpRejection
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.*
-import androidx.lifecycle.viewmodel.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
@@ -22,13 +19,9 @@ import kotlinx.coroutines.test.*
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
-class BuiltInToolsCatalogCacheTest {
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture() {
     private val finance = listOf(DataToolFamily("finance", emptyMap()))
 
     private class Auth {
@@ -44,9 +37,6 @@ class BuiltInToolsCatalogCacheTest {
 
     private val DefaultModelSettings.ui
         get() = state.value
-
-    private fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
 
     private fun TestScope.step(block: () -> Unit) {
         block()
@@ -78,7 +68,7 @@ class BuiltInToolsCatalogCacheTest {
 
     @Test
     fun aRetiredCatalogDenialCannotEvictTheReplacementRead() = runTest {
-        val oldResponse = CompletableDeferred<Unit>()
+        val oldResponse = gate()
         var read: suspend () -> List<DataToolFamily> = {
             withContext(NonCancellable) {
                 oldResponse.await()
@@ -259,8 +249,7 @@ class BuiltInToolsCatalogCacheTest {
 
     @Test
     fun persistedToolAndImageCacheTimestampsUseInjectedWallClock() = runTest {
-        val file = temporary.newFolder().resolve("settings.preferences_pb")
-        val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+        val cache = settingsCache(settingsFile("settings.preferences_pb"))
         val fixed = 1_700_000_000_123L
         step { builtInTools(cache = cache, nowMillis = { fixed }).show() }
         assertEquals(
@@ -279,8 +268,7 @@ class BuiltInToolsCatalogCacheTest {
     fun proactiveSettingsPersistedCacheUsesInjectedWallClock() = runTest {
         ChatListApiFixture().use { api ->
             ProactiveSettingsApiFixture(api)
-            val file = temporary.newFolder().resolve("proactive.preferences_pb")
-            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            val cache = settingsCache(settingsFile("proactive.preferences_pb"))
             val fixed = 1_700_000_000_456L
             val m =
                 ProactiveSettingsModel(
@@ -436,8 +424,12 @@ class BuiltInToolsCatalogCacheTest {
                 checkNotUnavailable = true,
             ) {
                 m.showSettings(null)
+                advanceTimeBy(ContentReadFreshnessMillis)
             }
-            checkCatalogError(403, expectedAuth = true, unavailable = true) { m.showSettings(null) }
+            checkCatalogError(403, expectedAuth = true, unavailable = true) {
+                m.showSettings(null)
+                advanceTimeBy(ContentReadFreshnessMillis)
+            }
             assertNull(m.ui.record)
         }
     }
@@ -516,7 +508,7 @@ class BuiltInToolsCatalogCacheTest {
             tools.show()
             val _ = tools.state.first { it.catalog.value == finance && it.disabled != null }
             tools.toggle(webSearchTool, false)
-            dm.select("gpt-test")
+            dm.select("claude-test")
             runCurrent()
             assertEquals(1, toolSaves)
             assertEquals(1, modelSaves)
@@ -560,8 +552,7 @@ class BuiltInToolsCatalogCacheTest {
             SettingsApiFixture(api)
             val proactiveFixture =
                 ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
-            ws.visible(Dest.ModelAccounts)
-            val _ = ws.uiState.first { it.accounts.value != null }
+            val _ = ws.openAccounts()
             val email = ws.emailSubscription
             email.visible(true)
             val initialSubscribed =
@@ -634,14 +625,6 @@ class BuiltInToolsCatalogCacheTest {
             {},
         )
 
-    private fun TestScope.defaultModelStore(fileName: String) =
-        DefaultModelStore(
-            PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                temporary.newFolder().resolve(fileName)
-            },
-            backgroundScope,
-        )
-
     private fun TestScope.defaultModelSettings(
         api: ChatListApiFixture,
         service: WorkspaceSession,
@@ -672,41 +655,20 @@ class BuiltInToolsCatalogCacheTest {
                 DefaultModelStore,
                 Auth,
             ) -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val viewModels = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                DefaultModelApiFixture(api)
-                val store = defaultModelStore("default-model.preferences_pb")
-                val auth = Auth()
-                val service = wrap(api)
-                val model =
-                    ViewModelProvider(
-                        viewModels,
-                        viewModelFactory {
-                            initializer {
-                                WorkspaceSettingsModel(
-                                    service,
-                                    api.identity,
-                                    store,
-                                    initialWorkspaceAdmin = false,
-                                    readWorkspaceAdmin = { false },
-                                    authorized = { auth.ok },
-                                    onSessionFailure = { auth.revoke() },
-                                    nowMillis = nowMillis ?: { testScheduler.currentTime },
-                                    monotonicMillis = { testScheduler.currentTime },
-                                )
-                            }
-                        },
-                    )[WorkspaceSettingsModel::class.java]
-                block(api, model, store, auth)
-            }
-        } finally {
-            viewModels.clear()
-            runCurrent()
-            Dispatchers.resetMain()
-        }
+    ) = withSettingsSession { api ->
+        DefaultModelApiFixture(api)
+        val store = defaultModelStore()
+        val auth = Auth()
+        val model =
+            settings(
+                api,
+                service = wrap(api),
+                authorized = { auth.ok },
+                onSessionFailure = { auth.revoke() },
+                defaultModelStore = store,
+                nowMillis = nowMillis ?: { testScheduler.currentTime },
+            )
+        block(api, model, store, auth)
     }
 
     private open class FixtureService : BuiltInToolsService {

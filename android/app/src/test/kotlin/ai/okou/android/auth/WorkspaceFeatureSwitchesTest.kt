@@ -4,6 +4,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
+import ai.okou.android.chat.GmailAnswer
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
 import ai.okou.android.settings.ConversationSwitches
@@ -57,6 +58,12 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 file: File,
                 maxBytes: Long,
             ) = error("unused")
+
+            override suspend fun sendReviewed(
+                id: String,
+                messageId: String,
+                answer: GmailAnswer?,
+            ): Nothing = error("Unexpected Gmail review")
 
             override suspend fun send(id: String) = error("unused")
 
@@ -326,6 +333,12 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     markdownHtmlPreview = true,
                 ),
                 populated.conversationOptions.value,
+            )
+            switches.applyEffective(mapOf("_geminiAntigravity" to true))
+            runCurrent()
+            assertEquals(
+                checkNotNull(populated.conversationOptions.value).copy(googleAi = true),
+                settings.uiState.value.conversationOptions.value,
             )
         }
     }

@@ -127,6 +127,9 @@ jsonwebtoken = { version = "12", default-features = false }
 js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
+netlink-packet-core = { version = "0.9", default-features = false }
+netlink-packet-route = { version = "0.33", default-features = false }
+netlink-proto = { version = "0.13", default-features = false }
 nix = { version = "0.32", default-features = false }
 noq-proto = { version = "1.7", default-features = false }
 nucleo-matcher = { version = "0.3", default-features = false }

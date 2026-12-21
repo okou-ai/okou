@@ -67,9 +67,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -253,6 +250,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
         organizationResponse.complete(Unit)
         preferencesResponse.complete(Unit)
         listResponse.complete(Unit)
+        projectResponse.complete(Unit)
         historyResponse.complete(Unit)
     }
 
@@ -352,18 +350,14 @@ class CachedConversationStartupApplication : HeldConversationStartupApplication(
         }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = PendingWorkspaceApplication::class,
-)
-class PendingWorkspaceRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    private val app
+internal abstract class PendingWorkspaceStartupFixture : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+
+    protected open val app: PendingWorkspaceApplication
         get() = compose.activity.application as PendingWorkspaceApplication
 
-    private var connectorFixture: ConnectorApiFixture? = null
+    protected open fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> =
+        emptyList()
 
     @After
     fun close() {
@@ -374,8 +368,7 @@ class PendingWorkspaceRootTest {
                 { compose.activityRule.scenario.close() },
                 { a.completeAllResponses() },
                 { runBlocking { a.chatCache.close() } },
-                { connectorFixture?.close() },
-            )) {
+            ) + extraCleanup(a)) {
             try {
                 cleanup()
             } catch (error: Throwable) {
@@ -383,6 +376,24 @@ class PendingWorkspaceRootTest {
             }
         }
         MultipleFailureException.assertEmpty(failures)
+    }
+
+    protected fun sessionState() = compose.runOnIdle {
+        ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = PendingWorkspaceApplication::class,
+)
+internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
+    private var connectorFixture: ConnectorApiFixture? = null
+
+    override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> = listOf {
+        connectorFixture?.close()
     }
 
     @Test
@@ -479,7 +490,7 @@ class PendingWorkspaceRootTest {
         text("Workspace A").assertDoesNotExist()
         text("Model accounts").assertIsEnabled()
         assertExists(text("English"), text("UTC", substring = true))
-        awaitAny(hasText("Dark"))
+        waitAny(hasText("Dark"))
         text("Daydream").assertExists()
         clickBack()
         text(CACHED_CHAT).assertIsDisplayed()
@@ -500,7 +511,7 @@ class PendingWorkspaceRootTest {
         text("Cancel").performClick()
         compose.openChatListSettings()
         complete(org = true)
-        awaitAny(hasText("Workspace A"))
+        waitAny(hasText("Workspace A"))
         assertEquals(creditBounds, creditBalance.bounds())
         preparing.assertIsDisplayed()
         text("Dark").assertExists()
@@ -535,7 +546,7 @@ class PendingWorkspaceRootTest {
                     ControlledUpdates().apply { response = AndroidUpdates(null, release) }
                 app.updates.check()
             }
-            awaitAny(hasContentDescription(action))
+            waitAny(hasContentDescription(action))
             assertActive(button)
             assertEquals(startupBounds, search.bounds())
             awaitCachedRow()
@@ -575,7 +586,7 @@ class PendingWorkspaceRootTest {
         assertEnabled(desc("Filter"), desc("Settings"))
         complete(list = true)
         await { listState()?.source == ChatListSource.Network }
-        awaitAny(hasText(empty))
+        waitAny(hasText(empty))
         skeleton.assertDoesNotExist()
     }
 
@@ -656,9 +667,9 @@ class PendingWorkspaceRootTest {
     fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
         awaitCachedRow()
         tag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
-        waitOne(hasText("View full code"))
+        waitExists(hasText("View full code"))
         text("View full code").assertIsDisplayed().performClick()
-        waitOne(hasContentDescription("Copy code") and isEnabled())
+        waitExists(hasContentDescription("Copy code") and isEnabled())
         tag("conversation_full_code").assertIsDisplayed()
         clickBack()
         val input = tag("message_input")
@@ -677,7 +688,7 @@ class PendingWorkspaceRootTest {
         val model = tag("chat-options-model").assertIsDisplayed().assertIsNotEnabled()
         val modelBounds = model.bounds()
         complete(prefs = true, waitReady = true)
-        waitOne(hasTestTag("chat-options-model") and isEnabled())
+        waitExists(hasTestTag("chat-options-model") and isEnabled())
         assertEnabled(tag("chat-options-files"), model.assertIsDisplayed())
         assertEquals(modelBounds, model.bounds())
         compose
@@ -723,7 +734,7 @@ class PendingWorkspaceRootTest {
         val startupBounds = searchEntry.bounds()
         openAuthorizedCache()
         tag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
-        awaitAny(hasText("Native history", substring = true))
+        waitAny(hasText("Native history", substring = true))
         tag("message_input").assertExists()
         desc("Send").assertIsNotEnabled()
         clickBack()
@@ -767,7 +778,7 @@ class PendingWorkspaceRootTest {
         tag("workflow_loading").assertExists()
         tag("search_type_All").performScrollTo().performClick()
         complete(prefs = true)
-        awaitAny(hasText("No matching results"))
+        waitAny(hasText("No matching results"))
     }
 
     @Test
@@ -858,10 +869,10 @@ class PendingWorkspaceRootTest {
         val row = hasTestTag("chat_$CHAT_PERSONAL")
         compose.onNode(row).performSemanticsAction(SemanticsActions.OnLongClick)
         text("Pin chat").performClick()
-        awaitAny(row and hasState("Pinned, Updating chat…"))
+        waitAny(row and hasState("Pinned, Updating chat…"))
         text("Refreshing chats…").assertDoesNotExist()
         complete(list = true)
-        awaitAny(row and hasState("Pinned"))
+        waitAny(row and hasState("Pinned"))
         text("Couldn’t confirm the chat change.").assertDoesNotExist()
     }
 
@@ -876,10 +887,6 @@ class PendingWorkspaceRootTest {
         text(CACHED_CHAT).assertExists()
     }
 
-    private fun sessionState() = compose.runOnIdle {
-        ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
-    }
-
     private fun listModel() =
         sessionState().let {
             it.ready?.chats
@@ -888,16 +895,6 @@ class PendingWorkspaceRootTest {
         }
 
     private fun listState() = listModel()?.uiState?.value
-
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun text(label: String, substring: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring)
-
-    private fun desc(label: String, substring: Boolean = false) =
-        compose.onNodeWithContentDescription(label, substring = substring)
-
-    private fun str(id: Int) = app.getString(id)
 
     private fun denyAuth() {
         onIdle { app.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated()) }
@@ -942,13 +939,6 @@ class PendingWorkspaceRootTest {
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
 
     private fun await(predicate: () -> Boolean) = compose.waitUntil(10_000, predicate)
-
-    private fun waitOne(matcher: SemanticsMatcher) =
-        compose.waitUntilExactlyOneExists(matcher, 10_000)
-
-    private fun awaitAny(matcher: SemanticsMatcher) = await {
-        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-    }
 
     private fun clickBack() = desc("Back").performClick()
 

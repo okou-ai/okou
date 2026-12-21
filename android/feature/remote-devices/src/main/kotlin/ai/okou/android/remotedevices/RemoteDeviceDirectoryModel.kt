@@ -7,6 +7,8 @@ import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.api.targetUnavailable
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -18,6 +20,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class RemoteDeviceReadFailure {
     Transient,
@@ -152,6 +156,7 @@ data class RemoteDeviceDirectoryUiState(
 
 class RemoteDeviceDirectoryModel(
     private val service: RemoteDeviceDirectoryService,
+    private val featureSwitches: WorkspaceFeatureSwitches,
     private val authorized: () -> Boolean,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
@@ -232,6 +237,70 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun canLoad(): Boolean = authorized() && open && foreground
+
+    internal val sessionSwitches
+        get() = featureSwitches.snapshot
+
+    internal suspend fun refreshSessionSwitches() {
+        try {
+            readWithBoundedRetry(authorized) { featureSwitches.read() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            reportIfSessionFailure(error)
+        }
+    }
+
+    internal suspend fun withSession(
+        deviceId: String,
+        mode: ComputerMode,
+        session: ComputerSession,
+        onHost: suspend (String) -> Unit,
+    ) {
+        fun currentHost(): String {
+            val state = uiState.value
+            val device = state.deviceById(deviceId)
+            if (
+                !canLoad() ||
+                    selectedDeviceId != deviceId ||
+                    device == null ||
+                    sessionSwitches.value["computers"] != true
+            ) {
+                throw SessionException(ViewerFailure.Access)
+            }
+            return state.sessionHost(device, mode) ?: throw SessionException(ViewerFailure.Offline)
+        }
+        val access = service.sessions ?: throw SessionException(ViewerFailure.Unsupported)
+        try {
+            val host = currentHost()
+            service.reverify()
+            val checkOwner: suspend () -> Unit = {
+                withContext(Dispatchers.Main.immediate) {
+                    if (currentHost() != host) throw SessionException(ViewerFailure.Access)
+                }
+            }
+            checkOwner()
+            onHost(host)
+            access.run(host, mode, checkOwner, session::run)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            reportIfSessionFailure(error)
+            if (error is SessionException) throw error
+            val failure =
+                when {
+                    // Both tunnel routes hide a revoked share behind a missing connection.
+                    error.isWorkspaceSessionFailure() ||
+                        (error is ApiFailure && error.targetUnavailable()) -> ViewerFailure.Access
+                    error is ApiFailure.Http && error.code == "HOST_OFFLINE" ->
+                        ViewerFailure.Offline
+                    error is ApiFailure.Http && error.code == "HOST_UNSUPPORTED" ->
+                        ViewerFailure.Unsupported
+                    else -> ViewerFailure.Disconnected
+                }
+            throw SessionException(failure)
+        }
+    }
 
     fun setOpen(
         open: Boolean,

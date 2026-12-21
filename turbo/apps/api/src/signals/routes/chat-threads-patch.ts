@@ -7,6 +7,7 @@ import {
 import {
   realtimeDrafts$,
   commitDraft$,
+  patchIosComposerDraft$,
 } from "../services/realtime-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -41,6 +42,9 @@ function patchDraft(
     signal.throwIfAborted();
     const realtime = await get(realtimeDrafts$);
     signal.throwIfAborted();
+    if (realtime && route === chatThreadDraftContract.saveComposer) {
+      return set(patchIosComposerDraft$, params.id, bodyResult.data, signal);
+    }
     if (realtime !== (route.method === "PUT")) {
       return badRequestMessage("Reload the draft before editing");
     }

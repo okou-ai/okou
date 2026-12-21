@@ -2,7 +2,7 @@ import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
-import { cn, TabsContent } from "@okouai/ui";
+import { TabsContent } from "@okouai/ui";
 import {
   TemplateCategoryBody,
   type TemplatePage,
@@ -13,7 +13,6 @@ import {
 import { matchesTemplateQuery } from "./template-search.ts";
 import {
   SOCIAL_DESIGNS,
-  SOCIAL_FORMATS,
   socialImageSelection,
 } from "@okouai/core/social-image-templates";
 import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
@@ -48,8 +47,8 @@ import {
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 
 /**
- * Mixed image shelves use 4:5 tiles for portrait, square and landscape art.
- * Dedicated poster and technical shelves keep the full portrait or landscape frame.
+ * The mixed shelf uses 4:5 tiles. Technical images keep their full 4:3
+ * frame in both All and the dedicated category.
  */
 const TASK_TEMPLATE_SHELF = {
   image: {
@@ -270,7 +269,6 @@ function ComposerTemplateRail({
   readonly isLoading?: boolean;
   readonly searching?: boolean;
 }) {
-  const choicesForSocial = useGet(signals.taskChips.socialChoices$);
   const shelf =
     category === "technical"
       ? TECHNICAL_IMAGE_SHELF
@@ -281,7 +279,8 @@ function ComposerTemplateRail({
   const showImport =
     task === "image" && (!category || category === "all") && !searching;
   const previewFirst = category !== undefined && !page;
-  const leadingCount = templates.length + (showImport ? 1 : 0);
+  const leadingCount =
+    templates.length + previews.length + (showImport ? 1 : 0);
   const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -327,66 +326,57 @@ function ComposerTemplateRail({
             />
           );
         }),
+        ...previews.map((preview) => {
+          const { websiteItem } = preview;
+          return (
+            <ComposerTemplateCover
+              page={page}
+              key={preview.slug}
+              brandGuide={!!preview.pages}
+              previewOnly={previewFirst || !!preview.pages}
+              title={preview.title}
+              coverUrl={preview.coverUrl}
+              previewVideoUrl={websiteItem?.previewVideoUrl}
+              ratio={ratio}
+              onPreview={
+                websiteItem || page || previewFirst
+                  ? () => {
+                      if (websiteItem) {
+                        previewRecommendation({
+                          type: "website",
+                          item: { ...websiteItem, fromPage: page },
+                        });
+                      } else {
+                        previewRecommendation({
+                          type: "image",
+                          item: {
+                            url: preview.imageUrl,
+                            pages: preview.pages,
+                            template: preview.template,
+                            attachment: preview.attachment,
+                          },
+                        });
+                      }
+                    }
+                  : undefined
+              }
+              onSelect={() => {
+                detach(insertTemplate(preview, pageSignal), Reason.DomCallback);
+              }}
+            />
+          );
+        }),
         ...(isLoading
           ? templateCardSkeletons({ columns, leadingCount, ratio })
-          : previews.map((preview) => {
-              const { websiteItem } = preview;
-              return (
-                <ComposerTemplateCover
-                  page={page}
-                  key={preview.slug}
-                  brandGuide={!!preview.pages}
-                  previewOnly={previewFirst || !!preview.pages}
-                  title={preview.title}
-                  coverUrl={preview.coverUrl}
-                  previewVideoUrl={websiteItem?.previewVideoUrl}
-                  ratio={
-                    task === "image" && choicesForSocial.has(preview.slug)
-                      ? cn(ratio, "[&_img]:object-contain")
-                      : ratio
-                  }
-                  onPreview={
-                    websiteItem || page || previewFirst
-                      ? () => {
-                          if (websiteItem) {
-                            previewRecommendation({
-                              type: "website",
-                              item: { ...websiteItem, fromPage: page },
-                            });
-                          } else {
-                            previewRecommendation({
-                              type: "image",
-                              item: {
-                                url: preview.imageUrl,
-                                pages: preview.pages,
-                                template: preview.template,
-                                attachment: preview.attachment,
-                              },
-                            });
-                          }
-                        }
-                      : undefined
-                  }
-                  onSelect={() => {
-                    detach(
-                      insertTemplate(preview, pageSignal),
-                      Reason.DomCallback,
-                    );
-                  }}
-                />
-              );
-            })),
+          : []),
       ]}
     />
   );
 }
 
-function useSocialImagePreviews(signals: ComposerSignals) {
-  const choices = useGet(signals.taskChips.socialChoices$);
+function socialImagePreviews() {
   return SOCIAL_DESIGNS.map((design) => {
-    const selection =
-      choices.get(design.slug) ??
-      socialImageSelection(design, SOCIAL_FORMATS[0]);
+    const selection = socialImageSelection(design);
     return illustrationPreview({
       ...design,
       illustrationStyleId: selection.id,
@@ -443,20 +433,13 @@ function useImageCategoryLabels() {
   };
 }
 
-export function ComposerImageTemplateCategories({
-  page,
-  signals,
-}: {
-  readonly page?: TemplatePage;
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
+function useImageTemplatePanels(signals: ComposerSignals) {
   const templates = useCustomTemplateRecommendations(signals, "illustration");
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const owned = templates.filter((template) => {
     return template.canManage;
   });
-  const social = useSocialImagePreviews(signals);
+  const social = socialImagePreviews();
   const posters = catalog?.posters.map(illustrationPreview) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
@@ -467,14 +450,7 @@ export function ComposerImageTemplateCategories({
     {
       category: "all" as const,
       templates,
-      previews: [
-        ...social,
-        ...posters,
-        ...illustrations,
-        ...technical,
-        ...productMaterial,
-        ...guides,
-      ],
+      previews: [...social, ...posters, ...illustrations],
       isLoading,
     },
     ...(owned.length > 0
@@ -507,6 +483,18 @@ export function ComposerImageTemplateCategories({
       : []),
     { category: "brandGuides" as const, templates: [], previews: guides },
   ];
+  return { panels, isLoading };
+}
+
+export function ComposerImageTemplateCategories({
+  page,
+  signals,
+}: {
+  readonly page?: TemplatePage;
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
+  const { panels, isLoading } = useImageTemplatePanels(signals);
   const labels = useImageCategoryLabels();
   const query = templatePageQuery(page);
   const shown = panels.map((panel) => {
@@ -519,6 +507,16 @@ export function ComposerImageTemplateCategories({
         return matchesTemplateQuery(query, preview.title, [preview.slug]);
       }),
     };
+  });
+  // Reuse the filtered category grids after the mixed tiles in All so the
+  // technical covers stay uncropped. Guides still wait for the remote styles.
+  const trailingShelves = shown.filter(({ category, previews }) => {
+    return (
+      previews.length > 0 &&
+      (category === "technical" ||
+        category === "productMaterial" ||
+        (category === "brandGuides" && !isLoading))
+    );
   });
   return (
     <div
@@ -540,6 +538,11 @@ export function ComposerImageTemplateCategories({
         })}
       >
         {shown.map((panel) => {
+          const shelves =
+            panel.category === "all" ? [panel, ...trailingShelves] : [panel];
+          const count = shelves.reduce((total, shelf) => {
+            return total + shelf.templates.length + shelf.previews.length;
+          }, 0);
           return (
             <TabsContent
               key={panel.category}
@@ -550,15 +553,29 @@ export function ComposerImageTemplateCategories({
                 <TemplateSearchResults
                   page={page}
                   isLoading={isLoading}
-                  count={panel.templates.length + panel.previews.length}
+                  count={count}
                 >
-                  <ComposerTemplateRail
-                    page={!!page}
-                    signals={signals}
-                    task="image"
-                    searching={query !== ""}
-                    {...panel}
-                  />
+                  <div className="flex min-w-0 flex-col gap-4">
+                    {shelves.map((shelf) => {
+                      if (
+                        query &&
+                        !shelf.templates.length &&
+                        !shelf.previews.length
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <ComposerTemplateRail
+                          key={shelf.category}
+                          page={!!page}
+                          signals={signals}
+                          task="image"
+                          searching={query !== ""}
+                          {...shelf}
+                        />
+                      );
+                    })}
+                  </div>
                 </TemplateSearchResults>
               </TemplateCategoryBody>
             </TabsContent>

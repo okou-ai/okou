@@ -86,9 +86,9 @@ fun BrowserSessionCard(
                 {
                     if (resolvedUrl == null) {
                         unavailable?.invoke()
-                    } else if (openInApp) {
-                        authenticatedWebOpener.open(resolvedUrl, cardTitle)
-                    } else if (!openWebLink(context, resolvedUrl)) {
+                    } else if (
+                        !openWebLink(context, resolvedUrl, authenticatedWebOpener, cardTitle)
+                    ) {
                         unavailable?.invoke()
                     }
                 }

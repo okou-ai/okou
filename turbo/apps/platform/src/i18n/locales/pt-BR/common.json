@@ -1727,6 +1727,8 @@
       "add": "Adicionar",
       "configureModel": "Configurar modelo",
       "create": {
+        "imageSize": "Tamanho da imagem",
+        "imageSizeAuto": "Tamanho automático",
         "slideCount": "Número de slides",
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} slides"
@@ -1863,12 +1865,23 @@
     },
     "documentTitle": "Conversa",
     "elicitation": {
+      "allowAndContinue": "Permitir e continuar",
       "cancelRequest": "Cancelar solicitação",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
-      "defaultTitle": "Ação necessária",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails.",
+        "readConversation": "Ler uma conversa por e-mail",
+        "readEmail": "Ler um e-mail",
+        "reviewRequest": "Revisar esta solicitação do Gmail",
+        "searchEmails": "Pesquisar seus e-mails"
+      },
+      "grantScope": "Vale para todas as suas contas e conversas neste espaço de trabalho, incluindo todas as rotas com este nome de ferramenta.",
+      "grantTitle": "Permitir que {{slug}} use {{toolName}}?",
       "loadFailed": "Não foi possível carregar esta solicitação.",
+      "loading": "Carregando solicitação…",
       "nextQuestion": "Próxima pergunta",
       "no": "Não",
       "notifyApproval": "Enviar a aprovação salva ao chat",
@@ -2354,8 +2367,9 @@
       "commentLabel": "Comentário adicional (opcional)",
       "commentPlaceholder": "Conte o que você esperava (opcional)",
       "description": "Escolha um motivo ou adicione um comentário. Você também pode enviar sem preencher nada.",
-      "goodResponse": "Boa resposta",
       "label": "Feedback da resposta",
+      "like": "Curtir",
+      "liked": "Curtido",
       "reasons": {
         "formatting": "Formatação ruim",
         "inaccurate": "Resultado incorreto",
@@ -2367,7 +2381,6 @@
       "reasonsLabel": "Motivos (opcionais)",
       "submit": "Enviar feedback",
       "submitFailed": "Não foi possível enviar seu feedback. Tente novamente.",
-      "thanks": "Agradecemos seu feedback",
       "title": "O que poderia melhorar?"
     },
     "run": {

@@ -7,6 +7,7 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.containsColor
 import ai.okou.android.resolvePalette
 import ai.okou.android.testAuthenticationState
 import android.content.ComponentName
@@ -24,7 +25,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -112,6 +112,7 @@ class AuthenticatedWebActivityTest {
 
     private fun withLaunchedActivity(
         app: AuthenticatedWebTestApplication,
+        themeMode: OkouThemeMode = OkouThemeMode.SYSTEM,
         block: (AuthenticatedWebActivity) -> Unit,
     ) {
         val intent =
@@ -121,6 +122,7 @@ class AuthenticatedWebActivityTest {
                 title = "Cloud Browser",
                 sessionScope = scope,
                 launchToken = app.authenticatedWebLaunchToken,
+                themeMode = themeMode,
             )
         val controller = Robolectric.buildActivity(AuthenticatedWebActivity::class.java, intent)
         try {
@@ -329,18 +331,7 @@ class AuthenticatedWebActivityTest {
         val auth = app.authentication as TestAuthentication
         auth.state.value = testAuthenticationState("user-a", "sess-a", "org-a")
         val beforeCount = app.createdWebViews.size
-        val intent =
-            AuthenticatedWebActivity.createIntent(
-                context = app,
-                url = destination,
-                title = "Cloud Browser",
-                sessionScope = scope,
-                launchToken = app.authenticatedWebLaunchToken,
-                themeMode = OkouThemeMode.DARK,
-            )
-        val controller = Robolectric.buildActivity(AuthenticatedWebActivity::class.java, intent)
-        try {
-            controller.setup()
+        withLaunchedActivity(app, themeMode = OkouThemeMode.DARK) {
             compose.waitUntil(5_000) { app.createdWebViews.size > beforeCount }
             val webView = app.createdWebViews.last()
             val layoutParams = checkNotNull(webView.layoutParams)
@@ -348,27 +339,9 @@ class AuthenticatedWebActivityTest {
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
 
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-            val closeButton = compose.onNodeWithContentDescription("Close")
-            val pixels = closeButton.captureToImage().toPixelMap()
-            var hasOnSurfaceIconPixel = false
-            var hasPureBlackPixel = false
-            for (y in 0 until pixels.height) {
-                for (x in 0 until pixels.width) {
-                    val pixel = pixels[x, y]
-                    if (pixel == Color.Black) hasPureBlackPixel = true
-                    if (
-                        abs(pixel.red - colors.onSurface.red) <= 0.05f &&
-                            abs(pixel.green - colors.onSurface.green) <= 0.05f &&
-                            abs(pixel.blue - colors.onSurface.blue) <= 0.05f
-                    ) {
-                        hasOnSurfaceIconPixel = true
-                    }
-                }
-            }
-            assertTrue(hasOnSurfaceIconPixel)
-            assertFalse(hasPureBlackPixel)
-        } finally {
-            controller.pause().stop().destroy()
+            val pixels = compose.onNodeWithContentDescription("Close").captureToImage().toPixelMap()
+            assertTrue(pixels.containsColor(colors.onSurface, tolerance = 0.05f))
+            assertFalse(pixels.containsColor(Color.Black, tolerance = 0f))
         }
     }
 }

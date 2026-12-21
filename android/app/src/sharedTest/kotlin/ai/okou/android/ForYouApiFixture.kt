@@ -105,8 +105,7 @@ internal class ForYouApiFixture : Closeable {
                         }
                         path.endsWith("/feedback") -> {
                             beforeFeedback()
-                            feedback +=
-                                Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                            feedback += request.jsonBody()
                             if (failFeedback) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
@@ -114,8 +113,7 @@ internal class ForYouApiFixture : Closeable {
                             }
                         }
                         path.endsWith("/consume") -> {
-                            consumes +=
-                                Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                            consumes += request.jsonBody()
                             if (failConsume) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
@@ -140,10 +138,7 @@ internal class ForYouApiFixture : Closeable {
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {
-                        val message =
-                            Json.parseToJsonElement(request.body.clone().readUtf8())
-                                .jsonObject["userMessage"]
-                                ?.jsonObject
+                        val message = request.jsonBody()["userMessage"]?.jsonObject
                         val context =
                             message
                                 ?.get("parts")

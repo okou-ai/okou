@@ -28,6 +28,22 @@ fn token_response_limit_error(result: Result<Subscription, Error>) -> Result<Str
 }
 
 #[tokio::test]
+async fn token_exchange_sends_configured_user_agent() {
+    let http = MockServer::start();
+    let exchange = http.mock(|when, then| {
+        when.method(POST)
+            .path("/keys/testKey.testId/requestToken")
+            .header("user-agent", "okou-node");
+        then.status(403);
+    });
+    let mut config = test_config(19999, http.port(), "ch");
+    config.token_user_agent = Some("okou-node".into());
+    let result = subscribe(config).await;
+    assert!(matches!(result, Err(ably_subscriber::Error::Http(_))));
+    assert_eq!(exchange.calls(), 1);
+}
+
+#[tokio::test]
 async fn http_token_exchange_error() {
     let http = MockServer::start();
     // No WS server needed — we fail before connecting

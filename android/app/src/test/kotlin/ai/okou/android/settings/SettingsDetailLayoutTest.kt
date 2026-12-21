@@ -21,8 +21,10 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,7 @@ class SettingsDetailLayoutTest {
                 needsReconnect = true,
             )
         val state = mutableStateOf(WorkspaceSettingsState())
+        val connections = mutableListOf<Pair<ModelAccountProvider, String?>>()
         compose.setContent {
             OkouTheme(dark = false) {
                 Column {
@@ -68,7 +71,7 @@ class SettingsDetailLayoutTest {
                         state.value,
                         560.dp,
                         activateAccount = {},
-                        openOnWeb = {},
+                        connectAccount = { provider, id -> connections.add(provider to id) },
                     )
                 }
             }
@@ -85,7 +88,9 @@ class SettingsDetailLayoutTest {
         val googleOnly = compose.onNodeWithText("Google AI").getUnclippedBoundsInRoot()
         assertTrue(googleOnly.top >= claudeOnlyGoogle.bottom)
         compose.onNodeWithText("google@example.test").assertExists()
-        compose.onNodeWithText("Reconnect on Web").assertExists()
+        compose.onNodeWithText("Reconnect").performClick()
+        assertEquals(listOf(ModelAccountProvider.GoogleAi to googleAi.id), connections)
+        compose.onNodeWithContentDescription("Connect account · Google AI").assertDoesNotExist()
 
         compose.runOnIdle {
             state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, googleAi)))
@@ -99,7 +104,16 @@ class SettingsDetailLayoutTest {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
         compose.onNodeWithText("Google AI").assertDoesNotExist()
-        compose.onNodeWithText("No accounts connected").assertExists()
+        compose.onNodeWithContentDescription("Connect account · ChatGPT").assertExists()
+        compose.onNodeWithContentDescription("Connect account · Claude").assertExists()
+        compose.runOnIdle {
+            state.value =
+                state.value.copy(
+                    conversationOptions = SettingsRead(ConversationSwitches(googleAi = true)),
+                )
+        }
+        compose.onNodeWithContentDescription("Connect account · Google AI").performClick()
+        assertEquals(ModelAccountProvider.GoogleAi to null, connections.last())
     }
 
     @Test
@@ -166,7 +180,6 @@ class SettingsDetailLayoutTest {
                             state,
                             560.dp,
                             activateAccount = {},
-                            openOnWeb = {},
                         )
                     }
                 }

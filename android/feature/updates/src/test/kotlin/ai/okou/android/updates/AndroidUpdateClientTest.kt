@@ -389,4 +389,87 @@ class AndroidUpdateClientTest {
             assertEquals(problem, error.problem)
         }
     }
+
+    private val legacyDir
+        get() = files.root.resolve("files/updates")
+
+    private val targetDir
+        get() = files.root.resolve("no_backup/updates")
+
+    private val blockedRecord = UpdateRecord("0.12.0", blocked = true, minimum = "0.13.0")
+
+    private fun seedLegacy(name: String = "state.json") {
+        assertTrue(legacyDir.mkdirs())
+        legacyDir.resolve(name).writeText(Json.encodeToString(blockedRecord))
+    }
+
+    @Test
+    fun migratesTheRequiredDecisionAndReopensWithoutLegacyFiles() = runBlocking {
+        seedLegacy()
+        legacyDir.resolve("old.apk").writeText("disposable APK")
+        legacyDir.resolve("unfinished.part").writeText("disposable transfer")
+
+        assertEquals(blockedRecord, FileUpdateStore(targetDir, legacyDirectory = legacyDir).load())
+        assertFalse(legacyDir.exists())
+        assertEquals(blockedRecord, FileUpdateStore(targetDir).load())
+    }
+
+    @Test
+    fun migratesALegacyAtomicFileBackup() = runBlocking {
+        seedLegacy("state.json.bak")
+
+        assertEquals(blockedRecord, FileUpdateStore(targetDir, legacyDirectory = legacyDir).load())
+        assertFalse(legacyDir.exists())
+        assertEquals(blockedRecord, FileUpdateStore(targetDir).load())
+    }
+
+    @Test
+    fun existingTargetTakesPrecedenceAndCleansLegacyFiles() = runBlocking {
+        seedLegacy()
+        val current = UpdateRecord("0.12.0", checkedAt = 1234)
+        val store = FileUpdateStore(targetDir, legacyDirectory = legacyDir)
+        store.save(current)
+
+        assertEquals(current, store.load())
+        assertFalse(legacyDir.exists())
+    }
+
+    @Test
+    fun targetBackupTakesPrecedenceOverLegacyState() = runBlocking {
+        seedLegacy()
+        val current = UpdateRecord("0.12.0", checkedAt = 5678)
+        assertTrue(targetDir.mkdirs())
+        targetDir.resolve("state.json.bak").writeText(Json.encodeToString(current))
+
+        assertEquals(current, FileUpdateStore(targetDir, legacyDirectory = legacyDir).load())
+        assertFalse(legacyDir.exists())
+        assertEquals(current, FileUpdateStore(targetDir).load())
+    }
+
+    @Test
+    fun corruptLegacyStateIsRemovedAndCanBeReplaced() = runBlocking {
+        assertTrue(legacyDir.mkdirs())
+        legacyDir.resolve("state.json").writeText("""{"installedVersion":""")
+        val store = FileUpdateStore(targetDir, legacyDirectory = legacyDir)
+
+        assertNull(store.load())
+        assertFalse(legacyDir.exists())
+        store.save(blockedRecord)
+        assertEquals(blockedRecord, FileUpdateStore(targetDir).load())
+    }
+
+    @Test
+    fun failedCommitKeepsTheLegacyDecisionUntilMigrationCanSucceed() = runBlocking {
+        seedLegacy()
+        val obstruction = targetDir.resolve("state.json")
+        assertTrue(obstruction.mkdirs())
+
+        assertEquals(blockedRecord, FileUpdateStore(targetDir, legacyDirectory = legacyDir).load())
+        assertTrue(legacyDir.resolve("state.json").isFile)
+
+        assertTrue(obstruction.delete())
+        assertEquals(blockedRecord, FileUpdateStore(targetDir, legacyDirectory = legacyDir).load())
+        assertFalse(legacyDir.exists())
+        assertEquals(blockedRecord, FileUpdateStore(targetDir).load())
+    }
 }

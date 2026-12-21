@@ -610,6 +610,8 @@ function isClaudeCodeOAuthReconnectRequiredError(
   return (
     normalized ===
       "failed to authenticate: oauth token revoked. please log in again or contact your administrator." ||
+    normalized ===
+      "failed to authenticate: oauth token revoked. set claude_code_oauth_token to a new token from `claude setup-token`, or unset it and run `claude auth login`." ||
     (normalized.includes("failed to authenticate") &&
       /api error:[\s:.-]*401(?![a-z0-9_-])/u.test(normalized) &&
       normalized.includes("oauth access token") &&
@@ -763,6 +765,7 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
 > = {
   unknown: "generic",
   finalization_failed: "generic",
+  heartbeat_failed: "generic",
   session_history_limit: "generic",
   guest_root_filesystem_full: "generic",
   guest_home_filesystem_full: "generic",

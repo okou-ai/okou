@@ -131,6 +131,20 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
   "flow-visualization":
     "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
+  "point-cloud":
+    "1ddd55b2bf6d07ac46b8174c40365f5869c26f53a9e51c36f95fe0ca54e49e14",
+  "clay-render":
+    "e2849c4f1168cbd0b2d62b593c99bfad230cb440887aefbe341a2826710b792a",
+  "x-ray-view":
+    "e89c1b833549ceda584ec014302e9869bcb2376440afb073b4f75168150699e1",
+  "parametric-design":
+    "4eeb0d675e8bcc7add425cf20edce0e40cc6ebe7c373a9ef24ee881d6973c52e",
+  "low-poly":
+    "f4b0010800b1d274004f187d810b23fe2e1b85d6cbcecda912a62f5c6c88c929",
+  "voxel-art":
+    "3f8fce5ce04c55df4943df2dc07d0c3d168da162b0da5978dea2878e4892dcac",
+  "topographic-map":
+    "fe6bd2b9dc44ce5d12aa208f6b14fb0d301b3a0dd8702c7ef69038dd57f01a73",
   "precision-minimalism":
     "481b6943a139ee3e88378a1899186cf11e386336a493967dd7b247183aa4adfd",
   "functional-design":
@@ -157,6 +171,18 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "186aee7350710bec269e8f4b876e0ecd9d8b037d52d213e49a6fda083c6dcfe5",
   "carbon-fiber":
     "01a417601701c05298f8c881e77ac4a66631862bfd572be9e967f118b3136fbf",
+  "natural-wood":
+    "6a763e1ebb3919eec8bf1a697466989901273a1f6383ac507f663432ef4e59d1",
+  "grained-leather":
+    "f00447c918fd1b8d3d0b1bd180526bf5a5a9f485fb7c761ed41f81bb72a9d1f6",
+  "frosted-glass":
+    "29f101301cf33c5371986107c2da2a6e32d07f5e75e0c40b666737e60f9e5216",
+  "silk-satin":
+    "e6c6cfe6375b9fd8591c62c22c1e8153c9b78c5bab28ab83b06448206fadc722",
+  "pearlescent-finish":
+    "11e8bbd973f9343364ceee8a14d1027856cade63695d65c499e4b3e30c4a8614",
+  "embossed-paper":
+    "a0f77829404237d4202b7533ac167688a4baf049dd0655e7497c158681832870",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3220,6 +3246,62 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     source: imageStyleSource("flow-visualization"),
   },
   {
+    id: "image-style:point-cloud",
+    kind: "image-style",
+    name: "Point Cloud",
+    description:
+      "Spatial point cloud illustrations built from fine, evenly sized dots arranged along curved surfaces with clear gaps between overlapping planes.",
+    source: imageStyleSource("point-cloud"),
+  },
+  {
+    id: "image-style:clay-render",
+    kind: "image-style",
+    name: "Clay Render",
+    description:
+      "Untextured matte clay massing studies where product, vehicle or architectural form is defined by soft directional light and crease shadows.",
+    source: imageStyleSource("clay-render"),
+  },
+  {
+    id: "image-style:x-ray-view",
+    kind: "image-style",
+    name: "X-Ray View",
+    description:
+      "Conceptual X-ray transmission illustrations revealing overlapping internal mechanisms through a continuous, semi-transparent outer housing.",
+    source: imageStyleSource("x-ray-view"),
+  },
+  {
+    id: "image-style:parametric-design",
+    kind: "image-style",
+    name: "Parametric Design",
+    description:
+      "Rule-driven architectural and object imagery shaped by ordered repetition and gradual changes in section, spacing, scale or rotation.",
+    source: imageStyleSource("parametric-design"),
+  },
+  {
+    id: "image-style:low-poly",
+    kind: "image-style",
+    name: "Low Poly",
+    description:
+      "Low-poly 3D illustrations composed of deliberate flat-shaded triangular facets with bold silhouettes and crisp planar value transitions.",
+    source: imageStyleSource("low-poly"),
+  },
+  {
+    id: "image-style:voxel-art",
+    kind: "image-style",
+    name: "Voxel Art",
+    description:
+      "Three-dimensional voxel illustrations built on one consistent cubic grid with stepped silhouettes, crisp block faces and directional shadows.",
+    source: imageStyleSource("voxel-art"),
+  },
+  {
+    id: "image-style:topographic-map",
+    kind: "image-style",
+    name: "Topographic Map",
+    description:
+      "Overhead topographic map illustrations with coherent contour intervals, weighted index lines and restrained directional relief shading.",
+    source: imageStyleSource("topographic-map"),
+  },
+  {
     id: "image-style:precision-minimalism",
     kind: "image-style",
     name: "Precision Minimalism",
@@ -3322,6 +3404,54 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Carbon fiber composite product visuals with perspective-wrapped twill tows, directional fiber sheen and a smooth glossy clear coat.",
     source: imageStyleSource("carbon-fiber"),
+  },
+  {
+    id: "image-style:natural-wood",
+    kind: "image-style",
+    name: "Natural Wood",
+    description:
+      "Product imagery of natural timber and wood veneer with cut-aware grain, visible elongated pores and oiled or clear-coated finishes.",
+    source: imageStyleSource("natural-wood"),
+  },
+  {
+    id: "image-style:grained-leather",
+    kind: "image-style",
+    name: "Grained Leather",
+    description:
+      "Detailed product imagery of grained or pebbled leather with irregular tactile valleys, stretch-aware relief and supple studio reflections.",
+    source: imageStyleSource("grained-leather"),
+  },
+  {
+    id: "image-style:frosted-glass",
+    kind: "image-style",
+    name: "Frosted Glass",
+    description:
+      "Physical frosted and etched glass product photography with soft blurred transmission, wall thickness cues and fine satin microtexture.",
+    source: imageStyleSource("frosted-glass"),
+  },
+  {
+    id: "image-style:silk-satin",
+    kind: "image-style",
+    name: "Silk Satin",
+    description:
+      "Silk satin product imagery with directional anisotropic luster, fluid woven fabric folds and smooth continuous thread sheen.",
+    source: imageStyleSource("silk-satin"),
+  },
+  {
+    id: "image-style:pearlescent-finish",
+    kind: "image-style",
+    name: "Pearlescent Finish",
+    description:
+      "Product imagery with pearlescent paint and interference pigment under a clear coat, showing broad angle-dependent sheen and crisp highlights.",
+    source: imageStyleSource("pearlescent-finish"),
+  },
+  {
+    id: "image-style:embossed-paper",
+    kind: "image-style",
+    name: "Embossed Paper",
+    description:
+      "Tactile embossed paper goods and packaging with blind-pressed or debossed relief, raking edge shadows and visible natural paper fibers.",
+    source: imageStyleSource("embossed-paper"),
   },
 ];
 

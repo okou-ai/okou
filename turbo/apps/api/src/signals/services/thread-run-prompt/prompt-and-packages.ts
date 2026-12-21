@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "../google-workspace-access";
 import { buildReflectionInstruction } from "../proactive-reflection";
 import { proactiveInstructions } from "../proactive-run-context.service";
 import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
@@ -365,7 +366,11 @@ export function createPromptAndPackageSignals(
       runtime.prompt,
       suggestions,
     ]);
-    const prompts = renderRunPrompts(combined, contextType);
+    const prompts = renderRunPrompts(
+      combined,
+      contextType,
+      workspaceMcpOnly(await get(featureSwitches$)),
+    );
     timing.recordDuration(
       "api_dispatch_prepare_prompt_render",
       "nested",

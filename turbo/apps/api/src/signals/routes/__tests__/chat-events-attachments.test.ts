@@ -136,6 +136,14 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it.each([
     {
+      titleSnapshot: "In Motion",
+      illustrationStyleId: "social-image:in-motion",
+      size: "1280x720",
+      additionalInfo:
+        "Create an image. User-selected output size: 1280x720 px (YouTube thumbnail).",
+      reference: "social-v1/in-motion/feed.webp",
+    },
+    {
       titleSnapshot: "Solar Veil",
       illustrationStyleId: "social-image:solar-veil:X:header",
       size: "1500x500",
@@ -144,12 +152,20 @@ describe("CHAT-02: generation templates and attachments", () => {
     {
       titleSnapshot: "Software · Folio",
       illustrationStyleId: "brand-guide:folio",
-      size: "1600x900",
+      size: "1500x500",
+      additionalInfo:
+        "Create an image. User-selected output size: 1500x500 px (X header).",
       reference: "brand-guides-v1/folio/6.webp",
     },
   ])(
     "uses the selected $titleSnapshot layout in the active image run when image categories are enabled",
-    async ({ titleSnapshot, illustrationStyleId, size, reference }) => {
+    async ({
+      titleSnapshot,
+      illustrationStyleId,
+      size,
+      reference,
+      additionalInfo,
+    }) => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
         [FeatureSwitchKey.ComposerImageCategories]: true,
@@ -160,6 +176,9 @@ describe("CHAT-02: generation templates and attachments", () => {
         userMessage: {
           version: 1,
           parts: [
+            ...(additionalInfo
+              ? [{ type: "additional_info" as const, text: additionalInfo }]
+              : []),
             {
               type: "template",
               titleSnapshot,
@@ -179,6 +198,11 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(execution.prompt).toContain(prompt);
       expect(execution.prompt).toContain(size);
       expect(execution.prompt).toContain(reference);
+      if (illustrationStyleId === "brand-guide:folio") {
+        expect(execution.prompt).toContain(
+          "Use the user-selected output size for all six images. If no size is specified, use 1600x900.",
+        );
+      }
     },
   );
 

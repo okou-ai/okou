@@ -4,8 +4,12 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatCursor
+import ai.okou.android.chat.ChatListProjection
+import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ChatRowEdit
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.cursor
+import ai.okou.android.chat.replayChatList
 import ai.okou.android.chat.replayChats
 import kotlinx.serialization.json.Json
 
@@ -75,6 +79,35 @@ object ChatReplayFixture {
             hidden = false,
             muted = muted,
         )
+
+    fun projection(vararg rows: ConfirmedChat) =
+        ChatListProjection().apply {
+            val checkpoint = snapshot(rows.toList())
+            restore(checkpoint, replayChatList(checkpoint))
+        }
+
+    fun snapshot(rows: List<ConfirmedChat>, seq: Long = 100): ChatCheckpoint {
+        val cursor = ChatCursor(uuid(100_000 + seq.toInt()), seq)
+        return ChatCheckpoint(ChatArchive(rows), cursor, emptyList(), cursor)
+    }
+
+    fun row(index: Int, pinOrder: String? = null) =
+        ConfirmedChat(
+            id = uuid(index),
+            title = "Thread $index",
+            sortAt = time(index),
+            createdAt = time(index),
+            updatedAt = time(index),
+            pinnedAt = time(0).takeIf { pinOrder != null },
+            pinOrder = pinOrder,
+            archived = false,
+            renamedAt = null,
+        )
+
+    fun edit(thread: Int, event: Int, action: ChatRowAction, value: String? = null) =
+        ChatRowEdit(uuid(thread), uuid(event), action, value)
+
+    fun time(minute: Int) = "2026-11-13T00:${pad2(minute)}:00.000Z"
 
     fun replay(vararg events: String): List<ConfirmedChat> {
         val rows = decodeEvents(*events)

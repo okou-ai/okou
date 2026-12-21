@@ -16,21 +16,27 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { modelsV2Routes } from "../models";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createUserConfigBddApi } from "./helpers/api-bdd-user-config";
 import { addPersonalSubscription } from "./helpers/personal-subscription";
-import { publishedChannelMessages } from "./helpers/realtime-publications";
 
 const context = testContext();
 const bdd = createBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
+function modelNotifications(
+  publications: ReturnType<typeof captureAblyPublications>,
+) {
+  return publications.filter(({ name }) => {
+    return name === "runModelsChanged";
+  });
+}
+
 test("run-model-invalidation-001 notifies only the owner about personal account changes without account details", async () => {
+  const publications = captureAblyPublications(context);
   server.use(
     http.get("https://api.anthropic.com/api/oauth/profile", () => {
-      return HttpResponse.json({});
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
       return HttpResponse.json({});
     }),
   );
@@ -48,15 +54,13 @@ test("run-model-invalidation-001 notifies only the owner about personal account 
     [201],
   );
   await flushWaitUntilForTest();
-  expect(
-    publishedChannelMessages(context.mocks, "runModelsChanged"),
-  ).toStrictEqual([
-    { channel: `user-org:${admin.userId}:${orgId}:member`, payload: null },
-  ]);
+  const notice = {
+    channel: `user-org:${admin.userId}:${orgId}:member`,
+    name: "runModelsChanged",
+  };
+  expect(modelNotifications(publications)).toStrictEqual([notice]);
 
-  context.mocks.ably.publish.mockRejectedValue(
-    new Error("realtime provider unavailable"),
-  );
+  const rejected = captureAblyPublications(context, { reject: true });
   const disconnect = setupApp({
     context,
     routes: meModelProvidersDeleteRoutes,
@@ -69,6 +73,7 @@ test("run-model-invalidation-001 notifies only the owner about personal account 
     [204],
   );
   await flushWaitUntilForTest();
+  expect(modelNotifications(rejected)).toStrictEqual([notice]);
   await accept(
     disconnect.delete({
       headers,
@@ -106,13 +111,17 @@ test.each(["the last account", "the provider", "one of two accounts"] as const)(
     expect(preference.selectedModel).toBe(selected.id);
     await flushWaitUntilForTest();
 
-    // Start the subscriber's read at publication, before awaiting the DELETE response.
+    const notice = {
+      channel: `user-org:${owner.userId}:${owner.orgId}:member`,
+      name: "runModelsChanged",
+    };
     let refresh: ReturnType<typeof models.list> | undefined;
-    context.mocks.ably.publish.mockClear().mockImplementation((topic) => {
-      if (topic === "runModelsChanged") {
-        refresh = models.list({ headers });
-      }
-      return Promise.resolve();
+    const publications = captureAblyPublications(context, {
+      onPublish({ channel, name }) {
+        if (channel === notice.channel && name === notice.name) {
+          refresh ??= models.list({ headers });
+        }
+      },
     });
     if (target === "the provider") {
       await accounts.deletePersonalModelProvider(
@@ -125,14 +134,7 @@ test.each(["the last account", "the provider", "one of two accounts"] as const)(
     }
     await flushWaitUntilForTest();
 
-    expect(
-      publishedChannelMessages(context.mocks, "runModelsChanged"),
-    ).toStrictEqual([
-      {
-        channel: `user-org:${owner.userId}:${owner.orgId}:member`,
-        payload: null,
-      },
-    ]);
+    expect(modelNotifications(publications)).toStrictEqual([notice]);
     await expect(refresh).resolves.toMatchObject({
       status: 200,
       body: {

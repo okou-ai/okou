@@ -105,8 +105,12 @@ impl IrohHost {
         self.identity.endpoint_id_hex()
     }
 
-    pub(crate) fn registration(&self, installation_id: &str) -> IrohTransportRegistration {
+    pub(crate) async fn registration(
+        &mut self,
+        installation_id: &str,
+    ) -> IrohTransportRegistration {
         let endpoint = self.server.endpoint();
+        let direct_addrs = endpoint_direct_addrs(&endpoint).await;
         let proof_timestamp = now_unix();
         IrohTransportRegistration {
             endpoint_id: self.endpoint_id(),
@@ -115,7 +119,7 @@ impl IrohHost {
                 .sign_endpoint_proof(installation_id, proof_timestamp),
             proof_timestamp,
             relay_urls: ordered_host_relay_urls(&endpoint, &self.relay_urls),
-            direct_addrs: endpoint_direct_addrs(&endpoint),
+            direct_addrs,
         }
     }
 

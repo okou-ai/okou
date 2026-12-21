@@ -10,7 +10,8 @@ Model selection, model accounts, usage analytics, and credits live in
 Open from Settings in the Home toolbar (or More when Update is visible). Back
 restores the prior scroll position and focus; leaving Settings preserves the
 active chat, draft, or list. Web account management uses
-[External links](../shared/layout-and-navigation.md#external-links).
+[Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+(falling back to Custom Tabs).
 
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -56,7 +57,7 @@ active chat, draft, or list. Web account management uses
 | Language                            | Supported device language or English. Applies immediately without losing route, focus, or drafts; confirmed language drives future server tasks.                                                 |
 | Time zone                           | Device zone (or server default). Prefills new automations. If zone saves while Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`. |
 | Default model and advanced settings | `Okou`, default effort, standard speed. Inherited by new chats without explicit overrides; existing chats and active runs keep their own settings.                                               |
-| Built-in tools and image model      | Available tools default on; image model defaults to `GPT Image 2` when confirmed unset.                                                                                                          |
+| Built-in tools and image model      | Available tools default on; image model defaults to `Nano Banana 3` when confirmed unset.                                                                                                        |
 | Morning Brief and Suggestions       | Off without a local record; Morning Brief requires a saved time zone; toggling Suggestions updates checks, profile updates, and card delivery together.                                          |
 | For You card sources                | `What’s new`, `Offers`, and `System updates` default on when confirmed unset; turning off stops future cards/alerts while keeping already-delivered cards.                                       |
 
@@ -124,12 +125,13 @@ expired and clearing on access denial), and **Image generation**.
 
 In Image generation, place the `Image generation` switch above the
 `Image generation model` row (disabling the row when off while retaining the
-saved choice). Confirmed unset or retired values default to `GPT Image 2`. The
+saved choice). Older GPT Image and Nano Banana choices resolve to the current
+model in the same family. Unset values default to `Nano Banana 3`. The
 model picker lists options with relative price cues (`$`, `$$`, `$$$`) and
 decorative `20dp` monochrome vendor brand marks (`OpenAI`, `Google Gemini`,
 `ByteDance`, `Recraft`, `Qwen`, `FLUX`) tinted to row content color (keeping
 the settings row itself on `memory`). Gate paid-plan choices with a `Pro` label
-when unconfirmed or ineligible (displaying `GPT Image 2` while retaining the
+when unconfirmed or ineligible (displaying `Nano Banana 3` while retaining the
 stored choice if the plan disallows it). Image model saves independently of
 text model settings.
 

@@ -13,17 +13,27 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -53,7 +63,6 @@ class ModelAccountQuotaUiTest {
                 state = state,
                 viewportHeight = 800.dp,
                 activateAccount = {},
-                openOnWeb = {},
                 nowMillis = { fixedNowMillis },
             )
         }
@@ -259,7 +268,60 @@ class ModelAccountQuotaUiTest {
         assertEquals(weeklyDual.right, weeklySingle.right)
     }
 
-    private fun claudeAccount(usage: SubscriptionUsage) =
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
+    fun fullProviderExplainsLimitAndRestoresWholeConnectRowAfterDisconnect() {
+        val accounts =
+            List(10) { index ->
+                claudeAccount()
+                    .copy(
+                        id = "claude-$index",
+                        accountEmail = "user$index@example.test",
+                        isActive = index == 0,
+                    )
+            }
+        val linked = mutableStateOf(accounts)
+        val connections = mutableListOf<Pair<ModelAccountProvider, String?>>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Column(Modifier.width(288.dp).verticalScroll(rememberScrollState())) {
+                    ModelAccounts(
+                        workspace = "Test workspace",
+                        state = WorkspaceSettingsState(accounts = SettingsRead(linked.value)),
+                        viewportHeight = 800.dp,
+                        activateAccount = {},
+                        connectAccount = { provider, id -> connections.add(provider to id) },
+                    )
+                }
+            }
+        }
+        compose
+            .onNodeWithContentDescription("Connect account · ChatGPT")
+            .assertTextEquals("Connect account")
+            .assertIsEnabled()
+        val claude = compose.onNodeWithContentDescription("Connect account · Claude")
+        val reason = "You’ve reached the 10-account limit."
+        claude
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertTextEquals("Connect account", reason)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reason))
+            .performTouchInput { click(center) }
+        compose.runOnIdle {
+            assertTrue(connections.isEmpty())
+            linked.value = accounts.dropLast(1)
+        }
+        claude
+            .performScrollTo()
+            .assertIsEnabled()
+            .assertTextEquals("Connect account")
+            .assertWidthIsEqualTo(288.dp)
+            .performTouchInput { click(Offset(width - 12.dp.toPx(), centerY)) }
+        compose.runOnIdle { assertEquals(listOf(ModelAccountProvider.Claude to null), connections) }
+    }
+
+    private fun claudeAccount(usage: SubscriptionUsage? = null) =
         ModelAccountSubscription(
             id = "claude-active",
             isActive = true,

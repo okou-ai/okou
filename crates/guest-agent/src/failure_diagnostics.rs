@@ -350,17 +350,22 @@ pub fn write_guest_failure_diagnostic(
 }
 
 fn with_cli_termination(
-    mut diagnostic: FailureDiagnostic,
+    diagnostic: FailureDiagnostic,
     cli_termination: Option<CliTerminationDiagnostic>,
 ) -> FailureDiagnostic {
-    if let Some(cli_termination) = cli_termination {
-        if cli_termination.reason == CliTerminationReason::ExecutionTimeout {
-            diagnostic = diagnostic.with_failure_reason(FailureReason::ExecutionTimeout);
+    let Some(termination) = cli_termination else {
+        return diagnostic;
+    };
+    let diagnostic = match termination.reason {
+        CliTerminationReason::ExecutionTimeout => {
+            diagnostic.with_failure_reason(FailureReason::ExecutionTimeout)
         }
-        diagnostic.with_cli_termination(cli_termination)
-    } else {
-        diagnostic
-    }
+        CliTerminationReason::HeartbeatError => {
+            diagnostic.with_failure_reason(FailureReason::HeartbeatFailed)
+        }
+        _ => diagnostic,
+    };
+    diagnostic.with_cli_termination(termination)
 }
 
 fn with_cli_observed_exit(
@@ -748,8 +753,11 @@ fn is_claude_oauth_reconnect_required_error(source: FailureDetailSource, normali
     const INVALID_TOKEN: &str = "oauth access token is invalid";
 
     if source == FailureDetailSource::ClaudeResult
-        && normalized.trim()
-            == "failed to authenticate: oauth token revoked. please log in again or contact your administrator."
+        && matches!(
+            normalized.trim(),
+            "failed to authenticate: oauth token revoked. please log in again or contact your administrator."
+                | "failed to authenticate: oauth token revoked. set claude_code_oauth_token to a new token from `claude setup-token`, or unset it and run `claude auth login`."
+        )
     {
         return true;
     }

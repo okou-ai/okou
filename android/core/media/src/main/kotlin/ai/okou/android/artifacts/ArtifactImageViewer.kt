@@ -117,6 +117,23 @@ fun artifactPreviewTransition(direction: WorkspacePageDirection, openingImage: B
         if (openingImage) WorkspacePageMotion.ImageViewer else WorkspacePageMotion.Standard,
     )
 
+// Each surface owns its menu, including nested archive viewers. Only the active
+// reader publishes an action and its composition owns the clipboard job.
+private val LocalViewerCopy = compositionLocalOf<MutableState<WorkspaceMenuItem?>?> { null }
+
+@Composable
+fun ViewerCopyAction(label: String, onCopy: () -> Unit) {
+    val slot = LocalViewerCopy.current ?: return
+    val latestCopy by rememberUpdatedState(onCopy)
+    DisposableEffect(slot, label) {
+        val item = WorkspaceMenuItem(label, UiR.drawable.okou_ic_content_copy) { latestCopy() }
+        slot.value = item
+        onDispose {
+            if (slot.value === item) slot.value = null
+        }
+    }
+}
+
 @Composable
 fun ImageViewerSurface(
     wide: Boolean,
@@ -143,8 +160,11 @@ fun ImageViewerSurface(
             .background(MaterialTheme.colorScheme.surface)
             .testTag("artifact_preview"),
     ) {
-        toolbar(fullWindow) { setExpanded(!fullWindow) }
-        content(Modifier.weight(1f))
+        val copy = remember { mutableStateOf<WorkspaceMenuItem?>(null) }
+        CompositionLocalProvider(LocalViewerCopy provides copy) {
+            toolbar(fullWindow) { setExpanded(!fullWindow) }
+            content(Modifier.weight(1f))
+        }
     }
 }
 
@@ -409,8 +429,10 @@ fun ImageViewerToolbar(
 ) {
     val inputMode = LocalInputModeManager.current
     val actionsFocus = remember { FocusRequester() }
+    val copy = LocalViewerCopy.current?.value
     val hasActions =
         onFind != null ||
+            copy != null ||
             onOpenInBrowser != null ||
             onOpenWith != null ||
             onShare != null ||
@@ -483,6 +505,7 @@ fun ImageViewerToolbar(
                             onClick = onFind,
                         ),
                     )
+                if (copy != null) add(copy)
                 if (onOpenInBrowser != null)
                     add(
                         WorkspaceMenuItem(

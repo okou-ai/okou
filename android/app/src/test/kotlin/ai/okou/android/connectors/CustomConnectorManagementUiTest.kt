@@ -2,26 +2,30 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.OkouTheme
+import ai.okou.android.FixtureCustomField
+import ai.okou.android.FixtureCustomHeaderInjection
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.withKeyboardInput
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -34,18 +38,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.job
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val MGMT_OWNER_HTTP_ID = "88888888-8888-4888-8888-888888888881"
@@ -53,6 +53,11 @@ private const val MGMT_OWNER_MCP_ID = "88888888-8888-4888-8888-888888888882"
 private const val MGMT_VIEWER_ID = "88888888-8888-4888-8888-888888888883"
 private const val MGMT_EDITOR_ID = "88888888-8888-4888-8888-888888888884"
 private const val MGMT_OWNER_ACCOUNT_ID = "99999999-9999-4999-8999-999999999991"
+private const val UI_CUSTOM_HTTP_ID = "66666666-6666-4666-8666-666666666661"
+private const val UI_CUSTOM_MCP_ID = "66666666-6666-4666-8666-666666666662"
+private const val UI_CUSTOM_FEISHU_ID = "66666666-6666-4666-8666-666666666663"
+private const val UI_CUSTOM_HTTP_ACCOUNT = "77777777-7777-4777-8777-777777777771"
+private const val UI_CUSTOM_FEISHU_ACCOUNT = "77777777-7777-4777-8777-777777777772"
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -62,10 +67,7 @@ class CustomConnectorManagementUiTest {
 
     @Test
     fun ownersSeeEditShareDeleteEditorsSeeEditOnlyAndViewersSeeNoMoreMenu() =
-        withHub(
-            initialType = WorkspaceSearchType.Connectors,
-            configure = ::seedOwnershipFixture,
-        ) { _, _ ->
+        compose.withConnectorHub(configure = ::seedOwnershipFixture) { _, _ ->
             val viewerTag = ConnectorTarget.Custom(MGMT_VIEWER_ID).rowKey
             val editorTag = ConnectorTarget.Custom(MGMT_EDITOR_ID).rowKey
             val ownerTag = ConnectorTarget.Custom(MGMT_OWNER_HTTP_ID).rowKey
@@ -100,10 +102,7 @@ class CustomConnectorManagementUiTest {
     @Test
     fun shareSheetShowsRevokeWarningRetriesFailureUpdatesAccessAndRestoresFocus() =
         compose.withKeyboardInput {
-            withHub(
-                initialType = WorkspaceSearchType.Connectors,
-                configure = ::seedOwnerPairFixture,
-            ) { fixture, model ->
+            compose.withConnectorHub(configure = ::seedOwnerPairFixture) { fixture, model ->
                 val ownerTag = ConnectorTarget.Custom(MGMT_OWNER_HTTP_ID).rowKey
                 waitTag(ownerTag)
                 compose.onNodeWithTag(ownerTag).performClick()
@@ -175,10 +174,7 @@ class CustomConnectorManagementUiTest {
     @Test
     fun phoneDeleteRemovesConnectorFromDirectoryAndAllSearchAndRestoresSurvivingRowFocus() =
         compose.withKeyboardInput {
-            withHub(
-                initialType = WorkspaceSearchType.Connectors,
-                configure = ::seedOwnerPairFixture,
-            ) { fixture, _ ->
+            compose.withConnectorHub(configure = ::seedOwnerPairFixture) { fixture, _ ->
                 val billingTag = ConnectorTarget.Custom(MGMT_OWNER_HTTP_ID).rowKey
                 val docsTag = ConnectorTarget.Custom(MGMT_OWNER_MCP_ID).rowKey
                 val confirmDelete = openCustomDeleteDialog(billingTag, waitVisibleTag = docsTag)
@@ -219,10 +215,9 @@ class CustomConnectorManagementUiTest {
     @Test
     fun phoneDeleteLastCustomConnectorRestoresFallbackFocusInEmptyCustomScope() =
         compose.withKeyboardInput {
-            withHub(
-                initialType = WorkspaceSearchType.Connectors,
-                configure = { it.addCustomConnector(ownerMcpConnector()) },
-            ) { _, _ ->
+            compose.withConnectorHub(configure = { it.addCustomConnector(ownerMcpConnector()) }) {
+                _,
+                _ ->
                 openCustomDeleteDialog(ConnectorTarget.Custom(MGMT_OWNER_MCP_ID).rowKey)
                     .performClick()
 
@@ -235,8 +230,7 @@ class CustomConnectorManagementUiTest {
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
     fun wideTwoPaneShowsHeaderMoreMenuDeletesClearsSelectionAndRestoresDirectoryFocus() =
         compose.withKeyboardInput {
-            withHub(
-                initialType = WorkspaceSearchType.Connectors,
+            compose.withConnectorHub(
                 listWidth = 360,
                 configure = ::seedOwnerPairFixture,
             ) { _, _ ->
@@ -248,6 +242,135 @@ class CustomConnectorManagementUiTest {
                 waitGoneTag(billingTag)
                 compose.onNodeWithTag(docsTag).assertIsDisplayed().assertIsFocused()
             }
+        }
+
+    @Test
+    fun connectorsDirectoryShowsCustomSectionCustomScopeAndHidesIntegrationManaged() =
+        compose.withConnectorHub(configure = ::seedCustomFixture) { _, _ ->
+            val httpTag = ConnectorTarget.Custom(UI_CUSTOM_HTTP_ID).rowKey
+            val mcpTag = ConnectorTarget.Custom(UI_CUSTOM_MCP_ID).rowKey
+            val feishuTag = ConnectorTarget.Custom(UI_CUSTOM_FEISHU_ID).rowKey
+
+            waitTag(httpTag)
+            compose.onNodeWithText("Connected").assertIsDisplayed()
+            compose.onNodeWithText("Custom").assertIsDisplayed()
+            compose.onNodeWithTag(httpTag).assertIsDisplayed()
+            compose.onNodeWithTag(mcpTag).assertIsDisplayed()
+            compose.onNodeWithText("MCP · mcp.internal/sse").assertIsDisplayed()
+            compose.onNodeWithTag(feishuTag).assertDoesNotExist()
+            compose.onNodeWithText("Feishu Sync").assertDoesNotExist()
+
+            // Switching filter to Custom shows both connected and unconnected custom connectors.
+            selectFilter("Custom")
+            compose
+                .onNodeWithTag("connector_filter")
+                .assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Custom"),
+                )
+            compose.onNodeWithTag(httpTag).assertIsDisplayed()
+            compose.onNodeWithTag(mcpTag).assertIsDisplayed()
+            compose.onNodeWithText("Google Calendar").assertDoesNotExist()
+            compose.onNodeWithTag(feishuTag).assertDoesNotExist()
+
+            // Switching filter to Connected only keeps connected custom and built-in connectors.
+            selectFilter("Connected only")
+            compose.onNodeWithTag(httpTag).assertIsDisplayed()
+            compose.onNodeWithText("Google Calendar").assertIsDisplayed()
+            compose.onNodeWithTag(mcpTag).assertDoesNotExist()
+            compose.onNodeWithTag(feishuTag).assertDoesNotExist()
+        }
+
+    @Test
+    fun emptyCustomScopeShowsEmptyStateAndRecoversToAllConnectors() =
+        compose.withConnectorHub(
+            configure = { fixture ->
+                // Only an integration-managed Feishu connector exists; user custom list is empty.
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = UI_CUSTOM_FEISHU_ID,
+                        slug = "_feishu",
+                        displayName = "Feishu Sync",
+                        authMode = "oauth",
+                        providerAdapter = "feishu",
+                    ),
+                )
+            },
+        ) { _, _ ->
+            waitText("Google Calendar")
+            selectFilter("Custom")
+            waitText("No custom connectors yet")
+            compose.onNodeWithText("Discover connectors").performClick()
+            waitText("Google Calendar")
+        }
+
+    @Test
+    fun customDetailDisplaysMetadataAccessOmittedPermissionsAndProactiveBasicAuthReconnect() =
+        compose.withConnectorHub(configure = ::seedCustomFixture) { fixture, _ ->
+            val httpTag = ConnectorTarget.Custom(UI_CUSTOM_HTTP_ID).rowKey
+            waitTag(httpTag)
+            compose.onNodeWithTag(httpTag).performClick()
+
+            waitText("HTTP · billing.internal/v1")
+            compose.onNodeWithText("Workspace · Can view").assertIsDisplayed()
+            compose.onNodeWithText("Permissions").assertDoesNotExist()
+
+            compose.onNodeWithTag("connector-account-$UI_CUSTOM_HTTP_ACCOUNT").performClick()
+            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+            val reconnect = hasText("Reconnect") and onSheet
+            // The overview can show a healthy account before the account list enables changes.
+            compose.waitUntilAtLeastOneExists(reconnect and isEnabled(), 10_000)
+            compose.onNode(reconnect).assertIsDisplayed().assertIsEnabled().performClick()
+
+            waitText("Reconnect · Billing API")
+            compose.onNodeWithText("Configured", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("connector-basic-auth-toggle-api_key").performClick()
+            compose
+                .onNode(hasTestTag("connector-basic-auth-username-api_key") and hasSetTextAction())
+                .performTextReplacement("ops")
+            compose
+                .onNode(hasTestTag("connector-basic-auth-password-api_key") and hasSetTextAction())
+                .performTextReplacement("pw123")
+            val submit =
+                compose.onNode(
+                    hasText("Reconnect") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("connector-authorization-actions")),
+                )
+            submit.assertIsEnabled().performClick()
+
+            // Reconnect succeeds and returns to the account sheet.
+            compose.waitUntilAtLeastOneExists(hasText("Rename") and onSheet, 10_000)
+            assertEquals(1, fixture.customValuesWrites.size)
+            val (_, payload) = fixture.customValuesWrites.single()
+            assertEquals(
+                "reconnect",
+                payload["account"]?.jsonObject?.get("intent")?.jsonPrimitive?.content,
+            )
+            assertEquals(
+                "b3BzOnB3MTIz",
+                payload["values"]
+                    ?.jsonArray
+                    ?.single()
+                    ?.jsonObject
+                    ?.get("value")
+                    ?.jsonPrimitive
+                    ?.content,
+            )
+        }
+
+    @Test
+    fun allSearchFindsCustomConnectorByTargetAndOpensCustomDetail() =
+        compose.withConnectorHub(
+            initialType = WorkspaceSearchType.All,
+            configure = ::seedCustomFixture,
+        ) { _, _ ->
+            compose.onNodeWithTag("chat_search_query").performTextReplacement("mcp.internal")
+            waitText("Docs MCP")
+            compose.onNodeWithText("MCP · mcp.internal/sse").assertIsDisplayed()
+            compose.onNodeWithText("Docs MCP").performScrollTo().performClick()
+            waitTag("connector-detail")
+            compose.onNodeWithText("Only me").assertIsDisplayed()
+            compose.onNodeWithText("Permissions").assertDoesNotExist()
         }
 
     private fun waitTag(tag: String) = compose.waitUntilAtLeastOneExists(hasTestTag(tag), 10_000)
@@ -272,13 +395,17 @@ class CustomConnectorManagementUiTest {
         compose.onNodeWithTag("connector-more-actions").performClick()
     }
 
+    private fun selectFilter(label: String) {
+        compose.onNodeWithTag("connector_filter").performClick()
+        popupItem(label).performClick()
+    }
+
     private fun openCustomDeleteDialog(
         targetTag: String,
         waitVisibleTag: String = targetTag,
     ): SemanticsNodeInteraction {
         waitTag(targetTag)
-        compose.onNodeWithTag("connector_filter").performClick()
-        popupItem("Custom").performClick()
+        selectFilter("Custom")
         if (waitVisibleTag != targetTag) waitTag(waitVisibleTag)
 
         val row = compose.onNodeWithTag(targetTag).assertIsDisplayed()
@@ -367,53 +494,65 @@ class CustomConnectorManagementUiTest {
         fixture.addCustomConnector(ownerMcpConnector())
     }
 
-    private fun withHub(
-        initialType: WorkspaceSearchType,
-        listWidth: Int? = null,
-        configure: (ConnectorApiFixture) -> Unit = {},
-        exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
-        ConnectorApiFixture().use { fixture ->
-            configure(fixture)
-            val store = ViewModelStore()
-            val model = compose.runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
-                                ConnectorModel(fixture.service, { true }) { error ->
-                                    throw AssertionError("Unexpected session failure", error)
-                                }
-                            }
-                        },
-                    )[ConnectorModel::class]
-            }
-            val modelJob = model.viewModelScope.coroutineContext.job
-            try {
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        WorkspaceHubStandalone(
-                            initialType = initialType,
-                            listWidth = listWidth,
-                            connectors = model,
-                        )
-                    }
-                }
-                exercise(fixture, model)
-            } finally {
-                try {
-                    compose.activityRule.scenario.close()
-                } finally {
-                    try {
-                        compose.runOnUiThread { store.clear() }
-                    } finally {
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
-                            modelJob.isCompleted
-                        }
-                    }
-                }
-            }
-        }
+    private fun seedCustomFixture(fixture: ConnectorApiFixture) {
+        fixture.addCustomConnector(
+            FixtureCustomConnector(
+                id = UI_CUSTOM_HTTP_ID,
+                slug = "_billing",
+                displayName = "Billing API",
+                kind = "http",
+                prefixTemplates = listOf("https://billing.internal/v1"),
+                authMode = "manual",
+                accessMode = "viewer",
+                accessOwner = false,
+                fields = listOf(FixtureCustomField("api_key", "API Key")),
+                headerInjections =
+                    listOf(
+                        FixtureCustomHeaderInjection(
+                            name = "Authorization",
+                            valueTemplate = "Basic {{secrets.api_key}}",
+                        ),
+                    ),
+            ),
+        )
+        fixture.addCustomAccount(
+            connectionId = UI_CUSTOM_HTTP_ACCOUNT,
+            customConnectorId = UI_CUSTOM_HTTP_ID,
+            name = "Prod Billing",
+            email = "billing@internal.example",
+            configuredFieldKeys = listOf("api_key"),
+        )
+        fixture.addCustomConnector(
+            FixtureCustomConnector(
+                id = UI_CUSTOM_MCP_ID,
+                slug = "_docs_mcp",
+                displayName = "Docs MCP",
+                kind = "mcp",
+                endpoint = "https://mcp.internal/sse",
+                prefixTemplates = emptyList(),
+                authMode = "none",
+                accessMode = "private",
+                accessOwner = true,
+                fields = emptyList(),
+            ),
+        )
+        fixture.addCustomConnector(
+            FixtureCustomConnector(
+                id = UI_CUSTOM_FEISHU_ID,
+                slug = "_feishu",
+                displayName = "Feishu Sync",
+                authMode = "oauth",
+                providerAdapter = "feishu",
+                managedConnected = true,
+                managedAccountId = UI_CUSTOM_FEISHU_ACCOUNT,
+            ),
+        )
+        fixture.addCustomAccount(
+            connectionId = UI_CUSTOM_FEISHU_ACCOUNT,
+            customConnectorId = UI_CUSTOM_FEISHU_ID,
+            name = "Feishu Workspace",
+            email = "feishu@example.com",
+            authMethod = "oauth",
+        )
     }
 }

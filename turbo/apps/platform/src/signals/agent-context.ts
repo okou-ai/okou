@@ -3,12 +3,7 @@ import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "./external/feature-switch.ts";
-import {
-  nodeTunnelContract,
-  threadNodeContract,
-} from "@okouai/api-contracts/client/node-tunnel";
+import { threadNodeContract } from "@okouai/api-contracts/client/node-tunnel";
 
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { command, computed, state, type Computed, type State } from "ccstate";
@@ -29,42 +24,13 @@ interface AgentTarget {
 
 const issue$ = command(
   async ({ get }, { threadId, runId }: AgentTarget, signal: AbortSignal) => {
-    const flags = await get(featureSwitches$);
-    signal.throwIfAborted();
-    if (flags[FeatureSwitchKey.ThreadNodes]) {
-      const response = await accept(
-        get(apiClient$)(threadNodeContract).connectV3({
-          query: { service: "sandbox" },
-          body: { threadId, target: "svc:agent:context" },
-          fetchOptions: { signal },
-        }),
-        [200, 400, 403, 404, 409, 503],
-        signal,
-        { showErrorToast: false },
-      );
-      signal.throwIfAborted();
-      if (response.status === 200) {
-        const { target } = response.body;
-        if (target.nodeId !== threadId || target.runId !== runId) {
-          return;
-        }
-        return { connect: response.body, service: "svc:agent:context" };
-      }
-      // Retire with legacyContext$ when legacy owners and CLI consumers have
-      // drained and supported Web builds and rollback targets use Thread nodes.
-      if (
-        response.status !== 409 ||
-        response.body.error.code !== "LEGACY_CONTEXT"
-      ) {
-        return;
-      }
-    }
     const response = await accept(
-      get(apiClient$)(nodeTunnelContract).openAgentContext({
-        body: { runId },
+      get(apiClient$)(threadNodeContract).connectV3({
+        query: { service: "sandbox" },
+        body: { threadId, target: "svc:agent:context" },
         fetchOptions: { signal },
       }),
-      [200, 400, 403, 404, 409, 503],
+      [200, 400, 403, 404, 503],
       signal,
       { showErrorToast: false },
     );
@@ -72,15 +38,11 @@ const issue$ = command(
     if (response.status !== 200) {
       return;
     }
-    const issued = response.body;
-    return {
-      connect: {
-        ticket: issued.authorization.ticket,
-        ticketExp: issued.authorization.ticketExp,
-        target: issued.v3.target,
-      },
-      service: "svc:agent",
-    };
+    const { target } = response.body;
+    if (target.nodeId !== threadId || target.runId !== runId) {
+      return;
+    }
+    return response.body;
   },
 );
 
@@ -95,7 +57,7 @@ const connect$ = command(
     const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
     const session = (
       await connectNodeTunnelV3({
-        connect: issued.connect,
+        connect: issued,
         client,
         signal,
         pureBrowserDialer: get(pureBrowserIrohDialer$),
@@ -107,7 +69,7 @@ const connect$ = command(
     signal.addEventListener("abort", close, { once: true });
     const consume = async () => {
       signal.throwIfAborted();
-      const stream = await session.openStream(issued.service, { signal });
+      const stream = await session.openStream("svc:agent:context", { signal });
       if (activity) {
         const writer = stream.writable.getWriter();
         await writer.write(Uint8Array.of(RUN_ACTIVITY_REQUEST)).finally(() => {

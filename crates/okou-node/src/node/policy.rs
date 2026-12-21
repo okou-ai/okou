@@ -48,7 +48,10 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     match link {
         LinkKind::Sandbox(publication) => {
             claims.service.is_none()
-                && publication.run_id() == claims.thread.as_ref().map(|binding| binding.run_id)
+                && claims
+                    .thread
+                    .as_ref()
+                    .is_some_and(|binding| binding.run_id == publication.run_id())
                 && claims.endpoint_id.is_some()
                 && claims.sub == publication.subject()
                 && publication.endpoint_id() == claims.endpoint_id.as_deref()

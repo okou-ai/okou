@@ -48,9 +48,6 @@ import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -65,7 +62,6 @@ import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -142,8 +138,8 @@ open class DraftModelRootApplication : ComposerRootApplication() {
     }
 }
 
-internal abstract class ChatComposerRootTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal abstract class ChatComposerRootTestFixture : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
     protected var editorJob: Job? = null
         private set
 
@@ -216,59 +212,25 @@ internal abstract class ChatComposerRootTestFixture {
     }
 }
 
-private fun ChatComposerRootTestFixture.tag(name: String) = compose.onNodeWithTag(name)
+internal fun ChatComposerRootTestFixture.input() = tag("message_input")
 
-private fun ChatComposerRootTestFixture.text(value: String, sub: Boolean = false) =
-    compose.onNodeWithText(value, substring = sub)
+internal fun ChatComposerRootTestFixture.sendButton() = desc("Send")
 
-private fun ChatComposerRootTestFixture.desc(value: String) =
-    compose.onNodeWithContentDescription(value)
+internal fun ChatComposerRootTestFixture.clickBack() = desc("Back").performClick()
 
-private fun ChatComposerRootTestFixture.node(m: SemanticsMatcher) = compose.onNode(m)
-
-private fun ChatComposerRootTestFixture.waitExists(m: SemanticsMatcher, ms: Long = 8_000) =
-    compose.waitUntilExactlyOneExists(m, ms)
-
-private fun ChatComposerRootTestFixture.waitGone(m: SemanticsMatcher, ms: Long = 8_000) =
-    compose.waitUntilDoesNotExist(m, ms)
-
-private fun ChatComposerRootTestFixture.input() = tag("message_input")
-
-private fun ChatComposerRootTestFixture.sendButton() = desc("Send")
-
-private fun ChatComposerRootTestFixture.clickBack() = desc("Back").performClick()
-
-private fun ChatComposerRootTestFixture.clickPickerBack() =
+internal fun ChatComposerRootTestFixture.clickPickerBack() =
     node(hasContentDescription("Back") and inTag("model-picker")).performClick()
 
-private fun ChatComposerRootTestFixture.dismissSheet() =
+internal fun ChatComposerRootTestFixture.dismissSheet() =
     node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
         .performSemanticsAction(SemanticsActions.Dismiss)
 
-private fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
+internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
     compose.runOnIdle {
         checkNotNull(ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready)
     }
 
 private fun inTag(name: String) = hasAnyAncestor(hasTestTag(name))
-
-private fun withNonTouchMode(block: () -> Unit) {
-    val inst = InstrumentationRegistry.getInstrumentation()
-    inst.setInTouchMode(false)
-    try {
-        block()
-    } finally {
-        inst.resetInTouchMode()
-    }
-}
-
-private fun withLatches(vararg latches: CountDownLatch, block: () -> Unit) {
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
-    }
-}
 
 private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
@@ -326,111 +288,6 @@ private fun ActivityScenario<MainActivity>.activity(): MainActivity {
     var current: MainActivity? = null
     onActivity { current = it }
     return checkNotNull(current)
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
-internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
-    @Test
-    fun selectionFromThePreviousFramePreservesAReplacedDraft() {
-        text("New chat").performClick()
-        val input = input()
-        input.performTextReplacement("Earlier text")
-        captureOwners()
-        val select =
-            checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
-        val target = ComposerTarget()
-        val composer = checkNotNull(editor)
-        compose.runOnIdle {
-            composer.edit(target, "Restored draft")
-            assertTrue(select(1, 1, false))
-            assertEquals("Restored draft", composer.uiState.value.entry(target).text)
-        }
-        input.assertTextContains("Restored draft")
-    }
-
-    @Test
-    @Config(application = DraftModelRootApplication::class)
-    fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
-        val app = compose.activity.application as ComposerRootApplication
-        val listRequested = CountDownLatch(1)
-        val releaseList = CountDownLatch(1)
-        app.fixture.beforeListReturn = { created ->
-            if (created) {
-                listRequested.countDown()
-                releaseList.await()
-            }
-        }
-        app.contextGate.countDown()
-        withLatches(releaseList) {
-            text("New chat").performClick()
-            val input = input().shown()
-            val send = sendButton()
-            captureOwners()
-            awaitConversation { editor?.uiState?.value?.journal != null }
-
-            val selector = hasTestTag("chat-model-selector")
-            val auto = selector and hasContentDescription("Model, Okou")
-            waitExists(selector and hasContentDescription("Model, GPT 5.6 Sol") and isEnabled())
-            node(selector).performClick()
-            val picker = hasTestTag("model-picker")
-            waitExists(picker)
-            node(hasText("Okou") and hasAnyAncestor(picker)).performClick()
-            clickPickerBack()
-            waitGone(picker)
-            node(auto).assertIsEnabled()
-
-            val first = "The first message"
-            val next = "Draft while sending"
-            val updated = "Draft after receipt"
-            input.performTextInput(first)
-            send.assertIsEnabled().performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
-            val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-            messageDelivery(pending.eventId, "Sending…").shown()
-            node(auto).assertIsNotEnabled()
-            desc(app.getString(R.string.voice_record)).shown().assertIsEnabled()
-            input.shown().assertIsEnabled().performTextReplacement(next)
-            send.assertIsNotEnabled()
-
-            app.sendGate.countDown()
-            awaitConversation {
-                listRequested.count == 0L &&
-                    editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId ==
-                        pending.threadId
-            }
-            messageDelivery(pending.eventId, "Sending…").gone()
-            messageText(pending.eventId, first).shown()
-            // Keep the accepted chat's submitted override visible and disabled until list sync.
-            node(auto).shown().assertIsNotEnabled()
-            tag("chat-options-button").performClick()
-            val row = hasTestTag("chat-options-model")
-            waitExists(row)
-            node(row).shown().assertIsNotEnabled().assertTextContains("Okou")
-            node(row and hasText("GPT 5.6 Sol")).gone()
-            dismissSheet()
-            waitGone(row)
-            input.shown().assertIsEnabled().assertTextContains(next)
-            send.assertIsNotEnabled()
-            input.performTextReplacement(updated)
-            assertEquals(
-                updated,
-                editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.text,
-            )
-
-            releaseList.countDown()
-            waitExists(hasText("New conversation"), 10_000)
-            waitExists(auto and isEnabled())
-            input.shown().assertIsEnabled().assertTextContains(updated)
-            send.assertIsEnabled()
-            assertEquals(1, app.fixture.created.size)
-            assertEquals(1, app.fixture.inputs.size)
-        }
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -661,8 +518,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 }
             }
         }
-        withNonTouchMode {
-            withLatches(release, releaseUncertainSave) {
+        withTouchModeDisabled {
+            releaseLatches(release, releaseUncertainSave) {
                 waitExists(hasText("Personal chat"))
                 text("Personal chat").performClick()
                 waitExists(hasTestTag("message_input") and isEnabled())
@@ -677,7 +534,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 fast.gone()
                 gpt.performClick().assertIsSelected()
                 fast.assertIsOff()
-                text("2.75×", sub = true).assertExists()
+                text("2.75×", substring = true).assertExists()
                 assertTrue(started.await(5, TimeUnit.SECONDS))
                 val pickerBounds = picker.bounds()
                 fast.performClick().assertIsOn()
@@ -788,7 +645,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         cleanupApplication = app
         app.contextGate.countDown()
         app.sendGate.countDown()
-        withNonTouchMode {
+        withTouchModeDisabled {
             compose.activityRule.scenario.recreate()
             text("New chat").performClick()
             val editor = input()
@@ -801,7 +658,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val gpt = text("GPT 5.6 Sol")
             val fast = text("Fast mode")
             gpt.assertIsSelected()
-            text("2.75×", sub = true).assertExists()
+            text("2.75×", substring = true).assertExists()
             fast.assertIsOff().performClick().assertIsOn()
             text("Claude Sonnet 5").performClick().assertIsSelected()
             assertReasoningEffort("High")
@@ -836,17 +693,15 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         app.modelFixture.planRestricted = true
         val model = hasTestTag("chat-options-model") and isEnabled()
-        withLatches(app.releaseDefault) {
+        releaseLatches(app.releaseDefault) {
             awaitConversation { app.defaultRequested.count == 0L }
             app.modelFixture.beforeCatalogReturn = null
             text("New chat").performClick()
             tag("chat-options-button").performClick()
-            // Only Okou is selectable, but we don't yet know whether it is selected.
-            waitExists(model)
+            // The page confirms the saved, restricted model without waiting for startup.
+            waitExists(model and hasText("GPT 5.6 Sol"))
             node(model).shown()
-            tag("chat-model-selector").gone()
         }
-        waitExists(model and hasText("GPT 5.6 Sol"))
         node(model).assertTextContains("GPT 5.6 Sol").performClick()
         text("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
         text("Okou").performClick().assertIsSelected()
@@ -864,7 +719,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         val catalogStarted = CountDownLatch(1)
         val releaseCatalog = CountDownLatch(1)
-        withNonTouchMode {
+        withTouchModeDisabled {
             try {
                 val scenario = compose.activityRule.scenario
                 scenario.recreate()
@@ -947,7 +802,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         disk.dispatch(EmptyCoroutineContext) { read.await() }
         var activity: MainActivity? = null
         val early = "Typed before local storage responded"
-        withLatches(read) {
+        releaseLatches(read) {
             app.journalStore = ComposerJournalStore(app, app.journalDirectory, disk)
             val fresh = launchReplacement(app)
             text("New chat").performClick()
@@ -1156,7 +1011,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             }
         }
         app.contextGate.countDown()
-        withLatches(create, list, history) {
+        releaseLatches(create, list, history) {
             val prompt = "First message before the server responds"
             val pending = sendNewChat(prompt, waitForInput = false)
             messageText(pending.eventId, prompt).shown()
@@ -1224,7 +1079,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val create = CountDownLatch(1)
         app.fixture.beforeCreateReturn = { create.await() }
         app.contextGate.countDown()
-        withLatches(create) {
+        releaseLatches(create) {
             val prompt = "Keep the first send through recreation"
             val pending = sendNewChat(prompt, waitForInput = false, checkEnabled = false)
             compose.activityRule.scenario.recreate()
@@ -1250,7 +1105,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val detailRequested = AtomicBoolean(false)
         val cursorExpired = AtomicBoolean(false)
         app.contextGate.countDown()
-        withLatches(oldList, detail) {
+        releaseLatches(oldList, detail) {
             waitExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
             tag("chat_$CHAT_PERSONAL").shown()
             // The provisional conversation can start a list read before its first send completes.
@@ -1312,7 +1167,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val releaseList = CountDownLatch(1)
         app.fixture.beforeListReturn = { if (it) check(releaseList.await(10, TimeUnit.SECONDS)) }
         app.contextGate.countDown()
-        withLatches(releaseList, app.sendGate) {
+        releaseLatches(releaseList, app.sendGate) {
             val prompt = "Input with a delayed receipt"
             val pending = sendNewChat(prompt)
             val chats = readySession().chats
@@ -1370,7 +1225,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 historyResponse.await()
             }
         }
-        withLatches(checkResponse, historyResponse) {
+        releaseLatches(checkResponse, historyResponse) {
             app.fixture.disconnectSend = true
             sendButton().assertIsEnabled().performClick()
             compose.waitUntil(10_000) {
@@ -1484,8 +1339,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             } else null
         }
 
-        withNonTouchMode {
-            withLatches(releaseHistory) {
+        withTouchModeDisabled {
+            releaseLatches(releaseHistory) {
                 app.contextGate.countDown()
                 compose.activityRule.scenario.recreate()
                 openPersonalChat()
@@ -1641,7 +1496,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.fixture.inputDisposition = "consumed"
         val releaseList = CountDownLatch(1)
         app.fixture.beforeListReturn = { if (it) releaseList.await() }
-        withLatches(releaseList) {
+        releaseLatches(releaseList) {
             val prompt = "Already delivered to the run"
             sendNewChat(prompt)
             val (eventId, sent) = app.fixture.inputs.entries.single()

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.connectors.MemberToolGrant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -20,7 +21,8 @@ internal data class ElicitationActionRequest(
     val resourceKey: String
         get() =
             if (payload.requiresMemberConfirmation) {
-                "$ElicitationPath$requestId?confirmation=member&threadId=$threadId"
+                val target = payload.grant?.let { "/${it.slug}/${it.toolName}" }.orEmpty()
+                "$ElicitationPath$requestId?confirmation=member$target&threadId=$threadId"
             } else {
                 "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
             }
@@ -35,6 +37,7 @@ internal data class McpElicitationPayload(
     val schema: McpElicitationSchema,
     val requiresMemberConfirmation: Boolean,
     val toolContext: String? = null,
+    val grant: MemberToolGrant? = null,
 )
 
 internal data class McpElicitationSchema(
@@ -108,26 +111,44 @@ internal fun parseMemberConfirmationPayload(
     val json = JsonObject(payload)
     require(
         json.keys.all {
-            it in setOf("v", "source", "title", "message", "requestedSchema", "toolContext")
+            it in
+                setOf("v", "source", "title", "message", "requestedSchema", "toolContext", "grant")
         },
     )
     val toolContext = json["toolContext"]?.stringValue()?.trimElicitation()?.ifEmpty { null }
     return parseCommonPayload(json, requiresMemberConfirmation = true, toolContext = toolContext)
+        .copy(grant = json.memberGrant())
+}
+
+private val grantSlug = Regex("[a-z0-9][a-z0-9-]{0,63}")
+private val grantTool = Regex("[A-Za-z0-9_.-]{1,128}")
+
+private fun JsonObject.memberGrant(): MemberToolGrant? {
+    val target = get("grant")?.objectValue() ?: return null
+    require(target.keys == setOf("slug", "toolName"))
+    val slug = target["slug"].stringValue()
+    val toolName = target["toolName"].stringValue()
+    require(grantSlug.matches(slug) && grantTool.matches(toolName))
+    return MemberToolGrant(slug, toolName)
 }
 
 private fun parsePayload(payload: JsonObject): McpElicitationPayload {
-    require(
-        payload.keys.all {
-            it in setOf("v", "source", "title", "message", "requestedSchema", "confirmation")
-        },
-    )
-    val confirmation = payload["confirmation"]?.stringValue()
-    require(confirmation == null || confirmation == "member")
-    return parseCommonPayload(
-        payload,
-        requiresMemberConfirmation = confirmation == "member",
-        toolContext = null,
-    )
+    if ("confirmation" in payload) {
+        require(payload.keys.all { it in setOf("v", "confirmation", "grant") })
+        require(
+            payload["v"].numberValue() == 1.0 && payload["confirmation"].stringValue() == "member",
+        )
+        return McpElicitationPayload(
+            source = null,
+            title = null,
+            message = "",
+            schema = McpElicitationSchema(emptyMap(), emptySet()),
+            requiresMemberConfirmation = true,
+            grant = payload.memberGrant(),
+        )
+    }
+    require(payload.keys.all { it in setOf("v", "source", "title", "message", "requestedSchema") })
+    return parseCommonPayload(payload, requiresMemberConfirmation = false, toolContext = null)
 }
 
 private fun parseCommonPayload(

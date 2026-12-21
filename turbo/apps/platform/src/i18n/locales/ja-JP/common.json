@@ -1704,6 +1704,8 @@
       "add": "追加",
       "configureModel": "モデルの構成",
       "create": {
+        "imageSize": "画像サイズ",
+        "imageSizeAuto": "自動サイズ",
         "slideCount": "スライド数",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}}枚"
@@ -1836,12 +1838,23 @@
     },
     "documentTitle": "チャット",
     "elicitation": {
+      "allowAndContinue": "許可して続行",
       "cancelRequest": "リクエストをキャンセル",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
       "declineAnswer": "回答を拒否",
-      "defaultTitle": "入力が必要です",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。",
+        "readConversation": "メールの会話を読む",
+        "readEmail": "メールを読む",
+        "reviewRequest": "Gmail のリクエストを確認",
+        "searchEmails": "メールを検索"
+      },
+      "grantScope": "このワークスペースのすべてのアカウントとチャット、およびこのツール名を使うすべての経路に適用されます。",
+      "grantTitle": "{{slug}} に {{toolName}} の使用を許可しますか？",
       "loadFailed": "このリクエストを読み込めませんでした。",
+      "loading": "リクエストを読み込んでいます…",
       "nextQuestion": "次の質問",
       "no": "いいえ",
       "notifyApproval": "保存済みの承認をチャットに送信",
@@ -2299,8 +2312,9 @@
       "commentLabel": "追加のフィードバック（任意）",
       "commentPlaceholder": "期待していた結果を教えてください（任意）",
       "description": "理由を選ぶか、コメントを追加してください。何も入力せずに送信することもできます。",
-      "goodResponse": "良い回答",
       "label": "返信へのフィードバック",
+      "like": "いいね",
+      "liked": "いいね済み",
       "reasons": {
         "formatting": "書式が見づらい",
         "inaccurate": "結果が不正確",
@@ -2312,7 +2326,6 @@
       "reasonsLabel": "理由（任意）",
       "submit": "フィードバックを送信",
       "submitFailed": "フィードバックを送信できませんでした。もう一度お試しください。",
-      "thanks": "フィードバックありがとうございます",
       "title": "どの点に問題がありましたか？"
     },
     "run": {

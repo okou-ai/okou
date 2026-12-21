@@ -27,12 +27,8 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -42,10 +38,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -129,30 +122,13 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
     qualifiers = "en-rUS-w400dp-h800dp",
     application = UnverifiedColdStartEntryApplication::class,
 )
-class ColdStartEntryRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-
-    private val app
-        get() = compose.activity.application as PendingWorkspaceApplication
-
-    @After
-    fun close() {
-        val application = app
-        try {
-            compose.activityRule.scenario.close()
-        } finally {
-            application.authorizationResponse.complete(Unit)
-            application.membershipsResponse.complete(Unit)
-            application.organizationResponse.complete(Unit)
-            application.preferencesResponse.complete(Unit)
-            application.listResponse.complete(Unit)
-            application.historyResponse.complete(Unit)
-            if (application is ColdStartInstructionsApplication) {
-                application.instructionsResponse.cancel()
-            }
-            runBlocking { application.chatCache.close() }
+internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
+    override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> =
+        if (application is ColdStartInstructionsApplication) {
+            listOf { application.instructionsResponse.cancel() }
+        } else {
+            emptyList()
         }
-    }
 
     @Test
     fun unverifiedWorkspaceOpensAllDirectoryRoutes() {
@@ -394,14 +370,7 @@ class ColdStartEntryRootTest {
             }
     }
 
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun desc(label: String, substring: Boolean = false) =
-        compose.onNodeWithContentDescription(label, substring = substring)
-
-    private fun label(id: Int) = app.getString(id)
+    private fun label(id: Int) = str(id)
 
     private fun failAccessCheck(
         error: Throwable = ApiFailure.Http(400, "BAD_REQUEST", null, null),
@@ -418,12 +387,7 @@ class ColdStartEntryRootTest {
             app.organizationResponse.complete(Unit)
             app.preferencesResponse.complete(Unit)
         }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.stage ==
-                    SessionStage.Ready
-            }
-        }
+        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
     }
 
     private fun awaitSkeleton(tag: String) {

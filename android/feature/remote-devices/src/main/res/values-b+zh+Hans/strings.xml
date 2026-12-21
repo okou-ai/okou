@@ -106,4 +106,27 @@
     <plurals name="computers_sharing_members_count">
         <item quantity="other">%d 位成员</item>
     </plurals>
+    <string name="computer_viewer_terminal">远程终端</string>
+    <string name="computer_viewer_connecting">正在连接…</string>
+    <string name="computer_viewer_disconnected">连接已断开</string>
+    <string name="computer_viewer_reconnect">重新连接</string>
+    <string name="computer_viewer_denied">你没有此会话的访问权限。</string>
+    <string name="computer_viewer_unsupported">此设备不支持这种会话。</string>
+    <string name="computer_viewer_offline">这台电脑已离线。</string>
+    <string name="computer_viewer_watching">仅查看</string>
+    <string name="computer_viewer_control">正在控制</string>
+    <string name="computer_viewer_take">接管控制</string>
+    <string name="computer_viewer_sessions">终端会话</string>
+    <string name="computer_viewer_new">新建终端</string>
+    <string name="computer_viewer_end">结束终端</string>
+    <string name="computer_viewer_end_title">结束“%1$s”？</string>
+    <string name="computer_viewer_end_body">此终端中运行的命令将停止，所有使用者都会受到影响。</string>
+    <string name="computer_viewer_shell">终端 %1$d</string>
+    <string name="computer_viewer_missing">此终端不可用。</string>
+    <string name="computer_viewer_fullscreen">全屏</string>
+    <string name="computer_viewer_exit_fullscreen">退出全屏</string>
+    <string name="computer_viewer_fit">适应屏幕</string>
+    <string name="computer_viewer_keyboard">键盘</string>
+    <string name="computer_viewer_touchpad">触控板</string>
+    <string name="computer_viewer_touchpad_help">轻点以单击，长按以右键单击，双指滑动以滚动。</string>
 </resources>

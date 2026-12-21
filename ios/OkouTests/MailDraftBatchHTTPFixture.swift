@@ -38,12 +38,23 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var status = "draft"
     var readStatus = 200
     var sendResult = "sent"
+    var gmailMessageID: String?
+    var approvals: [String] = []
     var sendErrorOnce: Int?
     var sendErrorCodeOnce: String?
     var batchSendOutcomeOnce: String?
     var batchSendMessageOnce: String?
     var reviewFailedOnce = false
     var bounces: [Bounce] = []
+  }
+
+  struct ReviewedRequest: Decodable, Equatable, Sendable {
+    struct Answer: Decodable, Equatable, Sendable {
+      let requestId: String
+      let choice: String
+    }
+    let messageId: String
+    let answer: Answer?
   }
 
   struct Batch: Sendable {
@@ -62,6 +73,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var batchSendErrorOnce: Int?
     var batchSendErrorCodeOnce: String?
     var batchSendPayloads: [[String]] = []
+    var reviewed: [ReviewedRequest] = []
     var requests: [URLRequest] = []
   }
 
@@ -104,16 +116,31 @@ final class MailDraftBatchHTTPFixture: Sendable {
         guard let path = request.url?.path,
           let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
+              || path == Self.path($0) + "/send-reviewed"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }
         if matchesChatRequest(request, method: "GET", path: Self.path(id)) {
           value.requests.append(request)
           return draft.readStatus == 200
             ? Self.response(id: id, draft: draft)
-            : Self.failure(draft.readStatus)
+            : Self.failure(
+              draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
         }
-        if matchesChatRequest(request, method: "POST", path: Self.path(id) + "/send") {
+        let reviewed = matchesChatRequest(
+          request, method: "POST", path: Self.path(id) + "/send-reviewed")
+        if reviewed || matchesChatRequest(request, method: "POST", path: Self.path(id) + "/send") {
           value.requests.append(request)
+          if reviewed {
+            let body = try JSONDecoder().decode(
+              ReviewedRequest.self, from: chatRequestBody(request))
+            value.reviewed.append(body)
+            if body.answer?.choice == "DENY_ONCE" { return ChatHTTPResponse(status: 204, body: "") }
+            if !draft.approvals.isEmpty {
+              let challenge = draft.approvals.removeFirst()
+              value.drafts[id] = draft
+              return Self.approval(id: challenge)
+            }
+          }
           if let status = draft.sendErrorOnce {
             let code = draft.sendErrorCodeOnce
             draft.sendErrorOnce = nil
@@ -345,10 +372,23 @@ final class MailDraftBatchHTTPFixture: Sendable {
       mail["outlookWebLink"] = "https://outlook.office.com/mail/deeplink/compose/" + id
     } else {
       mail["gmailDraftId"] = "provider-" + id
-      mail["gmailMessageId"] = "message-" + id
+      mail["gmailMessageId"] = draft.gmailMessageID ?? "message-" + id
       mail["gmailThreadId"] = "thread-" + id
     }
     return mail
+  }
+
+  private static func approval(id: String) -> ChatHTTPResponse {
+    ChatHTTPResponse(
+      status: 202,
+      body: """
+        {"requestId":"\(id)","payload":{"v":1,"source":"gmail","message":"Send email?",
+          "requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string",
+            "title":"Gmail access","description":"Permission to send",
+            "enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],
+            "enumNames":["Allow once","Always allow for this resource","Deny"]}},
+            "required":["approval_choice"]}}}
+        """)
   }
 
   private static func response(id: String, draft: Draft) -> ChatHTTPResponse {

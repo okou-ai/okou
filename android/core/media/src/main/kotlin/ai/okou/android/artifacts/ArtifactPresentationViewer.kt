@@ -6,13 +6,14 @@ import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
 import ai.okou.android.core.media.R
-import ai.okou.android.openInSystemBrowser
+import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactWebScroll
+import ai.okou.android.web.AuthenticatedWebOpener
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
@@ -82,10 +83,16 @@ class BrowserReturnFocus(private val restoreReturnState: MutableState<Boolean>) 
         returned = false
     }
 
-    fun launch(context: Context, url: HttpUrl, onLaunchFailure: (() -> Unit)?) {
+    fun launch(
+        context: Context,
+        url: HttpUrl,
+        onLaunchFailure: (() -> Unit)?,
+        authenticatedWebOpener: AuthenticatedWebOpener? = null,
+        title: String = "",
+    ) {
         returned = false
         restorePending = true
-        if (!openInSystemBrowser(context, url)) {
+        if (!openWebLink(context, url, authenticatedWebOpener, title)) {
             restorePending = false
             onLaunchFailure?.invoke()
         }

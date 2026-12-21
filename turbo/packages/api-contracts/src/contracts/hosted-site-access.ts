@@ -118,6 +118,13 @@ export type HostedSiteAccessDecision = zInfer<
 
 export const hostedSiteDownloadGrantSchema = object({
   version: literal(1),
+  // The owner capability is additive; unmarked grants retain live authorization.
+  mode: literal("owner-deployment").optional(),
+  issuedAt: iso.datetime().optional(),
+  manifestHash: string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+  publicBrand: zEnum(["vm0", "okou"]).optional(),
   siteId: uuid(),
   deploymentId: uuid(),
   viewerId: string().min(1).nullable(),
@@ -129,6 +136,31 @@ export const hostedSiteDownloadGrantSchema = object({
     object({ contentType: string(), size: number().int().nonnegative() }),
   ),
 });
+
+export const HOSTED_SITE_OWNER_DOWNLOAD_LIFETIME_MS = 30 * 60 * 1000;
+
+export const hostedSiteOwnerDownloadGrantSchema =
+  hostedSiteDownloadGrantSchema.extend({
+    mode: literal("owner-deployment"),
+    issuedAt: iso.datetime(),
+    manifestHash: string().regex(/^[a-f0-9]{64}$/u),
+    publicBrand: zEnum(["vm0", "okou"]),
+  });
+
+export function isHostedSiteDownloadPath(path: string): boolean {
+  return (
+    path.startsWith("/") &&
+    path !== "/manifest.json" &&
+    !path.includes("\\") &&
+    !path.includes("\0") &&
+    path
+      .slice(1)
+      .split("/")
+      .every((part) => {
+        return part !== "" && part !== "." && part !== "..";
+      })
+  );
+}
 
 export const hostedSiteDownloadAuthorizationSchema = object({
   file: object({

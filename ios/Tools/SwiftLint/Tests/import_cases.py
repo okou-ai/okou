@@ -246,6 +246,7 @@ IMPORT_CASES += [
         "Okou/Features/SignIn/AuthProviderMark.swift",
         "Okou/Features/SignIn/SignInView.swift",
         "Push/PushConfiguration.swift",
+        "Push/ExtensionAuthentication.swift",
         "OkouTests/AuthenticationScopeTests.swift",
         "OkouTests/NativeAuthFlowTests.swift",
     ]

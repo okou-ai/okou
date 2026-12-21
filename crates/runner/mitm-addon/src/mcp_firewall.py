@@ -141,6 +141,10 @@ def authorize(
     if name not in allowed_tools:
         raise InvalidMcpRequestError("tool_not_allowed")
     if connector in ("gmail", "google-gmail-mcp"):
+        # Only the trusted API can bind Google's forward prompt and answer.
+        # Never accept a direct call, even with a stale or malformed allowlist.
+        if name == "forward":
+            raise InvalidMcpRequestError("tool_not_allowed")
         _check_gmail_arguments(arguments)
     if "inputResponses" in params or "requestState" in params:
         if not confirmation or not isinstance(params.get("inputResponses"), dict):

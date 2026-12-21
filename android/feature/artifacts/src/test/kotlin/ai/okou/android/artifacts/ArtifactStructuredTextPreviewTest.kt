@@ -5,6 +5,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
+import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -37,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -49,9 +52,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.MockResponse
-import okio.Buffer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -185,6 +186,8 @@ class ArtifactStructuredTextPreviewTest {
         // Verify off-thread syntax highlighting populates distinct spans on the rendered text.
         waitForSyntaxHighlight(sourceText)
 
+        compose.onNodeWithContentDescription("Wrap lines").performClick()
+        assertTrue(textLayoutOf(sourceText).layoutInput.softWrap)
         copyButton(UiR.string.conversation_code_copy).performClick()
         compose.waitUntil(5_000) { clipboard() == structured.formatted }
     }
@@ -595,36 +598,37 @@ class ArtifactStructuredTextPreviewTest {
 
     @Test
     @Config(fontScale = 2f)
-    fun rtlDarkLargeFontScaleKeepsCsvRtlAndJsonSourceLtr() {
+    fun rtlDarkLargeFontScaleKeepsCsvRtlAndJsonSourceLtrWhileHeaderFollowsRtl() {
         val csvRaw = "رقم,اسم\n1,علي"
-        showPreview(
-            title = "rtl.csv",
-            text = csvRaw,
-            structured = parseStructured(ArtifactDocumentFormat.Csv, csvRaw),
-            id = "rtl-csv",
-            dark = true,
-            rtl = true,
-        )
+        val jsonRaw = """{"k":1}"""
+        val csvStructured = parseStructured(ArtifactDocumentFormat.Csv, csvRaw)
+        val jsonStructured = parseStructured(ArtifactDocumentFormat.Json, jsonRaw)
+        val showJson = mutableStateOf(false)
+        setThemedContent(dark = true, rtl = true) {
+            if (!showJson.value) {
+                StructuredPreview(
+                    id = "rtl-csv",
+                    title = "rtl.csv",
+                    text = csvRaw,
+                    structured = csvStructured,
+                )
+            } else {
+                StructuredPreview(
+                    id = "rtl-json",
+                    title = "rtl.json",
+                    text = jsonRaw,
+                    structured = jsonStructured,
+                )
+            }
+        }
         val first = compose.onNodeWithText("رقم").assertIsDisplayed().getUnclippedBoundsInRoot()
         val second = compose.onNodeWithText("اسم").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
             "Expected RTL column order: first=$first second=$second",
             first.left >= second.right,
         )
-    }
 
-    @Test
-    @Config(fontScale = 2f)
-    fun rtlDarkLargeFontScaleKeepsJsonSourceLtrWhileHeaderFollowsRtl() {
-        val jsonRaw = """{"k":1}"""
-        showPreview(
-            title = "rtl.json",
-            text = jsonRaw,
-            structured = parseStructured(ArtifactDocumentFormat.Json, jsonRaw),
-            id = "rtl-json",
-            dark = true,
-            rtl = true,
-        )
+        compose.runOnIdle { showJson.value = true }
         val label = compose.onNodeWithText("JSON").assertIsDisplayed().getUnclippedBoundsInRoot()
         val copy =
             copyButton(UiR.string.conversation_code_copy)
@@ -637,44 +641,41 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
-    fun remoteArtifactServiceLoadsBomStrippedCsvTsvJsonAndGracefulFallback() = runTest {
-        withRemoteArtifacts({ name ->
-            when (name) {
-                "metrics.csv" -> MockResponse().setBody("\uFEFFname,score\nokou,100")
-                "table.tsv" -> MockResponse().setBody("\uFEFFk\tv\nalpha\t1")
-                "config.json" -> MockResponse().setBody("\uFEFF{\"ok\":true}")
-                "broken.json" -> MockResponse().setBody("{broken")
-                else -> null
-            }
-        }) { load ->
-            val csvContent = load("metrics.csv", "text/plain") as ArtifactContent.Text
-            assertEquals("name,score\nokou,100", csvContent.text)
-            assertEquals(
-                ArtifactStructuredText.Table(
-                    "CSV",
-                    listOf(listOf("name", "score"), listOf("okou", "100")),
-                ),
-                csvContent.structured,
-            )
-
-            val tsvContent = load("table.tsv", "text/tab-separated-values") as ArtifactContent.Text
-            assertEquals(
-                ArtifactStructuredText.Table("TSV", listOf(listOf("k", "v"), listOf("alpha", "1"))),
-                tsvContent.structured,
-            )
-
-            val jsonContent = load("config.json", "text/json") as ArtifactContent.Text
-            assertEquals("{\"ok\":true}", jsonContent.text)
-            assertNotNull(jsonContent.structured)
-            assertEquals(
-                ArtifactStructuredText.FormattedJson("{\n  \"ok\": true\n}"),
-                jsonContent.structured,
-            )
-
-            val brokenContent = load("broken.json", "application/json") as ArtifactContent.Text
-            assertEquals("{broken", brokenContent.text)
-            assertNull(brokenContent.structured)
-        }
+    fun patchNavigationRevealsDistantHunksAndKeepsOriginalCopy() {
+        val raw =
+            ("--- a/one\n+++ b/one\n@@ -1,81 +1,81 @@ start\n" +
+                    "-before\n+after\n" +
+                    " context\n".repeat(80) +
+                    "--- a/two\n+++ b/two\n@@ -8,4 +8,4 @@ end\n" +
+                    " a\n b\n c\n-\tx\n+\ty\n")
+                .replace("\n", "\r\n")
+        val code = parseStructured(ArtifactDocumentFormat.Code("diff"), raw)
+        showPreview("sample.patch", raw, code)
+        val previous = compose.onNodeWithContentDescription("Previous change")
+        val next = compose.onNodeWithContentDescription("Next change")
+        val chooser = compose.onNodeWithContentDescription("Jump to change")
+        val text = compose.onNodeWithText("@@ -8,4 +8,4 @@ end", substring = true)
+        val top = text.getUnclippedBoundsInRoot().top
+        previous.assertIsNotEnabled()
+        chooser.assert(hasStateDescription("one · 1 / 2")).performClick()
+        compose.onNodeWithText("two · +1 −1").assertIsDisplayed()
+        compose.onNodeWithText("@@ -8,4 +8,4 @@ end").performClick()
+        chooser.assertIsDisplayed().assert(hasStateDescription("two · 2 / 2"))
+        next.assertIsNotEnabled()
+        val atEnd = text.getUnclippedBoundsInRoot()
+        assertTrue(atEnd.top < top)
+        assertTrue(atEnd.bottom <= chooser.getUnclippedBoundsInRoot().top + 1.dp)
+        previous.performClick()
+        chooser.assert(hasStateDescription("one · 1 / 2"))
+        assertTrue(text.getUnclippedBoundsInRoot().top > atEnd.top)
+        next.performClick()
+        chooser.assert(hasStateDescription("two · 2 / 2"))
+        previous.performClick()
+        copyButton(UiR.string.conversation_code_copy)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.waitUntil(5_000) { clipboard() == raw }
     }
 
     @Test
@@ -693,6 +694,36 @@ class ArtifactStructuredTextPreviewTest {
 
         copyButton(UiR.string.conversation_code_copy).performClick()
         compose.waitUntil(5_000) { clipboard() == raw }
+    }
+
+    @Test
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h892dp-mdpi")
+    fun wrapReflowsLongCodeAndPreservesSourceOnANarrowScreen() {
+        val raw =
+            "message Request {\r\n\tstring long_field_name = 1; // " +
+                "word ".repeat(15) +
+                "\r\n}\r\n"
+        val code = parseStructured(ArtifactDocumentFormat.Code("proto"), raw)
+        showPreview("request.proto", raw, code)
+        val source = compose.onNodeWithTag("artifact_code_source")
+        val text = compose.onNodeWithText("long_field_name", substring = true)
+        val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
+        val copy = copyButton(UiR.string.conversation_code_copy).assertIsDisplayed()
+        assertTrue(toggle.getUnclippedBoundsInRoot().right <= copy.getUnclippedBoundsInRoot().left)
+        val original = textLayoutOf(text)
+        assertTrue(horizontalRange(source).maxValue() > 0f)
+        toggle.performClick()
+        val wrapped = textLayoutOf(text)
+        assertTrue(wrapped.lineCount > original.lineCount)
+        assertEquals(original.layoutInput.text.text, wrapped.layoutInput.text.text)
+        assertFalse(
+            SemanticsProperties.HorizontalScrollAxisRange in source.fetchSemanticsNode().config,
+        )
+        copy.performClick()
+        compose.waitUntil(5_000) { clipboard() == raw }
+        toggle.performClick()
+        assertEquals(original.lineCount, textLayoutOf(text).lineCount)
+        assertTrue(horizontalRange(source).maxValue() > 0f)
     }
 
     @Test
@@ -819,46 +850,115 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
-    fun remoteArtifactServiceLoadsCodeConfigFilesAndRejectsNulBytePayloads() = runTest {
-        withRemoteArtifacts({ name ->
-            when (name) {
-                "deploy.yaml" -> MockResponse().setBody("\uFEFFname: okou\nreplicas: 2\n")
-                "Dockerfile" -> MockResponse().setBody("FROM alpine:3.20\nRUN echo ok\n")
-                "AndroidManifest.xml" ->
-                    MockResponse()
-                        .setBody(Buffer().write(byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x3C)))
-                else -> null
-            }
-        }) { load ->
-            val yaml = load("deploy.yaml", "application/x-yaml") as ArtifactContent.Text
-            assertEquals("name: okou\nreplicas: 2\n", yaml.text)
-            assertEquals(
-                ArtifactStructuredText.Code(
-                    language = "yaml",
-                    label = "YAML",
-                    displayText = "name: okou\nreplicas: 2",
-                    copyText = "name: okou\nreplicas: 2\n",
+    @Config(qualifiers = "en-rUS-w412dp-h840dp")
+    fun truncationNoticeAdaptsToExportPermissionTotalSizeAndCsvRowTruncation() {
+        val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_TEXT_BYTES)
+        val totalLabel = Formatter.formatShortFileSize(compose.activity, 4_200_000L)
+        val previewState =
+            mutableStateOf(
+                truncatedTextState(
+                    title = "server.log",
+                    text = "INFO started",
+                    truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
+                    previewOnly = false,
+                    exportable = true,
                 ),
-                yaml.structured,
             )
-
-            val docker = load("Dockerfile", "application/octet-stream") as ArtifactContent.Text
-            assertEquals(
-                ArtifactStructuredText.Code(
-                    language = "dockerfile",
-                    label = "Dockerfile",
-                    displayText = "FROM alpine:3.20\nRUN echo ok",
-                    copyText = "FROM alpine:3.20\nRUN echo ok\n",
-                ),
-                docker.structured,
-            )
-
-            // Binary NUL-byte payload with .xml extension must be rejected as Unsupported.
-            assertEquals(
-                ArtifactContent.Unsupported,
-                load("AndroidManifest.xml", "application/xml"),
+        setThemedContent {
+            ArtifactPreview(
+                source = ViewerMediaSource.Artifact(previewState.value, model = null),
+                position = rememberScrollState(),
+                wide = false,
+                sourceChat = null,
+                restoreSourceFocus = false,
+                onSourceFocusRestored = {},
+                onSource = {},
+                chrome = ViewerPageChrome(),
+                onBrowserLaunchFailure = null,
             )
         }
+
+        fun assertNotice(resId: Int, vararg args: Any) {
+            compose.onNodeWithText(compose.activity.getString(resId, *args)).assertIsDisplayed()
+        }
+
+        fun updateNotice(
+            state: ArtifactPreviewState,
+            expectedResId: Int,
+            vararg expectedArgs: Any,
+        ) {
+            compose.runOnIdle { previewState.value = state }
+            assertNotice(expectedResId, *expectedArgs)
+        }
+
+        // 1. Byte-truncated with known distinct total + exportable access.
+        assertNotice(R.string.artifact_text_truncated_of_total_exportable, previewLabel, totalLabel)
+
+        // 2. Preview-only artifact omits Save/Open guidance while keeping scope notice.
+        updateNotice(
+            truncatedTextState(
+                title = "restricted.log",
+                text = "INFO restricted",
+                truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
+                previewOnly = true,
+                exportable = false,
+            ),
+            R.string.artifact_text_truncated_of_total,
+            previewLabel,
+            totalLabel,
+        )
+
+        // 3. Total rounding to same label as previewBytes omits redundant "of 262 kB".
+        updateNotice(
+            truncatedTextState(
+                title = "near-limit.log",
+                text = "INFO near limit",
+                truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L),
+                previewOnly = false,
+                exportable = true,
+            ),
+            R.string.artifact_text_truncated_exportable,
+            previewLabel,
+        )
+
+        // 4. Row-truncated CSV without byte truncation displays row count notice above table.
+        val csvRows = listOf(listOf("id", "value")) + (1..499).map { listOf("$it", "v$it") }
+        val csvTable = ArtifactStructuredText.Table("CSV", csvRows, truncated = true)
+        updateNotice(
+            truncatedTextState(
+                title = "rows.csv",
+                text = "id,value",
+                truncation = ArtifactTextTruncation(displayedRows = 500),
+                previewOnly = false,
+                exportable = true,
+                structured = csvTable,
+            ),
+            R.string.artifact_table_truncated_exportable,
+            "500",
+        )
+        compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_csv_table").assertIsDisplayed()
+
+        // 5. Byte + row truncated CSV on preview-only shows row count + total without export hint.
+        updateNotice(
+            truncatedTextState(
+                title = "huge.csv",
+                text = "id,value",
+                truncation =
+                    ArtifactTextTruncation(
+                        previewBytes = MAX_TEXT_BYTES,
+                        totalBytes = 4_200_000L,
+                        displayedRows = 500,
+                    ),
+                previewOnly = true,
+                exportable = false,
+                structured = csvTable,
+            ),
+            R.string.artifact_table_truncated_of_total,
+            "500",
+            totalLabel,
+        )
+        assertNotNull(compose.onNodeWithTag("artifact_csv_table").fetchSemanticsNode())
     }
 
     private fun parseStructured(
@@ -894,28 +994,35 @@ class ArtifactStructuredTextPreviewTest {
         }
     }
 
-    private suspend fun withRemoteArtifacts(
-        onFile: (String) -> MockResponse?,
-        block: suspend (load: suspend (name: String, mime: String) -> ArtifactContent) -> Unit,
-    ) {
-        ArtifactsTestApi().use { api ->
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                val path = request.requestUrl?.encodedPath
-                val response =
-                    if (path?.startsWith("/artifact-bytes/") == true) {
-                        onFile(path.removePrefix("/artifact-bytes/"))
-                    } else null
-                response ?: previous(request)
-            }
-            block { name, mime ->
-                val url = api.server.url("/artifact-bytes/$name")
-                api.artifacts.fileContent(
-                    ArtifactResource.File(url.toString(), name, mime, null),
-                    ArtifactAccess(url, mime, name),
-                )
-            }
-        }
+    private fun truncatedTextState(
+        title: String,
+        text: String,
+        truncation: ArtifactTextTruncation,
+        previewOnly: Boolean,
+        exportable: Boolean,
+        structured: ArtifactStructuredText? = null,
+    ): ArtifactPreviewState {
+        val item = ArtifactItem("art-$title", title, ArtifactKind.File, null)
+        val url = "https://cdn.okou.io/$title".toHttpUrl()
+        val access =
+            ArtifactAccess(
+                url = url,
+                type = "text/plain",
+                name = title,
+                save = if (exportable) ArtifactSave(item.id, title, "text/plain") else null,
+                previewOnly = previewOnly,
+            )
+        return ArtifactPreviewState(
+            item.id,
+            item,
+            access = access,
+            content =
+                ArtifactContent.Text(
+                    text = text,
+                    structured = structured,
+                    truncation = truncation,
+                ),
+        )
     }
 
     @Composable

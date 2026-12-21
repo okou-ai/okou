@@ -25,6 +25,8 @@ import {
 
 const SHORT_CLAUDE_OAUTH_REVOCATION =
   "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.";
+const CLAUDE_OAUTH_REVOCATION_WITH_SETUP =
+  "Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`, or unset it and run `claude auth login`.";
 
 describe("structured client failure copy", () => {
   it.each([
@@ -698,6 +700,7 @@ describe("formatRunErrorForExternalSurface", () => {
     "Failed to authenticate. API Error: 401 OAuth access token is invalid.",
     "Failed to authenticate. API Error: 401 OAuth access token has been revoked.",
     SHORT_CLAUDE_OAUTH_REVOCATION,
+    CLAUDE_OAUTH_REVOCATION_WITH_SETUP,
   ])("shows Claude Code subscription reconnect guidance for %s", (message) => {
     expect(
       formatRunErrorForExternalSurface({
@@ -714,18 +717,23 @@ describe("formatRunErrorForExternalSurface", () => {
   });
 
   it.each([undefined, "codex-oauth-token", "built-in"] as const)(
-    "keeps short Claude OAuth revocation generic for provider %s",
+    "keeps Claude OAuth revocation generic for provider %s",
     (modelProviderType) => {
-      expect(
-        formatRunErrorForExternalSurface({
-          code: "UNKNOWN",
-          message: SHORT_CLAUDE_OAUTH_REVOCATION,
-          claudeCodeCredentialRecovery:
-            modelProviderType === undefined
-              ? undefined
-              : { modelProviderType, modelProvidersUrl: undefined },
-        }),
-      ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
+      for (const message of [
+        SHORT_CLAUDE_OAUTH_REVOCATION,
+        CLAUDE_OAUTH_REVOCATION_WITH_SETUP,
+      ]) {
+        expect(
+          formatRunErrorForExternalSurface({
+            code: "UNKNOWN",
+            message,
+            claudeCodeCredentialRecovery:
+              modelProviderType === undefined
+                ? undefined
+                : { modelProviderType, modelProvidersUrl: undefined },
+          }),
+        ).toBe(CHAT_RUN_TRANSIENT_ERROR_MESSAGE);
+      }
     },
   );
 
@@ -755,8 +763,10 @@ describe("formatRunErrorForExternalSurface", () => {
   it.each([
     `The tool printed: ${SHORT_CLAUDE_OAUTH_REVOCATION}`,
     `${SHORT_CLAUDE_OAUTH_REVOCATION} This is quoted tool output.`,
+    `The tool printed: ${CLAUDE_OAUTH_REVOCATION_WITH_SETUP}`,
+    `${CLAUDE_OAUTH_REVOCATION_WITH_SETUP} This is quoted tool output.`,
     "Failed to authenticate: OAuth token revoked.",
-  ])("keeps unverified short OAuth revocation text generic: %s", (message) => {
+  ])("keeps unverified OAuth revocation text generic: %s", (message) => {
     expect(
       formatRunErrorForExternalSurface({
         code: "UNKNOWN",

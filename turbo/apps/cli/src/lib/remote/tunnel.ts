@@ -12,7 +12,6 @@ import type {
   NodeTunnelV3ConnectResponse,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
-  claimSandboxTarget,
   connectThreadNode,
   connectNodeTunnelV3,
 } from "../api/domains/node-tunnel";
@@ -89,31 +88,6 @@ export async function openThreadTunnel(
         await pending;
       }
     },
-    close(reason) {
-      session.close(reason);
-    },
-  };
-}
-
-// A Sandbox offer is already waiting. Never wake a device or retry a consumed grant.
-export async function openSandboxTunnel(
-  runId: string,
-  target: number | "svc:agent",
-  options?: { readonly dialV3?: IrohV3Dial },
-): Promise<CliTunnel> {
-  const source = uuid().safeParse(decodeSandboxTokenPayload()?.runId);
-  if (!source.success) throw new Error("Use --run-id from a running Sandbox.");
-  const { authorization, v3 } = await claimSandboxTarget(runId, target);
-  const session = await (options?.dialV3 ?? dialGuestIrohV3(source.data))({
-    target: v3.target,
-    ticket: authorization.ticket,
-    expectedNodeId: authorization.nodeId,
-    client: CLIENT,
-    signal: AbortSignal.timeout(15_000),
-  });
-  return {
-    session,
-    thread: {},
     close(reason) {
       session.close(reason);
     },

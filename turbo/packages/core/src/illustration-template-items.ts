@@ -556,6 +556,20 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c2eb6835-5711-4085-968c-00c02484f613/template-card-illustration-cutaway-view-512.jpg",
   "flow-visualization":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
+  "point-cloud":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ec6891b1-48a8-4042-a21a-716812030773/template-card-illustration-point-cloud-512.jpg",
+  "clay-render":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/27a52d19-30cb-42b6-9cda-0d5fd3e217d9/template-card-illustration-clay-render-512.jpg",
+  "x-ray-view":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/57480380-1af3-4537-8a8c-1ee0b52b93b4/template-card-illustration-x-ray-view-512.jpg",
+  "parametric-design":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/9cfde663-fe15-4468-a9a8-60ab5e7d98d2/template-card-illustration-parametric-design-512.jpg",
+  "low-poly":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/38b1d11d-8548-4219-afdc-8dfe6d7a5683/template-card-illustration-low-poly-512.jpg",
+  "voxel-art":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/66aa392e-aa32-4afd-8a59-085145532481/template-card-illustration-voxel-art-512.jpg",
+  "topographic-map":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b147f9d5-2a2e-4200-b20e-55135f769a17/template-card-illustration-topographic-map-512.jpg",
   "precision-minimalism":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/4850a5e5-4497-41df-901d-21ffed450191/template-card-illustration-precision-minimalism-512.jpg",
   "functional-design":
@@ -582,6 +596,18 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/64ec6066-218d-4091-9199-27967539ad23/template-card-illustration-soft-textile-512.jpg",
   "carbon-fiber":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c27a752b-cc93-4a1e-9100-b1bc0abd60c2/template-card-illustration-carbon-fiber-512.jpg",
+  "natural-wood":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/e1e347fe-86c6-47ac-8b5e-161a7081c57b/template-card-illustration-natural-wood-512.jpg",
+  "grained-leather":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/14229547-e047-42c5-a804-bd200cbdd657/template-card-illustration-grained-leather-512.jpg",
+  "frosted-glass":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c0605354-cde1-46f9-bf65-9c53f164375f/template-card-illustration-frosted-glass-512.jpg",
+  "silk-satin":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/1cfd3e5a-6fc2-4022-82c9-dc515096e9b7/template-card-illustration-silk-satin-512.jpg",
+  "pearlescent-finish":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b32c95d9-05ea-4401-9eb3-ba323d91e47f/template-card-illustration-pearlescent-finish-512.jpg",
+  "embossed-paper":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/dafff7e5-a444-4531-90f2-57456011caa3/template-card-illustration-embossed-paper-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -799,6 +825,48 @@ export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[]
       "ref-slipstream.png",
       TECHNICAL_IMAGE_SIZE,
     ),
+    singleReferenceTemplate(
+      "point-cloud",
+      "Point Cloud",
+      "ref-sailboat.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "clay-render",
+      "Clay Render",
+      "ref-coupe.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "x-ray-view",
+      "X-Ray View",
+      "ref-film-camera.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "parametric-design",
+      "Parametric Design",
+      "ref-pavilion.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "low-poly",
+      "Low Poly",
+      "ref-fox.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "voxel-art",
+      "Voxel Art",
+      "voxel-art-lunar.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "topographic-map",
+      "Topographic Map",
+      "ref-alpine-lake.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
   ];
 
 export const PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
@@ -873,6 +941,42 @@ export const PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplat
       "carbon-fiber",
       "Carbon Fiber",
       "carbon-fiber.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "natural-wood",
+      "Natural Wood",
+      "ref-natural-wood-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "grained-leather",
+      "Grained Leather",
+      "ref-grained-leather-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "frosted-glass",
+      "Frosted Glass",
+      "ref-frosted-glass-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "silk-satin",
+      "Silk Satin",
+      "ref-silk-satin-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "pearlescent-finish",
+      "Pearlescent Finish",
+      "ref-pearlescent-finish-cube.png",
+      PRODUCT_MATERIAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "embossed-paper",
+      "Embossed Paper",
+      "ref-embossed-paper-cube.png",
       PRODUCT_MATERIAL_IMAGE_SIZE,
     ),
   ];

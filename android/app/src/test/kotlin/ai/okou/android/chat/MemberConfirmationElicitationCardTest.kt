@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.connectors.MemberConfirmationCallback
@@ -10,17 +12,26 @@ import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.resolvePalette
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -30,18 +41,22 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,11 +70,13 @@ class MemberConfirmationElicitationCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
-    private val composer = ElicitationTestComposer()
+    private val composer = RecordingChatComposerService()
     private val backend = FakeMemberConfirmationBackend()
     private val request = memberConfirmationFixtureRequest()
     private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
     private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+    private val politeLiveRegion =
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @After
     fun dispose() {
@@ -67,34 +84,52 @@ class MemberConfirmationElicitationCardTest {
     }
 
     @Test
-    fun unloadedCardHidesUntrustedUrlFieldsAndMakesZeroReadsOnMount() {
-        render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("Action required").assertIsDisplayed()
-        compose.onNodeWithText("View details").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("Spoofed title").assertDoesNotExist()
-        compose.onNodeWithText("Spoofed source").assertDoesNotExist()
-        compose.onNodeWithText("Spoofed message").assertDoesNotExist()
-        compose.runOnIdle { assertTrue(backend.reads.isEmpty()) }
+    fun grantShowsItsScopeWhileWaitingForTheVerifiedFormAndOnlySubmitsOnTap() {
+        val grant = memberGrantRequest()
+        val gate = CompletableDeferred<Unit>()
+        backend.onRead = { _, _ ->
+            gate.await()
+            memberGrantForm()
+        }
+        render { ElicitationActionCard(grant) }
+        try {
+            await("Allow gmail to use create_label?")
+            compose.onNodeWithText("Allow gmail to use create_label?").assertIsDisplayed()
+            compose.onNodeWithText("Allow and continue").assertDoesNotExist()
+            compose.runOnIdle {
+                assertEquals(1, backend.reads.size)
+                assertEquals(0, backend.reverifyCount)
+                assertTrue(backend.answers.isEmpty())
+            }
+        } finally {
+            gate.complete(Unit)
+        }
+        await("Allow and continue")
+        compose.onNodeWithText("Allow and continue").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            assertEquals(1, backend.reverifyCount)
+            val response = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(grant.payload.grant, backend.answers.single().grant)
+            assertEquals(JsonPrimitive("1h"), response.content["duration"])
+        }
     }
 
     @Test
-    fun viewDetailsLoadsToolContextAndInlineChoiceAndSubmitsAfterReverify() {
+    fun activationLoadsProviderContextAndSubmitsTheChoiceWithoutReverification() {
         val gate = CompletableDeferred<Unit>()
         backend.onRead = { _, _ ->
             gate.await()
             MemberConfirmationForm.Pending(
                 payload = memberPayload(),
                 token = MemberConfirmationTestToken,
-                source = MemberConfirmationSource.Okou,
+                source = MemberConfirmationSource.Provider,
             )
         }
         render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
         try {
-            await("Checking request…")
-            compose.onNodeWithText("Checking request…").assertIsNotEnabled()
+            compose.waitUntilAtLeastOneExists(hasTestTag("elicitation-action-loading"), 5_000)
+            compose.onNodeWithText("Submit").assertDoesNotExist()
         } finally {
             gate.complete(Unit)
         }
@@ -118,8 +153,12 @@ class MemberConfirmationElicitationCardTest {
         compose.onNodeWithText("Submit").assertIsEnabled().performClick()
         await("Response submitted")
         compose.runOnIdle {
-            assertEquals(1, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            assertEquals(0, backend.reverifyCount)
+            val response = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(
+                JsonPrimitive("ALLOW_RESOURCE_ALWAYS"),
+                response.content["approval_choice"],
+            )
             assertEquals(1, composer.writes.size)
         }
     }
@@ -128,8 +167,6 @@ class MemberConfirmationElicitationCardTest {
     fun loadFailureUsesSupportingColorAndAllowsRetry() {
         backend.onRead = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0L) }
         render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
 
         await("Couldn’t load this request.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -144,7 +181,7 @@ class MemberConfirmationElicitationCardTest {
                 source = MemberConfirmationSource.Provider,
             )
         }
-        compose.onNodeWithText("View details").assertIsEnabled().performClick()
+        compose.onNodeWithText("Try again").assertIsEnabled().performClick()
         await("Share file?")
         compose.onNodeWithText("Submit").assertIsDisplayed().assertIsEnabled()
     }
@@ -153,8 +190,6 @@ class MemberConfirmationElicitationCardTest {
     fun notFoundLoadRendersUnavailableActionCard() {
         backend.onRead = { _, _ -> throw ApiFailure.Http(404, null, null, null) }
         render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
         await("Action unavailable")
         compose.onNodeWithTag("conversation_unavailable_action_card").assertIsDisplayed()
     }
@@ -170,7 +205,7 @@ class MemberConfirmationElicitationCardTest {
             MemberConfirmationForm.Pending(
                 payload = formPayload,
                 token = MemberConfirmationTestToken,
-                source = MemberConfirmationSource.Okou,
+                source = MemberConfirmationSource.Provider,
             )
         }
         backend.onAnswer = { _, _, _, _ ->
@@ -178,8 +213,6 @@ class MemberConfirmationElicitationCardTest {
         }
         composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
         render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
@@ -214,7 +247,7 @@ class MemberConfirmationElicitationCardTest {
         }
         await("Response submitted")
         compose.runOnIdle {
-            assertEquals(1, backend.reverifyCount)
+            assertEquals(0, backend.reverifyCount)
             assertEquals(1, backend.answers.size)
             assertEquals("Saved approval message", composer.writes.last().prompt)
         }
@@ -229,8 +262,6 @@ class MemberConfirmationElicitationCardTest {
             )
         }
         render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
 
         await("Send saved refusal to chat")
         compose.onNodeWithText("Allow once").assertDoesNotExist()
@@ -244,17 +275,27 @@ class MemberConfirmationElicitationCardTest {
     }
 
     @Test
-    fun reverificationCancelKeepsSelectionAndAllowsRetryWithoutError() {
+    fun grantMenuStaysOpenAcrossLoadingAndSelectionSurvivesCancelledVerification() {
+        val gate = CompletableDeferred<Unit>()
+        backend.onRead = { _, _ ->
+            gate.await()
+            memberGrantForm()
+        }
         backend.onReverify = { throw CancellationException("cancelled") }
-        render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
-        await("Allow once")
-        compose.onNodeWithText("Allow once").performClick()
-        compose.onNodeWithText("Submit").performClick()
+        val grant = memberGrantRequest()
+        render { ElicitationActionCard(grant) }
+        try {
+            compose.onNodeWithText("1 hour").performClick()
+            compose.onNodeWithText("24 hours").assertIsDisplayed()
+        } finally {
+            gate.complete(Unit)
+        }
+        await("Allow and continue")
+        compose.onNodeWithText("24 hours").performClick()
+        compose.onNodeWithText("Allow and continue").performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("Submit") and isEnabled(), 5_000)
-        compose.onNodeWithText("Submit").assertIsEnabled()
+        compose.waitUntilAtLeastOneExists(hasText("Allow and continue") and isEnabled(), 5_000)
+        compose.onNodeWithText("24 hours").assertIsDisplayed()
         compose.onNodeWithText("Couldn’t submit your response. Try again.").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
@@ -262,11 +303,16 @@ class MemberConfirmationElicitationCardTest {
         }
 
         backend.onReverify = {}
-        compose.onNodeWithText("Submit").performClick()
+        compose.onNodeWithText("Allow and continue").performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(2, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            val answer = backend.answers.single()
+            assertEquals(grant.payload.grant, answer.grant)
+            assertEquals(
+                JsonPrimitive("24h"),
+                (answer.response as ElicitationResponse.Accept).content["duration"],
+            )
         }
     }
 
@@ -277,13 +323,11 @@ class MemberConfirmationElicitationCardTest {
             MemberConfirmationForm.Pending(
                 payload = payload,
                 token = MemberConfirmationTestToken,
-                source = MemberConfirmationSource.Okou,
+                source = MemberConfirmationSource.Provider,
             )
         }
         backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Network(IOException("response lost")) }
         render { ElicitationActionCard(request) }
-        await("View details")
-        compose.onNodeWithText("View details").performClick()
         await("Submit")
         compose.onNodeWithText("Submit").performClick()
         await("Couldn’t submit your response. Try again.")
@@ -304,10 +348,11 @@ class MemberConfirmationElicitationCardTest {
         val history = MutableStateFlow(historyWithInput(request.threadId, request.requestId))
         render(history = history) { ElicitationActionCard(request) }
         await("Response submitted")
-        compose.onNodeWithText("Action required").assertIsDisplayed()
-        compose.onNodeWithText("View details").assertDoesNotExist()
-        compose.onNodeWithText("Spoofed title").assertDoesNotExist()
-        compose.runOnIdle { assertTrue(backend.reads.isEmpty()) }
+        compose.runOnIdle {
+            assertTrue(backend.reads.isEmpty())
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(composer.writes.isEmpty())
+        }
     }
 
     @Test
@@ -320,13 +365,7 @@ class MemberConfirmationElicitationCardTest {
             )
         }
         render(fontScale = 2f) { ElicitationActionCard(request) }
-        await("View details")
         val rootWidth = compose.onRoot().getUnclippedBoundsInRoot().right
-        val viewDetailsBounds =
-            compose.onNodeWithText("View details").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue(viewDetailsBounds.right <= rootWidth)
-
-        compose.onNodeWithText("View details").performClick()
         await("Send saved approval to chat")
         val notifyBounds =
             compose
@@ -356,8 +395,6 @@ class MemberConfirmationElicitationCardTest {
             }
             composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
             render { ElicitationActionCard(request) }
-            await("View details")
-            compose.onNodeWithText("View details").performClick()
             await("Answer")
 
             val answer = compose.onNodeWithText("Answer")
@@ -373,9 +410,247 @@ class MemberConfirmationElicitationCardTest {
             compose.onNodeWithText("Send saved approval to chat").assertIsFocused()
         }
 
+    @Test
+    fun switcherSheetDisplaysDescriptionsSwitchesPreviewAndPrefillsComposer() {
+        val options = optionsFixtureRequest()
+        val prefilled = mutableListOf<String>()
+        render(onFollowup = { prefilled += it }) { OptionsActionCard(options) }
+
+        compose.waitUntilAtLeastOneExists(
+            hasTestTag("options-action-confirm") and isEnabled(),
+            5_000,
+        )
+        compose.onNodeWithText("Choose outreach angle").assertIsDisplayed()
+        compose.onNodeWithText("Variables can be refined after confirming.").assertIsDisplayed()
+        compose.onNodeWithText("name", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("{{name}}", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("{{kept_in_code}}", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithTag("options-action-selector").performClick()
+        await("Opens with mutual context")
+        compose.onNodeWithText("Short value proposition for busy leads").assertIsDisplayed()
+        compose.onNodeWithText("Warm intro").performClick()
+
+        compose.waitUntilAtLeastOneExists(hasText("first_name", substring = true), 5_000)
+        compose.onNodeWithText("topic", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("options-action-prefill").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("Tweak Warm intro to sound more casual"), prefilled)
+            assertTrue(composer.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun previewKeepsRawHtmlLiteralAndHighlightsOnlyNonBlankTemplateVariables() {
+        val payload =
+            optionsFixturePayload(
+                note = null,
+                options =
+                    """[{"id":"only","label":"Only","preview":"<b>Literal</b> {{recipient}} {{   }} `{{in_code}}`\n\n<div>Block {{company}}</div>"}]""",
+                actions = """[{"type":"confirm","label":"Send"}]""",
+            )
+        val options = optionsFixtureRequest(payload)
+        render { OptionsActionCard(options) }
+
+        compose.waitUntilAtLeastOneExists(
+            hasTestTag("options-action-confirm") and isEnabled(),
+            5_000,
+        )
+        compose.onNodeWithTag("options-action-selector").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-prefill").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-note").assertDoesNotExist()
+        compose.onNodeWithText("<b>Literal</b>", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("recipient", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("{{recipient}}", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("{{   }}", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("{{in_code}}", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("<div>Block ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("company", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("{{company}}", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun confirmSubmitsAndLocksCardWithConfirmedOptionLabel() {
+        val options = optionsFixtureRequest()
+        render(onFollowup = {}) { OptionsActionCard(options) }
+
+        compose.waitUntilAtLeastOneExists(
+            hasTestTag("options-action-confirm") and isEnabled(),
+            5_000,
+        )
+        compose.onNodeWithTag("options-action-selector").performClick()
+        await("Warm intro")
+        compose.onNodeWithText("Warm intro").performClick()
+
+        compose.onNodeWithTag("options-action-confirm").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("options-action-confirmed"), 5_000)
+        compose.onNodeWithTag("options-action-confirmed").assert(hasText("Warm intro"))
+        compose.onNodeWithTag("options-action-confirmed").assert(politeLiveRegion)
+        compose.onNodeWithTag("options-action-confirm").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-prefill").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-selector").assertIsNotEnabled()
+        compose.runOnIdle {
+            val sent = composer.writes.single()
+            assertEquals(options.requestId, sent.clientEventId)
+            assertEquals(
+                ChatOptionsSelection(options.requestId, "warm", "Warm intro"),
+                parseChatOptionsSelectionMessage(sent.prompt.orEmpty(), options.requestId),
+            )
+        }
+    }
+
+    @Test
+    fun writeFailureAnnouncesErrorAndAllowsRetryWithoutLosingSelection() {
+        var shouldFail = true
+        composer.send = { if (shouldFail) throw ApiFailure.Network(IOException("offline")) }
+        val options = optionsFixtureRequest()
+        render(onFollowup = {}) { OptionsActionCard(options) }
+
+        compose.waitUntilAtLeastOneExists(
+            hasTestTag("options-action-confirm") and isEnabled(),
+            5_000,
+        )
+        compose.onNodeWithTag("options-action-confirm").performClick()
+        await("Couldn’t submit your selection. Try again.")
+        compose
+            .onNodeWithText("Couldn’t submit your selection. Try again.")
+            .assert(politeLiveRegion)
+        compose.onNodeWithTag("options-action-confirm").assertIsEnabled()
+
+        shouldFail = false
+        compose.onNodeWithTag("options-action-confirm").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("options-action-confirmed"), 5_000)
+        compose.onNodeWithTag("options-action-confirmed").assert(hasText("Direct pitch"))
+    }
+
+    @Test
+    fun readFailureShowsNoteWhileKeepingControlsUsable() {
+        composer.observe = { _, _ -> throw ApiFailure.Network(IOException("timeout")) }
+        val options = optionsFixtureRequest()
+        render(onFollowup = {}) { OptionsActionCard(options) }
+
+        await("Couldn’t check this request. You can still submit.")
+        compose.onNodeWithTag("options-action-confirm").assertIsEnabled()
+        compose.onNodeWithTag("options-action-prefill").assertIsEnabled()
+    }
+
+    @Test
+    fun notFoundStatusRendersUnavailableCard() {
+        composer.observe = { _, _ -> throw ApiFailure.Http(404, null, "Not found", null) }
+        val options = optionsFixtureRequest()
+        render(onFollowup = {}) { OptionsActionCard(options) }
+
+        compose.waitUntilAtLeastOneExists(hasTestTag("conversation_unavailable_action_card"), 5_000)
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun optionsFenceWaitsForClosureAndHonorsTheChatFormsSwitch() {
+        val json = optionsFixturePayload().replaceFirst("\"v\":1,", "")
+        val source = mutableStateOf("Choose a plan\n\n```okou-options\n$json")
+        val enabled = mutableStateOf(true)
+        render(onFollowup = {}) {
+            HistoryMarkdown(
+                source = source.value,
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = null,
+                messageId = "msg-options",
+                artifactTurnKey = "",
+                actionContext =
+                    ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled.value),
+                requireUrlTerminator = true,
+                code =
+                    ConversationCodeBody(
+                        ConversationCodeActions(
+                            open = { _, _ -> },
+                            returning = null,
+                            restored = {},
+                            feedback = {},
+                        ),
+                        "msg-options",
+                        0,
+                        {},
+                    ),
+            )
+        }
+        await("Choose a plan")
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_code_card").assertDoesNotExist()
+        compose.runOnIdle { source.value += "\n```" }
+        await("Choose outreach angle")
+        compose.onNodeWithTag("options-action-card").assertIsDisplayed()
+        compose.runOnIdle { enabled.value = false }
+        compose.waitUntilAtLeastOneExists(hasTestTag("conversation_code_card"), 5_000)
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun validTableLinkStaysInlineWhileStandaloneInvalidLinkShowsUnavailable() {
+        val valid = optionsFixtureLink()
+        val invalid = optionsFixtureLink(thread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        val opened = mutableListOf<ConversationLink>()
+        render(onFollowup = {}) {
+            HistoryMarkdown(
+                source = "| Plan |\n| --- |\n| [Inspect]($valid) |\n\n$invalid",
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = null,
+                messageId = "msg-options",
+                artifactTurnKey = "",
+                actionContext = ConversationActionContext(CHAT_PERSONAL),
+                links =
+                    ConversationLinkActions(
+                        open = { link, _ -> opened += link },
+                        restoreKey = null,
+                        restored = {},
+                    ),
+            )
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("conversation_unavailable_action_card"), 5_000)
+        compose.onNodeWithText("Inspect").performFirstLinkClick()
+        compose.runOnIdle { assertEquals(1, opened.size) }
+    }
+
+    @Test
+    fun narrowWidthAt200PercentFontScaleWrapsControlsWithinBounds() {
+        val options = optionsFixtureRequest()
+        render(fontScale = 2f, onFollowup = {}) {
+            OptionsActionCard(options, modifier = Modifier.width(320.dp))
+        }
+        compose.waitUntilAtLeastOneExists(
+            hasTestTag("options-action-confirm") and isEnabled(),
+            5_000,
+        )
+        val cardBounds = compose.onNodeWithTag("options-action-card").getUnclippedBoundsInRoot()
+        val confirmBounds =
+            compose
+                .onNode(
+                    hasTestTag("options-action-confirm") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("options-action-card")),
+                )
+                .getUnclippedBoundsInRoot()
+        val prefillBounds =
+            compose
+                .onNode(
+                    hasTestTag("options-action-prefill") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("options-action-card")),
+                )
+                .getUnclippedBoundsInRoot()
+        assertTrue(confirmBounds.right <= cardBounds.right + 1.dp)
+        assertTrue(prefillBounds.right <= cardBounds.right + 1.dp)
+        assertFalse(
+            confirmBounds.left < prefillBounds.right &&
+                prefillBounds.left < confirmBounds.right &&
+                confirmBounds.top < prefillBounds.bottom &&
+                prefillBounds.top < confirmBounds.bottom,
+        )
+    }
+
     private fun render(
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         fontScale: Float = 1f,
+        onFollowup: ((String) -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
         val cards = ConversationActionCards.forTesting { scope ->
@@ -389,6 +664,14 @@ class MemberConfirmationElicitationCardTest {
                         scope = scope,
                         memberConfirmations = backend.service(),
                     ),
+                optionsActions =
+                    OptionsActionModel(
+                        composer = composer,
+                        history = history,
+                        onAccepted = {},
+                        onSessionFailure = { throw it },
+                        scope = scope,
+                    ),
             )
         }
         store.put("cards", cards)
@@ -397,6 +680,7 @@ class MemberConfirmationElicitationCardTest {
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, fontScale),
                 LocalConversationActionCards provides cards,
+                LocalConversationFollowup provides onFollowup,
             ) {
                 OkouTheme(dark = false) {
                     content()

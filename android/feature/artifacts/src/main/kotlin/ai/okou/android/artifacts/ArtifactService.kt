@@ -224,7 +224,11 @@ sealed interface ArtifactContent {
     }
 
     // A successful authorization can return the same URL as the previous read.
-    class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent {
+    class HostedPresentation(
+        val url: HttpUrl,
+        val remainingRetries: Int,
+        val browserUrl: HttpUrl = url,
+    ) : ArtifactContent {
         val presentation: ai.okou.android.artifacts.HostedPresentation =
             ai.okou.android.artifacts.HostedPresentation(url, remainingRetries)
     }
@@ -1194,6 +1198,19 @@ private val thumbnailImageTypes =
 const val MAX_TEXT_BYTES = MAX_ARTIFACT_TEXT_BYTES
 private val codeMimeLanguages =
     mapOf(
+        "application/jsonc" to "jsonc",
+        "text/jsonc" to "jsonc",
+        "text/x-proto" to "proto",
+        "text/x-protobuf" to "proto",
+        "application/graphql" to "graphql",
+        "text/graphql" to "graphql",
+        "text/x-terraform" to "tf",
+        "text/x-hcl" to "hcl",
+        "application/dart" to "dart",
+        "text/x-dart" to "dart",
+        "application/x-httpd-php" to "php",
+        "text/x-php" to "php",
+        "text/x-powershell" to "ps1",
         "application/xml" to "xml",
         "text/xml" to "xml",
         "text/yaml" to "yaml",
@@ -1238,6 +1255,7 @@ private val codeMimeLanguages =
         "text/x-makefile" to "makefile",
         "text/x-dockerfile" to "dockerfile",
     )
+private val jsonDocumentTypes = setOf("application/json", "text/json", "application/geo+json")
 private val documentTypes =
     setOf(
         "text/plain",
@@ -1246,9 +1264,7 @@ private val documentTypes =
         "text/csv",
         "text/comma-separated-values",
         "text/tab-separated-values",
-        "application/json",
-        "text/json",
-    ) + codeMimeLanguages.keys
+    ) + jsonDocumentTypes + codeMimeLanguages.keys
 private val markdownExtensions = setOf("md", "markdown")
 
 sealed interface ArtifactDocumentFormat {
@@ -1278,8 +1294,9 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
         "text/csv",
         "text/comma-separated-values" -> ArtifactDocumentFormat.Csv
         "text/tab-separated-values" -> ArtifactDocumentFormat.Tsv
-        "application/json",
-        "text/json" -> ArtifactDocumentFormat.Json
+        in jsonDocumentTypes ->
+            if (extension == "jsonc") ArtifactDocumentFormat.Code("jsonc")
+            else ArtifactDocumentFormat.Json
         "text/html" -> ArtifactDocumentFormat.Code("html")
         in codeMimeLanguages -> ArtifactDocumentFormat.Code(codeMimeLanguages.getValue(type))
         "text/plain",
@@ -1289,7 +1306,8 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
                 extension in markdownExtensions -> ArtifactDocumentFormat.Markdown
                 extension == "csv" -> ArtifactDocumentFormat.Csv
                 extension == "tsv" -> ArtifactDocumentFormat.Tsv
-                extension == "json" -> ArtifactDocumentFormat.Json
+                documentExtensionMimeTypes[extension] in jsonDocumentTypes ->
+                    ArtifactDocumentFormat.Json
                 extension == "html" || extension == "htm" -> ArtifactDocumentFormat.Code("html")
                 extension in documentCodeExtensionLanguages ->
                     ArtifactDocumentFormat.Code(documentCodeExtensionLanguages.getValue(extension))
@@ -1415,16 +1433,17 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
         version: Double?,
         thumbnail: String? = null,
     ): ArtifactInfo {
-        val browser = artifactHttpsUrl(url)
+        val canonical = artifactHttpsUrl(url)
+        val browser = canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) }
         return entry(
             id,
             title,
             kind,
             created,
             source,
-            browser?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
+            canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
             browser,
-            browser?.let {
+            canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
             },
             thumbnail,

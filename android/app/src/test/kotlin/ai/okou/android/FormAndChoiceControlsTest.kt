@@ -463,7 +463,6 @@ class FormAndChoiceControlsTest {
                                     switching = mapOf(ModelAccountProvider.ChatGPT to it),
                                 )
                         },
-                        openOnWeb = {},
                     )
                 }
             }
@@ -502,7 +501,7 @@ class FormAndChoiceControlsTest {
                 .assertIsNotEnabled()
                 .assertTextEquals("expired@example.test", "Reconnect required")
             assertStatusStyle("Reconnect required")
-            text("Reconnect on Web").assertIsEnabled()
+            text("Reconnect").assertIsEnabled()
 
             standbyRow.focus()
             val standbyBoundsBefore = standbyRow.bounds()
@@ -574,7 +573,7 @@ class FormAndChoiceControlsTest {
                 .assertRadioButton(selected = true)
                 .assertIsNotEnabled()
                 .assertTextEquals("active-expired@example.test", "Pro", "Reconnect required")
-            text("Reconnect on Web").assertIsDisplayed().assertIsEnabled()
+            text("Reconnect").assertIsDisplayed().assertIsEnabled()
         }
 
     @Test

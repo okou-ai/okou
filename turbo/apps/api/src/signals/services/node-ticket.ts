@@ -132,11 +132,6 @@ export function signNodeTicket(
       }
     | {
         readonly service?: never;
-        readonly scope:
-          readonly ["svc:agent"] | readonly [`tcp://127.0.0.1:${number}`];
-      }
-    | {
-        readonly service?: never;
         readonly runId: string;
         readonly epoch: string;
         readonly scope: readonly [ThreadNodeConnectRequest["target"]];

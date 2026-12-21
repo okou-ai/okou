@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -277,17 +276,9 @@ class RemoteDeviceApprovalApiTest {
         reverify: suspend () -> Unit = {},
         block: suspend (MockWebServer, CanonicalRemoteDeviceActionService) -> Unit,
     ) = runTest {
-        MockWebServer().use { server ->
+        withMockApiTransport(tokens = { token }, version = "0.1.0") { server, transport ->
             responses.forEach(server::enqueue)
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { token },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    block(server, CanonicalRemoteDeviceActionService(transport, reverify))
-                }
+            block(server, CanonicalRemoteDeviceActionService(transport, reverify))
         }
     }
 

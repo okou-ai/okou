@@ -33,6 +33,14 @@
     <string name="chat_resources_related_load_failed">Verknüpfte Chats können vorübergehend nicht geladen werden</string>
     <string name="chat_resources_workflows_load_failed">Verknüpfte Workflows können vorübergehend nicht geladen werden</string>
     <string name="artifact_copy_link">Link kopieren</string>
+    <string name="artifact_copy_content">Inhalt kopieren</string>
+    <string name="artifact_copy_preview">Vorschau kopieren</string>
+    <string name="artifact_content_copied">Inhalt kopiert</string>
+    <string name="artifact_content_copy_failed">Der Inhalt konnte nicht kopiert werden.</string>
+    <string name="artifact_wrap_lines">Zeilen umbrechen</string>
+    <string name="artifact_diff_jump">Zur Änderung springen</string>
+    <string name="artifact_diff_previous">Vorherige Änderung</string>
+    <string name="artifact_diff_next">Nächste Änderung</string>
     <string name="artifact_share_link">Link teilen</string>
     <string name="artifact_manage_access">Zugriff verwalten</string>
     <string name="artifact_link_private">Eingeladene Personen</string>

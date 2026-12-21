@@ -34,10 +34,10 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    `ai.okou.ios.notifications`, `ai.okou.ios.widgets` and `ai.okou.ios.share`. Register all three
    extensions as explicit iOS App IDs. Enable the App Group `group.ai.okou.ios`
    on all four identifiers and profiles. The main app also requires production
-   Push Notifications and Sign in with Apple. The app and the notification
-   extension request the existing Keychain group `C5UWSXYB67.ai.okou.ios` to
-   preserve installed sessions. The widget and share extensions use the App Group and
-   request no Keychain group. No extension needs a separate APNs key or push topic.
+   Push Notifications and Sign in with Apple. The app, notification extension and
+   share extension request the existing Keychain group `C5UWSXYB67.ai.okou.ios` to
+   preserve installed sessions. The widget extension uses the App Group and
+   requests no Keychain group. No extension needs a separate APNs key or push topic.
    The Desktop Developer ID Application certificate is not suitable for iOS.
    Store the following secrets in GitHub's existing `production` environment
    and retain recoverable copies in the Production vault:

@@ -89,6 +89,9 @@ const firstPartyCors: MiddlewareHandler = cors({
     "Authorization",
     "Range",
     "X-Vercel-Protection-Bypass",
+    // Previously loaded App tabs can still send this header until reload.
+    // It has no effect on routing.
+    "X-Okou-API-Route",
     ...CLIENT_HEADER_NAMES,
   ],
   maxAge: 86_400,

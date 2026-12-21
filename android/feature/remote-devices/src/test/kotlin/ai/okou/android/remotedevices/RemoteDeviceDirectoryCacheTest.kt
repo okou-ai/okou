@@ -254,6 +254,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             runCurrent()
 
             assertTrue(h.model.uiState.value.orgMembersLoading)
+            assertNotNull(h.model.uiState.value.orgMembersStartedAt)
             assertFalse(h.model.uiState.value.orgMembersFailed)
 
             val freshMembers =
@@ -262,6 +263,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             runCurrent()
             assertEquals(freshMembers, h.model.uiState.value.orgMembers)
             assertFalse(h.model.uiState.value.orgMembersLoading)
+            assertNull(h.model.uiState.value.orgMembersStartedAt)
 
             // Expiring the directory after 10m also clears cached orgMembers.
             h.model.setOpen(open = false)

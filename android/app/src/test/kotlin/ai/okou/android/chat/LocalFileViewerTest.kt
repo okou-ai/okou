@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
@@ -17,16 +18,27 @@ import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.own
 import ai.okou.android.releaseLatches
+import ai.okou.android.tag
+import ai.okou.android.testPngBytes
+import ai.okou.android.text
+import ai.okou.android.waitDesc
+import ai.okou.android.waitExists
+import ai.okou.android.waitIdle
+import ai.okou.android.waitTag
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -43,12 +55,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
@@ -57,8 +67,9 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -100,15 +111,17 @@ internal fun withDraftComposer(
                 },
             )
             val model =
-                ChatComposerModel(
-                    wrapService(fixture.service),
-                    journal,
-                    fixture.identity,
-                    { true },
-                    {},
-                    {},
+                viewModels.own(
+                    "composer",
+                    ChatComposerModel(
+                        wrapService(fixture.service),
+                        journal,
+                        fixture.identity,
+                        { true },
+                        {},
+                        {},
+                    ),
                 )
-            viewModels.put("composer", model)
             block(model)
         } finally {
             try {
@@ -191,8 +204,8 @@ internal fun DraftAttachmentPreviewHost(
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-internal class LocalFileViewerTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class LocalFileViewerTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
@@ -263,7 +276,7 @@ internal class LocalFileViewerTest {
                 assertEquals(0, players.created.size)
 
                 desc("Play").performClick()
-                compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
+                waitIdle(5_000) { players.activeCount == 1 }
                 val activePlayer = checkNotNull(compose.runOnIdle { players.current })
                 assertTrue(activePlayer.video)
                 assertEquals(
@@ -275,7 +288,7 @@ internal class LocalFileViewerTest {
                 // Removing the staged attachment releases ExoPlayer and shows unavailable.
                 compose.runOnIdle { attachmentsState.value = emptyList() }
                 waitText(str(MediaR.string.inline_video_unavailable))
-                compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 0 } }
+                waitIdle(5_000) { players.activeCount == 0 }
                 assertTrue(activePlayer.released)
             }
         }
@@ -304,7 +317,7 @@ internal class LocalFileViewerTest {
                 text("Open with").assertDoesNotExist()
 
                 desc("Play").performClick()
-                compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
+                waitIdle(5_000) { players.activeCount == 1 }
                 val activePlayer = checkNotNull(compose.runOnIdle { players.current })
                 assertFalse(activePlayer.video)
                 assertEquals(
@@ -316,7 +329,7 @@ internal class LocalFileViewerTest {
                 // Playback failure renders unavailable state in place.
                 compose.runOnIdle { activePlayer.emitGenericError() }
                 waitText(str(MediaR.string.artifact_preview_unavailable))
-                compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 0 } }
+                waitIdle(5_000) { players.activeCount == 0 }
                 assertTrue(activePlayer.released)
 
                 // Removing the staged audio hides export actions and keeps unavailable state.
@@ -475,11 +488,11 @@ internal class LocalFileViewerTest {
             )
         withDraftHost(attachmentsState) { model, openedUploaded ->
             tapAttachment("remote.mp4")
-            compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.size == 1 } }
+            waitIdle(5_000) { openedUploaded.size == 1 }
             tapAttachment("remote.mp3")
-            compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.size == 2 } }
+            waitIdle(5_000) { openedUploaded.size == 2 }
             tapAttachment("remote.txt", scroll = true)
-            compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.size == 3 } }
+            waitIdle(5_000) { openedUploaded.size == 3 }
             assertEquals(listOf(videoRef, audioRef, textRef), openedUploaded)
             assertNull(model.draftPreviewVisit)
         }
@@ -685,7 +698,7 @@ internal class LocalFileViewerTest {
     @Test
     fun localFileViewerReportsShareDeniedAndShareFailedViaSnackbarInsteadOfSaveBanner() {
         val docFile = tempTextFile("share-notes.txt", "Share body")
-        val remainingAllowed = AtomicInteger(1)
+        val allowed = mutableStateOf(true)
         setViewerContent {
             LocalFileViewer(
                 item =
@@ -697,7 +710,7 @@ internal class LocalFileViewerTest {
                     ),
                 wide = false,
                 onBack = {},
-                canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                canAccess = { allowed.value },
             )
         }
 
@@ -709,14 +722,20 @@ internal class LocalFileViewerTest {
         waitText("Share body")
 
         // Revoking access after the tap reports share-specific denial via snackbar.
-        clickOverflowAction(MediaR.string.artifact_share_file)
+        desc(str(UiR.string.chat_more_actions)).performClick()
+        text(str(MediaR.string.artifact_share_file)).performSemanticsAction(
+            SemanticsActions.OnClick,
+        ) { click ->
+            assertTrue(click())
+            allowed.value = false
+        }
         waitText(shareDenied)
         tag("artifact_action_feedback").assertIsDisplayed()
         text(saveDenied).assertDoesNotExist()
         text(saveFailed).assertDoesNotExist()
 
         // Removing the backing file before copy reports share-specific failure via snackbar.
-        remainingAllowed.set(10)
+        compose.runOnIdle { allowed.value = true }
         assertTrue(docFile.delete())
         clickOverflowAction(MediaR.string.artifact_share_file)
         waitText(shareFailed)
@@ -730,7 +749,7 @@ internal class LocalFileViewerTest {
     fun localFileViewerDoesNotReplayShareFailureAfterPagingAwayAndBack() {
         val firstFile = File(temporary.root, "first-share.png").also(::writeTestPng)
         val secondFile = File(temporary.root, "second-share.png").also(::writeTestPng)
-        val remainingAllowed = AtomicInteger(1)
+        val allowed = mutableStateOf(true)
         setViewerContent {
             LocalFileViewer(
                 items =
@@ -740,7 +759,7 @@ internal class LocalFileViewerTest {
                     ),
                 wide = false,
                 onBack = {},
-                canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                canAccess = { allowed.value },
             )
         }
 
@@ -749,10 +768,13 @@ internal class LocalFileViewerTest {
         val second = imageTransform("second-share.png")
 
         compose.waitUntilExactlyOneExists(first, 5_000)
-        clickOverflowAction(
-            MediaR.string.artifact_share_image,
-            MediaR.string.artifact_image_actions,
-        )
+        desc(str(MediaR.string.artifact_image_actions)).performClick()
+        text(str(MediaR.string.artifact_share_image)).performSemanticsAction(
+            SemanticsActions.OnClick,
+        ) { click ->
+            assertTrue(click())
+            allowed.value = false
+        }
         waitText(shareDenied)
 
         performCustomAction(first, str(MediaR.string.artifact_image_next_page))
@@ -876,6 +898,8 @@ internal class LocalFileViewerTest {
             tempTextFile(
                 "links.md",
                 """
+                [Billing](https://app.okou.ai/settings/workspace)
+
                 [Docs](https://example.com/guide)
 
                 [Email](mailto:hi@example.com)
@@ -888,7 +912,13 @@ internal class LocalFileViewerTest {
                 """
                     .trimIndent(),
             )
-        setViewerContent {
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+        setViewerContent(LocalAuthenticatedWebOpener provides opener) {
             LocalFileViewer(
                 item =
                     docItem(
@@ -904,10 +934,18 @@ internal class LocalFileViewerTest {
 
         waitText("Docs")
 
+        text("Billing").performFirstLinkClick()
+        assertEquals(
+            listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to ""),
+            openedInApp,
+        )
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+
         text("Docs").performFirstLinkClick()
         val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, webIntent.action)
         assertEquals("https://example.com/guide", webIntent.dataString)
+        assertTrue(webIntent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
         text("Email").performFirstLinkClick()
         val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
@@ -1062,20 +1100,7 @@ internal class LocalFileViewerTest {
 
     private fun str(resId: Int): String = compose.activity.getString(resId)
 
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
-    private fun tag(name: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
-
-    private fun text(label: String, substring: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring)
-
-    private fun waitText(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 5_000)
-
-    private fun waitTag(name: String) = compose.waitUntilExactlyOneExists(hasTestTag(name), 5_000)
-
-    private fun waitDesc(label: String) =
-        compose.waitUntilExactlyOneExists(hasContentDescription(label), 5_000)
+    private fun waitText(label: String) = waitExists(hasText(label), 5_000)
 
     private fun tapAttachment(name: String, scroll: Boolean = false) {
         if (scroll) tag("chat-draft-attachments").performScrollToNode(hasContentDescription(name))
@@ -1090,9 +1115,7 @@ internal class LocalFileViewerTest {
     private fun assertClipboardText(expected: String) {
         val clipboard =
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected }
-        }
+        waitIdle(5_000) { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected }
     }
 
     private fun imageTransform(description: String): SemanticsMatcher =
@@ -1211,9 +1234,7 @@ internal class LocalFileViewerTest {
 
     private fun writeTestPng(target: File) {
         target.parentFile!!.mkdirs()
-        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
-        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+        target.writeBytes(testPngBytes())
     }
 
     private fun withDraftHost(

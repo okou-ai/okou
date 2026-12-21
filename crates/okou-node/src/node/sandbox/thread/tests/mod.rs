@@ -63,8 +63,7 @@ async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
         base: api.base_url(),
         token,
         run_id,
-        iroh_relay_urls: vec![],
-        services: Some(services),
+        services,
     };
     let slots = Arc::new(tokio::sync::Semaphore::new(32));
     let request = json!({"ports":[3000,8080],"context":false});

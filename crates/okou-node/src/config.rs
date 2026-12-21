@@ -152,18 +152,24 @@ impl NodeConfig {
     }
 
     pub fn resolved_host_name(&self, override_name: Option<&str>) -> String {
-        override_name
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                self.host_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(default_host_name)
+        let mut name = [override_name, self.host_name.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(|name| name.trim_matches(is_host_name_whitespace))
+            .find(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(default_host_name);
+        // The API validates 253 characters and slices the display name in UTF-16 units.
+        let mut units = 0;
+        for (offset, ch) in name.char_indices() {
+            units += ch.len_utf16();
+            if units > 253 {
+                name.truncate(offset);
+                name.truncate(name.trim_end_matches(is_host_name_whitespace).len());
+                break;
+            }
+        }
+        name
     }
 
     pub fn resolved_credential(&self) -> Option<String> {
@@ -315,6 +321,11 @@ pub fn home_dir() -> io::Result<PathBuf> {
     ))
 }
 
+// JavaScript's trim() also strips a byte order mark at either end.
+fn is_host_name_whitespace(ch: char) -> bool {
+    ch.is_whitespace() || ch == '\u{feff}'
+}
+
 pub fn default_host_name() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: gethostname writes at most buf.len() bytes into buf.
@@ -324,7 +335,7 @@ pub fn default_host_name() -> String {
         if let Some(slice) = buf.get(..len)
             && let Ok(name) = std::str::from_utf8(slice)
         {
-            let trimmed = name.trim();
+            let trimmed = name.trim_matches(is_host_name_whitespace);
             if !trimmed.is_empty() {
                 return trimmed.to_string();
             }

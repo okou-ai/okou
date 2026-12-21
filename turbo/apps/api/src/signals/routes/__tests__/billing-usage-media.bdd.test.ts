@@ -132,7 +132,6 @@ async function deliverStripeWebhook(
 function configureImageProviderMocks(): void {
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mockEnv("FAL_KEY", "fal-test-key");
-  mockEnv("OPENAI_API_KEY", "openai-test-key");
   mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", "private-artifacts-test");
   context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
   context.mocks.ably.publish.mockResolvedValue(undefined);
@@ -178,7 +177,7 @@ async function fundOneMillionCredits(
 test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and rejects unsupported size, background, compression, and seed options", async () => {
   configureImageProviderMocks();
   const admin = await onboardFreeAdmin();
-  await selectImageModel(admin, "gpt-image-2");
+  await selectImageModel(admin, "google/gemini-nano-banana-3");
 
   signIn(admin);
   const insufficient = await accept(
@@ -197,17 +196,23 @@ test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and r
     }),
     [400],
   );
-  expect(badSize.body.error.message).toContain("Unsupported image size");
+  expect(badSize.body.error.message).toContain(
+    "Nano Banana 3 currently supports 1K and 2K output",
+  );
 
   const badBackground = await accept(
     imageIoGenerate.postPrivate({
       headers: AUTH_HEADERS,
-      body: { prompt: "A clear morning sky", background: "transparent" },
+      body: {
+        prompt: "A clear morning sky",
+        background: "transparent",
+        outputFormat: "webp",
+      },
     }),
     [400],
   );
   expect(badBackground.body.error.message).toContain(
-    "gpt-image-2 does not support transparent backgrounds",
+    "Nano Banana 3 transparent backgrounds require png output",
   );
 
   const badCompression = await accept(
@@ -233,14 +238,14 @@ test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and r
     [400],
   );
   expect(badSeed.body.error.message).toContain(
-    "seed is not supported for gpt-image-2",
+    "seed is not supported for nano-banana-3",
   );
 });
 
 test("billing-usage-media.bdd-005 (2/2) rejects unsupported safety, enhance, mask, and fidelity options and reports 404/zero usage", async () => {
   configureImageProviderMocks();
   const admin = await onboardFreeAdmin();
-  await selectImageModel(admin, "gpt-image-2");
+  await selectImageModel(admin, "google/gemini-nano-banana-3");
 
   signIn(admin);
   const badSafety = await accept(
@@ -251,7 +256,7 @@ test("billing-usage-media.bdd-005 (2/2) rejects unsupported safety, enhance, mas
     [400],
   );
   expect(badSafety.body.error.message).toContain(
-    "safetyTolerance is not supported for gpt-image-2",
+    "safetyTolerance is not supported for nano-banana-3",
   );
 
   const badEnhance = await accept(
@@ -262,7 +267,7 @@ test("billing-usage-media.bdd-005 (2/2) rejects unsupported safety, enhance, mas
     [400],
   );
   expect(badEnhance.body.error.message).toContain(
-    "enhancePrompt is not supported for gpt-image-2",
+    "enhancePrompt is not supported for nano-banana-3",
   );
 
   const badMask = await accept(
@@ -474,14 +479,14 @@ test("billing-usage-media.bdd-004 (1/2) queues a funded image generation and rep
       const requestId = `fal_req_${randomUUID()}`;
       return HttpResponse.json({
         request_id: requestId,
-        status_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}/status`,
-        response_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}`,
+        status_url: `https://queue.fal.run/google/nano-banana-3/requests/${requestId}/status`,
+        response_url: `https://queue.fal.run/google/nano-banana-3/requests/${requestId}`,
       });
     }),
   );
 
   await expect(readCredits(admin)).resolves.toBe(1_000_000);
-  await selectImageModel(admin, "gpt-image-2");
+  await selectImageModel(admin, "google/gemini-nano-banana-3");
 
   signIn(admin);
   const queued = await accept(
@@ -527,9 +532,17 @@ test("billing-usage-media.bdd-004 (2/2) completes the queued image generation vi
       const requestId = `fal_req_${randomUUID()}`;
       return HttpResponse.json({
         request_id: requestId,
-        status_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}/status`,
-        response_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}`,
+        status_url: `https://queue.fal.run/google/nano-banana-3/requests/${requestId}/status`,
+        response_url: `https://queue.fal.run/google/nano-banana-3/requests/${requestId}`,
       });
+    }),
+    http.get("https://queue.fal.run/google/nano-banana-3/requests/:id", () => {
+      return HttpResponse.json(
+        { images: [{ url: generatedImageUrl }] },
+        {
+          headers: { "x-fal-billable-units": "0.041" },
+        },
+      );
     }),
     http.get(generatedImageUrl, () => {
       return new HttpResponse(TINY_PNG_BYTES, {
@@ -539,7 +552,7 @@ test("billing-usage-media.bdd-004 (2/2) completes the queued image generation vi
     }),
   );
 
-  await selectImageModel(admin, "gpt-image-2");
+  await selectImageModel(admin, "google/gemini-nano-banana-3");
   signIn(admin);
   const queued = await accept(
     imageIoGenerate.postPrivate({
@@ -597,6 +610,8 @@ test("billing-usage-media.bdd-004 (2/2) completes the queued image generation vi
     status: "completed",
     result: {
       provider: "fal",
+      model: "google/gemini-nano-banana-3",
+      creditsCharged: 41,
       outputFormat: "png",
       imageSize: "1024x1024",
       seed: 123,
