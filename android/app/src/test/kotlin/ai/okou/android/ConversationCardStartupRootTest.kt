@@ -29,7 +29,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,7 +46,6 @@ private const val StartupBatchUrl = "/mail/drafts/batch?batch=$StartupBatchId"
 class ConversationCardStartupApplication : HeldConversationStartupApplication() {
     internal val cardApi = ChatListApiFixture()
     internal val connectorApi = ConnectorApiFixture(includeGrantExamples = true)
-    internal val batchReads = AtomicInteger()
 
     override val cachedHistoryReply =
         """
@@ -71,10 +69,10 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
                     jsonResponse(
                         """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[],"provider":"gmail"}}""",
                     )
-                "/api/mail/batches/$StartupBatchId" -> {
-                    batchReads.incrementAndGet()
-                    null
-                }
+                "/api/mail/batches/$StartupBatchId" ->
+                    jsonResponse(
+                        """{"title":"Restored batch","drafts":[{"mailDraftId":"$StartupMailId","provider":"gmail","status":"draft"}]}""",
+                    )
                 else -> null
             }
         }
@@ -156,6 +154,7 @@ internal class ConversationCardStartupRootTest {
         authorize()
 
         compose.waitUntilExactlyOneExists(hasText("Restored draft"), 5_000)
+        compose.waitUntilExactlyOneExists(hasText("Restored batch"), 5_000)
         compose.waitUntilExactlyOneExists(hasText("Restored browser"), 5_000)
         browser.assertHasClickAction()
         browserTrailing.assertExists()
@@ -163,8 +162,6 @@ internal class ConversationCardStartupRootTest {
         compose.onNodeWithTag("conversation_unavailable_action_card").assertDoesNotExist()
         compose.onNodeWithText(browserFailure).assertDoesNotExist()
         compose.onNodeWithText(StartupMailUrl).assertDoesNotExist()
-        compose.waitUntilExactlyOneExists(hasText(StartupBatchUrl), 5_000)
-        assertEquals(0, app.batchReads.get())
     }
 
     @Test
