@@ -685,15 +685,10 @@ fun ModelAccounts(
         }
         else -> {
             val groups = accounts.groupBy { it.provider }
-            val providers =
-                if (
-                    ModelAccountProvider.GoogleAi in groups ||
-                        state.canAdd(ModelAccountProvider.GoogleAi)
-                )
-                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
-                else defaultModelAccountProviders
-            for (provider in providers) {
+            for (provider in ModelAccountProvider.entries) {
                 val group = groups[provider].orEmpty()
+                val linkingEnabled = state.isLinkingEnabled(provider)
+                if (group.isEmpty() && !linkingEnabled) continue
                 val providerName = stringResource(provider.title)
                 SettingsSection(
                     providerName,
@@ -737,9 +732,13 @@ fun ModelAccounts(
                                 }
                             }
                         }
-                        if (state.canAdd(provider)) {
+                        if (linkingEnabled) {
                             if (group.isNotEmpty()) HorizontalDivider()
-                            AddModelAccount(providerName, group.isEmpty(), accountActionsEnabled) {
+                            ConnectModelAccountRow(
+                                provider = providerName,
+                                atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
+                                enabled = accountActionsEnabled,
+                            ) {
                                 connectAccount(provider, null)
                             }
                         }

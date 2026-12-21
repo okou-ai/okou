@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">Belum ada akun model yang terhubung</string>
     <string name="settings_accounts_empty_help">Hubungkan langganan untuk melihat kuota dan memilih akun.</string>
     <string name="settings_account_connect">Hubungkan akun</string>
-    <string name="settings_account_add">Tambahkan akun</string>
+    <string name="settings_account_limit_reached">Anda telah mencapai batas %1$d akun.</string>
     <string name="settings_account_more">Tindakan lainnya untuk %1$s, %2$s</string>
     <string name="settings_account_disconnect">Putuskan koneksi</string>
     <string name="settings_account_disconnect_title">Putuskan koneksi akun %1$s?</string>
