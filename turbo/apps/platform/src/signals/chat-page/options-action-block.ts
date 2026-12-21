@@ -232,16 +232,27 @@ export function createOptionsActionSignals(
   const performConfirm$ = command(
     async ({ set }, option: ChatOptionsOption, signal: AbortSignal) => {
       signal.throwIfAborted();
+      const selection = {
+        requestId,
+        optionId: option.id,
+        optionLabel: option.label,
+      };
+      const callbackPrompt = formatChatOptionsSelectionMessage({
+        ...selection,
+        title: payload.title,
+      });
       await set(
         runChatActionCallback$,
         {
           threadId,
-          callbackPrompt: formatChatOptionsSelectionMessage({
-            requestId,
-            title: payload.title,
-            optionId: option.id,
-            optionLabel: option.label,
-          }),
+          callbackPrompt,
+          userMessage: {
+            version: 1,
+            parts: [
+              { type: "additional_info", text: callbackPrompt },
+              { type: "text", text: `${payload.title}\n${option.label}` },
+            ],
+          },
           callbackIds: {
             clientEventId: requestId,
             chatThreadSortEventId: requestId,
@@ -249,11 +260,7 @@ export function createOptionsActionSignals(
         },
         signal,
       );
-      set(localConfirmed$, {
-        requestId,
-        optionId: option.id,
-        optionLabel: option.label,
-      });
+      set(localConfirmed$, selection);
       set(submitted$, true);
     },
   );

@@ -135,6 +135,12 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 ),
                 populated.conversationOptions.value,
             )
+            switches.applyEffective(mapOf("_geminiAntigravity" to true))
+            runCurrent()
+            assertEquals(
+                checkNotNull(populated.conversationOptions.value).copy(googleAi = true),
+                settings.uiState.value.conversationOptions.value,
+            )
         }
     }
 }

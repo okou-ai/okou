@@ -196,6 +196,9 @@ abstract class SessionModelTestFixture {
             update: DefaultModelPreferenceUpdate,
         ) = canonical.updateDefaultModelPreference(update)
 
+        override val modelAccountService
+            get() = canonical.modelAccountService
+
         override suspend fun activateModelAccount(accountId: String) =
             canonical.activateModelAccount(accountId)
 

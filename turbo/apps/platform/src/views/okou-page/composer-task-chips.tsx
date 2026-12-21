@@ -281,7 +281,8 @@ function ComposerTemplateRail({
   const showImport =
     task === "image" && (!category || category === "all") && !searching;
   const previewFirst = category !== undefined && !page;
-  const leadingCount = templates.length + (showImport ? 1 : 0);
+  const leadingCount =
+    templates.length + previews.length + (showImport ? 1 : 0);
   const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -327,55 +328,53 @@ function ComposerTemplateRail({
             />
           );
         }),
+        ...previews.map((preview) => {
+          const { websiteItem } = preview;
+          return (
+            <ComposerTemplateCover
+              page={page}
+              key={preview.slug}
+              brandGuide={!!preview.pages}
+              previewOnly={previewFirst || !!preview.pages}
+              title={preview.title}
+              coverUrl={preview.coverUrl}
+              previewVideoUrl={websiteItem?.previewVideoUrl}
+              ratio={
+                task === "image" && choicesForSocial.has(preview.slug)
+                  ? cn(ratio, "[&_img]:object-contain")
+                  : ratio
+              }
+              onPreview={
+                websiteItem || page || previewFirst
+                  ? () => {
+                      if (websiteItem) {
+                        previewRecommendation({
+                          type: "website",
+                          item: { ...websiteItem, fromPage: page },
+                        });
+                      } else {
+                        previewRecommendation({
+                          type: "image",
+                          item: {
+                            url: preview.imageUrl,
+                            pages: preview.pages,
+                            template: preview.template,
+                            attachment: preview.attachment,
+                          },
+                        });
+                      }
+                    }
+                  : undefined
+              }
+              onSelect={() => {
+                detach(insertTemplate(preview, pageSignal), Reason.DomCallback);
+              }}
+            />
+          );
+        }),
         ...(isLoading
           ? templateCardSkeletons({ columns, leadingCount, ratio })
-          : previews.map((preview) => {
-              const { websiteItem } = preview;
-              return (
-                <ComposerTemplateCover
-                  page={page}
-                  key={preview.slug}
-                  brandGuide={!!preview.pages}
-                  previewOnly={previewFirst || !!preview.pages}
-                  title={preview.title}
-                  coverUrl={preview.coverUrl}
-                  previewVideoUrl={websiteItem?.previewVideoUrl}
-                  ratio={
-                    task === "image" && choicesForSocial.has(preview.slug)
-                      ? cn(ratio, "[&_img]:object-contain")
-                      : ratio
-                  }
-                  onPreview={
-                    websiteItem || page || previewFirst
-                      ? () => {
-                          if (websiteItem) {
-                            previewRecommendation({
-                              type: "website",
-                              item: { ...websiteItem, fromPage: page },
-                            });
-                          } else {
-                            previewRecommendation({
-                              type: "image",
-                              item: {
-                                url: preview.imageUrl,
-                                pages: preview.pages,
-                                template: preview.template,
-                                attachment: preview.attachment,
-                              },
-                            });
-                          }
-                        }
-                      : undefined
-                  }
-                  onSelect={() => {
-                    detach(
-                      insertTemplate(preview, pageSignal),
-                      Reason.DomCallback,
-                    );
-                  }}
-                />
-              );
-            })),
+          : []),
       ]}
     />
   );
@@ -473,7 +472,9 @@ export function ComposerImageTemplateCategories({
         ...illustrations,
         ...technical,
         ...productMaterial,
-        ...guides,
+        // Guides follow the remote styles. Keep their own tab ready without
+        // shifting them down in All when the catalog arrives.
+        ...(isLoading ? [] : guides),
       ],
       isLoading,
     },

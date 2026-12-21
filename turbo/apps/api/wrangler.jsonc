@@ -23,7 +23,13 @@
   // Destination credentials are managed separately. Never commit credentials.
   "observability": {
     "enabled": true,
-    "logs": { "enabled": true },
+    "redact_query_string": true,
+    // Request and lifecycle events already carry the matched route.
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": false,
+    },
     "traces": { "enabled": true, "head_sampling_rate": 1 },
   },
 }

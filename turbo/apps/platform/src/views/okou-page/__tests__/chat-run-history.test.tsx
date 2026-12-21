@@ -25,7 +25,7 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   fill,
@@ -490,10 +490,7 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
 
 function mockLiveDiagnostics(
   diagnostics: LiveRunDiagnostics,
-  onDiagnosticsOpen?: (
-    send: (frame: LiveRunDiagnostics) => void,
-    disconnect: () => void,
-  ) => void,
+  onDiagnosticsOpen?: Parameters<typeof mockTunnelNode>[1]["onDiagnosticsOpen"],
   hasAgent?: (runId: string) => boolean,
   threadRun?: () => string,
 ) {
@@ -509,11 +506,21 @@ function mockLiveDiagnostics(
   });
 }
 
+function mockThreadDiagnostics(
+  runId: string,
+  diagnostics: LiveRunDiagnostics,
+  onDiagnosticsOpen?: Parameters<typeof mockTunnelNode>[1]["onDiagnosticsOpen"],
+) {
+  return mockLiveDiagnostics(diagnostics, onDiagnosticsOpen, undefined, () => {
+    return runId;
+  });
+}
+
 function pendingDiagnostics() {
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
-    nodeTunnelContract.openAgentContext,
+    threadNodeContract.connectV3,
     async ({ request, respond }) => {
       started.resolve(request.signal);
       await release.promise;
@@ -524,6 +531,32 @@ function pendingDiagnostics() {
   );
   return { started, release };
 }
+
+test("a tab with stale Thread settings reloads when opening live statistics", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  const run = crypto.randomUUID();
+  context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
+    return respond(426, {
+      error: { code: "CLIENT_UPGRADE_REQUIRED", message: "Refresh" },
+    });
+  });
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ThreadNodes]: false },
+  });
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
 
 test.each(["close", "navigate"])(
   "cancel an on-demand statistics request on %s",
@@ -722,7 +755,7 @@ test("returning to a tab while its statistics stream closes reconnects the same 
   const visibility = context.mocks.browser.visibilityState("visible");
   const run = crypto.randomUUID();
   let connections = 0;
-  const node = mockLiveDiagnostics({}, (send) => {
+  const node = mockThreadDiagnostics(run, {}, (send) => {
     connections++;
     send(speedSample(connections * 10));
   });
@@ -756,7 +789,7 @@ test("returning to a tab while its statistics stream closes reconnects the same 
 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
-  const node = mockLiveDiagnostics({
+  const node = mockThreadDiagnostics(run, {
     liveRates: {
       tps: [
         72,
@@ -836,7 +869,8 @@ async function openProgress(enabled: boolean) {
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   const run = crypto.randomUUID();
   let connections = 0;
-  mockLiveDiagnostics(
+  mockThreadDiagnostics(
+    run,
     {
       ...speedSample(0),
       subagents: [
@@ -962,7 +996,7 @@ test("the original usage panel ignores subagents when disabled", async () => {
 test("the activity panel shows the plan, connectors and computers beside the thinking summary", async () => {
   const run = crypto.randomUUID();
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
-  mockLiveDiagnostics({}, (send) => {
+  mockThreadDiagnostics(run, {}, (send) => {
     if (!stream.settled()) {
       stream.resolve(send);
     }
@@ -1167,7 +1201,7 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
     output(prior, 2, "Previous result"),
     end(prior, 3),
   ];
-  const node = mockLiveDiagnostics({});
+  const node = mockThreadDiagnostics(run, {});
   createChatRunFixtures(context).installRunChat({ chatEvents: events });
   let savedId = prior;
   context.mocks.api(

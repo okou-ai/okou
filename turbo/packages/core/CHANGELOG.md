@@ -17,6 +17,34 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1014.0](https://github.com/okou-ai/okou/compare/core-v8.1013.0...core-v8.1014.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
+## [8.1013.0](https://github.com/okou-ai/okou/compare/core-v8.1012.0...core-v8.1013.0) (2026-12-21)
+
+
+### Features
+
+* **core:** enable thread nodes by default for eligible runs ([#58077](https://github.com/okou-ai/okou/issues/58077)) ([5b7449d](https://github.com/okou-ai/okou/commit/5b7449d990e001cc2e8537008c612844aa88bf64))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.87.0
+
+## [8.1012.0](https://github.com/okou-ai/okou/compare/core-v8.1011.0...core-v8.1012.0) (2026-12-21)
+
+
+### Features
+
+* **android:** sync official template previews from core ([#58028](https://github.com/okou-ai/okou/issues/58028)) ([bcae9a9](https://github.com/okou-ai/okou/commit/bcae9a96c1bc62c8371aebd1d702905a84ded644))
+
 ## [8.1011.0](https://github.com/okou-ai/okou/compare/core-v8.1010.0...core-v8.1011.0) (2026-12-20)
 
 

@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.185.0](https://github.com/okou-ai/okou/compare/android-v0.184.0...android-v0.185.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
+## [0.184.0](https://github.com/okou-ai/okou/compare/android-v0.183.0...android-v0.184.0) (2026-12-21)
+
+
+### Features
+
+* **android:** connect, reconnect and disconnect model subscription accounts ([#57975](https://github.com/okou-ai/okou/issues/57975)) ([c3fdd59](https://github.com/okou-ai/okou/commit/c3fdd59a61b38d7ac5519692b991a08027753c18))
+* **android:** copy text previews, recognize developer files and wrap long lines ([#58084](https://github.com/okou-ai/okou/issues/58084)) ([2c42e66](https://github.com/okou-ai/okou/commit/2c42e667bb501272974b451a0b69edfdfebcd75c))
+
+## [0.183.0](https://github.com/okou-ai/okou/compare/android-v0.182.1...android-v0.183.0) (2026-12-21)
+
+
+### Features
+
+* **android:** sync official template previews from core ([#58028](https://github.com/okou-ai/okou/issues/58028)) ([bcae9a9](https://github.com/okou-ai/okou/commit/bcae9a96c1bc62c8371aebd1d702905a84ded644))
+
+
+### CI
+
+* **android:** retry an unreadable release emulator image once ([#58025](https://github.com/okou-ai/okou/issues/58025)) ([c334c86](https://github.com/okou-ai/okou/commit/c334c862edfc9054b94c8288042dc8c66bbce621))
+
+
+### Refactoring
+
+* **android:** defer settings exit reset until transition completes ([#58029](https://github.com/okou-ai/okou/issues/58029)) ([4ec4339](https://github.com/okou-ai/okou/commit/4ec43398ef158a4c52ee32d06026105caabb05dc))
+
 ## [0.182.1](https://github.com/okou-ai/okou/compare/android-v0.182.0...android-v0.182.1) (2026-12-21)
 
 

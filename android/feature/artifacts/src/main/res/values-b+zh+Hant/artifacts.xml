@@ -33,6 +33,11 @@
     <string name="chat_resources_related_load_failed">暫時無法載入關聯聊天</string>
     <string name="chat_resources_workflows_load_failed">暫時無法載入關聯的工作流程</string>
     <string name="artifact_copy_link">複製連結</string>
+    <string name="artifact_copy_content">複製內容</string>
+    <string name="artifact_copy_preview">複製預覽內容</string>
+    <string name="artifact_content_copied">已複製內容</string>
+    <string name="artifact_content_copy_failed">無法複製內容。</string>
+    <string name="artifact_wrap_lines">自動換行</string>
     <string name="artifact_share_link">分享連結</string>
     <string name="artifact_manage_access">管理存取權</string>
     <string name="artifact_link_private">受邀人員</string>

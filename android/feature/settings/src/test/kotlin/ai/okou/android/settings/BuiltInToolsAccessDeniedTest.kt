@@ -195,7 +195,7 @@ class BuiltInToolsAccessDeniedTest {
     }
 
     private companion object {
-        const val initialImage = "gpt-image-2.5-flare"
-        const val otherImage = "gpt-image-2.5-sunburst"
+        const val initialImage = "openai/gpt-image-2.6-sunburst"
+        const val otherImage = "recraft/recraft-v4.1-vector"
     }
 }

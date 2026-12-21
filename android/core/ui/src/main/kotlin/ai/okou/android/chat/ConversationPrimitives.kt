@@ -56,6 +56,7 @@ fun ConversationBlockHeader(
     @StringRes copyLabel: Int,
     onCopy: (() -> Unit)?,
     highlighted: Boolean = false,
+    extraAction: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -69,6 +70,7 @@ fun ConversationBlockHeader(
             color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
+        extraAction()
         if (onCopy != null) CodeIconButton(UiR.drawable.okou_ic_content_copy, copyLabel, onCopy)
     }
 }

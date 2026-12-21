@@ -25,7 +25,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.ThreadNodes,
     FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
@@ -66,6 +65,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
     [FeatureSwitchKey.SessionOutputRpc, "released"],
+    [FeatureSwitchKey.ThreadNodes, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
@@ -293,7 +293,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.ThreadNodes].rolloutStage).toBe("beta");
   });
 });
 

@@ -81,23 +81,37 @@ function googleApprovalPayload(): McpElicitationPayload {
 
 function workspaceApprovalPayload(
   persistent = false,
+  source: "google-drive" | "google-gmail-mcp" = "google-drive",
 ): ToolConfirmation["payload"] {
+  const gmail = source === "google-gmail-mcp";
   return {
     v: 1,
-    source: "google-drive",
-    toolContext: "google-drive · share · drive · user@example.com",
-    message: "Share launch plan with team@example.com?",
+    source,
+    toolContext: gmail
+      ? "google-gmail-mcp · search_threads · primary · user@example.com"
+      : "google-drive · share · drive · user@example.com",
+    message: gmail
+      ? "Allow searching your inbox for the launch plan?"
+      : "Share launch plan with team@example.com?",
     requestedSchema: {
       type: "object",
       properties: {
         approval_choice: {
           type: "string",
-          title: "Share file?",
+          title: gmail ? "Search your inbox?" : "Share file?",
           enum: persistent
-            ? ["ALLOW_RESOURCE_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"]
+            ? [
+                gmail ? "ALLOW_TOOL_ALWAYS" : "ALLOW_RESOURCE_ALWAYS",
+                "DENY_ONCE",
+                "ALLOW_ONCE",
+              ]
             : ["DENY_ONCE", "ALLOW_ONCE"],
           enumNames: persistent
-            ? ["Always allow this file", "Don't allow", "Allow once"]
+            ? [
+                gmail ? "Always allow this tool" : "Always allow this file",
+                "Don't allow",
+                "Allow once",
+              ]
             : ["Don't allow", "Allow once"],
         },
       },
@@ -359,6 +373,12 @@ test("existing inline forms stay on one page when chat forms are disabled", asyn
     '"content":{"q1":"Compact","q2":"Fits on mobile"}',
   );
   await expectSubmitted(view);
+  await screen.findByText("Layout", { selector: '[data-role="user"] dt' });
+  expect(screen.getByText("Compact", { selector: "dd" })).toBeInTheDocument();
+  expect(
+    screen.getByText("Fits on mobile", { selector: "dd" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/elicitationId/u)).toBeNull();
 });
 
 function questionUrl(title: string, requestId = crypto.randomUUID()) {
@@ -788,7 +808,7 @@ function memberConfirmationPath(requestId: string, threadId: string) {
   return url.pathname + url.search;
 }
 
-test("inline member confirmation uses the saved prompt and sends only the continuation to Chat", async () => {
+test("inline member confirmation automatically loads the saved prompt and sends only the continuation to Chat", async () => {
   const requestId = crypto.randomUUID();
   const token = crypto.randomUUID();
   const threadId = RUN_THREAD_ID;
@@ -833,10 +853,8 @@ test("inline member confirmation uses the saved prompt and sends only the contin
   expect(cards).toHaveLength(2);
   const card = cards[0]!;
   const view = within(card);
-  expect(reads).toHaveLength(0);
+  await view.findByText("Confirm Gmail draft send");
   expect(view.queryByText("Untrusted link text")).toBeNull();
-  expect(queryButton("Submit", card)).toBeNull();
-  click(await findEnabledButton("View details", card));
   click(await view.findByText("Allow once"));
   expect(reads).toStrictEqual([{ requestId, threadId }]);
   expect(within(cards[1]!).getByText("Allow once")).toBeInTheDocument();
@@ -866,10 +884,96 @@ test("a missing member confirmation never falls back to the form supplied in the
     memberConfirmationUrl(crypto.randomUUID(), RUN_THREAD_ID),
   );
   const card = await screen.findByTestId("elicitation-action-card");
-  click(await findEnabledButton("View details", card));
   await within(card).findByText("Action unavailable");
   expect(queryButton("Submit", card)).toBeNull();
   expect(within(card).queryByText("Untrusted link text")).toBeNull();
+});
+
+test("a Gmail confirmation retries a failed form read and submits a visible choice directly", async () => {
+  const requestId = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const firstRead = context.mocks.deferred<void>();
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  const answers: unknown[] = [];
+  let reads = 0;
+  mockElicitationReceipt(requestId);
+  context.mocks.api(mcpConnectorsContract.toolForm, async ({ respond }) => {
+    reads++;
+    if (reads === 1) {
+      await firstRead.promise;
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Form unavailable" },
+      });
+    }
+    const payload = workspaceApprovalPayload(true, "google-gmail-mcp");
+    return respond(200, {
+      token,
+      source: "provider",
+      payload: {
+        ...payload,
+        message:
+          "This agent needs your permission to read content from outside its approved list based on your organization’s policy. Do you want to allow this?",
+        requestedSchema: {
+          ...payload.requestedSchema,
+          properties: {
+            approval_choice: {
+              ...payload.requestedSchema.properties.approval_choice!,
+              title: "Allow okou-cli to use search_threads?",
+            },
+          },
+        },
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, {
+        message: "Resume the saved Gmail search",
+        refused: false,
+      });
+    },
+  );
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID),
+    (body) => {
+      sent.resolve(body);
+    },
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  expect(within(card).getByRole("status")).toHaveAttribute("aria-busy", "true");
+  firstRead.resolve();
+  click(await findEnabledButton("Retry", card));
+  const allow = await findEnabledButton("Always allow this tool", card);
+  await findEnabledButton("Allow once", card);
+  await findEnabledButton("Don't allow", card);
+  const view = within(card);
+  await view.findByRole("heading", { name: "Search your emails" });
+  expect(view.getByText("user@example.com")).toBeInTheDocument();
+  expect(
+    view.getByText(
+      "Your organization requires approval before Okou can read these emails.",
+    ),
+  ).toBeInTheDocument();
+  expect(answers).toHaveLength(0);
+  click(allow);
+  await expect(sent.promise).resolves.toMatchObject({
+    clientEventId: requestId,
+    prompt: "Resume the saved Gmail search",
+  });
+  expect(answers).toStrictEqual([
+    {
+      requestId,
+      threadId: RUN_THREAD_ID,
+      token,
+      answer: {
+        action: "accept",
+        content: { approval_choice: "ALLOW_TOOL_ALWAYS" },
+      },
+    },
+  ]);
+  await expectSubmitted(within(card));
 });
 
 test.each(["provider", "okou"] as const)(
@@ -1717,13 +1821,28 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
 });
 
 test.each([
-  ["ALLOW_ONCE", "Allow once", false, true],
-  ["DENY_ONCE", "Don't allow", false, true],
-  ["DENY_ONCE", "Don't allow", false, false],
-  ["ALLOW_RESOURCE_ALWAYS", "Always allow this file", true, true],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-drive"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-drive"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-drive"],
+  [
+    "ALLOW_RESOURCE_ALWAYS",
+    "Always allow this file",
+    true,
+    true,
+    "google-drive",
+  ],
+  ["ALLOW_ONCE", "Allow once", false, false, "google-gmail-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-gmail-mcp"],
+  [
+    "ALLOW_TOOL_ALWAYS",
+    "Always allow this tool",
+    true,
+    false,
+    "google-gmail-mcp",
+  ],
 ] as const)(
-  "Workspace approval submits only the provider choice %s (%s, persistent %s, enabled %s)",
-  async (value, label, persistent, enabled) => {
+  "Workspace approval submits only the provider choice %s (%s, persistent %s, enabled %s, source %s)",
+  async (value, label, persistent, enabled, source) => {
     const requestId = crypto.randomUUID();
     const token = crypto.randomUUID();
     const threadId = RUN_THREAD_ID;
@@ -1735,7 +1854,7 @@ test.each([
       return respond(200, {
         token,
         source: "provider",
-        payload: workspaceApprovalPayload(persistent),
+        payload: workspaceApprovalPayload(persistent, source),
       });
     });
     context.mocks.api(
@@ -1759,16 +1878,12 @@ test.each([
       featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
     });
     const card = await screen.findByTestId("elicitation-action-card");
-    await findEnabledButton(enabled ? "Allow once" : "Decline to answer", card);
-    expect(Boolean(queryButton("Submit", card))).toBe(!enabled);
-    expect(Boolean(queryButton("Select an option", card))).toBe(persistent);
+    const direct = enabled || source === "google-gmail-mcp";
+    await findEnabledButton(direct ? "Allow once" : "Decline to answer", card);
     expect(received).toHaveLength(0);
-    if (!enabled) {
+    if (!direct) {
       click(within(card).getByText(label));
       click(await findEnabledButton("Submit", card));
-    } else if (persistent) {
-      click(await findEnabledButton("Select an option", card));
-      click(await screen.findByText(label));
     } else {
       click(await findEnabledButton(label, card));
     }
@@ -1873,3 +1988,78 @@ test.each([
     ]);
   },
 );
+
+test("submits Google's recipient-specific choice for a native Gmail forward", async () => {
+  const requestId = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  const received: unknown[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token,
+      source: "provider",
+      payload: {
+        v: 1,
+        source: "gmail",
+        toolContext: "google-gmail-mcp · forward · primary · user@example.com",
+        message: "Forward the invoice to finance@example.com?",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: "Allow forwarding?",
+              enum: ["ALLOW_ONCE", "ALLOW_AUDIENCE_ALWAYS", "DENY_ONCE"],
+              enumNames: [
+                "Allow once",
+                "Always allow for this recipient",
+                "Don't allow",
+              ],
+            },
+          },
+          required: ["approval_choice"],
+        },
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      received.push(body);
+      return respond(200, { message: "Resume forward", refused: false });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.resolve(body);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  await findEnabledButton("Allow once", card);
+  const menu = queryButton("Select an option", card);
+  if (menu) {
+    click(menu);
+  }
+  click(await screen.findByText("Always allow for this recipient"));
+  expect((await sent.promise).prompt).toBe("Resume forward");
+  expect(received).toStrictEqual([
+    {
+      requestId,
+      threadId,
+      token,
+      answer: {
+        action: "accept",
+        content: { approval_choice: "ALLOW_AUDIENCE_ALWAYS" },
+      },
+    },
+  ]);
+  await expectSubmitted(within(card));
+});

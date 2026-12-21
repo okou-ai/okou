@@ -124,13 +124,11 @@ function writeError(...args: unknown[]): void {
   console.error(...args);
 }
 
-type TelemetryLevel = "debug" | "info" | "warn" | "error";
-
 /** Workers export these records through their configured OTel log destination. */
 export function writeNativeTelemetry(
   dataset: string,
   event: Readonly<Record<string, unknown>>,
-  level: TelemetryLevel = "info",
+  level: Level = Level.Info,
 ): void {
   if (!currentRequestRuntime()) {
     return;
@@ -144,24 +142,7 @@ export function writeNativeTelemetry(
   };
   // Passing an object preserves structured fields and lets the Workers runtime
   // serialize values without making JSON serialization part of the request.
-  switch (level) {
-    case "debug": {
-      console.debug(record);
-      break;
-    }
-    case "info": {
-      console.log(record);
-      break;
-    }
-    case "warn": {
-      console.warn(record);
-      break;
-    }
-    case "error": {
-      console.error(record);
-      break;
-    }
-  }
+  console[level === Level.Info ? "log" : level](record);
 }
 
 // ── Axiom integration ────────────────────────────────────────────────────

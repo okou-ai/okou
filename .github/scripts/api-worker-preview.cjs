@@ -600,6 +600,10 @@ async function main(mode) {
     rawConfig.no_bundle !== true
   )
     throw new Error("Unexpected API Worker entrypoint");
+  const { logs, traces } = rawConfig.observability;
+  logs.destinations = [destinations.logs];
+  traces.destinations = [destinations.traces];
+  if (production) traces.head_sampling_rate = 0.1;
   const generated = {
     ...rawConfig,
     name: names.worker,
@@ -613,19 +617,6 @@ async function main(mode) {
     env: {},
     hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdrive.id }],
     mtls_certificates: googleCertificates,
-    observability: {
-      enabled: true,
-      logs: {
-        enabled: true,
-        head_sampling_rate: 1,
-        destinations: [destinations.logs],
-      },
-      traces: {
-        enabled: true,
-        head_sampling_rate: 1,
-        destinations: [destinations.traces],
-      },
-    },
   };
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "api-worker-"));
   const generatedPath = path.join(

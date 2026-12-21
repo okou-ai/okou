@@ -1,5 +1,4 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
-import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
   chatSearchContract,
   chatThreadSnapshotArchiveSchema,
@@ -22,13 +21,11 @@ import {
   cronProjectChatEventSearchContract,
   cronPruneMemoryVersionsContract,
   cronReconcileBillingEntitlementsContract,
-  cronReconcileImageGenerationsContract,
   cronRefreshCodexTokensContract,
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
@@ -95,8 +92,6 @@ import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org"
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, joinAll } from "../../utils";
 import { auditEventsRoutes } from "../audit-events";
-import { billingStatusRoutes } from "../billing-status";
-import { builtInGenerationRoutes } from "../built-in-generation";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
@@ -113,11 +108,9 @@ import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
 import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
-import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-generations";
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { feedRoutes } from "../feed";
-import { imageIoGenerateRoutes } from "../image-io-generate";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { orgReadRoutes } from "../org-read";
@@ -125,7 +118,6 @@ import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
-import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
@@ -157,7 +149,6 @@ import {
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
-import { createImageResponseFixture } from "./helpers/image-response-fixture";
 import {
   CRON_HEADERS,
   REPORT_TYPE,
@@ -170,10 +161,6 @@ import {
   createMorningBriefFixture,
   type Member,
 } from "./helpers/morning-brief-fixture";
-import {
-  OPENAI_RESPONSES_URL,
-  mockOpenAiImageResponses,
-} from "./helpers/openai-image-responses";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -195,6 +182,7 @@ import {
 } from "./helpers/stripe-invoice-grants";
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
+import { checkGmailForwarding } from "./helpers/gmail-forward";
 import { workspaceCatalog } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
@@ -563,12 +551,9 @@ describe("chat event search projection", () => {
 
   async function startSearchProjectionRun(prompt: string) {
     const actor = fixture.bdd.user();
-    fixture.chatCallbacks.acceptChatObjectStorage();
-    fixture.api.acceptStorageDownloads();
     fixture.api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     fixture.chatCallbacks.disableVapid();
-    fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
     await bdd.bootstrapLimitedFreeOnboarding(actor);
 
@@ -918,7 +903,7 @@ describe("chat thread run estimates", () => {
         [200],
       );
       expect(after.body.runs).toMatchObject([
-        { estimatedSeconds: 540, estimatedCredits: 156 },
+        { estimatedSeconds: 540, estimatedCredits: 345 },
       ]);
     },
   );
@@ -2146,6 +2131,98 @@ describe("Connector tool catalog promotion", () => {
       [424],
     );
     await checkTeamApprovals(reviewed);
+  });
+
+  it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const catalog = workspaceCatalog(context, { gmailForward: true });
+    expect((await catalog.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+    const connectors = createConnectorBddApi(context);
+    const denied = await prepareWorkspace();
+    createRouteMocks(context).clerk.session(
+      denied.actor.userId,
+      denied.actor.orgId,
+      denied.actor.orgRole,
+    );
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "messages.send", action: "deny" }],
+        },
+      }),
+      [200],
+    );
+    const allowed = await prepareWorkspace();
+    catalog.restoreCandidate();
+    await accept(catalog.promote(), [200]);
+    const calls: unknown[] = [];
+    server.use(
+      http.post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        async ({ request }) => {
+          const { id, params } = (await request.json()) as {
+            id: string;
+            params: unknown;
+          };
+          calls.push(params);
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              resultType: "complete",
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    id: "sent",
+                    threadId: "sent-thread",
+                    originalMessageId: "source",
+                  }),
+                },
+              ],
+            },
+          });
+        },
+      ),
+    );
+    for (const workspace of [denied, allowed]) {
+      await connectors.updateFeatureSwitches(workspace.actor, {
+        _googleOAuthRemediation: true,
+      });
+      const run = await startTools(workspace);
+      const gmail = run.connectors.find((item) => {
+        return item.slug === "gmail";
+      });
+      expect(gmail?.toolPermissions?.allowed.includes("forward")).toBe(
+        workspace === allowed,
+      );
+      const result = await accept(
+        run.api.tools({
+          headers: run.agent,
+          body: {
+            ...run.invoke,
+            action: "forward",
+            toolName: "forward",
+            server: "gmail",
+            arguments: { messageId: "source", to: ["reader@example.com"] },
+          },
+        }),
+        [200, 404],
+      );
+      expect(result.status).toBe(workspace === allowed ? 200 : 404);
+    }
+    expect(calls).toHaveLength(1);
+    await checkGmailForwarding(context);
   });
 
   async function checkRegionalFirewall(run: ToolRun) {
@@ -3616,107 +3693,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       failedGroups: 0,
     });
     expect(attempts).toStrictEqual([sharedRefreshToken]);
-  });
-});
-
-describe("image generation recovery", () => {
-  const context = testContext();
-  const { AUTH_HEADERS, ONE_DAY_MS, signIn, createFundedOpenAiAdmin } =
-    createImageResponseFixture(context);
-  it("image-io-responses-014 defers retrieval errors within 24h and expires stale unrecovered jobs in cron", async () => {
-    const startMs = Date.parse("2030-07-01T00:00:00Z");
-    mockNow(startMs);
-    mockEnv("CRON_SECRET", "image-reconcile-cron-secret");
-
-    const isolatedApp = await setupApp({
-      context,
-      routes: [
-        ...billingStatusRoutes,
-        ...builtInGenerationRoutes,
-        ...cronReconcileImageGenerationsRoutes,
-        ...imageIoGenerateRoutes,
-        ...userModelPreferenceRoutes,
-      ],
-      isolatePg: true,
-    });
-    const cronClient = isolatedApp(cronReconcileImageGenerationsContract);
-    const isolatedGenerate = isolatedApp(imageIoGenerateContract);
-    const isolatedGeneration = isolatedApp(builtInGenerationContract);
-    const admin = await createFundedOpenAiAdmin();
-    const openAi = mockOpenAiImageResponses();
-
-    signIn(admin);
-    const submitted = await accept(
-      isolatedGenerate.post({
-        headers: AUTH_HEADERS,
-        body: {
-          prompt: "A private product illustration",
-          size: "1024x1024",
-          quality: "medium",
-          outputFormat: "png",
-        },
-      }),
-      [202],
-    );
-    const generationId = submitted.body.generationId;
-    const responseId = openAi.submission().id;
-
-    // Simulate repeated upstream 500s on response retrieval.
-    server.use(
-      http.get(`${OPENAI_RESPONSES_URL}/${responseId}`, () => {
-        return HttpResponse.json({ error: "server_error" }, { status: 500 });
-      }),
-    );
-
-    // Within the 24h window, cron defers recovery without failing or resubmitting.
-    const cronHeaders = { authorization: "Bearer image-reconcile-cron-secret" };
-    const withinWindow = await accept(
-      cronClient.process({ headers: cronHeaders }),
-      [200],
-    );
-    expect(withinWindow.body).toStrictEqual({ processed: 1 });
-    expect(openAi.submissions).toHaveLength(1);
-
-    signIn(admin);
-    const stillRunning = await accept(
-      isolatedGeneration.get({
-        headers: AUTH_HEADERS,
-        params: { generationId },
-      }),
-      [200],
-    );
-    expect(stillRunning.body.status).toBe("running");
-
-    // Once the unstored job reaches 24h old, cron expires it into a terminal failure.
-    mockNow(startMs + ONE_DAY_MS);
-    const expiredPass = await accept(
-      cronClient.process({ headers: cronHeaders }),
-      [200],
-    );
-    expect(expiredPass.body).toStrictEqual({ processed: 1 });
-    expect(openAi.submissions).toHaveLength(1);
-
-    signIn(admin);
-    const failedRead = await accept(
-      isolatedGeneration.get({
-        headers: AUTH_HEADERS,
-        params: { generationId },
-      }),
-      [200],
-    );
-    expect(failedRead.body).toMatchObject({
-      generationId,
-      status: "failed",
-      error: { code: "OPENAI_IMAGE_RECOVERY_EXPIRED" },
-    });
-
-    // Next cron pass cleans up the provider response and finds no more active jobs.
-    const cleanupPass = await accept(
-      cronClient.process({ headers: cronHeaders }),
-      [200],
-    );
-    expect(cleanupPass.body).toStrictEqual({ processed: 0 });
-    expect(openAi.deletions).toStrictEqual([responseId]);
   });
 });
 

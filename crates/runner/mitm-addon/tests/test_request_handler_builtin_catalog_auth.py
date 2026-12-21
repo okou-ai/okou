@@ -515,7 +515,7 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         assert revoked.response.status_code == 409
         assert "Authorization" not in revoked.request.headers
         assert (await send(listing)).response is None
-        policy["mcpTools"] = {_BASE: ["search_threads", "create_filter", "list_labels"]}
+        policy["mcpTools"] = {_BASE: ["search_threads", "create_filter", "list_labels", "forward"]}
         write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
         for msg in (
             {**listing, "method": "server/discover"},
@@ -530,6 +530,16 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         assert endpoint.request_count == 2
         for auth in endpoint.requests:
             assert auth.json_body()["mcpRequest"] == {"endpoint": _BASE}
+        await check_denied(
+            {
+                **call,
+                "params": {
+                    "name": "forward",
+                    "arguments": {"messageId": "original", "to": ["to@example.com"]},
+                },
+            },
+            "tool_not_allowed",
+        )
         await check_denied({**call, "params": {"name": "trash_message"}}, "tool_not_allowed")
         await check_denied(
             {

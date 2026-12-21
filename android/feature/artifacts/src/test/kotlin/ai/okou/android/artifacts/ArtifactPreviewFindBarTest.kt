@@ -540,7 +540,7 @@ class ArtifactPreviewFindBarTest {
         val lines = buildString {
             repeat(120) { index ->
                 when (index) {
-                    0 -> appendLine("val needleFirst = 1")
+                    0 -> appendLine("// ${"prefix ".repeat(450)}needleFirst")
                     115 -> appendLine("val needleBottom = 2")
                     else -> appendLine("val fillerLine$index = $index")
                 }
@@ -581,9 +581,15 @@ class ArtifactPreviewFindBarTest {
 
         compose.runOnIdle { controller.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("needleBottom")
+        compose.onNodeWithTag("artifact_find_input").performTextInput("needleFirst")
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        compose.onNodeWithContentDescription("Wrap lines").performClick()
+        // The same first-line match now lies below the viewport, without navigating again.
         compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value > 0 } }
+        val firstPosition = compose.runOnIdle { scrollState.value }
+        compose.onNodeWithTag("artifact_find_input").performTextReplacement("needleBottom")
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value > firstPosition } }
     }
 
     @Test

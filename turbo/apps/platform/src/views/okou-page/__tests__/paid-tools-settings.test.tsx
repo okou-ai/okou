@@ -217,7 +217,7 @@ test("paid-tools-settings-008 closing Settings abandons discovery before exit an
 });
 
 test.each([
-  { id: "paid-tools-settings-015", saved: null, label: "GPT Image 2" },
+  { id: "paid-tools-settings-015", saved: null, label: "Nano Banana 3" },
   {
     id: "paid-tools-settings-016",
     saved: "fal-ai/flux-2-pro",
@@ -236,12 +236,6 @@ test.each([
   },
 );
 test.each([
-  [
-    "Nano Banana 2",
-    "fal-ai/nano-banana-2",
-    "Nano Banana 2.1",
-    "google/gemini-nano-banana-2.1",
-  ],
   [
     "FLUX.2 Pro",
     "fal-ai/flux-2-pro",
@@ -330,17 +324,14 @@ test.each([
     });
     await waitFor(() => {
       expect(picker).toBeEnabled();
-      expect(picker).toHaveTextContent(/^GPT Image 2$/u);
+      expect(picker).toHaveTextContent(/^Nano Banana 3$/u);
     });
     click(picker);
     await expect(
-      screen.findByRole("option", { name: /^GPT Image 2 \$\$\$$/u }),
-    ).resolves.not.toHaveTextContent("Pro");
-    await expect(
-      screen.findByRole("option", { name: /Nano Banana 2 Lite/u }),
+      screen.findByRole("option", { name: /^Nano Banana 3 \$\$$/u }),
     ).resolves.not.toHaveTextContent("Pro");
     const sunburst = await screen.findByRole("option", {
-      name: /GPT Image 2\.5 Sunburst/u,
+      name: /GPT Image 2\.6 Sunburst/u,
     });
     click(within(sunburst).getByText("Pro"));
 
@@ -375,12 +366,12 @@ test("paid-tools-settings-017 enabling image generation restores the saved Ideog
   await screen.findByRole("option", { name: "Qwen Image 3 $$" });
   expect(screen.queryByRole("option", { name: /Ideogram 4/u })).toBeNull();
 });
-test("paid-tools-settings-019 a failed preference write leaves Nano Banana 2 Lite selected and explains the failure", async () => {
+test("paid-tools-settings-019 a failed preference write leaves Seedream 5.5 selected and explains the failure", async () => {
   rejectImageSave();
   const settings = await openTools();
-  const model = await selectModel(settings, /Nano Banana 2 Lite/u);
+  const model = await selectModel(settings, /Seedream 5.5/u);
   await within(settings).findByText("Your image model was not saved.");
-  expect(model).toHaveTextContent("Nano Banana 2 Lite");
+  expect(model).toHaveTextContent("Seedream 5.5");
 });
 test("paid-tools-settings-020 disabling image generation discards an unsaved Qwen choice and clears its error", async () => {
   rejectImageSave();
@@ -393,7 +384,7 @@ test("paid-tools-settings-020 disabling image generation discards an unsaved Qwe
   await waitFor(() => {
     return expect(model).toBeDisabled();
   });
-  expect(model).toHaveTextContent("GPT Image 2");
+  expect(model).toHaveTextContent("Nano Banana 3");
   expect(view.queryByText("Your image model was not saved.")).toBeNull();
 });
 test("paid-tools-settings-022 a model choice from another session replaces the default in the open picker", async () => {
@@ -404,14 +395,21 @@ test("paid-tools-settings-022 a model choice from another session replaces the d
   const model = await view.findByRole("combobox", { name: "Model" });
   await waitFor(() => {
     expect(model).toBeEnabled();
-    return expect(model).toHaveTextContent("GPT Image 2");
+    return expect(model).toHaveTextContent("Nano Banana 3");
   });
-  storedModel("gpt-image-2.5-flare");
+  // During rollback the serving API can still return the previous ID.
+  context.mocks.data.userModelPreference({
+    selectedModel: null,
+    serviceTier: null,
+    modelSettings: {},
+    selectedImageModel: "gpt-image-2.5-flare",
+    updatedAt: null,
+  });
   context.mocks.ably.trigger("userPreferenceChanged", {
     kinds: ["defaultImageModel"],
   });
   await waitFor(() => {
-    return expect(model).toHaveTextContent(/^GPT Image 2\.5 Flare$/u);
+    return expect(model).toHaveTextContent(/^GPT Image 2\.6 Sunburst$/u);
   });
 });
 

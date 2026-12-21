@@ -1849,6 +1849,14 @@
       "decline": "Decline",
       "declineAnswer": "Decline to answer",
       "defaultTitle": "Action required",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Your organization requires approval before Okou can read these emails.",
+        "readConversation": "Read an email conversation",
+        "readEmail": "Read an email",
+        "reviewRequest": "Review this Gmail request",
+        "searchEmails": "Search your emails"
+      },
       "loadFailed": "Could not load this request.",
       "nextQuestion": "Next question",
       "no": "No",

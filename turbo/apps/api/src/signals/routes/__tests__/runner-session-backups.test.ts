@@ -53,7 +53,18 @@ function access(body: SessionBackupRequest, client = backups) {
   });
 }
 
+async function expectDownload(
+  response: Response,
+  sourceRunId: string,
+  data: Buffer,
+) {
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-amz-meta-source-run-id")).toBe(sourceRunId);
+  expect(Buffer.from(await response.arrayBuffer())).toStrictEqual(data);
+}
+
 interface StoredBackup {
+  readonly Body: Buffer;
   readonly ETag: string;
   readonly Metadata: Record<string, string>;
   readonly ContentLength: number;
@@ -66,11 +77,14 @@ interface RecordedPut {
   readonly Metadata: Record<string, string>;
 }
 
-function headResponse(object: {
-  readonly ETag?: string;
-  readonly Metadata?: Readonly<Record<string, string>>;
-  readonly ContentLength?: number;
-}): Response {
+function objectResponse(
+  object: {
+    readonly ETag?: string;
+    readonly Metadata?: Readonly<Record<string, string>>;
+    readonly ContentLength?: number;
+  },
+  body: Buffer | null = null,
+): Response {
   const headers = new Headers({
     "last-modified": "Wed, 01 Jan 2020 00:00:00 GMT",
   });
@@ -83,7 +97,7 @@ function headResponse(object: {
   for (const [name, value] of Object.entries(object.Metadata ?? {})) {
     headers.set(`x-amz-meta-${name}`, value);
   }
-  return new HttpResponse(null, { status: 200, headers });
+  return new HttpResponse(body, { status: 200, headers });
 }
 
 function sessionStorage(key: string) {
@@ -91,7 +105,7 @@ function sessionStorage(key: string) {
   const origin = `https://${bucket}.${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
   const objectUrl = `${origin}/${key}`;
   const signedPuts = new Map<string, PutObjectCommand["input"]>();
-  const downloads: GetObjectCommand["input"][] = [];
+  const signedGets = new Map<string, GetObjectCommand["input"]>();
   const puts: RecordedPut[] = [];
   const headOverrides: (() => Response)[] = [];
   let stored: StoredBackup | undefined;
@@ -121,11 +135,14 @@ function sessionStorage(key: string) {
         return Promise.resolve(url);
       }
       if (command instanceof GetObjectCommand && command.input.Key === key) {
+        expect(command.input.Bucket).toBe(bucket);
         expect(options).toMatchObject({
           expiresIn: 60,
           signableHeaders: new Set(["if-match"]),
         });
-        downloads.push(command.input);
+        const url = `${objectUrl}?sig=${randomUUID()}`;
+        signedGets.set(url, command.input);
+        return Promise.resolve(url);
       }
       return Promise.resolve(apiTestS3PresignedUrl(command));
     },
@@ -141,32 +158,31 @@ function sessionStorage(key: string) {
       if (!stored) {
         return new HttpResponse(null, { status: 404 });
       }
-      return headResponse(stored);
+      return objectResponse(stored);
+    }),
+    http.get(objectUrl, ({ request }) => {
+      const pinned = signedGets.get(request.url)?.IfMatch;
+      if (!pinned || request.headers.get("if-match") !== pinned) {
+        return new HttpResponse(null, { status: 403 });
+      }
+      if (!stored) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      if (stored.ETag !== pinned) {
+        return new HttpResponse(null, { status: 412 });
+      }
+      return objectResponse(stored, stored.Body);
     }),
   );
 
   return {
     puts,
-    downloads,
+    signedGets,
     current: () => {
       return stored;
     },
     overrideNextHead(build: () => Response) {
       headOverrides.push(build);
-    },
-    get(index: number, headers: Record<string, string>) {
-      const pinned = downloads[index]?.IfMatch;
-      if (!pinned) {
-        throw new Error("No conditional GET grant");
-      }
-      expect(headers).toStrictEqual({ "if-match": pinned });
-      if (!stored) {
-        return { status: 404 };
-      }
-      if (stored.ETag !== pinned) {
-        return { status: 412 };
-      }
-      return { status: 200, metadata: stored.Metadata };
     },
     put(
       url: string,
@@ -201,6 +217,7 @@ function sessionStorage(key: string) {
       }
       const etag = `"${createHash("md5").update(data).digest("hex")}"`;
       stored = {
+        Body: data,
         ETag: etag,
         Metadata: { ...metadata },
         ContentLength: data.length,
@@ -383,12 +400,12 @@ describe("Runner Session backups", () => {
       const ifMatch = session.storage.current()?.ETag;
       expect(ifMatch).toBeDefined();
       expect(result.body.headers).toStrictEqual({ "if-match": ifMatch });
-      expect(session.storage.downloads).toMatchObject([
-        { Key: first.key, IfMatch: ifMatch },
-      ]);
-      expect(new URL(result.body.url).searchParams.get("object")).toBe(
-        `${env("R2_USER_STORAGES_BUCKET_NAME")}/${first.key}`,
-      );
+      expect(session.storage.signedGets.size).toBe(1);
+      expect(session.storage.signedGets.get(result.body.url)).toMatchObject({
+        Bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+        Key: first.key,
+        IfMatch: ifMatch,
+      });
       await accept(access({ ...read, profile: "another-profile" }), [404]);
       await accept(
         access({ ...read, runnerId: session.producer.runnerId }),
@@ -616,18 +633,19 @@ describe("Runner Session backups", () => {
         throw new Error("Expected a download grant");
       }
       // An outstanding conditional PUT does not hide the committed key.
-      expect(session.storage.get(0, grant.body.headers)).toStrictEqual({
-        status: 200,
-        metadata: { "source-run-id": session.producer.sourceRunId },
-      });
+      const { url, headers } = grant.body;
+      const original = await fetch(url, { headers });
+      await expectDownload(original, session.producer.sourceRunId, first.data);
+      const previous = original.headers.get("etag");
+      expect(headers).toStrictEqual({ "if-match": previous });
       expect(racingFirst.put().status).toBe(412);
-      const previous = session.storage.downloads[0]?.IfMatch;
+
       const producer = await session.completeReader(read.runId);
       const second = await session.requestUpload(producer);
 
       const third = await session.startReader(producer);
       await accept(access(third), [404]);
-      expect(session.storage.downloads).toHaveLength(1);
+      expect(session.storage.signedGets.size).toBe(1);
       expect(session.storage.current()?.ETag).toBe(previous);
 
       expect(second.put().status).toBe(200);
@@ -636,15 +654,22 @@ describe("Runner Session backups", () => {
         { Key: session.key, IfMatch: previous },
       ]);
       expect(session.storage.current()?.ETag).not.toBe(previous);
-      expect(session.storage.get(0, grant.body.headers)).toStrictEqual({
-        status: 412,
-      });
+      const stale = await fetch(url, { headers });
+      expect(stale.status).toBe(412);
 
       const restored = await accept(access(third), [200]);
+      if (restored.body.action !== "read") {
+        throw new Error("Expected a download grant");
+      }
       expect(restored.body).toMatchObject({
         metadata: { sourceRunId: read.runId },
         headers: { "if-match": session.storage.current()?.ETag },
       });
+      const replacement = await fetch(restored.body.url, {
+        headers: restored.body.headers,
+      });
+      await expectDownload(replacement, read.runId, second.data);
+
       // Replaying the earlier grant cannot overwrite the newer backup.
       expect(first.put().status).toBe(412);
     },
@@ -663,11 +688,11 @@ describe("Runner Session backups", () => {
 
       const head = session.storage.current();
       session.storage.overrideNextHead(() => {
-        return headResponse({ ...head, Metadata: {} });
+        return objectResponse({ ...head, Metadata: {} });
       });
       await accept(access(read), [404]);
       session.storage.overrideNextHead(() => {
-        return headResponse({ ...head, Metadata: {} });
+        return objectResponse({ ...head, Metadata: {} });
       });
       const repairGrant = await accept(access(session.uploadRequest), [200]);
       expect(repairGrant.body).toMatchObject({
@@ -675,22 +700,22 @@ describe("Runner Session backups", () => {
         headers: { "if-match": head?.ETag },
       });
       session.storage.overrideNextHead(() => {
-        return headResponse({
+        return objectResponse({
           ...head,
           Metadata: { ...head?.Metadata, "source-run-id": randomUUID() },
         });
       });
       await accept(access(read), [404]);
       session.storage.overrideNextHead(() => {
-        return headResponse({ ...head, ETag: undefined });
+        return objectResponse({ ...head, ETag: undefined });
       });
       await accept(access(read), [404]);
       session.storage.overrideNextHead(() => {
-        return headResponse({ ...head, ETag: "" });
+        return objectResponse({ ...head, ETag: "" });
       });
       await accept(access(read), [404]);
       session.storage.overrideNextHead(() => {
-        return headResponse({ ...head, ETag: "" });
+        return objectResponse({ ...head, ETag: "" });
       });
       await accept(access(session.uploadRequest), [404]);
       session.storage.overrideNextHead(() => {
@@ -701,7 +726,7 @@ describe("Runner Session backups", () => {
       await session.remove();
       await accept(access(read), [404]);
       await accept(access(session.uploadRequest), [404]);
-      expect(session.storage.downloads).toHaveLength(1);
+      expect(session.storage.signedGets.size).toBe(1);
       // Thread deletion revokes grants immediately; R2 lifecycle expires the private object.
       expect(session.storage.current()?.ETag).toBe(head?.ETag);
     },
@@ -732,7 +757,7 @@ describe("Runner Session backups", () => {
       const replacement = await session.requestUpload(producer);
       const read = await session.startReader(producer);
       await accept(access(read), [404]);
-      expect(session.storage.downloads).toHaveLength(0);
+      expect(session.storage.signedGets.size).toBe(0);
 
       expect(replacement.put().status).toBe(200);
       expect(session.storage.puts.at(-1)?.IfMatch).toBe(stale?.ETag);

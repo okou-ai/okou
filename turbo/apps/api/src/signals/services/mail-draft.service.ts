@@ -992,6 +992,42 @@ const resolveMailAccessToken$ = command(
   },
 );
 
+// The caller has already checked the Run, Chat selection and tool policy.
+// Resolve only that exact connection, including a refresh when necessary.
+export const gmailForwardAccess$ = command(
+  async (
+    { set },
+    owner: {
+      orgId: string;
+      userId: string;
+      slug: "gmail" | "google-gmail-mcp";
+      connectionId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId, slug, connectionId } = owner;
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+    const [connection] = await set(loadMailConnections$, {
+      orgId,
+      userId,
+      connectorSlug: slug,
+      sourceId: connectionId,
+      snapshot,
+    });
+    signal.throwIfAborted();
+    if (!connection) {
+      return null;
+    }
+    const access = await set(
+      resolveMailAccessToken$,
+      { connection, orgId, userId },
+      signal,
+    );
+    return access.kind === "ok" ? access.accessToken : null;
+  },
+);
+
 function decodeHeader(value: string): string {
   return value.replace(
     /=\?UTF-8\?([BQ])\?([^?]+)\?=/giu,
