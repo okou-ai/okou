@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 
 import { now } from "../lib/time";
+import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
+import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
+import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
 import { localHyperdrive, workerHost } from "./worker-host";
 import { testContext } from "./test-context";
@@ -61,6 +64,40 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
       return result.status === "rejected";
     }),
   ).toStrictEqual([]);
+});
+
+test("worker-lifecycle-009 persists the terminal chat event when the Guest disconnects during completion", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const run = await member.launchChatRun({ prompt: "Finish this turn" });
+  const client = new AbortController();
+  const started = createDeferredPromise<void>(context.signal);
+  const host = workerHost({ onFirstTask: started.resolve });
+  const response = host.request("/api/webhooks/run/complete", {
+    method: "POST",
+    signal: client.signal,
+    headers: {
+      authorization: `Bearer ${run.execution.sandboxToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
+  });
+
+  // A disconnected caller leaves only the work retained by the Worker host.
+  await started.promise;
+  client.abort();
+  await Promise.all(host.background);
+  const rows = await createChatFilesBddApi(context).listThreadEventRows(
+    member.actor,
+    run.threadId,
+  );
+  await response;
+  run.trackedEntry.done = true;
+  expect(
+    rows.filter((row) => {
+      return row.runId === run.runId && row.eventType === "run.completed";
+    }),
+  ).toHaveLength(1);
 });
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
