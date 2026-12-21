@@ -8,8 +8,6 @@ data class ChatListGroup(
     val projectId: String? = project?.id,
 )
 
-data class ProvisionalChat(val threadId: String, val projectId: String?)
-
 internal enum class ChatRowStatus {
     Running,
     Unread,

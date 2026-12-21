@@ -2,10 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
 import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
+import ai.okou.android.api.generated.SetThreadModelRequest
+
+data class ProvisionalChat(val threadId: String, val projectId: String?)
 
 /** Main-thread owner of the published chat baseline and its optimistic list overlays. */
-internal class ChatListProjection {
-    internal var confirmedCheckpoint: ChatCheckpoint? = null
+class ChatListProjection {
+    var confirmedCheckpoint: ChatCheckpoint? = null
         private set
 
     var replayedRows = ReplayedChats(emptyList(), emptyList())
@@ -60,23 +63,29 @@ internal class ChatListProjection {
 
     private var pinOrdering: PinOrdering? = null
 
-    private data class ModelReceipt(
-        val edit: ConversationModelEdit,
-        val cursorAtAcknowledgement: Long,
+    private class ModelReceipt(
+        val request: SetThreadModelRequest,
+        val cursorBeforeWrite: Long,
+        val lastEventId: String,
     )
 
+    private val unobservedModelEvents = mutableSetOf<String>()
     private val acknowledgedModels = mutableMapOf<String, List<ModelReceipt>>()
 
-    class OutgoingAttempt(val threadId: String) {
-        var sending = true
+    class OutgoingAttempt internal constructor(internal val threadId: String) {
+        internal var sending = true
     }
 
     private val outgoingActivity = linkedMapOf<String, OutgoingAttempt>()
     var acceptedNewChats = emptyList<ProvisionalChat>()
         private set
 
+    /** An advancing snapshot could skip the events needed to settle these writes. */
     val hasPendingMutations: Boolean
-        get() = rowEdits.isNotEmpty() || outgoingActivity.isNotEmpty()
+        get() =
+            rowEdits.isNotEmpty() ||
+                outgoingActivity.isNotEmpty() ||
+                unobservedModelEvents.isNotEmpty()
 
     fun restore(checkpoint: ChatCheckpoint, rows: ReplayedChats) {
         recordMembershipChanges(rows)
@@ -98,7 +107,7 @@ internal class ChatListProjection {
                             acknowledgedModels[row.id]?.let { receipts ->
                                 row.id to
                                     receipts.fold(row) { chat, receipt ->
-                                        receipt.edit.applyTo(chat)
+                                        chat.withModelEdit(receipt.request)
                                     }
                             }
                         }
@@ -198,17 +207,40 @@ internal class ChatListProjection {
         return true
     }
 
-    fun acknowledgeModel(threadId: String, edit: ConversationModelEdit): Boolean {
-        val checkpoint = checkNotNull(confirmedCheckpoint)
-        if (checkpoint.containsEvent(edit.lastEventId)) return false
-        val row =
-            confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
-                ?: return false
-        // A concurrent list read may still return the pre-write value after this receipt.
-        val receipt = ModelReceipt(edit, checkpoint.cursor.seqId)
-        acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
-        confirmedRows = confirmedRows.withModelRows(mapOf(threadId to edit.applyTo(row)))
-        return true
+    fun beginModelWrite(threadId: String, request: SetThreadModelRequest) =
+        ModelWrite(threadId, request)
+
+    inner class ModelWrite
+    internal constructor(
+        private val threadId: String,
+        private val request: SetThreadModelRequest,
+    ) : AutoCloseable {
+        // An expired cursor can force a snapshot past this write before HTTP returns.
+        private val cursorBeforeWrite = checkNotNull(confirmedCheckpoint).cursor.seqId
+
+        // The tier event follows the model event in the same committed write.
+        private val lastEventId = checkNotNull(request.serviceTierEventId)
+
+        init {
+            unobservedModelEvents.add(lastEventId)
+        }
+
+        fun acknowledge(): Boolean {
+            // A refresh can replay and compact the event before the HTTP response arrives.
+            if (!unobservedModelEvents.remove(lastEventId)) return false
+            val row =
+                confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
+                    ?: return false
+            val receipt = ModelReceipt(request, cursorBeforeWrite, lastEventId)
+            acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
+            confirmedRows =
+                confirmedRows.withModelRows(mapOf(threadId to row.withModelEdit(request)))
+            return true
+        }
+
+        override fun close() {
+            unobservedModelEvents.remove(lastEventId)
+        }
     }
 
     fun acknowledgedEventIds(includeRenames: Boolean): Set<String> =
@@ -220,7 +252,7 @@ internal class ChatListProjection {
                         if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
                     }
                 for (receipts in acknowledgedModels.values) {
-                    for (receipt in receipts) add(receipt.edit.lastEventId)
+                    for (receipt in receipts) add(receipt.lastEventId)
                 }
             }
 
@@ -398,6 +430,7 @@ internal class ChatListProjection {
                         }
                     }
                 }
+        if (unobservedModelEvents.isNotEmpty()) unobservedModelEvents.removeAll(observed)
         if (hasPendingMutations) {
             settleRowEdits(
                 observed,
@@ -439,10 +472,10 @@ internal class ChatListProjection {
             // A covering snapshot may replace the event tail before we see these IDs.
             val settledThrough =
                 entry.value.indexOfLast { receipt ->
-                    val eventId = receipt.edit.lastEventId
+                    val eventId = receipt.lastEventId
                     eventId in observed ||
                         eventId in acknowledgedBeforeRead &&
-                            checkpoint.snapshotCursor.seqId > receipt.cursorAtAcknowledgement
+                            checkpoint.snapshotCursor.seqId > receipt.cursorBeforeWrite
                 }
             if (settledThrough < 0) continue
             val remaining = entry.value.drop(settledThrough + 1)

@@ -1,61 +1,24 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.ChatReplayFixture
+import ai.okou.android.ChatReplayFixture.edit
+import ai.okou.android.ChatReplayFixture.projection
+import ai.okou.android.ChatReplayFixture.row
+import ai.okou.android.ChatReplayFixture.snapshot
+import ai.okou.android.ChatReplayFixture.time
+import ai.okou.android.ChatReplayFixture.uuid as id
+import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemModelSettingsValueEffort
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
 import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
+import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChatListProjectionTest {
-    @Test
-    fun pendingOrderingKeepsMetadataFiltersAndProjectDetachmentCurrent() {
-        val projection =
-            projection(row(1, "a1"), row(2), row(3), row(4), row(5, "a2"), row(6, "a3"))
-        projection.addEdits(listOf(edit(2, 1001, ChatRowAction.Pin, "a0")))
-        projection.showOutgoing(id(2001), id(3))
-        val expectedOrder = listOf(2, 1, 5, 6, 3, 4).map(::id)
-        assertEquals(expectedOrder, projection.rows().threads.map { it.id })
-
-        val rename = edit(1, 1002, ChatRowAction.Rename, "Saved title")
-        projection.addEdits(listOf(rename), optimistic = false)
-        projection.acknowledgeRename(rename)
-        val projectId = id(20)
-        projection.addEdits(
-            listOf(
-                edit(3, 1003, ChatRowAction.MoveProject, projectId),
-                edit(4, 1004, ChatRowAction.Mute),
-                edit(5, 1005, ChatRowAction.Archive),
-                edit(6, 1006, ChatRowAction.Delete),
-            ),
-        )
-
-        val rows = projection.rows()
-        assertEquals(expectedOrder, rows.threads.map { it.id })
-        assertEquals(listOf(3, 6, 5, 4, 2, 1).map(::id), rows.byRecency.map { it.id })
-        val byId = rows.threads.associateBy { it.id }
-        assertEquals("Saved title", byId.getValue(id(1)).title)
-        assertEquals(time(1), byId.getValue(id(1)).renamedAt)
-        assertEquals(projectId, byId.getValue(id(3)).projectId)
-        assertEquals(true, byId.getValue(id(4)).muted)
-        assertTrue(byId.getValue(id(5)).archived)
-        assertEquals(true, byId.getValue(id(6)).hidden)
-        val state = ChatListUiState(threads = rows.threads)
-        assertEquals(listOf(3, 2, 1, 4).map(::id), visibleIds(state, ChatListFilter.Inbox))
-        assertEquals(listOf(id(5)), visibleIds(state, ChatListFilter.Archived))
-        assertEquals(listOf(id(4)), visibleIds(state, ChatListFilter.Muted))
-        assertEquals(
-            listOf(2, 1, 5, 6, 4).map(::id),
-            chatListGroups(state).last().rankScope(state).map { it.id },
-        )
-
-        projection.setDetachedProjects(setOf(projectId))
-        val detached = projection.rows()
-        assertEquals(expectedOrder, detached.threads.map { it.id })
-        assertNull(detached.threads.single { it.id == id(3) }.projectId)
-        projection.setDetachedProjects(emptySet())
-        assertEquals(projectId, projection.rows().threads.single { it.id == id(3) }.projectId)
-    }
-
     @Test
     fun outgoingRecencyAndMetadataSurviveAddingAndRejectingTheOnlyPin() {
         val projection = projection(row(1), row(2), row(3))
@@ -252,15 +215,95 @@ class ChatListProjectionTest {
         assertEquals(listOf(1, 4, 3, 2).map(::id), projection.rows().threads.map { it.id })
     }
 
-    private fun projection(vararg rows: ConfirmedChat) =
-        ChatListProjection().apply {
-            val checkpoint = snapshot(rows.toList())
-            restore(checkpoint, replayChatList(checkpoint))
-        }
+    @Test
+    fun acknowledgedModelSurvivesAnOlderReadUntilACoveringSnapshot() {
+        val initial = row(1)
+        val projection = projection(initial)
+        val beforeWrite = projection.acknowledgedEventIds(includeRenames = true)
+        val request =
+            SetThreadModelRequest(
+                model = "codex/test",
+                reasoningEffort = SetThreadModelRequestReasoningEffort.HIGH,
+                codexServiceTier =
+                    CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST),
+                eventId = id(1001),
+                serviceTierEventId = id(1002),
+            )
+        projection.beginModelWrite(initial.id, request).use { assertTrue(it.acknowledge()) }
+        assertFalse(projection.hasPendingMutations)
+        val afterWrite = projection.acknowledgedEventIds(includeRenames = true)
+        assertEquals(setOf(id(1002)), afterWrite)
 
-    private fun snapshot(rows: List<ConfirmedChat>, seq: Long = 100): ChatCheckpoint {
-        val cursor = ChatCursor(id(100_000 + seq.toInt()), seq)
-        return ChatCheckpoint(ChatArchive(rows), cursor, emptyList(), cursor)
+        projection.read(snapshot(listOf(initial), seq = 101), acknowledgedBeforeRead = beforeWrite)
+        val projected = projection.rows().threads.single()
+        assertEquals("codex/test", projected.selectedModel)
+        assertEquals(
+            ChatArchiveChatThreadsItemModelSettingsValueEffort.HIGH,
+            projected.modelSettings?.get("codex/test")?.effort,
+        )
+        assertEquals(ChatArchiveChatThreadsItemServiceTier.PRIORITY, projected.serviceTier)
+
+        val confirmed = initial.copy(selectedModel = "codex/other")
+        projection.read(snapshot(listOf(confirmed), seq = 102), acknowledgedBeforeRead = afterWrite)
+        assertEquals(confirmed, projection.rows().threads.single())
+        assertTrue(projection.acknowledgedEventIds(includeRenames = true).isEmpty())
+    }
+
+    @Test
+    fun snapshotSkippingAnInFlightModelWriteSettlesItOnTheNextRead() {
+        val initial = row(1)
+        val projection = projection(initial)
+        val request =
+            SetThreadModelRequest("local", eventId = id(101), serviceTierEventId = id(102))
+        val other = initial.copy(selectedModel = "other")
+        val replacement = snapshot(listOf(other), seq = 104)
+
+        // An expired cursor can force a snapshot past both events before the response arrives.
+        projection.beginModelWrite(initial.id, request).use { write ->
+            projection.read(replacement)
+            assertTrue(write.acknowledge())
+        }
+        assertEquals("local", projection.rows().threads.single().selectedModel)
+
+        val afterWrite = projection.acknowledgedEventIds(includeRenames = true)
+        projection.read(replacement, acknowledgedBeforeRead = afterWrite)
+        assertEquals(other, projection.rows().threads.single())
+        assertTrue(projection.acknowledgedEventIds(includeRenames = true).isEmpty())
+    }
+
+    @Test
+    fun lateModelResponseKeepsTheNewerSelectionAfterCompaction() {
+        val initial = row(1).copy(selectedModel = "first")
+        val projection = projection(initial)
+        val reset =
+            SetThreadModelRequest(
+                model = null,
+                codexServiceTier = CanonicalOptional.Present(null),
+                eventId = id(101),
+                serviceTierEventId = id(102),
+            )
+        projection.beginModelWrite(initial.id, reset).use { write ->
+            assertTrue(projection.hasPendingMutations)
+            val events =
+                ChatReplayFixture.decodeEvents(
+                    ChatReplayFixture.event(101, "model_selection_updated", initial.id),
+                    ChatReplayFixture.event(102, "service_tier_updated", initial.id),
+                )
+            val baseline = snapshot(listOf(initial))
+            projection.read(
+                baseline.copy(events = events.take(1), cursor = events.first().cursor()),
+            )
+            assertTrue(projection.hasPendingMutations)
+
+            projection.read(baseline.copy(events = events, cursor = events.last().cursor()))
+            assertFalse(projection.hasPendingMutations)
+            assertNull(projection.rows().threads.single().selectedModel)
+
+            val newer = initial.copy(selectedModel = "newer")
+            projection.read(snapshot(listOf(newer), seq = 104))
+            assertFalse(write.acknowledge())
+            assertEquals(newer, projection.rows().threads.single())
+        }
     }
 
     private fun ChatCheckpoint.withEvents(vararg events: ChatEventsEventsItemVariant1) =
@@ -269,31 +312,16 @@ class ChatListProjectionTest {
     private fun ChatListProjection.read(
         checkpoint: ChatCheckpoint,
         completed: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
+        acknowledgedBeforeRead: Set<String> = emptySet(),
     ) {
         reconcile(
             ChatListSync.Result(checkpoint, changed = true),
             checkpoint,
             replayChatList(checkpoint),
             completed,
-            emptySet(),
+            acknowledgedBeforeRead,
         )
     }
-
-    private fun row(index: Int, pinOrder: String? = null) =
-        ConfirmedChat(
-            id = id(index),
-            title = "Thread $index",
-            sortAt = time(index),
-            createdAt = time(index),
-            updatedAt = time(index),
-            pinnedAt = time(0).takeIf { pinOrder != null },
-            pinOrder = pinOrder,
-            archived = false,
-            renamedAt = null,
-        )
-
-    private fun edit(thread: Int, event: Int, action: ChatRowAction, value: String? = null) =
-        ChatRowEdit(id(thread), id(event), action, value)
 
     private fun event(
         edit: ChatRowEdit,
@@ -313,11 +341,4 @@ class ChatListProjectionTest {
             computerUseHostId = null,
             createdAt = time(9),
         )
-
-    private fun visibleIds(state: ChatListUiState, filter: ChatListFilter) =
-        chatListGroups(state, filter).flatMap { it.threads }.map { it.id }
-
-    private fun id(value: Int) = "00000000-0000-4000-8000-${value.toString().padStart(12, '0')}"
-
-    private fun time(minute: Int) = "2026-11-13T00:${minute.toString().padStart(2, '0')}:00.000Z"
 }

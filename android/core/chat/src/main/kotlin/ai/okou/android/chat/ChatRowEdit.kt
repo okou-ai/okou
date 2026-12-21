@@ -1,5 +1,43 @@
 package ai.okou.android.chat
 
+enum class ChatRowAction(
+    val updatesChat: Boolean = true,
+    val updatesIndicators: Boolean = true,
+    val requiresPinGroup: Boolean = false,
+) {
+    MarkRead(updatesChat = false),
+    MarkUnread(updatesChat = false),
+    Mute,
+    Unmute,
+    Archive,
+    Unarchive,
+    Delete,
+    Rename(updatesIndicators = false),
+    MoveProject(updatesIndicators = false),
+    Pin(updatesIndicators = false, requiresPinGroup = true),
+    Unpin(updatesIndicators = false),
+    MovePinUp(updatesIndicators = false, requiresPinGroup = true),
+    MovePinDown(updatesIndicators = false, requiresPinGroup = true),
+}
+
+val ChatRowAction.recoversInBackground: Boolean
+    get() =
+        when (this) {
+            ChatRowAction.Archive,
+            ChatRowAction.Unarchive,
+            ChatRowAction.Pin,
+            ChatRowAction.Unpin,
+            ChatRowAction.MovePinUp,
+            ChatRowAction.MovePinDown,
+            ChatRowAction.Mute,
+            ChatRowAction.Unmute,
+            ChatRowAction.MarkRead,
+            ChatRowAction.MarkUnread,
+            ChatRowAction.MoveProject,
+            ChatRowAction.Delete -> true
+            ChatRowAction.Rename -> false
+        }
+
 internal enum class ChatRowField {
     Pin,
     Title,
@@ -9,13 +47,13 @@ internal enum class ChatRowField {
     Deletion,
 }
 
-internal data class ChatRowEdit(
+data class ChatRowEdit(
     val threadId: String,
     val eventId: String,
     val action: ChatRowAction,
     val value: String? = null,
 ) {
-    val field: ChatRowField
+    internal val field: ChatRowField
         get() =
             when (action) {
                 ChatRowAction.Rename -> ChatRowField.Title
@@ -33,7 +71,7 @@ internal data class ChatRowEdit(
                 ChatRowAction.MarkUnread -> error("Read state is separate")
             }
 
-    fun apply(row: ConfirmedChat): ConfirmedChat =
+    internal fun apply(row: ConfirmedChat): ConfirmedChat =
         when (action) {
             ChatRowAction.Rename -> row.copy(title = value, renamedAt = row.updatedAt)
             ChatRowAction.MoveProject -> row.copy(projectId = value)
@@ -51,7 +89,7 @@ internal data class ChatRowEdit(
             ChatRowAction.MarkUnread -> error("Read state is separate")
         }
 
-    fun matchesRecoveryTarget(row: ConfirmedChat): Boolean =
+    internal fun matchesRecoveryTarget(row: ConfirmedChat): Boolean =
         row.hidden != true &&
             when (action) {
                 ChatRowAction.Archive -> row.archived

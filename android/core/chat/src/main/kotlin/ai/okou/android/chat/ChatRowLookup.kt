@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-internal fun findChatsByIds(
+fun findChatsByIds(
     rows: List<ConfirmedChat>,
     ids: Set<String>,
 ): Map<String, ConfirmedChat> {
@@ -16,7 +16,7 @@ internal fun findChatsByIds(
     return found
 }
 
-internal fun findPresentChatIds(
+fun findPresentChatIds(
     rows: List<ConfirmedChat>,
     ids: Set<String>,
 ): Set<String> {
