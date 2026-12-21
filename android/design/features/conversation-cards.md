@@ -169,7 +169,7 @@ the directory loads to keep card layout stable.
   state (`Allowing access…`) active across post-approval refresh until
   confirmed, then show `Access allowed` or send the optional follow-up. If an
   active grant already exists with no recorded follow-up, offer `Continue`.
-- **Batch requests:** When `remoteBatchApproval` is enabled, show the device and
+- **Batch requests:** Show the device and
   permission counts with the `250ms` skeleton while loading, then a filled
   `Review` button opening the
   [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -177,7 +177,7 @@ the directory loads to keep card layout stable.
   device headings, `titleSmall` operation scopes, reasons, granted badges,
   in-body `Access duration`, and a pinned `Cancel` / `Allow` or `Continue`
   footer with reserved status height and focus restoration on close).
-- Show `Action unavailable` for missing devices, disabled batch capability,
+- Show `Action unavailable` for missing devices,
   denied/unsupported scopes, mismatched connection vs. per-service vs. unified
   Mac policies, invalid parameters, or retired legacy Desktop Shell / Computer
   Use links (explaining that retired links are no longer valid and keeping them
@@ -340,6 +340,12 @@ table links inline):
   the confirmed option label (or `Selection submitted` / `Follow-up rejected` /
   `Follow-up revoked`), while failed writes show an `Error` live-region note
   and keep the chosen option ready for retry.
+- **Confirmation message:** Show the original title above the selected label
+  using the question-and-answer bubble. Keep the callback in hidden context.
+  Copy, Find and Share use the visible title and answer. When a chat reopens,
+  restore the confirmed preview from Web or Android receipts, including older
+  text-only receipts. Preserve the original text of older messages and any
+  visible text that does not match its adjacent receipt.
 
 ## Gmail attachment picker
 

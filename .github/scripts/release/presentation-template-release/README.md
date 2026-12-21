@@ -2,8 +2,10 @@
 
 `publish-presentation-template-archives.mjs` builds, verifies and publishes the
 configured `Template-artifact/main` presentation runbooks. Build and publish
-tooling must come from the same dispatched Okou commit. The production workflow
-serializes publications; never rerun a publisher pinned to retired tooling.
+tooling must come from the same dispatched Okou commit. PPTX releases run in a
+dedicated queue because their registry HEADs are independent. HTML and website
+releases share the original queue. Production approval still applies to every
+release. Never rerun a publisher pinned to retired tooling.
 
 ## Formats and CI updates
 
@@ -45,18 +47,19 @@ also select `initialize_missing_heads=true`. This explicit option is supported f
 `html` and `pptx` (rejected for `website`) and defaults to false. The production
 database must already include `1561_presentation_pptx_resource_heads.sql`, and the
 serving API/CLI must recognize the native resource IDs. For PPTX the CI cutover
-gate additionally checks both serving API commits against the native config's
+gate additionally checks the serving API commit against the native config's
 main-owned `readerPreparationCommit`, without changing HTML's reader floor or
 the global rollback policy. Only approve the initial publication after verifying
 those prerequisites and the bundle's source commit.
 Subsequent native updates leave initialization disabled. Missing HEADs then fail
 for reconciliation instead of being silently reconstructed.
 
-The native reader floor predates the Ambient and CMF download IDs. For their
-first publication, verify that both serving API revisions and the Runner CLI
-recognize all eight IDs. Keep the 15 styles on HTML authoring until each native
-archive can be pulled and older readers have drained. Check the shared Ambient
-archive with the Soundings scene (`depth`) before enabling native selection.
+The native reader floor includes the Ambient and CMF download IDs. The CI gate
+checks the serving API commit. Before first publication, also verify that
+the deployed Runner CLI recognizes all eight IDs. Keep the 15 styles on HTML
+authoring until each native archive can be pulled and older readers have drained.
+Check the shared Ambient archive with the Soundings scene (`depth`) before
+enabling native selection.
 
 For example, after the publisher changes are merged to main:
 
@@ -166,10 +169,10 @@ retention before legacy data cleanup in [#45716](https://github.com/okou-ai/okou
 
 The first independent-only publication requires all of these checks:
 
-1. Verify both production API domains serve the independently indexed reader
-   from #45172 or a descendant. Record the verified traffic cutover and the
-   outgoing artifact's request limit; allow its full five-minute request drain
-   before retiring the old writer. A merge or a version tag alone is insufficient.
+1. Verify that `https://api.okou.ai` serves the independently indexed reader
+   from #45172 or a descendant. Record the traffic cutover and verify that
+   requests and background work on the outgoing version have drained before
+   retiring the old writer. Follow the [deployment compatibility guide](../../../../docs/deployment-compatibility.md).
 2. Ensure the current main-owned `registry-archive-reader` rollback floor is
    active. The supported rollback resolver rejects APIs before that reader,
    before provider or host access. The floor is the reader's merged main commit,
@@ -185,8 +188,8 @@ The first independent-only publication requires all of these checks:
    reader acceptance. Reconcile unexplained divergence before publication; do
    not rerun the historical Storage backfill against independently advanced HEADs.
 
-The publication job fetches full main history and verifies both serving API
-commits against the main-owned floor before retrieving the database URL. This
+The publication job fetches full main history and verifies the serving API
+commit against the main-owned floor before retrieving the database URL. This
 fresh compatibility check does not replace the recorded request/publisher drain.
 It also requires the approved `user-artifact-private-prod` bucket. Deployment,
 first production publication and its acceptance remain separately authorized

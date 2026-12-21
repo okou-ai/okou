@@ -1,5 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import type {
   ConnectorAuthMethodId,
@@ -161,17 +159,6 @@ export async function inspectConnectorAccounts(
   handleError(result, "Failed to inspect connector accounts for this run");
 }
 
-export async function onDemandConnectorSkillsEnabled() {
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const response = await client.enabled({});
-  if (response.status !== 200) {
-    handleError(response, "Failed to check connector search availability");
-  }
-  return response.body.enabled.includes(
-    FeatureSwitchKey.OnDemandConnectorSkills,
-  );
-}
-
 export async function searchConnectors(keyword: string, limit?: number) {
   const config = await getClientConfig();
   const client = initClient(builtinConnectorsSearchContract, {
@@ -183,11 +170,6 @@ export async function searchConnectors(keyword: string, limit?: number) {
     query: { keyword, limit, includeCustom: "true" },
   });
   if (result.status !== 200) handleError(result, "Failed to search connectors");
-  if (!("total" in result.body)) {
-    throw new Error(
-      "Connector search availability changed. Run the search again.",
-    );
-  }
   return result.body;
 }
 

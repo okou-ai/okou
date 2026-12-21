@@ -1,5 +1,5 @@
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import {
   artifactMentionCandidatesContract,
   type ArtifactMentionCandidate,
@@ -41,9 +41,7 @@ async function openProjectChat({
   threads,
   artifacts,
   candidatesReady,
-  computers = false,
 }: {
-  readonly computers?: boolean;
   readonly caseId: number;
   readonly projects: readonly Project[];
   readonly chat: ChatThreadSnapshotProjection & { readonly projectId: string };
@@ -78,7 +76,6 @@ async function openProjectChat({
     context,
     path: "/chats/" + chat.id,
     ...workspace.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.Computers]: computers },
     auth: {
       ...workspace.pageOptions.auth,
       user: {
@@ -395,7 +392,6 @@ test("shared computers rank alongside personal computers in the nine-row mention
       project("Plan teams"),
       project("Plan backlog"),
     ],
-    computers: true,
   });
   await fill(editor, "Check @pLaN");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");

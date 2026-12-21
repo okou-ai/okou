@@ -566,7 +566,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
   );
   await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
   const drawer = await screen.findByRole("dialog", {
-    name: "All cloud computers are busy",
+    name: "All Okou Computers are busy",
   });
   await waitFor(() => {
     return expect(button("Upgrade to Pro", drawer)).toBeEnabled();
@@ -683,13 +683,13 @@ test.each([false, true])(
     );
     await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
     const drawer = await screen.findByRole("dialog", {
-      name: "All cloud computers are busy",
+      name: "All Okou Computers are busy",
     });
     await fill(
       await within(drawer).findByRole("textbox", { name: "Quantity" }),
       "1",
     );
-    click(button("Add cloud computers · $5/month", drawer));
+    click(button("Increase active limit · $5/month", drawer));
     if (reviewAvailable) {
       const review = await screen.findByRole("dialog", {
         name: "Review cloud computer purchase",

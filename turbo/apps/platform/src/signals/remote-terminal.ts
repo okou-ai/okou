@@ -10,8 +10,7 @@ import { uuid } from "zod";
 
 import { searchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
-import { monotonicNow } from "../lib/time.ts";
-import { onRef, resetSignal, setLoop, waitForAnimationFrame } from "./utils.ts";
+import { onRef, resetSignal, waitForAnimationFrame } from "./utils.ts";
 
 async function loadTerminalRuntime() {
   const { init, Terminal, FitAddon } = await import("ghostty-web");
@@ -113,6 +112,9 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                 update,
                 close,
                 resume,
+                rtt: () => {
+                  return response.body.session.networkStats?.()?.rttMs;
+                },
                 sidebar: embedded
                   ? {
                       active: () => {
@@ -278,6 +280,7 @@ async function runView(
     update,
     close,
     resume,
+    rtt,
     sidebar,
     ready,
   }: {
@@ -286,6 +289,7 @@ async function runView(
     update: (change: Partial<View>) => void;
     close: () => void;
     resume: string | undefined;
+    rtt: () => number | undefined;
     sidebar: SidebarSession | undefined;
     ready: (send: (action: TerminalAction) => void) => void;
   },
@@ -300,13 +304,11 @@ async function runView(
   const active = () => {
     return !sidebar || sidebar.active();
   };
-  const { refresh, receiveList, detached } = trackSessions(
-    send,
-    update,
-    ready,
-    { resume, sidebar },
-    signal,
-  );
+  const sessions = trackSessions(send, update, ready, {
+    resume,
+    sidebar,
+    rtt,
+  });
   async function fit(focus = false) {
     if (!document.hidden && active()) {
       await waitForAnimationFrame(signal);
@@ -323,13 +325,14 @@ async function runView(
     signal.throwIfAborted();
     switch (message.type) {
       case "list": {
-        receiveList(message);
+        sessions.receiveList(message);
         await fit();
         break;
       }
       case "snapshot": {
         control = false;
         id = message.id;
+        sessions.attached(id);
         if (!screen) {
           const runtime = await loadRuntime();
           signal.throwIfAborted();
@@ -351,7 +354,6 @@ async function runView(
         term.resize(message.cols, message.rows);
         term.clear();
         update({ id, control, phase: "ready" });
-        refresh();
         break;
       }
       case "control": {
@@ -375,23 +377,25 @@ async function runView(
         break;
       }
       case "detached": {
-        detached();
         id = undefined;
         control = false;
         // Ghostty can reuse cells from the previous screen after a resize and reset.
         screen?.term.reset();
         screen?.term.clear();
         update({ id, control, phase: "ready" });
-        refresh();
+        sessions.detached();
         break;
       }
       case "ended": {
-        refresh();
+        // The active view gets its own detached event.
+        if (message.id !== id) {
+          send({ type: "list" });
+        }
         break;
       }
       case "unavailable": {
         update({ phase: "unavailable" });
-        refresh();
+        send({ type: "list" });
         break;
       }
     }
@@ -449,47 +453,24 @@ function trackSessions(
   {
     resume,
     sidebar,
-  }: { resume: string | undefined; sidebar: SidebarSession | undefined },
-  signal: AbortSignal,
+    rtt,
+  }: {
+    resume: string | undefined;
+    sidebar: SidebarSession | undefined;
+    rtt: () => number | undefined;
+  },
 ) {
   let firstList = true;
   let followExit = false;
   let order: string[] = [];
-  let requestedAt: number | undefined;
-  function refresh() {
-    if (requestedAt === undefined) {
-      requestedAt = monotonicNow();
-      send({ type: "list" });
-    }
-  }
-  ready((action) => {
-    if (action.type === "list") {
-      refresh();
-      return;
-    }
-    send(action);
-  });
-  // One outstanding list doubles as an end-to-end latency sample and
-  // discovers shells started or renamed while we are viewing another tab.
-  setLoop(
-    () => {
-      if (firstList || !document.hidden) {
-        refresh();
-      }
-      return false;
-    },
-    3000,
-    signal,
-    { testIntervalMs: 3000 },
-  );
+  ready(send);
+  send({ type: "list" });
+
   function receiveList(
     message: Extract<Awaited<ReturnType<Channel["receive"]>>, { type: "list" }>,
   ) {
-    const latency =
-      requestedAt === undefined
-        ? undefined
-        : Math.round(monotonicNow() - requestedAt);
-    requestedAt = undefined;
+    const sample = rtt();
+    const latency = sample === undefined ? undefined : Math.round(sample);
     const { titles } = message;
     // The node's UUID order is not creation order. Don't move existing tabs.
     order = [
@@ -530,10 +511,18 @@ function trackSessions(
     }
   }
   return {
-    refresh,
     receiveList,
+    attached: (id: string) => {
+      // A new shell's snapshot can arrive before its first list entry.
+      if (!order.includes(id)) {
+        send({ type: "list" });
+      }
+    },
     detached: () => {
+      // A removal snapshot can precede detach. A lagging viewer can also
+      // detach without any change to the list. Resync before following.
       followExit = Boolean(sidebar?.active());
+      send({ type: "list" });
     },
   };
 }

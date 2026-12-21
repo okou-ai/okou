@@ -435,7 +435,13 @@ final class ThreadListMutations {
     blocked = (failure as? APIClientError)?.statusCode == 426
     didFail(failure)
   }
-  func projected(_ snapshot: [ChatThread]) -> [ChatThread] {
+
+  func applyingPendingChanges(to orderedThreads: [ChatThread]) -> [ChatThread] {
+    // ChatSync already replayed the event stream and applied sidebar ordering.
+    optimisticChanges.isEmpty ? orderedThreads : projected(orderedThreads)
+  }
+
+  private func projected(_ snapshot: [ChatThread]) -> [ChatThread] {
     ChatThreadReplay.sidebarOrder(
       ChatThreadReplay.replay(snapshot: snapshot, events: optimisticChanges.map(\.change)))
   }

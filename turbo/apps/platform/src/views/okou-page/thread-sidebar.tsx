@@ -1,15 +1,9 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -547,10 +541,7 @@ function ThreadRemotePanel({
   >;
 }) {
   const close = useSet(thread.sidebar.close$);
-  const enabled = useLastResolved(computersEnabled$);
-  if (enabled === undefined) {
-    return null;
-  }
+
   return (
     <RemoteNodeSidebar
       cwd={target.cwd}
@@ -558,7 +549,7 @@ function ThreadRemotePanel({
       name={target.name}
       initial={target.type}
       slot={thread.sidebar.node}
-      standalone={!enabled && target.type !== "dashboard"}
+
       onClose={close}
     />
   );

@@ -400,6 +400,12 @@ test("a superseded merge group cannot republish a PR preview after building", as
   assert.deepEqual(mutations, []);
 });
 
+const apnsConfig = path.resolve(
+  __dirname,
+  "../../turbo/apps/api/wrangler.apns.json",
+);
+const apnsService = `${cfBase}/workers/scripts/okou-apns-transport-v1`;
+
 function failUploads(t, failures) {
   t.mock.method(timers, "setTimeout", async () => {});
   const calls = { builds: 0, uploads: 0 };
@@ -409,6 +415,9 @@ function failUploads(t, failures) {
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) {
       validateEnvironment(args);
+    } else if (args.includes(apnsConfig)) {
+      assert.ok(args.includes("deploy"));
+      assert.ok(!args.includes("--secrets-file"));
     } else if (args.includes("build")) {
       calls.builds++;
     } else {
@@ -470,6 +479,10 @@ async function captureDeployment(t, mode) {
       commands.push("validate");
     } else if (args.includes("build")) {
       commands.push("build");
+    } else if (args.includes(apnsConfig)) {
+      assert.ok(args.includes("deploy"));
+      assert.ok(!args.includes("--secrets-file"));
+      commands.push("apns");
     } else {
       assert.ok(args.includes("deploy"));
       configPath = args[args.indexOf("--config") + 1];
@@ -496,7 +509,7 @@ async function captureDeployment(t, mode) {
   assert.deepEqual(
     commands,
     mode === "deploy-production"
-      ? ["validate", "upload"]
+      ? ["validate", "apns", "upload"]
       : ["validate", "build", "upload"],
   );
   assert.equal(fs.existsSync(configPath), false);
@@ -532,6 +545,7 @@ test("preview binds native exports without a destination credential in the Worke
   const { hyperdrive, outputFile } = deploymentFixture(t);
   const { config, runtime } = await captureDeployment(t, "deploy");
   assert.equal(config.placement, undefined);
+  assert.equal(config.services, undefined);
   assert.deepEqual(config.triggers.crons, []);
   assert.deepEqual(config.hyperdrive, [
     { binding: "HYPERDRIVE", id: hyperdrive.id },
@@ -545,6 +559,49 @@ test("preview binds native exports without a destination credential in the Worke
     `worker-url=https://okou-api-preview-pr-123.vm0.workers.dev\nsource-sha=${"3".repeat(40)}\n`,
   );
 });
+
+test("preview binds only its same-account application storage", async (t) => {
+  const { envFile } = deploymentFixture(t);
+  fs.appendFileSync(
+    envFile,
+    [
+      `R2_ACCOUNT_ID=${"a".repeat(32)}`,
+      "R2_HOSTED_SITES_BUCKET_NAME=sites-dev",
+      "R2_PRIVATE_ARTIFACTS_BUCKET_NAME=private-dev",
+      "R2_USER_ARTIFACTS_BUCKET_NAME=public-dev",
+      "R2_USER_STORAGES_BUCKET_NAME=storage-dev",
+      "R2_PREFILL_BUCKET_NAME=prefill-reader",
+      "R2_STATIC_BUCKET_NAME=release-reader",
+      "",
+    ].join("\n"),
+  );
+  const { config } = await captureDeployment(t, "deploy");
+  assert.deepEqual(config.r2_buckets, [
+    { binding: "USER_STORAGES_BUCKET", bucket_name: "storage-dev" },
+    { binding: "PUBLIC_ARTIFACTS_BUCKET", bucket_name: "public-dev" },
+    { binding: "PRIVATE_ARTIFACTS_BUCKET", bucket_name: "private-dev" },
+    { binding: "HOSTED_SITES_BUCKET", bucket_name: "sites-dev" },
+  ]);
+});
+
+for (const [target, settings] of [
+  ["a different account", `R2_ACCOUNT_ID=${"b".repeat(32)}`],
+  [
+    "a custom endpoint",
+    `R2_ACCOUNT_ID=${"a".repeat(32)}\nS3_ENDPOINT=https://storage.example.test`,
+  ],
+]) {
+  test(`preview preserves the configured S3 client for ${target}`, async (t) => {
+    const { envFile } = deploymentFixture(t);
+    fs.appendFileSync(
+      envFile,
+      `${settings}\nR2_USER_STORAGES_BUCKET_NAME=storage-dev\n`,
+    );
+    const { config, runtime } = await captureDeployment(t, "deploy");
+    assert.deepEqual(config.r2_buckets, []);
+    assert.equal(runtime.R2_USER_STORAGES_BUCKET_NAME, "storage-dev");
+  });
+}
 
 test("staging deploys its private credential and Google certificate identity", async (t) => {
   const provider =
@@ -591,6 +648,18 @@ const productionCrons = [...new Set(Object.values(schedules))];
 
 function productionFixture(t, environment = {}) {
   server.use(
+    http.get(`${apnsService}/subdomain`, () =>
+      HttpResponse.json({
+        success: true,
+        result: { enabled: false, previews_enabled: false },
+      }),
+    ),
+    http.get(`${apnsService}/settings`, () =>
+      HttpResponse.json({
+        success: true,
+        result: { bindings: [], logpush: false, tail_consumers: [] },
+      }),
+    ),
     http.get(schedulesUrl, () =>
       HttpResponse.json({
         success: true,
@@ -738,6 +807,24 @@ test("a failed upload that created the production tag cannot duplicate rollback 
   assert.equal(fs.existsSync(outputFile), false);
 });
 
+test("production refuses to bind an APNs sender that exports device paths", async (t) => {
+  productionFixture(t);
+  server.use(
+    http.get(`${apnsService}/settings`, () =>
+      HttpResponse.json({
+        success: true,
+        result: { bindings: [], observability: { traces: { enabled: true } } },
+      }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(
+    main("deploy-production"),
+    /APNs transport must be private and untraced/,
+  );
+  assert.equal(calls.uploads, 0);
+});
+
 test("production publishes the tagged release with its pinned Hyperdrive and public origin", async (t) => {
   const {
     envFile,
@@ -754,6 +841,16 @@ test("production publishes the tagged release with its pinned Hyperdrive and pub
   );
   assert.equal(args[args.indexOf("--tag") + 1], releaseRuntime.GIT_COMMIT_SHA);
   assert.equal(config.name, "okou-api-production");
+  const transport = require(apnsConfig);
+  assert.equal(transport.workers_dev, false);
+  assert.equal(transport.preview_urls, false);
+  assert.deepEqual(transport.routes, []);
+  assert.equal(transport.observability.enabled, false);
+  assert.equal(transport.observability.traces.enabled, false);
+  assert.equal(transport.observability.logs.enabled, false);
+  assert.deepEqual(config.services, [
+    { binding: "APNS", service: transport.name },
+  ]);
   assert.deepEqual(config.placement, { region: "aws:us-west-2" });
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
@@ -815,6 +912,21 @@ test("native deployment rejects a non-dev Axiom configuration before changing re
     "deploy",
     mutations,
     /requires an Axiom dev configuration/,
+  );
+});
+
+test("production reserves a binding for APNs alongside mTLS and all four R2 buckets", () => {
+  const runtime = {
+    GCP_MTLS_CERTIFICATE_CHAIN: "test-chain",
+    KEY: "x".repeat(120 * 4096),
+  };
+  assert.equal(
+    packSecrets({ ...runtime, ENV: "preview" }).API_ENV_JSON_PARTS,
+    "121",
+  );
+  assert.throws(
+    () => packSecrets({ ...runtime, ENV: "production" }),
+    /Worker binding budget/,
   );
 });
 

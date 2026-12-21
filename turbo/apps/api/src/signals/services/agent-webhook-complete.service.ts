@@ -99,7 +99,7 @@ export type DispatchCompleteSideEffectsInput = CompleteSideEffectsInput & {
   readonly skipChatCallback?: true;
 };
 
-interface CompletionSuccessResponse {
+export interface CompletionSuccessResponse {
   readonly status: 200;
   readonly body: {
     readonly success: true;

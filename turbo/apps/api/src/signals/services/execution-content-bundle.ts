@@ -5,10 +5,7 @@ import { contentBundleKey } from "@okouai/core/content-bundle";
 import { envSingleton } from "../../lib/env";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { signContentBundleGetUrls$ } from "../external/s3";
-import type {
-  CapturedExecutionPackages,
-  ExecutionPackageMounts,
-} from "./execution-workflow-selection";
+import type { CapturedExecutionPackages } from "./execution-workflow-selection";
 
 const RECENT_URL_LIMIT = 2048;
 const SIGNING_BUCKET_MS = 24 * 60 * 60 * 1000;
@@ -20,18 +17,9 @@ const contentBundleUrlCache = envSingleton(() => {
 
 export function selectExecutionContentBundles(
   packages: CapturedExecutionPackages,
-  context: ExecutionPackageMounts,
 ) {
-  const workflowNames = new Set(
-    packages.workflows.map(({ name }) => {
-      return name;
-    }),
-  );
   const instructions = packages.instructionsBundle;
-  const preparedSkills = context.connectorSkillBundles.filter(({ name }) => {
-    return !workflowNames.has(name);
-  });
-  const skills = [...packages.workflows, ...preparedSkills];
+  const skills = packages.workflows;
   const hashes = [
     ...new Set([
       instructions.sha256,

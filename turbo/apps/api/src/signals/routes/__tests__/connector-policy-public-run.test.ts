@@ -141,6 +141,25 @@ test(
       environmentNames: ["REAP_API_KEY"],
       permission: matchPermission("read", "deny"),
     });
+    function checkEnvironment(environmentName: string) {
+      return scene.check({
+        mode: "environment",
+        environmentName,
+        permission: "read",
+      });
+    }
+    expect((await checkEnvironment("GH_TOKEN")).body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: { kind: "builtin", connectorSlug: "github" } },
+      run: { status: "not-configured" },
+      permission: { outcome: "unavailable", basis: "connector-not-configured" },
+    });
+    expect((await checkEnvironment("REAP_API_KEY")).body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: reap },
+      run: { status: "configured", bases: [first] },
+      permission: { outcome: "deny", basis: "deny-list" },
+    });
     expect((await check(first, "not-a-real-connector")).body).toStrictEqual({
       outcome: "unknown-connector",
     });
@@ -180,6 +199,12 @@ test(
       base: after,
       run: { status: "configured", bases: [after] },
       permission: matchPermission("read", "deny"),
+    });
+    expect((await checkEnvironment("REAP_API_KEY")).body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: reap },
+      run: { status: "configured", bases: [after] },
+      permission: { outcome: "deny", basis: "deny-list" },
     });
     await scene.finish();
   },

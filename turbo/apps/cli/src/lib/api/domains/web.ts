@@ -684,9 +684,6 @@ async function isUtf8File(localPath: string): Promise<boolean> {
  *   2. PUT the file bytes directly to R2
  *   3. POST /api/uploads/complete — server verifies the object and
  *      records any run-scoped upload association
- *
- * Step 2 never touches the Next.js runtime, which lifts the cap from
- * Vercel's ~4.5 MB body limit up to R2's 5115 MiB single-PUT limit.
  */
 export async function uploadWebFile(
   localPath: string,

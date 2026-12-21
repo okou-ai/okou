@@ -21,6 +21,6 @@ python3 scripts/run-native-tests.py "$OKOU_CAPTURE_OUTPUT_DIR/logcat" -- \
   -Pandroid.testInstrumentationRunnerArguments.class=ai.okou.android.capture.CaptureScenario \
   "-Pandroid.testInstrumentationRunnerArguments.okouCaptureRunId=$OKOU_CAPTURE_RUN_ID" \
   -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
-  --stacktrace --console=plain --max-workers=2
+  --stacktrace --console=plain
 cd "$root"
 python3 android/scripts/capture.py collect "$@"

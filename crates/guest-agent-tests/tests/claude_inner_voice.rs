@@ -14,15 +14,7 @@ async fn claude_finishes_while_both_passive_requests_are_still_open()
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     let _files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let mut server = common::ControlledHttpServer::start().await?;
-    runtime
-        .config
-        .feature_flags
-        .insert("onDemandConnectorSkills".into(), true);
-    runtime
-        .config
-        .feature_flags
-        .insert("forYouInnerVoice".into(), true);
+    let mut server = common::ControlledHttpServer::start_with_passive_requests().await?;
     runtime.http = HttpClient::with_api_config(
         &server.base_url,
         "test-token",

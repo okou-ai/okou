@@ -101,7 +101,6 @@ import {
   type ComposerSubmission,
   type ComposerSubmissionAction,
 } from "../okou-page/composer-signals.ts";
-import { createComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { isServiceTierAvailableForSelection } from "../okou-page/model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
@@ -1480,20 +1479,15 @@ function createPagedEventResources({
   chatActionContext,
   chatEvents,
   onBrowserPageInput$,
-  driveAccountRevision$,
   prefillComposer$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
-  readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
   readonly prefillComposer$: Command<void, [string]>;
 }) {
   const { threadId } = chatActionContext;
-  const artifactDetails = createMessageArtifactDetails(
-    threadId,
-    driveAccountRevision$,
-  );
+  const artifactDetails = createMessageArtifactDetails(threadId);
   const mailDraftCardSignals = createMailDraftCardSignalsRegistry(threadId);
   const mailDraftBatch = createMailDraftBatchCardSignalsRegistry(
     threadId,
@@ -1718,7 +1712,6 @@ function createMarkThreadReadIfNeeded({
 
 function createEventChangeEffects({
   threadId,
-  driveAccountRevision$,
   artifactDetails,
   mailDraftCardSignals,
   mailDraftBatch,
@@ -1729,7 +1722,6 @@ function createEventChangeEffects({
 }: {
   readonly threadId: string;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
-  readonly driveAccountRevision$: Computed<string>;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly chatEvents: ChatEventSignals;
@@ -1743,10 +1735,7 @@ function createEventChangeEffects({
     [boolean, AbortSignal]
   >;
 }) {
-  const catalogs = createThreadArtifactCatalogs(
-    threadId,
-    driveAccountRevision$,
-  );
+  const catalogs = createThreadArtifactCatalogs(threadId);
   const sidebar = createThreadSidebarSignals(
     threadId,
     mailDraftCardSignals,
@@ -1900,7 +1889,6 @@ interface ChatThreadMessagePipelineOptions {
   onBrowserPageInput$: Command<void, []>;
   chatActionContext: ChatActionContext;
   chatEvents: ChatEventSignals;
-  driveAccountRevision$: Computed<string>;
   activity: ThreadActivitySummarySignals;
   prefillComposer$: Command<void, [string]>;
 }
@@ -1933,7 +1921,6 @@ function createRefreshArtifactPreviewsCommand(
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
-  driveAccountRevision$,
   activity,
   onBrowserPageInput$,
   prefillComposer$,
@@ -1942,7 +1929,6 @@ function createChatThreadMessagePipeline({
   // Position is created before scroll writers are wired to the render window.
   const position = createThreadScrollPositionSignals(threadId);
   const resources = createPagedEventResources({
-    driveAccountRevision$,
     chatActionContext,
     chatEvents,
     onBrowserPageInput$,
@@ -2003,7 +1989,6 @@ function createChatThreadMessagePipeline({
   const effects = createEventChangeEffects({
     artifactDetails: resources.artifactDetails,
     threadId,
-    driveAccountRevision$,
     mailDraftCardSignals: resources.publicSignals.mailDraftCardSignals,
     mailDraftBatch: resources.publicSignals.mailDraftBatch,
     chatEvents,
@@ -2869,7 +2854,6 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
-  readonly connector: ComposerSignals["connector"];
   readonly followup: ThreadFollowupSignals;
 }
 
@@ -2896,7 +2880,6 @@ function createChatThreadComposerSignals(
     },
   );
   return createComposerSignals({
-    connector: options.connector,
     draft: {
       signals: options.draft,
       load$: options.loadDraft$,
@@ -2942,7 +2925,6 @@ function createThreadComposerSignalsWithContext(
   draft: DraftSignals,
   persistence?: ThreadDraftPersistence,
 ): ComposerSignals {
-  const connector = createComposerConnectorSignals();
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
@@ -2977,7 +2959,6 @@ function createThreadComposerSignalsWithContext(
     queueDraftSync$,
     modelSelection,
     messageActions,
-    connector,
     // A dialog composer opens with its own prepared draft, so it does not
     // request the thread's follow-up.
     followup:
@@ -3116,10 +3097,6 @@ export function createChatPanelSignals(
     draft,
     persistence,
   );
-  const driveAccountRevision$ = composer.connector.chatAccess.targetRevision({
-    kind: "builtin",
-    connectorSlug: "google-drive",
-  });
   // The native input graph invokes this only after admitting page input.
   const onPageInput$ = command(({ get, set }) => {
     detach(
@@ -3134,7 +3111,6 @@ export function createChatPanelSignals(
       gmailFileInput$: composer.draft.composerFileInput$,
     },
     chatEvents,
-    driveAccountRevision$,
     activity,
     onBrowserPageInput$: onPageInput$,
     prefillComposer$: composer.editor.replacePromptText$,

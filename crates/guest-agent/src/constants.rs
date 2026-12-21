@@ -30,9 +30,8 @@ pub const ACTIVE_INPUT_STEERED_TIMEOUT_SECS: u64 = 10;
 
 /// Maximum collected successful Okou API response body size.
 ///
-/// This provides headroom above Vercel's 4.5 MB non-streaming function
-/// response limit. Model output and presigned object transfers do not use this
-/// control-plane response path.
+/// This cap bounds control-plane buffering. Model output and presigned
+/// object transfers use separate paths.
 pub const API_SUCCESS_RESPONSE_BODY_MAX_BYTES: usize = 5 * 1024 * 1024;
 
 /// Maximum collected non-retryable Okou API error response body size.

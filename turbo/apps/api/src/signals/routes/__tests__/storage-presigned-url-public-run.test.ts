@@ -3,7 +3,6 @@ import {
   workflowsCollectionContract,
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -11,7 +10,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { workflowsRoutes } from "../workflows";
-import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
@@ -20,34 +18,24 @@ import {
   readExecutionContentBundle,
 } from "./helpers/execution-content-bundle";
 import { publicChatActor } from "./helpers/public-chat-actor";
-import { readPublishedArchive } from "./helpers/published-archive";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
 const context = testContext();
 const runs = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
-const connectors = createConnectorBddApi(context);
 const workflows = setupApp({ context, routes: workflowsRoutes })(
   workflowsCollectionContract,
 );
 
-async function signedArchiveOwner(
-  initialClock = Date.parse("2026-12-10T01:00:00.000Z"),
-) {
+async function signedArchiveOwner() {
   const namespace = randomUUID().slice(0, 8);
   mockR2BundleSigning();
   mockEnv("R2_USER_STORAGES_BUCKET_NAME", `test-storage-cache-${namespace}`);
-  let clock = initialClock;
-  let connectorId: string | undefined;
+  let clock = Date.parse("2026-12-10T01:00:00.000Z");
   const owner = await publicChatActor(context, {
     clockTime: () => {
       return clock;
-    },
-    beforeWorkspaceCleanup: async (actor) => {
-      if (connectorId) {
-        await connectors.deleteCustomConnector(actor, connectorId);
-      }
     },
   });
   const { actor } = owner;
@@ -99,67 +87,20 @@ async function signedArchiveOwner(
       return execution.startupInputs.contentBundles;
     });
   }
-  async function publishConnector() {
-    owner.ownsFeatureSwitches();
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-    });
-    const startWrite = context.mocks.s3.send.mock.calls.length;
-    const connector = await owner.run(() => {
-      return connectors.createCustomConnector(actor, {
-        displayName: `Release catalog ${namespace}`,
-        prefixTemplates: [`https://catalog-${namespace}.example.test/api/`],
-        fields: [
-          { key: "token", label: "Token", kind: "secret", required: true },
-        ],
-        headerInjections: [
-          { name: "Authorization", valueTemplate: "Bearer {{secrets.token}}" },
-        ],
-        queryInjections: [],
-        authMode: "manual",
-        skillMarkdown: `Use the release catalog ${namespace} to find release notes.`,
-      });
-    });
-    connectorId = connector.id;
-    const archive = readPublishedArchive(context, startWrite);
-    const name = `custom-${connector.slug.slice(1, 49)}-${connector.id.replaceAll("-", "").slice(0, 8)}`;
-    const account = await owner.run(() => {
-      return connectors.setCustomConnectorValues(actor, connector.id, [
-        { key: "token", kind: "secret", value: "release-catalog-test-token" },
-      ]);
-    });
-    return {
-      skill(execution: RunnerExecutionInput) {
-        const mounts = execution.startupInputs.contentBundles.skills.filter(
-          (entry) => {
-            return entry.name === name;
-          },
-        );
-        expect(mounts).toHaveLength(1);
-        expect(execution.connectorRuntimeTargets).toContainEqual(
-          expect.objectContaining({
-            kind: "custom",
-            customConnectorId: connector.id,
-            sourceId: account.connectionId,
-          }),
-        );
-        const [mount] = mounts;
-        if (!mount) {
-          throw new Error("Expected the connected catalog skill in the Runner");
-        }
-        expect(mount.bundle).toMatchObject(archive);
-        return mount;
-      },
-    };
-  }
   return {
     actor,
-    namespace,
+    headers() {
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      return { authorization: "Bearer clerk-session" };
+    },
     objects,
     start,
     cancel,
     fail,
-    publishConnector,
     async sampleSettledBundles(prompt: string) {
       await queue(prompt);
       return await settleNext();
@@ -178,15 +119,10 @@ async function signedArchiveOwner(
 async function publishWorkflow(
   scene: Awaited<ReturnType<typeof signedArchiveOwner>>,
 ) {
-  const name = `release-workflow-${scene.namespace}`;
-  createRouteMocks(context).clerk.session(
-    scene.actor.userId,
-    scene.actor.orgId,
-    scene.actor.orgRole,
-  );
-  await accept(
+  const name = `release-workflow-${randomUUID().slice(0, 8)}`;
+  const created = await accept(
     workflows.create({
-      headers: { authorization: "Bearer clerk-session" },
+      headers: scene.headers(),
       body: {
         name,
         instruction: "Draft a release update from the attached reference.",
@@ -198,7 +134,19 @@ async function publishWorkflow(
     }),
     [201],
   );
-  return name;
+  return { name, id: created.body.id };
+}
+
+function workflowSkill(
+  name: string,
+  bundles: RunnerExecutionInput["startupInputs"]["contentBundles"],
+) {
+  const [first] = bundles.skills;
+  expect(first?.name).toBe(name);
+  if (!first) {
+    throw new Error("Expected the Workflow as the first skill bundle");
+  }
+  return first;
 }
 
 function threadOf(execution: RunnerExecutionInput): string {
@@ -210,13 +158,13 @@ function threadOf(execution: RunnerExecutionInput): string {
 }
 
 test(
-  "storage-presigned-url-cache-003 retains the exact connected skill archive after a Run fails",
+  "storage-presigned-url-cache-003 retains the exact Workflow archive after a Run fails",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await signedArchiveOwner();
-    const connector = await scene.publishConnector();
-    const first = await scene.start("Read the release catalog");
-    const reference = connector.skill(first);
+    const { name } = await publishWorkflow(scene);
+    const first = await scene.start("Draft the release update");
+    const reference = workflowSkill(name, first.startupInputs.contentBundles);
     await scene.fail(first);
     await expect(
       runs.readThreadRunOutcome(scene.actor, threadOf(first), first.runId),
@@ -224,85 +172,35 @@ test(
       status: "failed",
     });
 
-    const second = await scene.start("Read the same catalog on a fresh Run");
-    expect(connector.skill(second)).toStrictEqual(reference);
+    const second = await scene.start("Draft the same update on a fresh Run");
+    expect(
+      workflowSkill(name, second.startupInputs.contentBundles),
+    ).toStrictEqual(reference);
     await scene.fail(second);
   },
 );
 
 test(
-  "storage-presigned-url-cache-008 refreshes a hard-expired link for the same connected skill",
+  "storage-presigned-url-cache-010 preserves two-day Workflow and instruction links after cancellation",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await signedArchiveOwner();
-    const connector = await scene.publishConnector();
-    const first = await scene.start("Read the current release catalog");
-    const reference = connector.skill(first);
-    await scene.fail(first);
-
-    await scene.advance(172_800_000 + 60_000);
-    const second = await scene.start("Read the catalog after its link expires");
-    const refreshed = connector.skill(second);
-    expect(refreshed.bundle.downloadUrl).not.toBe(reference.bundle.downloadUrl);
-    expect(refreshed).toStrictEqual({
-      ...reference,
-      bundle: {
-        ...reference.bundle,
-        downloadUrl: refreshed.bundle.downloadUrl,
-      },
-    });
-  },
-);
-
-test(
-  "storage-presigned-url-cache-009 gives a connected skill a two-day link that survives Run cancellation",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const scene = await signedArchiveOwner();
-    const connector = await scene.publishConnector();
-    const first = await scene.start("Read the release catalog");
-    const { downloadUrl } = connector.skill(first).bundle;
-    expect(new URL(downloadUrl).searchParams.get("X-Amz-Expires")).toBe(
-      "172800",
-    );
+    const { name } = await publishWorkflow(scene);
+    const first = await scene.start("Draft a release update");
     await scene.cancel(first);
     await expect(
       runs.readThreadRunOutcome(scene.actor, threadOf(first), first.runId),
-    ).resolves.toMatchObject({
-      status: "cancelled",
-    });
-
-    const second = await scene.start(
-      "Read the same catalog after cancellation",
-    );
-    expect(connector.skill(second).bundle.downloadUrl).toBe(downloadUrl);
-  },
-);
-
-test(
-  "storage-presigned-url-cache-010 keeps all Workflow Run bundle links stable for unchanged inputs",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const scene = await signedArchiveOwner();
-    const name = await publishWorkflow(scene);
-    const first = await scene.start("Draft a release update");
-    await scene.cancel(first);
+    ).resolves.toMatchObject({ status: "cancelled" });
     const second = await scene.start("Draft another release update");
     await scene.cancel(second);
 
     const bundles = first.startupInputs.contentBundles;
-    const workflow = bundles.skills.find((skill) => {
-      return skill.name === name;
-    });
-    if (!workflow) {
-      throw new Error("Expected the published release Workflow in the Runner");
-    }
+    const workflow = workflowSkill(name, bundles);
     const files = readExecutionContentBundle(scene.objects, workflow.bundle);
     expect(files.get("reference.md")?.toString()).toBe(
       "The rollout starts Friday.",
     );
     expect(second.startupInputs.contentBundles).toStrictEqual(bundles);
-    expect(bundles.skills).toStrictEqual([workflow]);
     for (const bundle of [workflow.bundle, bundles.instructions]) {
       expect(
         new URL(bundle.downloadUrl).searchParams.get("X-Amz-Expires"),
@@ -316,7 +214,7 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await signedArchiveOwner();
-    const name = await publishWorkflow(scene);
+    const { name } = await publishWorkflow(scene);
     const original = await scene.sampleSettledBundles(
       "Draft the first rollout update",
     );
@@ -330,38 +228,21 @@ test(
     const refreshed = await scene.sampleSettledBundles(
       "Draft another update in the next bucket",
     );
-    expect(
-      refreshed.skills.map(({ name: skillName, bundle }) => {
-        return {
-          name: skillName,
-          sha256: bundle.sha256,
-          archiveBytes: bundle.archiveBytes,
-        };
-      }),
-    ).toStrictEqual(
-      original.skills.map(({ name: skillName, bundle }) => {
-        return {
-          name: skillName,
-          sha256: bundle.sha256,
-          archiveBytes: bundle.archiveBytes,
-        };
-      }),
-    );
-    expect(refreshed.skills[0]?.bundle.downloadUrl).not.toBe(
-      original.skills[0]?.bundle.downloadUrl,
-    );
-    expect(refreshed.instructions.sha256).toBe(original.instructions.sha256);
-    expect(refreshed.instructions.downloadUrl).not.toBe(
-      original.instructions.downloadUrl,
-    );
-    expect(
-      new URL(original.instructions.downloadUrl).searchParams.get("X-Amz-Date"),
-    ).toBe("20261210T000000Z");
-    expect(
-      new URL(refreshed.instructions.downloadUrl).searchParams.get(
-        "X-Amz-Date",
-      ),
-    ).toBe("20261211T000000Z");
+    const before = workflowSkill(name, original).bundle;
+    const after = workflowSkill(name, refreshed).bundle;
+    for (const [previous, current] of [
+      [before, after],
+      [original.instructions, refreshed.instructions],
+    ] as const) {
+      expect(current.sha256).toBe(previous.sha256);
+      expect(current.archiveBytes).toBe(previous.archiveBytes);
+      expect(new URL(previous.downloadUrl).searchParams.get("X-Amz-Date")).toBe(
+        "20261210T000000Z",
+      );
+      expect(new URL(current.downloadUrl).searchParams.get("X-Amz-Date")).toBe(
+        "20261211T000000Z",
+      );
+    }
   },
 );
 
@@ -370,40 +251,9 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await signedArchiveOwner();
-    const name = `queued-workflow-${scene.namespace}`;
-    function headers() {
-      createRouteMocks(context).clerk.session(
-        scene.actor.userId,
-        scene.actor.orgId,
-        scene.actor.orgRole,
-      );
-      return { authorization: "Bearer clerk-session" };
-    }
-    const created = await accept(
-      workflows.create({
-        headers: headers(),
-        body: {
-          name,
-          instruction: "Draft a release update from the attached reference.",
-          files: [
-            { path: "reference.md", content: "The rollout starts Friday." },
-          ],
-          visibility: "public",
-        },
-      }),
-      [201],
-    );
-    function workflowSkill(
-      bundles: RunnerExecutionInput["startupInputs"]["contentBundles"],
-    ) {
-      const [first] = bundles.skills;
-      expect(first?.name).toBe(name);
-      if (!first) {
-        throw new Error("Expected the Workflow as the first skill bundle");
-      }
-      return first;
-    }
+    const { name, id } = await publishWorkflow(scene);
     const cached = workflowSkill(
+      name,
       await scene.sampleSettledBundles("Draft the first release update"),
     );
 
@@ -412,13 +262,13 @@ test(
       setupApp({ context, routes: workflowsRoutes })(
         workflowsDetailContract,
       ).update({
-        headers: headers(),
-        params: { workflowId: created.body.id },
+        headers: scene.headers(),
+        params: { workflowId: id },
         body: { instruction: "# Updated Workflow package" },
       }),
       [200],
     );
-    const queued = workflowSkill(await scene.settleNext());
+    const queued = workflowSkill(name, await scene.settleNext());
     const updated = await scene.sampleSettledBundles(
       "Draft the next release update",
     );
@@ -427,9 +277,12 @@ test(
     );
 
     expect(queued).toStrictEqual(cached);
-    expect(workflowSkill(updated).bundle.sha256).not.toBe(cached.bundle.sha256);
-    expect(workflowSkill(updated).bundle.downloadUrl).not.toBe(
-      cached.bundle.downloadUrl,
+    const files = readExecutionContentBundle(
+      scene.objects,
+      workflowSkill(name, updated).bundle,
+    );
+    expect(files.get("SKILL.md")?.toString()).toContain(
+      "# Updated Workflow package",
     );
     expect(following).toStrictEqual(updated);
   },

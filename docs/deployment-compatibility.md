@@ -410,8 +410,11 @@ so a proof for one never proves compatibility for the other.
 The required job runs `lint-ios-api-consumption` for API changes and pure
 iOS PRs, including their merge groups. It checks Swift `APIClient.request`
 and `data` calls against the iOS inventory by HTTP method and path.
-Write the API path and HTTP method explicitly at the call site; interpolate
-only path parameters and enumerate endpoint or method choices in branches.
+Write the API path and HTTP method explicitly at the call site. Use Swift
+interpolation for every path parameter and only for those parameters.
+Literal paths such as `/api/chat-threads/snapshot` need their own registration
+even when `/api/chat-threads/:id` is registered. Enumerate endpoint or method
+choices in branches.
 Computed paths, unknown methods, and unregistered calls fail with their source
 location. First-party API requests belong in this shared transport; direct
 storage downloads and browser navigation remain separate operations.

@@ -1,6 +1,6 @@
 import { project, projectEditor } from "./project-editor-fixtures.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -52,6 +52,7 @@ test("workflow-queue-001 the transcript and ordered automation queue keep their 
     ],
   });
   await setupPage({ context, path: RUN_PATH });
+  click(await findAction("button", "2 events waiting"));
   const jobs = await screen.findAllByLabelText("Pending automation event");
   expect(
     jobs.map((el) => {
@@ -86,6 +87,7 @@ test("workflow-queue-003 skipping the deployment check revokes its own event and
     },
   });
   await setupPage({ context, path: RUN_PATH });
+  click(await findAction("button", "2 events waiting"));
   const label = await screen.findByText("Check deployment");
   const row = label.closest('[role="listitem"]');
   if (!row) {
@@ -115,7 +117,6 @@ test("the compact queue disappears after the last event is skipped", async () =>
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const toggle = await findAction("button", "1 event waiting");
   expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -146,7 +147,6 @@ test("a cloud project stays visible when reviewing its pending events", async ()
         pending("Send digest", 3),
       ],
     },
-    computers: true,
     threads: [thread],
     path: "/chats/" + thread.id,
   });

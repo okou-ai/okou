@@ -598,11 +598,6 @@ export const cancelCustomConnectorConnection$ = command(({ set }) => {
   set(resetCustomConnectorConnectInput$);
 });
 
-export const cancelCustomConnectorDirectoryConnection$ = command(({ set }) => {
-  set(cancelCustomConnectorConnection$);
-  set(closeCustomConnectorDialog$);
-});
-
 export const submitCustomConnectorConnection$ = command(
   async (
     { get, set },

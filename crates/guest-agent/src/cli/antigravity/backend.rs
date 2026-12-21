@@ -161,8 +161,7 @@ async fn run_antigravity_acp(
         0,
     );
     let session_output = session_output::start(
-        runtime.session_output,
-        http.clone(),
+        runtime.skip_session_output || !http.has_api(),
         runtime.run_id.as_ref(),
         user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
         session_output::FirstSessionOutputTiming {

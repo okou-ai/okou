@@ -66,6 +66,7 @@ fun <T> SettingsChoiceSheet(
     selectedIndex: Int,
     optionKey: (T) -> String,
     snackbar: SnackbarHostState? = null,
+    selectionPending: Boolean = false,
     choice: @Composable (T, Modifier) -> Unit,
 ) {
     val initialIndex = remember { if (selectedIndex in options.indices) selectedIndex else 0 }
@@ -76,6 +77,7 @@ fun <T> SettingsChoiceSheet(
         initialKey = options.getOrNull(initialIndex)?.let(optionKey),
         isAvailable = { key -> options.any { optionKey(it) == key } },
         snackbar = snackbar,
+        selectionPending = selectionPending,
     ) { position ->
         LazyColumn(
             Modifier.fillMaxWidth().selectableGroup(),

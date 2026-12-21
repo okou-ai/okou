@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.38.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.2...runner-executor-v0.38.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** keep guest telemetry available during cooperative cancellation ([#58221](https://github.com/okou-ai/okou/issues/58221)) ([95102ce](https://github.com/okou-ai/okou/commit/95102cee073e7d231cbd2cda6d14b82c3f292f74))
+
+
+### Refactoring
+
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
 ## [0.38.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.1...runner-executor-v0.38.2) (2026-12-21)
 
 ## [0.38.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.0...runner-executor-v0.38.1) (2026-12-21)

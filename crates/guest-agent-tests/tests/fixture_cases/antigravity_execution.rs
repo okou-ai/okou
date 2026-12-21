@@ -11,7 +11,7 @@ use api_contracts::generated::constants::paid_tools::{
     ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
 };
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
-use guest_agent::cli::test_support::capture_debug_event_payloads;
+use guest_agent::cli::test_support::{capture_debug_event_payloads, capture_session_output};
 use guest_agent::cli::{
     CliExecutionControls, JsonlResultStatus, execute_cli_with_controls_for_config_started_at,
 };
@@ -229,9 +229,9 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             }
             Ok::<_, std::io::Error>(())
         };
-        let ((result, debug_payloads), cancelled) =
+        let (((result, debug_payloads), previews), cancelled) =
             tokio::time::timeout(Duration::from_secs(10), async {
-                tokio::join!(execute, cancel)
+                tokio::join!(capture_session_output(execute), cancel)
             })
             .await?;
         cancelled?;
@@ -334,13 +334,8 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         events[4]["result"],
                         events[3]["message"]["content"][0]["text"]
                     );
-                    let preview: Vec<_> = event_requests
-                        .iter()
-                        .filter(|r| r.path.ends_with("/session-output"))
-                        .collect();
-                    for req in preview {
-                        let body: Value = serde_json::from_str(&req.body)?;
-                        assert_eq!(body["runEventId"], events[3]["runEventId"]);
+                    for preview in previews {
+                        assert_eq!(preview.run_event_id, events[3]["runEventId"]);
                     }
                 }
                 "terminal-tool-call" => {
@@ -927,11 +922,7 @@ async fn antigravity_connector_hint_is_available_to_the_invocation_hook()
         when.method(POST).path_prefix("/api/webhooks/");
         then.status(200);
     });
-    let mut runtime = runtime(root.path(), &server.base_url(), "passive", None)?;
-    runtime
-        .config
-        .feature_flags
-        .insert("onDemandConnectorSkills".into(), true);
+    let runtime = runtime(root.path(), &server.base_url(), "passive", None)?;
     let result = tokio::time::timeout(
         Duration::from_secs(10),
         common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),

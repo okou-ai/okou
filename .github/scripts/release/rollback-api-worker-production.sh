@@ -135,25 +135,13 @@ jq -e --arg deployment "$deployment_id" --arg version "$version_id" '
 ' "$work_dir/readback.json" > /dev/null \
   || fail failed 'Deployment readback did not confirm the selected Worker version at 100%; inspect before retrying.'
 
-# Only safe HTTP reads are retried to allow for edge propagation. A successful
-# control-plane write alone does not establish the serving code's identity.
-for attempt in 1 2 3 4 5 6; do
-  if curl -fsS --connect-timeout 5 --max-time 10 -H 'Cache-Control: no-cache' \
-    "$worker_url/health" > "$work_dir/health.json" 2> "$work_dir/curl-error" && \
-    jq -e '.status == "ok"' "$work_dir/health.json" > /dev/null 2>&1 && \
-    curl -fsS --connect-timeout 5 --max-time 10 -H 'Cache-Control: no-cache' \
-    "$worker_url/api/build-info" > "$work_dir/build-info.json" 2> "$work_dir/curl-error"; then
-    observed_sha=$(jq -r '.commitSha | select(type == "string" and test("^[0-9a-f]{40}$"))' \
-      "$work_dir/build-info.json" 2>/dev/null) || observed_sha=unavailable
-    if [ "$observed_sha" = "$TARGET_COMMIT" ]; then
-      worker_status=success
-      worker_detail='Worker version deployed at 100%; health and exact release SHA verified.'
-      break
-    fi
-    [ -n "$observed_sha" ] || observed_sha=unavailable
-  fi
-  if [ "$attempt" -lt 6 ]; then sleep 5; fi
-done
-if [ "$worker_status" != success ]; then
-  fail failed 'Worker health/build-info did not verify the target SHA after bounded propagation checks; inspect the serving version. No mutation was retried.'
+# The public route can still point at a different Worker.
+if ! observed_sha=$(curl -fsS --connect-timeout 5 --max-time 10 -H 'Cache-Control: no-cache' \
+  "$worker_url/api/build-info" 2> "$work_dir/curl-error" |
+  jq -er '.commitSha | select(type == "string" and test("^[0-9a-f]{40}$"))' 2>/dev/null); then
+  observed_sha=unavailable
+  fail failed 'Could not read the serving Worker revision. Inspect the deployment before retrying.'
 fi
+[ "$observed_sha" = "$TARGET_COMMIT" ] || fail failed 'The serving Worker revision differs from the rollback target.'
+worker_status=success
+worker_detail='Worker version deployed at 100% and exact release SHA verified.'

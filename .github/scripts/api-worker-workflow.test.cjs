@@ -115,7 +115,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   const names = [
     contractName,
     workerName,
-    "Verify API Worker health and serving revision",
+    "Verify API Worker serving revision",
     "Post API preview URL",
   ];
   assert.match(
@@ -159,7 +159,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   assert.deepEqual(executionOwners, ["deploy-api"]);
 });
 
-test("preview health requires the correct origin and live revision before advertising it", () => {
+test("preview verification requires the correct origin and live revision before advertising it", () => {
   const sha = "a".repeat(40);
   const url = "https://okou-api-preview-pr-42.vm0.workers.dev";
   const verify = (overrides = {}) =>
@@ -168,13 +168,11 @@ test("preview health requires the correct origin and live revision before advert
       [
         "-c",
         `
-      sleep() { :; }
       curl() {
         echo "probe" >&2
         read -r header
         [[ "$header" == "x-vercel-protection-bypass: fixture-only" ]] || return 1
         case "$*" in
-          *"$API_PREVIEW_URL/health") echo '{"status":"ok"}' ;;
           *"$API_PREVIEW_URL/api/build-info") printf '{"commitSha":"%s"}' "$SERVED_SHA" ;;
           *) return 1 ;;
         esac
@@ -203,6 +201,7 @@ test("preview health requires the correct origin and live revision before advert
   assert.equal(current.status, 0, current.stderr);
   const stale = verify({ SERVED_SHA: "b".repeat(40) });
   assert.equal(stale.status, 1);
+  assert.equal(stale.stderr.match(/^probe$/gm)?.length, 1);
   assert.match(stale.stdout, /did not serve/);
   const other = url.replace("pr-42", "pr-43");
   const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });
@@ -210,7 +209,7 @@ test("preview health requires the correct origin and live revision before advert
   assert.doesNotMatch(mismatched.stderr, /probe/);
 });
 
-test("production release requires a verified API Worker before reporting success", () => {
+test("production release requires a successful Worker deployment before reporting success", () => {
   const production = jobs(read("release-please.yml"))["promote-api-production"];
   const productionSteps = steps(production);
   const byId = (id) => {
@@ -221,7 +220,6 @@ test("production release requires a verified API Worker before reporting success
     return matches[0];
   };
   const worker = byId("api-worker-deploy");
-  const verify = byId("api-worker-verify");
   const build = byId("api-worker-build");
   const migrations = byId("production-migrations");
   assert.equal(field(build, "run", 8), "pnpm --dir turbo/apps/api build");
@@ -255,8 +253,7 @@ test("production release requires a verified API Worker before reporting success
   const finish = productionSteps.find((step) =>
     step.includes("name: Finish GitHub Deployment"),
   );
-  assert.ok(productionSteps.indexOf(worker) < productionSteps.indexOf(verify));
-  assert.ok(productionSteps.indexOf(verify) < productionSteps.indexOf(finish));
+  assert.ok(productionSteps.indexOf(worker) < productionSteps.indexOf(finish));
   assert.equal(field(finish, "env_url", 10), "https://api.okou.ai");
   assert.equal(field(finish, "status", 10), "${{ job.status }}");
   assert.equal(field(production, "environment"), "production");
@@ -265,7 +262,7 @@ test("production release requires a verified API Worker before reporting success
     /ref: \$\{\{ needs.release-please.outputs.release_target \}\}/,
   );
   assert.doesNotMatch(production, /^    continue-on-error: (?!false\s*$)/m);
-  for (const step of [byId("api-worker-checks"), build, worker, verify]) {
+  for (const step of [byId("api-worker-checks"), build, worker]) {
     assert.doesNotMatch(step, /^        (continue-on-error|if):/m);
   }
   assert.equal(
@@ -288,63 +285,6 @@ test("production release requires a verified API Worker before reporting success
       render(field(worker, `GCP_MTLS_${name}`, 10), data),
       `production-${name}`,
     );
-  }
-
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "api-worker-release-"),
-  );
-  try {
-    const sha = "4".repeat(40);
-    const url = "https://api.okou.ai";
-    // The external HTTP boundary returns a healthy Worker at the uploaded SHA.
-    fs.writeFileSync(
-      path.join(directory, "curl"),
-      `#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\\n' "\${!#}" >> "$REQUESTS_FILE"
-case "\${!#}" in
-  "$WORKER_URL/health") printf '%s\\n' '{"status":"ok"}' ;;
-  "$WORKER_URL/api/build-info") printf '{"commitSha":"%s"}\\n' "$FIXTURE_SHA" ;;
-  *) exit 1 ;;
-esac
-`,
-      { mode: 0o700 },
-    );
-    const data = {
-      steps: {
-        "api-worker-deploy": {
-          outputs: { "worker-url": url, "source-sha": sha },
-        },
-      },
-    };
-    const requests = path.join(directory, "requests");
-    const summary = path.join(directory, "summary");
-    const probe = (servedSha) =>
-      spawnSync("bash", ["-eu", "-c", field(verify, "run", 8)], {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${directory}${path.delimiter}${process.env.PATH}`,
-          WORKER_URL: render(field(verify, "WORKER_URL", 10), data),
-          EXPECTED_SOURCE_SHA: render(
-            field(verify, "EXPECTED_SOURCE_SHA", 10),
-            data,
-          ),
-          FIXTURE_SHA: servedSha,
-          REQUESTS_FILE: requests,
-          GITHUB_STEP_SUMMARY: summary,
-        },
-      });
-    const result = probe(sha);
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(fs.readFileSync(requests, "utf8").trim().split("\n"), [
-      `${url}/health`,
-      `${url}/api/build-info`,
-    ]);
-    assert.ok(fs.readFileSync(summary, "utf8").includes(sha));
-    assert.equal(probe("5".repeat(40)).status, 1);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
@@ -520,7 +460,6 @@ test("API deployments validate their final environment before migrating or deplo
     "Validate API production environment",
     "Run Production Migrations",
     "Deploy API Worker production",
-    "Verify API Worker production release",
     "Finish GitHub Deployment",
     "Notify Slack - Success",
   ]);

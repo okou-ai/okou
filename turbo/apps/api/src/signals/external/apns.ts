@@ -1,10 +1,19 @@
-import http2 from "node:http2";
-import { once } from "node:events";
+import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { SignJWT, importPKCS8 } from "jose";
 import { v5 as uuidv5 } from "uuid";
+import {
+  APNS_TIMEOUT_MS,
+  postApnsNotification,
+} from "../../lib/apns-transport";
 import { env, envSingleton } from "../../lib/env";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { now } from "../../lib/time";
-import { safeJsonParse, settleIncludingAbort } from "../utils";
+import {
+  awaitWithSignal,
+  readBoundedResponseText,
+  safeJsonParse,
+  settleIncludingAbort,
+} from "../utils";
 
 type ApnsEnvironment = "production" | "sandbox";
 const tokens = envSingleton(() => {
@@ -66,7 +75,55 @@ async function providerToken(environment: ApnsEnvironment): Promise<string> {
   return jwt;
 }
 
-/** One bounded provider attempt. Callback replay retains the existing at-least-once semantics. */
+// Never log a provider exception, URL or arbitrary response text.
+function classifyApnsError(error: unknown) {
+  if (error instanceof HttpStatusError) {
+    return "HttpStatusError";
+  }
+  if (error instanceof DOMException && error.name === "TimeoutError") {
+    return "TimeoutError";
+  }
+  return error instanceof TypeError ? "TypeError" : "Error";
+}
+
+export class ApnsRequestError extends Error {
+  constructor(
+    readonly phase: "sign" | "send" | "response",
+    readonly errorType:
+      | ReturnType<typeof classifyApnsError>
+      | "InvalidResponse"
+      | "MissingBinding",
+  ) {
+    super(`APNs ${phase} failed`);
+  }
+}
+
+const providerReasons = Object.freeze([
+  "BadDeviceToken",
+  "DeviceTokenNotForTopic",
+  "Unregistered",
+  "ExpiredToken",
+  "BadTopic",
+  "TopicDisallowed",
+  "BadPriority",
+  "BadCollapseId",
+  "BadExpirationDate",
+  "BadMessageId",
+  "InvalidPushType",
+  "PayloadEmpty",
+  "PayloadTooLarge",
+  "ExpiredProviderToken",
+  "InvalidProviderToken",
+  "MissingProviderToken",
+  "TooManyProviderTokenUpdates",
+  "TooManyRequests",
+  "InternalServerError",
+  "ServiceUnavailable",
+  "Shutdown",
+  "Forbidden",
+]);
+
+/** One attempt per registration. A transport failure must never retire a token. */
 export async function sendApnsNotification(
   args: {
     readonly environment: ApnsEnvironment;
@@ -76,62 +133,68 @@ export async function sendApnsNotification(
   },
   signal: AbortSignal,
 ): Promise<{ readonly status: number; readonly reason?: string }> {
-  const jwt = await providerToken(args.environment);
+  const signed = await settleIncludingAbort(providerToken(args.environment));
   signal.throwIfAborted();
-  const session = http2.connect(
-    args.environment === "production"
-      ? "https://api.push.apple.com"
-      : "https://api.sandbox.push.apple.com",
-  );
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  const send = async () => {
-    const request = session.request(
-      {
-        ":method": "POST",
-        ":path": `/3/device/${args.deviceToken}`,
-        authorization: `bearer ${jwt}`,
-        "apns-topic": "ai.okou.ios",
-        "apns-push-type": "alert",
-        "apns-priority": "10",
-        "apns-expiration": String(Math.floor(now() / 1000) + 3600),
-        "apns-collapse-id": args.notificationId,
-        "apns-id": uuidv5(args.notificationId, uuidv5.URL),
-      },
-      { signal: deadline },
-    );
-    session.on("error", (error) => {
-      request.destroy(error);
-    });
-    const response = once(request, "response", { signal: deadline });
-    const ended = once(request, "end", { signal: deadline });
-    let body = "";
-    request.setEncoding("utf8");
-    request.on("data", (chunk: string) => {
-      body += chunk;
-      if (body.length > 4096) {
-        session.destroy(new Error("Oversized APNs response"));
-      }
-    });
-    request.end(args.payload);
-    const headers: unknown = (await Promise.all([response, ended]))[0][0];
-    const status =
-      headers && typeof headers === "object" && ":status" in headers
-        ? Number(headers[":status"])
-        : 0;
-    const parsed = safeJsonParse(body);
-    const reason =
-      parsed &&
-      typeof parsed === "object" &&
-      "reason" in parsed &&
-      typeof parsed.reason === "string"
-        ? parsed.reason
-        : undefined;
-    return { status, reason };
-  };
-  const sent = await settleIncludingAbort(send());
-  session.destroy();
-  if (!sent.ok) {
-    throw sent.error;
+  if (!signed.ok) {
+    throw new ApnsRequestError("sign", classifyApnsError(signed.error));
   }
-  return sent.value;
+  const runtime = currentRequestRuntime();
+  const transport = runtime?.apns;
+  if (!transport && (runtime || env("ENV") === "production")) {
+    throw new ApnsRequestError("send", "MissingBinding");
+  }
+  const id = uuidv5(args.notificationId, uuidv5.URL);
+  const deadline = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(APNS_TIMEOUT_MS),
+  ]);
+  const notification = {
+    ...args,
+    jwt: signed.value,
+    id,
+    expiration: String(Math.floor(now() / 1000) + 3600),
+  };
+  const sent = await settleIncludingAbort(() => {
+    const response = transport
+      ? transport.send(notification)
+      : postApnsNotification(notification, deadline);
+    return accept(
+      awaitWithSignal(response, deadline),
+      [200, 400, 403, 404, 405, 410, 413, 429, 500, 503],
+    );
+  });
+  signal.throwIfAborted();
+  if (!sent.ok) {
+    throw new ApnsRequestError("send", classifyApnsError(sent.error));
+  }
+  const response = sent.value;
+  const body = await settleIncludingAbort(
+    readBoundedResponseText(response, 4096, deadline),
+  );
+  signal.throwIfAborted();
+  if (!body.ok) {
+    throw new ApnsRequestError("response", classifyApnsError(body.error));
+  }
+  if (
+    body.value.kind !== "text" ||
+    response.headers.get("apns-id")?.toLowerCase() !== id
+  ) {
+    throw new ApnsRequestError("response", "InvalidResponse");
+  }
+  if (response.status === 200) {
+    if (body.value.text !== "") {
+      throw new ApnsRequestError("response", "InvalidResponse");
+    }
+    return { status: 200 };
+  }
+  const parsed = safeJsonParse(body.value.text);
+  const reason =
+    parsed &&
+    typeof parsed === "object" &&
+    "reason" in parsed &&
+    typeof parsed.reason === "string" &&
+    providerReasons.includes(parsed.reason)
+      ? parsed.reason
+      : undefined;
+  return { status: response.status, reason };
 }

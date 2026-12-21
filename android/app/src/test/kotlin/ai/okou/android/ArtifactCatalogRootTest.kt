@@ -2861,6 +2861,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val frame = surfaceBounds()
         val status = text("Couldn’t load image").bounds()
         assertTrue(status.top >= frame.top && status.bottom <= frame.bottom)
+        text("Image details").performClick()
+        awaitText("Original image details are unavailable.")
+        text("14 B").assertExists()
+        text("Original resolution").assertDoesNotExist()
     }
 
     @Test

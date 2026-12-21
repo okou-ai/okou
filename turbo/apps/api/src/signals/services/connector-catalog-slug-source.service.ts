@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -39,8 +39,10 @@ import {
 } from "./connector-catalog-columns";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
+import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
 import { command, computed } from "ccstate";
 import {
@@ -351,3 +353,77 @@ export function connectorRuntimeSlugSelectionFromRows(
     catalogIdentity: connectorCatalogSlugIdentityFromRows(rows),
   };
 }
+
+// Keep one positive lookup from the immutable catalog. Never retain unknown
+// user input, live account data, or decisions about visibility or permission.
+const environmentLookup = singleton(
+  (): {
+    last?: {
+      readonly name: string;
+      readonly hash: string;
+      readonly rows: readonly CatalogSlugRow[];
+    };
+  } => {
+    return {};
+  },
+);
+
+/** Binding keys narrow the read. Executable runtime methods still decide ownership. */
+export const readEnvironmentRuntimeSelection$ = command(
+  async ({ get }, environmentName: string, signal: AbortSignal) => {
+    // PostgreSQL jsonb cannot store NUL or unpaired surrogates as object keys.
+    const canBind =
+      !environmentName.includes("\0") &&
+      !/\p{Surrogate}/u.test(environmentName);
+    const db = get(db$);
+    const cache = environmentLookup();
+    const cached =
+      cache.last?.name === environmentName ? cache.last : undefined;
+    // NULL cannot match an entry. A hit checks the pointer but skips the
+    // binding scan. A new release supplies its candidates in this same read.
+    const lookupHash = cached
+      ? sql`nullif(${connectorCatalog.hash}, ${cached.hash})`
+      : connectorCatalog.hash;
+    const rows = await db
+      .select({
+        current: catalogIdentityColumns,
+        entry: connectorCatalogRuntimeColumns,
+        hasEntries: exists(
+          db
+            .select({ slug: connectorCatalogEntries.slug })
+            .from(connectorCatalogEntries)
+            .where(eq(connectorCatalogEntries.hash, connectorCatalog.hash)),
+        ).mapWith(pgBooleanDecoder),
+      })
+      .from(connectorCatalog)
+      .leftJoin(
+        connectorCatalogEntries,
+        and(
+          eq(connectorCatalogEntries.hash, lookupHash),
+          canBind
+            ? sql`EXISTS (
+                SELECT 1 FROM jsonb_array_elements(${connectorCatalogEntries.authMethods}) AS method
+                WHERE (method->'access'->'envBindings') ? ${environmentName}
+              )`
+            : sql`false`,
+        ),
+      )
+      .where(currentCatalogSchema);
+    signal.throwIfAborted();
+    if (rows[0]?.hasEntries === false) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const { hash } = currentFromRows(rows);
+    const candidates = cached?.hash === hash ? cached.rows : rows;
+    if (rows[0]?.entry) {
+      cache.last = { name: environmentName, hash, rows };
+    }
+    const connectorSlugs = candidates.flatMap(({ entry }) => {
+      return entry ? [entry.slug] : [];
+    });
+    return connectorRuntimeSlugSelectionFromRows(
+      { connectorSlugs, metadataConnectorSlugs: [] },
+      candidates,
+    );
+  },
+);

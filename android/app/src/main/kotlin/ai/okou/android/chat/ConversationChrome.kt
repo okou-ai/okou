@@ -68,7 +68,7 @@ internal fun ConversationToolbarActions(
     thread: ConfirmedChat?,
     onRowAction: (String, ChatRowAction) -> Unit,
     onMove: (String) -> Unit,
-    onRename: (String, Boolean) -> Unit,
+    onRename: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget.Chat?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
@@ -187,24 +187,28 @@ internal fun ConversationToolbarActions(
                     if (!menu) emptyList()
                     else
                         readingActions +
-                            actions.map { action ->
-                                WorkspaceMenuItem(
-                                    stringResource(action.label()),
-                                    action.icon(),
-                                    enabled = !busy,
-                                    destructive = action == ChatRowAction.Delete,
-                                    key = action.menuItemKey(),
-                                ) {
+                            chatActionMenuItems(
+                                actions,
+                                thread?.title,
+                                enabled = !busy,
+                                rename = { editStatus ->
                                     menu = false
-                                    when (action) {
-                                        ChatRowAction.Rename -> {
-                                            onRename(checkNotNull(thread).id, restoreFocus)
-                                            restoreFocus = false
-                                        }
-                                        ChatRowAction.Delete -> delete = true
-                                        ChatRowAction.MoveProject -> onMove(checkNotNull(thread).id)
-                                        else -> onRowAction(checkNotNull(thread).id, action)
-                                    }
+                                    onRename(
+                                        WorkspaceRenameTarget.Chat(
+                                            checkNotNull(thread).id,
+                                            fromConversation = true,
+                                            editStatus = editStatus,
+                                        ),
+                                        restoreFocus,
+                                    )
+                                    restoreFocus = false
+                                },
+                            ) { action ->
+                                menu = false
+                                when (action) {
+                                    ChatRowAction.Delete -> delete = true
+                                    ChatRowAction.MoveProject -> onMove(checkNotNull(thread).id)
+                                    else -> onRowAction(checkNotNull(thread).id, action)
                                 }
                             },
                 close = { menu = false },

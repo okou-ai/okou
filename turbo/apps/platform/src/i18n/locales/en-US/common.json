@@ -869,24 +869,16 @@
     },
     "concurrency": {
       "activeUntil": "Active until {{date}}",
-      "addSlots": "Add cloud computers",
       "billedMonthly": "Billed monthly",
       "buyAmount": "Buy {{amount}}",
-      "buyButton": "Add cloud computers",
-      "buyTitle": "Add cloud computers",
       "cancelDescription": "This stops renewal at the end of the current billing period. Existing cloud computers stay active until then.",
       "cancelEntireOption": "Cancel entire subscription",
       "cancellationScheduled": "Cancellation scheduled",
       "changeButton": "Change",
       "changeQuantityOptionDescription": "Increases apply immediately. Decreases start on the next billing date.",
-      "changeTitle": "Manage cloud computers",
-      "concurrentRun_one": "{{value}} cloud computer",
-      "concurrentRun_other": "{{value}} cloud computers",
       "decreaseAria": "Decrease cloud computer count",
       "dueNow": "Due now",
       "dueToday": "Due today",
-      "emptyDescription": "Add cloud computers to this workspace, billed monthly.",
-      "emptyTitle": "No cloud computer subscriptions",
       "includedWithPlan": "included with your plan",
       "increaseAria": "Increase cloud computer count",
       "monthlyTotal": "Monthly total",
@@ -905,10 +897,7 @@
       "scheduleChange": "Schedule change",
       "scheduledChange": "Changes to {{quantity}} on {{date}}",
       "scheduledReviewDescription": "Your current cloud computers stay active through this billing period. The lower quantity starts at renewal with no refund or account credit.",
-      "slot_one": "{{value}} cloud computer",
-      "slot_other": "{{value}} cloud computers",
       "slots": "Cloud computers",
-      "title": "Cloud computers",
       "updateSlots": "Update cloud computers"
     },
     "credits": {
@@ -992,10 +981,8 @@
         "name": "Free"
       },
       "highlights": {
-        "addOnConcurrency": "Add cloud computers",
         "advancedTools": "Dozens of advanced tools, built in",
         "browserAndComputer": "Browser & computer use",
-        "cloudComputers": "{{slots}} cloud computers for you",
         "connectedAutomations": "Scheduled & app automations",
         "connectedComputers": "Up to {{limit}} connected computers per member",
         "create": "Slides, docs, images, sites & charts · Download & export",
@@ -1007,7 +994,6 @@
         "research": "People search & research",
         "sharedWorkflows": "Reusable team workflows & webhooks",
         "supportPriority": "Priority support",
-        "teamCloudComputers": "{{slots}} cloud computers",
         "teamCompliance": "SOC 2 Type II in progress · GDPR & CCPA/CPRA compliant",
         "templates": "Ready-made & custom templates",
         "voiceInput": "Voice: {{requests}} requests, {{minutes}} min/day"
@@ -1725,7 +1711,6 @@
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "Search chats, projects, and artifacts…",
       "mentionComputersHint": "Search chats, projects and computers…",
-      "mentionHint": "Search chats and projects…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "presentationFormat": {
@@ -1742,8 +1727,6 @@
         "actions": "Actions",
         "archive": "Archive chat",
         "back": "Back",
-        "connect": "Connect a tool",
-        "connectHint": "Gmail, Slack, Notion and more",
         "effort": "Effort",
         "effortHint": "How hard it thinks before answering",
         "model": "Model",
@@ -1782,21 +1765,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "Checking compatibility",
-      "connectMyComputer": "Connect my computer",
       "downloadMacos": "Download for macOS",
-      "macosRequirement": "Requires an Apple silicon Mac with macOS 14 or newer. Intel Macs aren't supported.",
-      "setupSteps": {
-        "chatDescription": "Open Connectors in the chat message box, then allow access to your computer under Remote devices.",
-        "chatTitle": "Enable it in chat",
-        "done": "Done",
-        "installDescription": "Install and open {{desktopProductName}}. Use the same account and workspace as the web app.",
-        "installTitle": "Install and sign in",
-        "permissionsDescription": "Allow Accessibility and Screen Recording, then keep the desktop app online.",
-        "permissionsTitle": "Allow access and stay online",
-        "thisMac": "This Mac"
-      },
-      "unsupportedIntelMac": "Requires an Apple silicon Mac",
-      "yourComputer": "Your computer"
+      "unsupportedIntelMac": "Requires an Apple silicon Mac"
     },
     "connectorAccountApproval": {
       "accountFallback": "Connector account",
@@ -1814,37 +1784,10 @@
       "unavailableTitle": "Account unavailable"
     },
     "connectors": {
-      "addConnectors": "Add connectors",
-      "back": "Back",
       "directory": {
-        "allCategories": "All",
         "askAdmin": "Ask an admin to enable",
-        "configure": "Configure",
-        "connected": "Connected",
-        "createCustom": "Create custom",
-        "customBadge": "Custom",
-        "detailAccounts": "Accounts",
-        "detailCategory": "Category",
-        "detailConnection": "Connection",
-        "detailMethod": "Method",
-        "detailPermissions": "Permissions",
-        "emptyCustomBody": "Build one from any HTTP API or MCP server, and Okou can use it like any other connector.",
-        "emptyCustomTitle": "No custom connectors yet",
-        "matchCount_one": "{{count}} match",
-        "matchCount_other": "{{count}} matches",
-        "nextCategories": "Next categories",
-        "noResultsBody": "Try a product name, or build your own from an API or MCP server.",
-        "noResultsTitle": "No connector matches “{{query}}”",
-        "openDetailAria": "Open {{connector}} details",
-        "otherCategory": "Other",
-        "permissionCount_one": "{{count}} permission",
-        "permissionCount_other": "{{count}} permissions",
-        "previousCategories": "Previous categories",
-        "tabCustom": "Custom",
-        "tabDiscover": "Discover"
-      },
-      "find": "Find connectors...",
-      "title": "Connectors"
+        "openDetailAria": "Open {{connector}} details"
+      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2393,7 +2336,6 @@
       "keepGoing": "Keep going",
       "keepGoingAt": "Keep going · {{timestamp}}",
       "modelChangedTo": "Model changed to {{model}}",
-      "queueEllipsis": "queue...",
       "relatedArtifactCount_one": "{{formattedCount}} artifact",
       "relatedArtifactCount_other": "{{formattedCount}} artifacts",
       "relatedArtifacts": "Related artifacts",
@@ -2404,7 +2346,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "View run logs",
-      "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
       "workingFor": "Working for {{duration}}"
     },
@@ -3041,12 +2982,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
-    "manageAccounts": "Manage accounts",
     "memberPolicyLoadFailed": "Could not load account access.",
     "memberSettingsDescription": "Choose which {{connector}} accounts Okou can use across your chats.",
     "permissions": "Permissions",
-    "permissionsDescription": "These rules apply to this connector across your chats and accounts.",
-    "totalAccounts": "{{value}} accounts"
+    "permissionsDescription": "These rules apply to this connector across your chats and accounts."
   },
   "connectors": {
     "accounts": {
@@ -3236,7 +3175,6 @@
       "myOkouDescriptionWithCount": "Connect {{value}} services for your Okou to use.",
       "noConnectorsAlt": "No connectors",
       "otherCategory": "Other",
-      "remoteAccess": "Remote access",
       "scope": {
         "aria": "Connector scope",
         "connected": "Connected",
@@ -3248,7 +3186,6 @@
       "search": "Find connectors",
       "shelf": {
         "moreCategories": "More categories",
-        "popular": "Popular",
         "seeMore_one": "See {{names}} and {{count}} more",
         "seeMore_other": "See {{names}} and {{count}} more",
         "top": "Top connectors"
@@ -5157,9 +5094,6 @@
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",
     "localFolder": "Local folder (optional)",
-    "localFolderAccessActive": "Access active",
-    "localFolderNeedsAccess": "Needs access",
-    "localFolderUnavailable": "Computer unavailable",
     "move": "Move to Project",
     "moveError": "Could not move chat",
     "moveTitle": "Move chat",
@@ -5173,7 +5107,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "Remove from Project",
-    "removeFromNewChat": "Remove {{name}}",
     "rename": "Rename",
     "renameProject": "Rename Project",
     "save": "Save",
@@ -5191,36 +5124,26 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} cloud computer",
-    "concurrentRuns_other": "{{count}} cloud computers",
-    "description": "Your task is queued and will start automatically when a cloud computer becomes available.",
     "perMonth": "/month",
     "pricePerMonth": "{{price}}/month",
     "purchase": {
       "addOn": "Add-on",
       "addsToLimit": "Adds to your current limit",
       "appliedAfterCheckout": "Applied after checkout completes",
-      "buy": "Add cloud computers · {{price}}/month",
       "decreaseQuantity": "Decrease cloud computer count",
-      "description": "Add cloud computers to this workspace, billed monthly.",
       "increaseQuantity": "Increase cloud computer count",
       "quantity": "Quantity",
-      "subscription_one": "{{count}} cloud computer billed monthly",
-      "subscription_other": "{{count}} cloud computers billed monthly",
       "title": "Add cloud computers"
     },
     "redirecting": "Redirecting...",
     "status": {
-      "availableNow": "Available now",
-      "inUse_one": "{{active}} of {{limit}} cloud computer in use",
-      "inUse_other": "{{active}} of {{limit}} cloud computers in use"
+      "availableNow": "Available now"
     },
     "tiers": {
       "free": "Free",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "All cloud computers are busy",
     "upgrade": {
       "action": "Upgrade to {{plan}}",
       "features": {
@@ -5232,18 +5155,13 @@
       "proDescription": "Pro plan with a {{price}} member usage pack.",
       "recommended": "Recommended",
       "teamDescription": "Run more tasks in parallel with Team."
-    },
-    "usageDescription": "Each cloud computer can work on one task at a time.",
-    "usageTitle": "Cloud computer usage"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "How to use remote access"
   },
   "remoteControlSetup": {
-    "back": "Back",
-    "catalogDescription": "Connect your apps and devices.",
     "computerUse": "Computer use",
-    "next": "Continue",
     "resourceUnavailable": "This configuration is unavailable or you no longer have access."
   },
   "remoteDesktop": {
@@ -5297,7 +5215,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "Revocation blocks new access across chats. Existing connections may stay open.",
     "accessOff": "Access off",
-    "accessScope": "Revocation blocks new access across chats. Existing connections may stay open.",
     "accessStillActive": "Access still active",
     "accessUntil": "until {{time}}",
     "addNode": "Add node",
@@ -5309,7 +5226,6 @@
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
     "ask": "Ask every time",
-    "authorizedCount": "{{value}} authorized",
     "batchDevices_one": "Devices: {{count}}",
     "batchDevices_other": "Devices: {{count}}",
     "batchScope": "Applies across your chats. Existing grants keep their expiration.",
@@ -5334,7 +5250,6 @@
     "linux": "Linux",
     "loadFailed": "Could not load remote devices.",
     "mac": "Mac",
-    "manage": "Manage devices",
     "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
@@ -5345,7 +5260,6 @@
     "offline": "Offline",
     "online": "Online",
     "onlyMe": "Only me",
-    "policy": "Access for {{device}}, {{status}}",
     "quickAccess": "Agent access",
     "removeReference": "Remove reference",
     "rename": "Rename",
@@ -5798,9 +5712,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "Manage"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Carry a bright, subtle palette across every interface layer.",

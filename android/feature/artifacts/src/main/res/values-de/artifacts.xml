@@ -102,6 +102,11 @@
     <string name="artifact_zip_too_large">Archive über 32 MB können nicht in der Vorschau angezeigt werden</string>
     <string name="artifact_zip_invalid">Dieses Archiv konnte nicht geöffnet werden</string>
     <string name="artifact_zip_too_many_entries">Dieses Archiv enthält zu viele Dateien für die Vorschau</string>
+    <string name="artifact_zip_entry_encrypted">Diese Datei ist verschlüsselt und kann nicht in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_entry_too_large">Diese Datei ist für die Vorschau zu groß</string>
+    <string name="artifact_zip_entry_unsafe">Diese Datei kann nicht sicher in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_entry_load_failed">Diese Datei konnte nicht geöffnet werden</string>
+    <string name="artifact_zip_back">Zurück zum Archiv</string>
     <string name="artifact_text_truncated_of_total_exportable">Die ersten %1$s von %2$s werden angezeigt. Speichere oder öffne die Datei für den vollständigen Inhalt.</string>
     <string name="artifact_text_truncated_of_total">Die ersten %1$s von %2$s werden angezeigt.</string>
     <string name="artifact_text_truncated_exportable">Die ersten %1$s werden angezeigt. Speichere oder öffne die Datei für den vollständigen Inhalt.</string>

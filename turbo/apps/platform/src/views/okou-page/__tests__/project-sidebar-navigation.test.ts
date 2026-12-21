@@ -451,7 +451,7 @@ test("projects-040 Home and Launch share the new-chat draft, existing threads ke
     return findFastControl("link", "New chat in Launch");
   };
   click(await folder());
-  await screen.findByLabelText("Remove Launch");
+  await findFastControl("button", "Launch");
   await expect(findComposerEditor()).resolves.toHaveTextContent(
     "New conversation draft",
   );
@@ -465,9 +465,9 @@ test("projects-040 Home and Launch share the new-chat draft, existing threads ke
   await waitFor(() => {
     return expect(location.pathname).toBe("/");
   });
-  expect(screen.queryByLabelText("Remove Launch")).toBeNull();
+  await findFastControl("button", "Project");
   click(await folder());
-  await screen.findByLabelText("Remove Launch");
+  await findFastControl("button", "Launch");
   const editor = await findComposerEditor();
   await fill(editor, "Continue the campaign");
   const submit = await findFastControl("button", "Send");

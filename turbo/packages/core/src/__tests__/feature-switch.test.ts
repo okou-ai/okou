@@ -23,10 +23,8 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
-    FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
@@ -58,13 +56,9 @@ describe("isFeatureEnabled", () => {
     );
   });
 
-  it.each([
-    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
-    [FeatureSwitchKey.SessionOutputRpc, "released"],
-    [FeatureSwitchKey.RemoteBatchApproval, "released"],
-  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
+  it("enables artifact timing for everyone and honors overrides", () => {
+    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
       { orgId: "external-org" },
@@ -287,7 +281,6 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
   });
 });

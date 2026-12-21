@@ -1,11 +1,5 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { Link } from "../router/link.tsx";
-import {
-  useGet,
-  useSet,
-  useLastLoadable,
-  useLastResolved,
-} from "ccstate-react";
+import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
@@ -111,7 +105,6 @@ function formatConcurrencyMonthlyTotal(
 }
 
 function useUpgradePath(tier: string): UpgradePath | undefined {
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
   const starterPack =
@@ -177,7 +170,7 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
           ]),
       t(
         ($) => {
-          return computers ? $.computers.quantity : $.queue.concurrentRuns;
+          return $.computers.quantity;
         },
         { count: base.concurrentRuns },
       ),
@@ -222,7 +215,6 @@ function CurrentPlanStatus({
   readonly tierColor: string;
   readonly tierLabel: string;
 }) {
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const { memberUsage } = concurrency;
   const hasUsageDetails = memberUsage.length > 0;
@@ -230,7 +222,7 @@ function CurrentPlanStatus({
   const slotCountLabel = (count: number): string => {
     return t(
       ($) => {
-        return computers ? $.computers.quantity : $.billing.concurrency.slot;
+        return $.computers.quantity;
       },
       { count, value: numberFormat.format(count) },
     );
@@ -253,26 +245,15 @@ function CurrentPlanStatus({
         })}
       </div>
       <p className="text-lg font-medium text-foreground">
-        {computers
-          ? t(
-              ($) => {
-                return $.computers.usage;
-              },
-              {
-                active: concurrency.active,
-                limit: concurrency.limit || "∞",
-              },
-            )
-          : t(
-              ($) => {
-                return $.queue.status.inUse;
-              },
-              {
-                active: concurrency.active,
-                count: concurrency.limit,
-                limit: concurrency.limit,
-              },
-            )}
+        {t(
+          ($) => {
+            return $.computers.usage;
+          },
+          {
+            active: concurrency.active,
+            limit: concurrency.limit || "∞",
+          },
+        )}
       </p>
       <div className="mt-3">
         {hasUsageDetails && (
@@ -330,7 +311,6 @@ function UpgradeCard({
   readonly tierColor: string;
   readonly upgrade: UpgradePath;
 }) {
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const currencyFormat = useGet(usdWholeFormat$);
   return (
@@ -350,7 +330,7 @@ function UpgradeCard({
       <p className="text-lg font-medium text-foreground mb-1">
         {t(
           ($) => {
-            return computers ? $.computers.quantity : $.queue.concurrentRuns;
+            return $.computers.quantity;
           },
           { count: upgrade.concurrentRuns },
         )}
@@ -529,7 +509,6 @@ function ConcurrencyPurchaseCard({
   tierColor,
   unitAmountCents,
 }: ConcurrencyPurchaseCardProps) {
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const usdFormat = useGet(usdFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
@@ -545,7 +524,7 @@ function ConcurrencyPurchaseCard({
       <div className="mb-2 flex flex-wrap items-start justify-between gap-1">
         <h3 className={`text-sm font-mono font-semibold ${tierColor}`}>
           {t(($) => {
-            return computers ? $.computers.increase : $.queue.purchase.title;
+            return $.computers.increase;
           })}
         </h3>
         <Badge className="text-xs font-medium text-muted-foreground">
@@ -559,18 +538,14 @@ function ConcurrencyPurchaseCard({
       <p className="text-lg font-medium text-foreground mb-1">
         {t(
           ($) => {
-            return computers
-              ? $.computers.quantity
-              : $.queue.purchase.subscription;
+            return $.computers.quantity;
           },
           { count: effectiveQuantity },
         )}
       </p>
       <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
         {t(($) => {
-          return computers
-            ? $.computers.purchase
-            : $.queue.purchase.description;
+          return $.computers.purchase;
         })}
       </p>
 
@@ -633,14 +608,12 @@ function ConcurrencyPurchaseCard({
             : monthlyTotal
               ? t(
                   ($) => {
-                    return computers ? $.computers.buy : $.queue.purchase.buy;
+                    return $.computers.buy;
                   },
                   { price: monthlyTotal },
                 )
               : t(($) => {
-                  return computers
-                    ? $.computers.increase
-                    : $.billing.concurrency.buyButton;
+                  return $.computers.increase;
                 })}
         </Button>
       </div>
@@ -867,7 +840,6 @@ export function ComputerCapacityDialog({
 
 function QueueDrawerContent() {
   const close = useSet(closeQueuePanel$);
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const dataLoadable = useLastLoadable(queueData$);
   const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
@@ -902,7 +874,7 @@ function QueueDrawerContent() {
         tierLabel={tierLabel}
       />
 
-      {computers && (
+      {
         <Link
           pathname="/computers"
           onClick={() => {
@@ -914,7 +886,7 @@ function QueueDrawerContent() {
             return $.computers.view;
           })}
         </Link>
-      )}
+      }
       {admin.state === "hasData" && admin.data && (
         <QueueOffers tier={concurrency.tier} />
       )}
@@ -923,36 +895,20 @@ function QueueDrawerContent() {
 }
 
 function QueueDrawerHeader() {
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const queue = useLastLoadable(queueData$);
   const busy =
-    queue.state === "hasData" &&
-    (computers
-      ? queue.data.concurrency.available === 0
-      : queue.data.concurrency.available <= 0);
+    queue.state === "hasData" && queue.data.concurrency.available === 0;
   return (
     <SheetHeader className="shrink-0">
       <SheetTitle>
         {t(($) => {
-          return computers
-            ? busy
-              ? $.computers.busy
-              : $.computers.okou
-            : busy
-              ? $.queue.title
-              : $.queue.usageTitle;
+          return busy ? $.computers.busy : $.computers.okou;
         })}
       </SheetTitle>
       <SheetDescription>
         {t(($) => {
-          return computers
-            ? busy
-              ? $.computers.queued
-              : $.computers.one
-            : busy
-              ? $.queue.description
-              : $.queue.usageDescription;
+          return busy ? $.computers.queued : $.computers.one;
         })}
       </SheetDescription>
     </SheetHeader>

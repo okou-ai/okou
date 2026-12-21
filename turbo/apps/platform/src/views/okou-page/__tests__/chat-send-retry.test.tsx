@@ -57,7 +57,7 @@ test("Retrying a disconnected send keeps the original request and only one bubbl
   events.push(promptEvent({ id: body.clientEventId!, seqId: 1, text: prompt }));
   gate.resolve();
   publishRunUpdate();
-  await findButton("queue...");
+  await findButton("View usage");
   expect(screen.getAllByText(prompt)).toHaveLength(1);
   expect(queryButton(retryLabel)).toBeNull();
 });
@@ -76,7 +76,7 @@ test("A delayed server event retires a failed message without a resend", async (
   await sendText(prompt);
   await findButton(retryLabel);
   publishRunUpdate();
-  await findButton("queue...");
+  await findButton("View usage");
   expect(queryButton(retryLabel)).toBeNull();
   expect(screen.getAllByText(prompt)).toHaveLength(1);
 });
@@ -171,7 +171,7 @@ test("A late HTTP error cannot put an already confirmed prompt back into retry",
   await sendText(prompt);
   await received.promise;
   publishRunUpdate();
-  await findButton("queue...");
+  await findButton("View usage");
   response.resolve();
   await screen.findByText("Late gateway error");
   expect(queryButton(retryLabel)).toBeNull();

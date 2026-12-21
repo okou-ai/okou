@@ -7,6 +7,8 @@ import {
 describe("outbound telemetry", () => {
   it("detects credential-bearing URLs before capture and inside parent errors", () => {
     const sensitiveUrls = [
+      "https://api.push.apple.com/3/device/fixture-token",
+      "https://api.sandbox.push.apple.com:443/3/device/fixture-token",
       "https://api.telegram.org/botfixture-token/sendMessage",
       "https://api.telegram.org/file/botfixture-token/file",
       "https://api.hubapi.com/oauth/v1/access-tokens/fixture-token",

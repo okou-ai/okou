@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline process-boundary tests: curl/Cloudflare/Worker and sleep are fixtures.
+# Offline process-boundary tests: curl/Cloudflare/Worker are fixtures.
 set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$script_dir/../release/rollback-api-worker-production.sh"
@@ -95,26 +95,15 @@ case "$method $url" in
            {version_id:"11111111-1111-1111-1111-111111111111", percentage:50}]
          else [{version_id:"33333333-3333-3333-3333-333333333333", percentage:100}] end)}]}}
     ' ;;
-  'GET https://api.okou.ai/health')
-    if [ "$SCENARIO" = unhealthy ]; then
-      printf '%s\n' '{"status":"unhealthy"}'
-    else
-      printf '%s\n' '{"status":"ok"}'
-    fi ;;
   'GET https://api.okou.ai/api/build-info')
-    reads=$(grep -c '/api/build-info$' "$FIXTURE_DIR/requests")
-    if [ "$SCENARIO" = stale-sha ] || { [ "$SCENARIO" = propagation ] && [ "$reads" -eq 1 ]; }; then
+    if [ "$SCENARIO" = unavailable ]; then exit 22; fi
+    if [ "$SCENARIO" = stale-sha ]; then
       printf '%s\n' '{"commitSha":"5555555555555555555555555555555555555555"}'
     else
       jq -n --arg sha "$TARGET_COMMIT" '{commitSha:$sha}'
     fi ;;
   *) echo "Unhandled fixture request: $method $url" >&2; exit 1 ;;
 esac
-SH
-cat > "$work_dir/bin/sleep" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\n' "$*" >> "$FIXTURE_DIR/sleeps"
 SH
 chmod +x "$work_dir/bin/"*
 
@@ -123,7 +112,7 @@ run_case() {
   local expected_status=$2
   export GITHUB_OUTPUT="$work_dir/outputs"
   export GITHUB_STEP_SUMMARY="$work_dir/summary"
-  rm -f "$work_dir/"{requests,outputs,summary,deployed.json,sleeps,header-path}
+  rm -f "$work_dir/"{requests,outputs,summary,deployed.json,header-path}
   local status=0
   bash "$script" "${3:-deploy}" > "$work_dir/log" 2>&1 || status=$?
   if [[ "$expected_status" = success || "$expected_status" = ready ]]; then
@@ -150,13 +139,12 @@ EXPECTED_VERSION_ID=11111111-1111-1111-1111-111111111111 run_case changed-versio
 [ ! -e "$work_dir/deployed.json" ]
 
 # Full deployable inventory, exact SHA (not a nearby release), unique match,
-# 100% deployment readback and edge propagation before success is reported.
-run_case propagation success
+# 100% deployment readback and serving revision before success is reported.
+run_case valid success
 grep -Fqx "observed-sha=$TARGET_COMMIT" "$GITHUB_OUTPUT"
 grep -Fqx 'version-id=33333333-3333-3333-3333-333333333333' "$GITHUB_OUTPUT"
 [ "$(grep -c '^POST ' "$work_dir/requests")" -eq 1 ]
-[ "$(grep -c '/api/build-info$' "$work_dir/requests")" -eq 2 ]
-[ "$(wc -l < "$work_dir/sleeps")" -eq 1 ]
+[ "$(grep -c '/api/build-info$' "$work_dir/requests")" -eq 1 ]
 
 # Failed release upload, legacy untagged release or expired history: no mutation.
 run_case missing-version missing-version
@@ -179,13 +167,11 @@ for scenario in rejected-write readback-mismatch; do
   [ -e "$work_dir/deployed.json" ]
 done
 
-# Control-plane success is insufficient: healthy wrong SHA and unhealthy target
-# both fail after bounded GET-only propagation checks, without another write.
-for scenario in stale-sha unhealthy; do
+# A stale or unavailable public route fails without replaying the deployment.
+for scenario in stale-sha unavailable; do
   run_case "$scenario" failed
   [ "$(grep -c '^POST ' "$work_dir/requests")" -eq 1 ]
-  [ "$(grep -c '/health$' "$work_dir/requests")" -eq 6 ]
-  [ "$(wc -l < "$work_dir/sleeps")" -eq 5 ]
+  [ "$(grep -c '/api/build-info$' "$work_dir/requests")" -eq 1 ]
 done
 
 # A full/unwritable reporting sink must not retain the private token file.

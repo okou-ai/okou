@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.53.0](https://github.com/okou-ai/okou/compare/cli-v11.52.2...cli-v11.53.0) (2026-12-21)
+
+
+### Features
+
+* support per-question skipping and write-in answers in web chat ([#58218](https://github.com/okou-ai/okou/issues/58218)) ([1f65c6e](https://github.com/okou-ai/okou/commit/1f65c6e46c4d54ef1cbc2a33e51f0a864aea61bc))
+
+
+### Refactoring
+
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.91.0
+    * @okouai/core bumped to 8.1016.0
+    * @okouai/pi-agent-runtime bumped to 1.59.21
+
 ## [11.52.2](https://github.com/okou-ai/okou/compare/cli-v11.52.1...cli-v11.52.2) (2026-12-21)
 
 

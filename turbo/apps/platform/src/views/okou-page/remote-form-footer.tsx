@@ -14,17 +14,6 @@ export function RemoteDialogFooter({
   );
 }
 
-export function RemoteBackButton(props: ComponentProps<typeof Button>) {
-  const { t } = useTranslation();
-  return (
-    <Button {...props} type="button" variant="quiet" className="mr-auto">
-      {t(($) => {
-        return $.remoteControlSetup.back;
-      })}
-    </Button>
-  );
-}
-
 export function RemoteCancelButton(props: ComponentProps<typeof Button>) {
   const { t } = useTranslation();
   return (

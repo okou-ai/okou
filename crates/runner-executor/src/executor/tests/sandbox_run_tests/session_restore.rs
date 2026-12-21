@@ -74,7 +74,7 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
         context.continue_session = !matches!(case, First | Switched);
         context.feature_flags = match case {
             NoFlags => None,
-            MissingSwitch => Some(HashMap::from([("sessionOutputRpc".into(), true)])),
+            MissingSwitch => Some(HashMap::from([("agentLiveProgress".into(), true)])),
             _ => Some(HashMap::from([("sessionRestore".into(), case != Disabled)])),
         };
         context.cli_agent_type = "claude-code".into();

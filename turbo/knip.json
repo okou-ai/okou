@@ -24,6 +24,7 @@
     "apps/api": {
       "entry": [
         "src/worker.ts",
+        "src/apns-worker.ts",
         "src/worker-unsupported-pg-native.ts",
         "src/worker-unsupported-react-email.ts",
         "src/signals/context/hono.ts",
