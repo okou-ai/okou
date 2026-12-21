@@ -23,6 +23,12 @@ internal sealed interface WorkflowRuleControl {
 
     data object DayOfMonth : WorkflowRuleControl
 
+    data object Date : WorkflowRuleControl
+
+    data object Unit : WorkflowRuleControl
+
+    data object Condition : WorkflowRuleControl
+
     data object Time : WorkflowRuleControl
 
     data object Timezone : WorkflowRuleControl
@@ -32,7 +38,10 @@ internal sealed interface WorkflowRuleControl {
 internal sealed class WorkflowEditSession {
     abstract val draft: WorkflowEdit
 
-    abstract fun receiveConfirmed(detail: WorkflowDetail): Boolean
+    abstract fun receiveConfirmed(
+        detail: WorkflowDetail,
+        contentEditable: Boolean = detail.canManage,
+    ): Boolean
 
     sealed interface FocusTarget {
         data class Field(val field: TextFieldState, val range: TextRange) : FocusTarget
@@ -49,6 +58,28 @@ internal sealed class WorkflowEditSession {
 
     fun rememberControl(control: WorkflowRuleControl) {
         focusTarget = FocusTarget.Control(control)
+    }
+
+    class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
+        val path = TextFieldState(initial.path)
+        val content = TextFieldState(initial.text)
+        private var baseline by mutableStateOf(initial)
+        override val draft by
+            derivedStateOf(structuralEqualityPolicy()) {
+                baseline.copy(path = path.text.toString(), text = content.text.toString())
+            }
+
+        override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
+            Snapshot.withMutableSnapshot {
+                val current = draft
+                val keep = !canAdoptConfirmedForm(current.changed, path, content)
+                val latest =
+                    current.updateConfirmed(detail, keep, contentEditable) as? WorkflowEdit.File
+                        ?: return@withMutableSnapshot false
+                baseline = latest
+                if (!keep) content.replaceTextPreservingSelection(latest.text)
+                true
+            }
     }
 
     class Instructions(initial: WorkflowEdit.Instructions) : WorkflowEditSession() {
@@ -72,13 +103,13 @@ internal sealed class WorkflowEditSession {
                 )
             }
 
-        override fun receiveConfirmed(detail: WorkflowDetail): Boolean =
+        override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
                 val keepInput = !canAdoptConfirmedForm(current.changed, title, purpose, instruction)
                 val latest =
-                    current.updateConfirmed(detail, keepInput) as? WorkflowEdit.Instructions
-                        ?: return@withMutableSnapshot false
+                    current.updateConfirmed(detail, keepInput, contentEditable)
+                        as? WorkflowEdit.Instructions ?: return@withMutableSnapshot false
                 original = latest.original
                 suggestedTitle = latest.suggestedTitle
                 if (!keepInput) {
@@ -93,6 +124,19 @@ internal sealed class WorkflowEditSession {
     class Rule(initial: WorkflowEdit.Rule) : WorkflowEditSession() {
         val subject = TextFieldState(initial.value.subject)
         val calendarId = TextFieldState(initial.value.calendarId)
+        val expression = TextFieldState(initial.value.expression)
+        val interval = TextFieldState(initial.value.interval)
+        var conditions by
+            mutableStateOf(
+                initial.value.conditions.mapValues { (_, terms) ->
+                    terms.map { TextFieldState(it) }
+                },
+            )
+            private set
+
+        fun changeTerms(key: MailCondition, terms: List<TextFieldState>) {
+            conditions = if (terms.isEmpty()) conditions - key else conditions + (key to terms)
+        }
 
         private var options by mutableStateOf(initial)
 
@@ -102,6 +146,12 @@ internal sealed class WorkflowEditSession {
                     value =
                         options.value.copy(
                             subject = subject.text.toString(),
+                            expression = expression.text.toString(),
+                            interval = interval.text.toString(),
+                            conditions =
+                                conditions.mapValues { (_, terms) ->
+                                    terms.map { it.text.toString() }
+                                },
                             calendarId = calendarId.text.toString(),
                         ),
                 )
@@ -111,14 +161,21 @@ internal sealed class WorkflowEditSession {
             options = change(options)
         }
 
-        override fun receiveConfirmed(detail: WorkflowDetail): Boolean =
+        override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
                 val keepInput =
-                    !canAdoptConfirmedForm(current.hasRawInputChange, subject, calendarId)
+                    !canAdoptConfirmedForm(
+                        current.hasRawInputChange,
+                        subject,
+                        calendarId,
+                        expression,
+                        interval,
+                        *conditions.values.flatten().toTypedArray(),
+                    )
                 val latest =
-                    current.updateConfirmed(detail, keepInput) as? WorkflowEdit.Rule
-                        ?: return@withMutableSnapshot false
+                    current.updateConfirmed(detail, keepInput, contentEditable)
+                        as? WorkflowEdit.Rule ?: return@withMutableSnapshot false
                 val confirmed = latest.value
                 options =
                     if (
@@ -138,6 +195,16 @@ internal sealed class WorkflowEditSession {
                     } else latest
                 if (!keepInput) {
                     subject.replaceTextPreservingSelection(latest.value.subject)
+                    expression.replaceTextPreservingSelection(latest.value.expression)
+                    interval.replaceTextPreservingSelection(latest.value.interval)
+                    conditions =
+                        latest.value.conditions.mapValues { (condition, terms) ->
+                            terms.mapIndexed { index, term ->
+                                (conditions[condition]?.getOrNull(index) ?: TextFieldState()).also {
+                                    it.replaceTextPreservingSelection(term)
+                                }
+                            }
+                        }
                     calendarId.replaceTextPreservingSelection(latest.value.calendarId)
                 }
                 true

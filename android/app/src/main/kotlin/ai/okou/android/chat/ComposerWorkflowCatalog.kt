@@ -55,6 +55,22 @@ internal class ComposerWorkflowCatalog(
     private var confirmedRecent = emptyList<String>()
     private val recentGeneration = AtomicLong(0L)
 
+    fun invalidate() {
+        if (!authorized()) return
+        catalogRead?.cancel()
+        recentRead?.cancel()
+        hydrated = true
+        mutable.value = ComposerWorkflowState(accessGeneration = mutable.value.accessGeneration + 1)
+        confirmedRecent = emptyList()
+        scope.launch {
+            cacheUpdates.withLock {
+                if (authorized() && mutable.value.snapshot == null)
+                    withContext(cacheIo) { AtomicFile(file).delete() }
+            }
+        }
+        refresh()
+    }
+
     fun refresh() {
         val pendingCatalog = refreshCatalog() ?: return
         if (recentRead?.isActive == true) return

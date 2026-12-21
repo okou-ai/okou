@@ -19,7 +19,8 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 - **Fixed header & `New`:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
   loading) with a trailing `New` `TextButton` aligned to the `16dp` outer edge
-  that stays fixed across loading, empty, failure, and content states (disabled
+  alongside an `Import skills` text action. Wrap actions at large font scales.
+  Keep this header across loading, empty, failure, and content states (disabled
   during cold start until ready). On zero keyword matches, replace header and
   rows with the search empty state + clear-query action, restoring `New` when
   cleared.
@@ -36,6 +37,37 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
   return).
+
+## Management and access
+
+- Use the detail overflow for owner-only `Sharing` and `Delete workflow`.
+  Show the current audience and workspace role as one editable choice
+  (`Only me`, workspace viewers or workspace editors). Confirm with Save.
+  Explain that members lose access when sharing ends. Editors can change
+  content. Viewers can read it and use the workflow. Only offer member
+  editing when the current permissions allow it.
+- Keep a separate deletion action on each personal automation. Confirm
+  deletion in a Material alert naming the target. Explain that deleting a
+  rule cancels pending triggers and retains chats and started runs. Deleting
+  a workflow also removes its files and everyone's rules. Keep actions
+  disabled during submission. On confirmation remove the affected content
+  and return to the catalog for workflow deletion. Preserve confirmed
+  content on failure and use shared write feedback.
+- List supporting files by relative path under Instructions. Open a file
+  to read it. Editors may edit text, add a document via the system picker,
+  replace a path with confirmation, or confirm removal. Accept UTF-8 text,
+  up to 500 files and 5 MiB total. Reserve the root `SKILL.md`.
+  Require complete, current file contents for changes. Keep unsaved text
+  under the same discard and failure rules as instructions.
+
+## Import skills
+
+From the directory, choose Claude Code or Codex. Explain that the copied
+instructions contain a temporary credential for the user's own desktop
+session. Copy on explicit request with the system sensitive flag. Show the
+private workflows actually created in this session, refresh the directory,
+and allow a fresh session after expiry. Keep credentials out of displayed
+text, saved state and logs.
 
 ## Workflow editor
 
@@ -72,8 +104,11 @@ system-managed rules stay read-only).
   - *Webhook received:* Full rule ID (keeping webhook URL and signing secrets
     private).
 - **Creation & connections:** New rules start paused; after saving/closing an
-  editor, scroll to and focus the saved rule. Gmail rules require non-empty
-  `Subject contains`; Calendar rules require a trimmed Calendar ID. Both
+  editor, scroll to and focus the saved rule. Gmail rules allow sender, To,
+  Cc, subject, body and exact thread ID. Require all conditions. Each text
+  field supports contains, contains any, excludes and excludes any. Keep
+  alternative terms individually editable. Require an explicit all-mail
+  choice before submitting an unrestricted trigger. Calendar rules require a trimmed Calendar ID. Both
   require a healthy connection before saving—keeping `View connections` beside
   `Save` (returning from Connectors with edits intact) and showing `Needs
   connection` + `View connections` on existing rules while keeping already
@@ -84,7 +119,7 @@ system-managed rules stay read-only).
 ## Schedule editor
 
 On the Add/Edit Automation page, choosing `Schedule` presents frequency
-(`Weekdays`, `Daily`, `Weekly`, `Monthly`), optional weekday or day-of-month
+(`Weekdays`, `Daily`, `Weekly`, `Monthly`, `Custom cron`, `Interval`, `Once`), optional weekday or day-of-month
 picker (`16dp` field gaps, animated height change), native time picker, and
 shared [time zone picker](settings.md#time-zone) (preserving numeric clock time
 when changing zones; server scheduling owns DST and next run).
@@ -95,10 +130,13 @@ when changing zones; server scheduling owns DST and next run).
 | `Monthly`           | Read-only outlined single-select `Day of month` (`1–31` scrollable menu) with fixed supporting text `Runs only in months with this date.` | Starts empty; choose one day (`31` skips shorter months; `29` runs in leap years for February). |
 | `Weekdays` / `Daily`| Frequency, time, and time zone only.                                                                                                   | No extra date selector.                                                                         |
 
+Custom cron exposes the unmodified expression and time zone. The server
+validates the expression and supplies the next run. Interval accepts a
+positive whole duration measured after completion. The first run can start
+immediately. Once uses a Material date picker, time and zone for a future
+instant. Reject nonexistent local times and distinguish repeated times.
 Retain hidden frequency-specific edits while switching frequencies, comparing
 only canonical submitted values of the active frequency for `Save` eligibility.
-Preserve unsupported custom cron expressions read-only without opening the
-preset editor.
 
 ## Verification
 
@@ -109,3 +147,6 @@ preset editor.
   disambiguation, webhook IDs, and Gmail/Calendar `View connections` round-trip).
 - Verify weekly chip wrapping, monthly `1–31` selection, canonical dirty-state
   checking, custom expression preservation, and `320dp` / `200%` font layout.
+- Exercise interval and one-time editing, compound Gmail conditions, sharing
+  and deletion boundaries, file replacement and import expiry. Verify failed
+  writes retain drafts and confirmed changes reach other entry points.

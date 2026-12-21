@@ -3,10 +3,14 @@ package ai.okou.android.workflows
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.workflows.ChatWorkflowAutomations
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.RecordComposerWorkflowUseRequest
+import ai.okou.android.api.generated.workflows.SkillImportSession
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
+import ai.okou.android.api.generated.workflows.WorkflowAccess
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowRunResponse
@@ -80,6 +84,21 @@ internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     )
 
 internal interface WorkflowOperations : ComposerWorkflowService {
+    suspend fun deleteWorkflow(id: String)
+
+    suspend fun deleteAutomation(id: String)
+
+    suspend fun workflowAccess(id: String): WorkflowAccess
+
+    suspend fun updateWorkflowAccess(
+        id: String,
+        request: UpdateWorkflowAccessRequest,
+    ): WorkflowAccess
+
+    suspend fun createImport(request: CreateSkillImportSessionRequest): SkillImportSession
+
+    suspend fun importedSkills(sessionId: String): Workflows
+
     suspend fun workflows(): Workflows
 
     suspend fun workflow(id: String): WorkflowDetail
@@ -128,6 +147,27 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
                 recordComposerWorkflowUse(it, RecordComposerWorkflowUseRequest(ids))
             }
             .workflowIds
+
+    override suspend fun deleteWorkflow(id: String) =
+        transport.writeNoContent(service) { deleteWorkflow(it, id) }
+
+    override suspend fun deleteAutomation(id: String) =
+        transport.writeNoContent(service) { deleteWorkflowAutomation(it, id) }
+
+    override suspend fun workflowAccess(id: String): WorkflowAccess =
+        transport.read(service) { workflowAccess(it, id) }
+
+    override suspend fun updateWorkflowAccess(
+        id: String,
+        request: UpdateWorkflowAccessRequest,
+    ): WorkflowAccess = transport.write(service) { updateWorkflowAccess(it, id, request) }
+
+    override suspend fun createImport(
+        request: CreateSkillImportSessionRequest,
+    ): SkillImportSession = transport.write(service) { createSkillImportSession(it, request) }
+
+    override suspend fun importedSkills(sessionId: String): Workflows =
+        transport.read(service) { importedSkills(it, sessionId) }
 
     override suspend fun workflows(): Workflows =
         transport.read(service) { workflows(it, WorkflowsQuery()) }

@@ -1,9 +1,14 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestProvider
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
@@ -16,9 +21,14 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventT
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11Kind
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3Type
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
+import java.time.Instant
+import java.time.LocalDate
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -186,6 +196,48 @@ class WorkflowServiceTest {
         }
 
     @Test
+    fun managementUsesTheScopedRoutesAndAcceptsEmptyDeleteResponses() =
+        withService(
+            jsonResponse(
+                """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}""",
+            ),
+            jsonResponse(
+                """{"visibility":"organization","organizationRole":"editor","canEdit":true,"canManage":true}""",
+            ),
+            MockResponse().setResponseCode(204),
+            MockResponse().setResponseCode(204),
+            jsonResponse(
+                """{"sessionId":"sid","uploadUrl":"https://example.org/upload","token":"sample","expiresAt":"$date","limits":{"maxSkillsPerSession":5,"maxInstructionBytes":100,"maxFilesPerSkill":6,"maxFileBytes":100,"maxTotalFileBytes":500,"maxRequestBytes":1000}}""",
+            ),
+            jsonResponse("[${summaryJson(workflowId,"local","Local")}]"),
+        ) { server, service ->
+            val ops = service.operations
+            assertFalse(ops.workflowAccess(workflowId).canEdit)
+            server.assertRequest("GET", "/api/workflows/$workflowId/access")
+            val access =
+                ops.updateWorkflowAccess(
+                    workflowId,
+                    UpdateWorkflowAccessRequest(
+                        UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                        UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
+                    ),
+                )
+            assertTrue(access.canEdit)
+            server.assertRequest("PATCH", "/api/workflows/$workflowId/access")
+            ops.deleteAutomation(ruleId)
+            server.assertRequest("DELETE", "/api/workflow-automations/$ruleId")
+            ops.deleteWorkflow(workflowId)
+            server.assertRequest("DELETE", "/api/workflows/$workflowId")
+            val session =
+                ops.createImport(
+                    CreateSkillImportSessionRequest(CreateSkillImportSessionRequestProvider.CODEX),
+                )
+            server.assertRequest("POST", "/api/skill-import/sessions")
+            assertEquals(workflowId, ops.importedSkills(session.sessionId).single().id)
+            server.assertRequest("GET", "/api/skill-import/sessions/sid/skills")
+        }
+
+    @Test
     fun workflowStateEqualityHashCodeAndCopyCoverAllFields() {
         val mark = TimeSource.Monotonic.markNow()
         val item =
@@ -295,7 +347,7 @@ class WorkflowServiceTest {
     }
 
     @Test
-    fun schedulesOutsideThePresetsCannotBeRewrittenByTheEditor() {
+    fun expressionsOutsideThePresetsRemainEditableAsCustomCron() {
         val otherExpressions =
             listOf(
                 "*/30 9 * * 1-5",
@@ -309,7 +361,91 @@ class WorkflowServiceTest {
             )
         for (expression in otherExpressions) {
             assertNull(expression, storedSchedule(expression).calendarPreset())
+            val custom = checkNotNull(storedSchedule(expression).scheduleFields("UTC"))
+            assertEquals(RuleFrequency.Custom, custom.frequency)
+            assertEquals(expression, custom.cron())
+            assertEquals("Asia/Kathmandu", custom.timezone)
         }
+    }
+
+    @Test
+    fun intervalUsesSecondsAndRejectsOverflowWithoutLosingPresetDrafts() {
+        val fields =
+            RuleFields(
+                timezone = "UTC",
+                frequency = RuleFrequency.Interval,
+                interval = "2",
+                intervalUnit = IntervalUnit.Hours,
+            )
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"schedule":{"type":"loop","intervalSeconds":7200},"enabled":false}""",
+            ),
+            Json.encodeToJsonElement(fields.createRequest()),
+        )
+        assertTrue(
+            fields.sameSchedule(
+                fields.copy(
+                    timezone = "Europe/Paris",
+                    interval = "120",
+                    intervalUnit = IntervalUnit.Minutes,
+                ),
+            ),
+        )
+        for (bad in listOf("0", "-1", "1.5", "2147483647")) assertFalse(
+            fields.copy(interval = bad).valid,
+        )
+    }
+
+    @Test
+    fun onceRejectsGapsAndRoundTripsBothRepeatedInstantsWithSeconds() {
+        val zone = "America/New_York"
+        val gap =
+            RuleFields(
+                timezone = zone,
+                frequency = RuleFrequency.Once,
+                date = LocalDate.of(2030, 3, 10),
+                time = "02:15",
+            )
+        assertNull(gap.onceInstant)
+        for (at in listOf("2030-11-03T05:30:25.123Z", "2030-11-03T06:30:25.123Z")) {
+            val schedule =
+                WorkflowAutomationVariant1ScheduleVariant3(
+                    WorkflowAutomationVariant1ScheduleVariant3Type.ONCE,
+                    at,
+                    zone,
+                )
+            val fields = checkNotNull(schedule.scheduleFields("UTC"))
+            assertEquals("01:30", fields.time)
+            assertNull(fields.copy(offset = null).onceInstant)
+            assertEquals(Instant.parse(at), fields.onceInstant)
+            assertEquals(
+                Json.encodeToJsonElement(schedule),
+                Json.encodeToJsonElement(fields.updateRequest()).jsonObject["schedule"],
+            )
+        }
+    }
+
+    @Test
+    fun gmailKeepsEveryConditionAndRequiresExplicitOptInForUnfilteredMail() {
+        val json =
+            """{"provider":"gmail","event":"new_message","threadId":"thread","match":{"from":{"contains":"@example.org","doesNotContain":"noreply"},"to":{"containsAny":["alex","taylor"]},"cc":{"contains":"team"},"subject":{"contains":" Launch ","doesNotContainAny":["beta","test"]},"body":{"containsAny":["invoice","fee"],"doesNotContain":"unpaid"}}}"""
+        val fields =
+            Json.decodeFromString<WorkflowAutomationVariant3EventConfig>(json).mailFields("UTC")
+        assertTrue(fields.valid)
+        assertEquals(
+            Json.parseToJsonElement(json),
+            Json.encodeToJsonElement(fields.updateRequest()).jsonObject["eventConfig"],
+        )
+        assertEquals(
+            Json.parseToJsonElement(json),
+            Json.encodeToJsonElement(fields.createRequest()).jsonObject["eventConfig"],
+        )
+        val blank = fields.copy(subject = "", conditions = emptyMap())
+        assertFalse(blank.valid)
+        assertFalse(blank.copy(conditions = mapOf(threadCondition to listOf(" "))).valid)
+        assertTrue(blank.copy(allMail = true).valid)
+        assertNull(blank.copy(allMail = true).updateMatch())
     }
 
     @Test

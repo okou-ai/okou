@@ -1,0 +1,197 @@
+package ai.okou.android.workflows
+
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestProvider
+import ai.okou.android.api.generated.workflows.SkillImportSession
+import ai.okou.android.api.generated.workflows.SkillImportSessionLimits
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
+import java.nio.charset.CharacterCodingException
+import java.time.Instant
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+internal class WorkflowManagementTest : WorkflowModelTestFixture() {
+    @Test
+    fun deletingARuleOnlyRemovesTheConfirmedRule() = workflowTest {
+        val rule = openRule()
+        service.deleteRule = { throw httpError(500) }
+        model.deleteAutomation(workflowId, rule.id)
+        runCurrent()
+        assertEquals(listOf(rule), automations)
+        assertTrue(ui.issue != null)
+        service.deleteRule = { id -> assertEquals(rule.id, id) }
+        model.deleteAutomation(workflowId, rule.id)
+        runCurrent()
+        assertTrue(automations.orEmpty().isEmpty())
+        assertTrue(rulesFor().orEmpty().isEmpty())
+        assertNull(ui.issue)
+    }
+
+    @Test
+    fun confirmedDeletionEvictsTheDirectoryAndSelectedDetail() = workflowTest {
+        openWorkflow()
+        service.deleteFlow = { id ->
+            assertEquals(workflowId, id)
+            service.catalogRead = { emptyList() }
+        }
+        model.deleteWorkflow(workflowId)
+        runCurrent()
+        assertEquals(workflowId, ui.deletedId)
+        assertTrue(ui.catalog.orEmpty().isEmpty())
+        assertNull(ui.detail)
+        assertFalse(ui.writing)
+    }
+
+    @Test
+    fun editorCanEditContentButCannotDeleteOrReshare() = workflowTest {
+        service.detail =
+            service.detail.copy(
+                visibility =
+                    ai.okou.android.api.generated.workflows.WorkflowDetailVisibility.PUBLIC,
+                canManage = false,
+            )
+        service.catalogRead = {
+            listOf(
+                service.summary.copy(
+                    visibility =
+                        ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility.PUBLIC,
+                    canManage = false,
+                ),
+            )
+        }
+        service.access = {
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                false,
+            )
+        }
+        openWorkflow()
+        assertTrue(ui.contentEditable)
+        var ownerWrites = 0
+        service.deleteFlow = { ownerWrites++ }
+        service.share = {
+            ownerWrites++
+            error("Not an owner")
+        }
+        model.deleteWorkflow(workflowId)
+        model.share(
+            workflowId,
+            UpdateWorkflowAccessRequest(
+                UpdateWorkflowAccessRequestVisibility.PRIVATE,
+                UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
+            ),
+        )
+        runCurrent()
+        assertEquals(0, ownerWrites)
+        model.edit(checkNotNull(ui.detail).editableInstructions())
+        assertTrue(ui.isEditing)
+    }
+
+    @Test
+    fun fileChangesRequireCompleteContentsAndKeepOtherFiles() {
+        val file = WorkflowDetailFileContentsItem("src/example.txt", "one")
+        val sibling = WorkflowDetailFileContentsItem("README.md", "newer")
+        val detail =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            WorkflowDetailFilesItem(file.path, 3.0),
+                            WorkflowDetailFilesItem(sibling.path, 5.0),
+                        ),
+                    fileContents = listOf(file, sibling),
+                )
+        val update = detail.fileUpdate(file.path, file.content, "two")
+        assertEquals(
+            mapOf(file.path to "two", sibling.path to "newer"),
+            update.files?.associate { it.path to it.content },
+        )
+        assertEquals(
+            sibling.path,
+            detail.fileUpdate(file.path, file.content, null).files?.single()?.path,
+        )
+        assertThrows(WorkflowFileConflict::class.java) {
+            detail.copy(fileContents = listOf(file)).fileUpdate(file.path, file.content, null)
+        }
+        assertThrows(WorkflowFileConflict::class.java) {
+            detail.fileUpdate(file.path, "stale", "overwrite")
+        }
+        assertEquals(
+            emptyList<Any>(),
+            testWorkflowDetail()
+                .copy(files = detail.files?.take(1), fileContents = listOf(file))
+                .fileUpdate(file.path, "one", null)
+                .files,
+        )
+        for (path in listOf("SKILL.md", "../note", "a//b", "/home", "a/./b", "a\\b")) assertFalse(
+            validWorkflowPath(path),
+        )
+        assertEquals("测试", "测试".byteInputStream().readWorkflowText())
+        assertThrows(CharacterCodingException::class.java) {
+            byteArrayOf(-1).inputStream().readWorkflowText()
+        }
+    }
+
+    @Test
+    fun importCopiesOnlyOnRequestAndRenewsAnExpiredSession() = runTest {
+        val service = Service()
+        var now = Instant.parse("2026-10-01T09:00:00Z")
+        var created = 0
+        var changed = 0
+        val imports =
+            WorkflowImports(service, emptyFlow(), { true }, { throw it }, { changed++ }, { now })
+        service.startImport = { request ->
+            created++
+            assertEquals(CreateSkillImportSessionRequestProvider.CODEX, request.provider)
+            SkillImportSession(
+                "test-$created",
+                "https://example.org/upload",
+                "temporary-$created",
+                now.plusSeconds(60).toString(),
+                SkillImportSessionLimits(1, 2, 3, 4, 5, 6),
+            )
+        }
+        service.results = { id ->
+            assertEquals("test-1", id)
+            listOf(service.summary)
+        }
+        imports.open(CreateSkillImportSessionRequestProvider.CODEX)
+        assertEquals(0, created)
+        repeat(2) {
+            imports.copy { text ->
+                assertTrue(text.contains("temporary-1"))
+                assertTrue(text.contains("~/.codex/skills/"))
+                assertTrue(text.contains("https://example.org/upload"))
+            }
+        }
+        imports.observe()
+        assertEquals(1, changed)
+        assertEquals(1, created)
+        assertEquals(
+            service.summary.displayName,
+            imports.progress.value?.imported?.get(service.summary.id),
+        )
+        assertFalse(imports.progress.value.toString().contains("temporary-1"))
+        now = now.plusSeconds(61)
+        imports.expire()
+        assertTrue(imports.progress.value?.expired == true)
+        imports.copy { assertTrue(it.contains("temporary-2")) }
+        assertEquals(2, created)
+        imports.close()
+        assertNull(imports.progress.value)
+    }
+}

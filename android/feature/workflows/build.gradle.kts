@@ -21,7 +21,7 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(testFixtures(project(":core:ui")))
-    testImplementation(libs.activity.compose)
+    implementation(libs.activity.compose)
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)

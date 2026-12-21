@@ -1777,6 +1777,14 @@ class SessionModel(
                         authorized = { current(ticket, snapshot) },
                         onFailure = { workspaceFailure(ticket, snapshot, it) },
                         onRunAccepted = chats.history::invalidate,
+                        importChanges =
+                            chats.chatChanges.mapNotNull {
+                                if (it.skillImport || it.resync) Unit else null
+                            },
+                        onCatalogChanged = {
+                            if (current(ticket, snapshot))
+                                mutable.value.ready?.composer?.workflowCatalog?.invalidate()
+                        },
                     )
                 }
             }

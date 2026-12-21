@@ -54,6 +54,7 @@ data class ChatChanges(
     val organization: Boolean = false,
     val draftTargets: Set<String> = emptySet(),
     val automationThreads: Set<String> = emptySet(),
+    val skillImport: Boolean = false,
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -82,6 +83,7 @@ data class ChatChanges(
             organization || other.organization,
             draftTargets + other.draftTargets,
             automationThreads + other.automationThreads,
+            skillImport || other.skillImport,
         )
 }
 
@@ -109,6 +111,7 @@ fun chatChanges(topic: String?): ChatChanges? {
         "connectorPermissionUpdated" -> return ChatChanges(connectorPermissions = true)
         "billing:changed" -> return ChatChanges(billing = true)
         "runModelsChanged" -> return ChatChanges(runModels = true)
+        "skillImportChanged" -> return ChatChanges(skillImport = true)
         "bankingAccessChanged" -> return ChatChanges(bankingAccess = true)
     }
     val name = topic?.substringBefore(':') ?: return null

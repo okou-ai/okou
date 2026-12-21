@@ -21,25 +21,17 @@ import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVa
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13EventConfigProvider
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13EventType
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant13Kind
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfig
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigEvent
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigMatch
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigMatchSubject
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventConfigProvider
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3EventType
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant3Kind
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Event
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Match
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1MatchSubject
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Provider
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant4EventConfigVariant1
@@ -78,6 +70,9 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 
 internal enum class RuleSource(
@@ -169,15 +164,38 @@ internal fun WorkflowDetail.canManageAutomation(ruleId: String): Boolean = autom
     it.id == ruleId && it.official == null
 }
 
-internal fun WorkflowDetail.canEdit(editor: WorkflowEdit): Boolean =
+internal fun WorkflowDetail.canEdit(
+    editor: WorkflowEdit,
+    contentEditable: Boolean = canManage,
+): Boolean =
     when (editor) {
-        is WorkflowEdit.Instructions -> canManage
+        is WorkflowEdit.Instructions -> contentEditable
+        is WorkflowEdit.File -> (contentEditable || editor.readOnly) && completeFiles() != null
         is WorkflowEdit.Rule -> editor.id?.let(::canManageAutomation) ?: canAddAutomation
     }
 
 internal sealed interface WorkflowEdit {
     val changed: Boolean
     val canSave: Boolean
+
+    data class File(
+        val path: String,
+        val text: String,
+        val original: String? = null,
+        val readOnly: Boolean = false,
+    ) : WorkflowEdit {
+        override val changed
+            get() = !readOnly && text != original
+
+        override val canSave
+            get() =
+                changed &&
+                    validWorkflowPath(path) &&
+                    '\u0000' !in text &&
+                    text.length <= MAX_WORKFLOW_BYTES
+
+        override fun toString() = "WorkflowFile(readOnly=$readOnly)"
+    }
 
     data class Instructions(
         val original: InstructionsFields,
@@ -213,7 +231,10 @@ internal sealed interface WorkflowEdit {
                     value.trigger == EditableTrigger.Schedule -> !original.sameSchedule(value)
                     value.trigger.source == RuleSource.Calendar ->
                         original.trimmedCalendarId != value.trimmedCalendarId
-                    else -> original.subject != value.subject
+                    else ->
+                        original.subject != value.subject ||
+                            original.conditions != value.conditions ||
+                            original.allMail != value.allMail
                 }
 
         val hasRawInputChange: Boolean
@@ -241,9 +262,15 @@ internal sealed interface WorkflowEdit {
 internal fun WorkflowEdit.updateConfirmed(
     detail: WorkflowDetail,
     keepInput: Boolean = changed,
+    contentEditable: Boolean = detail.canManage,
 ): WorkflowEdit? {
-    if (!detail.canEdit(this)) return null
+    if (!detail.canEdit(this, contentEditable)) return null
     return when (this) {
+        is WorkflowEdit.File -> {
+            if (original == null) return this
+            val content = detail.fileContents?.find { it.path == path }?.content ?: return null
+            copy(original = content, text = if (keepInput) text else content)
+        }
         is WorkflowEdit.Instructions -> {
             val latest = detail.editableInstructions()
             // Keep the original suggestion with the displayed input while a draft is retained.
@@ -313,6 +340,9 @@ internal enum class RuleFrequency {
     Daily,
     Weekly,
     Monthly,
+    Custom,
+    Interval,
+    Once,
 }
 
 internal data class RuleFields(
@@ -323,7 +353,15 @@ internal data class RuleFields(
     val monthDay: Int? = null,
     val time: String = "09:00",
     val timezone: String,
+    val expression: String = "",
+    val interval: String = "15",
+    val intervalUnit: IntervalUnit = IntervalUnit.Minutes,
+    val date: LocalDate? = null,
+    val offset: ZoneOffset? = null,
+    val subMinuteNanos: Long = 0,
     val subject: String = "",
+    val conditions: Map<MailCondition, List<String>> = emptyMap(),
+    val allMail: Boolean = false,
     val calendarId: String = "primary",
 ) {
     val trimmedCalendarId: String
@@ -341,26 +379,41 @@ internal data class RuleFields(
                             RuleFrequency.Weekly ->
                                 weeklyDays.isNotEmpty() && weeklyDays.all { it in 1..7 }
                             RuleFrequency.Monthly -> monthDay != null && monthDay in 1..31
+                            RuleFrequency.Custom ->
+                                expression.isNotBlank() && expression.length <= 100
+                            RuleFrequency.Interval -> intervalSeconds != null
+                            RuleFrequency.Once -> onceInstant?.isAfter(Instant.now()) == true
                         }
-                EditableTrigger.Gmail -> subject.isNotBlank()
+                EditableTrigger.Gmail ->
+                    if (allMail) subject.isEmpty() && conditions.isEmpty()
+                    else
+                        (subject.isNotBlank() || conditions.isNotEmpty()) &&
+                            (subject.isEmpty() || subject.isNotBlank()) &&
+                            conditions.values.all { terms ->
+                                terms.isNotEmpty() && terms.all { it.isNotBlank() }
+                            }
                 EditableTrigger.Calendar,
                 EditableTrigger.CalendarUpdated,
                 EditableTrigger.CalendarCancelled ->
                     trimmedCalendarId.length in 1..WORKFLOW_CALENDAR_ID_LIMIT
             }
 
-    fun sameSchedule(other: RuleFields): Boolean =
-        frequency == other.frequency &&
-            time == other.time &&
-            timezone == other.timezone &&
-            when (frequency) {
-                RuleFrequency.Weekdays,
-                RuleFrequency.Daily -> true
-                RuleFrequency.Weekly -> weeklyDays == other.weeklyDays
-                RuleFrequency.Monthly -> monthDay == other.monthDay
-            }
+    fun sameSchedule(other: RuleFields): Boolean {
+        if (frequency != other.frequency) return false
+        if (frequency != RuleFrequency.Interval && timezone != other.timezone) return false
+        return when (frequency) {
+            RuleFrequency.Interval -> intervalSeconds == other.intervalSeconds
+            RuleFrequency.Custom -> expression == other.expression
+            RuleFrequency.Once ->
+                date == other.date && time == other.time && onceInstant == other.onceInstant
+            RuleFrequency.Weekly -> time == other.time && weeklyDays == other.weeklyDays
+            RuleFrequency.Monthly -> time == other.time && monthDay == other.monthDay
+            RuleFrequency.Daily,
+            RuleFrequency.Weekdays -> time == other.time
+        }
+    }
 
-    private fun cron(): String {
+    fun cron(): String {
         val (hour, minute) = time.split(":").map(String::toInt)
         return when (frequency) {
             RuleFrequency.Weekdays -> "$minute $hour * * 1-5"
@@ -368,6 +421,9 @@ internal data class RuleFields(
             RuleFrequency.Weekly ->
                 "$minute $hour * * ${weeklyDays.sorted().joinToString(",") { (it % 7).toString() }}"
             RuleFrequency.Monthly -> "$minute $hour ${checkNotNull(monthDay)} * *"
+            RuleFrequency.Custom -> expression
+            RuleFrequency.Interval,
+            RuleFrequency.Once -> error("Not a recurring calendar rule")
         }
     }
 
@@ -375,12 +431,7 @@ internal data class RuleFields(
         when (trigger) {
             EditableTrigger.Schedule ->
                 CreateWorkflowAutomationRequestVariant1(
-                    schedule =
-                        CreateWorkflowAutomationRequestVariant1ScheduleVariant1(
-                            CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
-                            cron(),
-                            timezone,
-                        ),
+                    schedule = createSchedule(),
                     enabled = false,
                 )
             EditableTrigger.Gmail ->
@@ -390,13 +441,8 @@ internal data class RuleFields(
                     CreateWorkflowAutomationRequestVariant3EventConfig(
                         CreateWorkflowAutomationRequestVariant3EventConfigProvider.GMAIL,
                         CreateWorkflowAutomationRequestVariant3EventConfigEvent.NEW_MESSAGE,
-                        match =
-                            CreateWorkflowAutomationRequestVariant3EventConfigMatch(
-                                subject =
-                                    CreateWorkflowAutomationRequestVariant3EventConfigMatchSubject(
-                                        contains = subject,
-                                    ),
-                            ),
+                        threadId = threadId,
+                        match = createMatch(),
                     ),
                     enabled = false,
                 )
@@ -440,24 +486,15 @@ internal data class RuleFields(
         when (trigger) {
             EditableTrigger.Schedule ->
                 UpdateWorkflowAutomationRequestVariant1(
-                    UpdateWorkflowAutomationRequestVariant1ScheduleVariant1(
-                        UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
-                        cron(),
-                        timezone,
-                    ),
+                    updateSchedule(),
                 )
             EditableTrigger.Gmail ->
                 UpdateWorkflowAutomationRequestVariant2(
                     UpdateWorkflowAutomationRequestVariant2EventConfigVariant1(
                         UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Provider.GMAIL,
                         UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Event.NEW_MESSAGE,
-                        match =
-                            UpdateWorkflowAutomationRequestVariant2EventConfigVariant1Match(
-                                subject =
-                                    UpdateWorkflowAutomationRequestVariant2EventConfigVariant1MatchSubject(
-                                        contains = subject,
-                                    ),
-                            ),
+                        threadId = threadId,
+                        match = updateMatch(),
                     ),
                 )
             EditableTrigger.Calendar ->
@@ -542,29 +579,8 @@ internal fun WorkflowAutomation.editableRule(timezone: String): WorkflowEdit.Rul
     if (official != null) return null
     val fields =
         when (this) {
-            is WorkflowAutomationVariant1 ->
-                (schedule as? WorkflowAutomationVariant1ScheduleVariant1)?.calendarPreset()
-            is WorkflowAutomationVariant3 -> {
-                val match = eventConfig.match
-                val subject = match?.subject
-                if (
-                    eventConfig.threadId != null ||
-                        match?.from != null ||
-                        match?.body != null ||
-                        match?.to != null ||
-                        match?.cc != null ||
-                        subject?.containsAny != null ||
-                        subject?.doesNotContain != null ||
-                        subject?.doesNotContainAny != null
-                )
-                    null
-                else
-                    RuleFields(
-                        trigger = EditableTrigger.Gmail,
-                        timezone = timezone,
-                        subject = subject?.contains.orEmpty(),
-                    )
-            }
+            is WorkflowAutomationVariant1 -> schedule.scheduleFields(timezone)
+            is WorkflowAutomationVariant3 -> eventConfig.mailFields(timezone)
             is WorkflowAutomationVariant11 ->
                 RuleFields(
                     trigger = EditableTrigger.Calendar,

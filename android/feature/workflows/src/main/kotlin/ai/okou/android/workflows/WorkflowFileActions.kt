@@ -1,0 +1,131 @@
+package ai.okou.android.workflows
+
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.workflows.R
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private fun ContentResolver.document(uri: Uri): WorkflowEdit.File {
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+    val name =
+        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    val text = requireNotNull(openInputStream(uri)).use { it.readWorkflowText() }
+    return WorkflowEdit.File(name.orEmpty(), text)
+}
+
+@Composable
+internal fun WorkflowUpload(detail: WorkflowDetail, model: WorkflowModel, enabled: Boolean) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var reading by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            reading = true
+            failed = false
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) { resolver.document(uri) }
+                    val state = model.state.value
+                    if (state.detail?.id == detail.id && state.contentEditable && !state.isEditing)
+                        model.edit(file)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                } finally {
+                    reading = false
+                }
+            }
+        }
+    OkouActionButton(
+        stringResource(R.string.workflow_upload),
+        { launcher.launch(arrayOf("*/*")) },
+        enabled = enabled && !reading,
+        pending = reading,
+        treatment = OkouActionTreatment.Outline,
+    )
+    if (failed) WorkflowNotice(R.string.workflow_file_limit)
+}
+
+@Composable
+internal fun WorkflowFileRow(
+    model: WorkflowModel,
+    state: WorkflowState,
+    detail: WorkflowDetail,
+    path: String,
+    enabled: Boolean,
+) {
+    val content = detail.fileContents?.firstOrNull { it.path == path }?.content
+    var deleting by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            enabled = enabled && content != null,
+            modifier = Modifier.weight(1f),
+            onClick = {
+                if (content != null)
+                    model.edit(
+                        WorkflowEdit.File(
+                            path,
+                            content,
+                            content,
+                            readOnly = !state.contentEditable,
+                        ),
+                    )
+            },
+        ) {
+            Text(path, Modifier.fillMaxWidth())
+        }
+        if (state.contentEditable && content != null) {
+            WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, path)) { dismiss ->
+                listOf(
+                    WorkspaceMenuItem(
+                        stringResource(UiR.string.okou_action_delete),
+                        destructive = true,
+                    ) {
+                        dismiss()
+                        deleting = true
+                    },
+                )
+            }
+            if (deleting)
+                WorkflowChangeDialog(
+                    state,
+                    stringResource(R.string.workflow_delete_file),
+                    { deleting = false },
+                    { model.deleteFile(detail.id, path, content) },
+                    enabled = enabled,
+                ) {
+                    Text(stringResource(R.string.workflow_delete_file_note, path))
+                }
+        }
+    }
+}

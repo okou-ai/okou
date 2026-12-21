@@ -123,6 +123,10 @@ internal class WorkflowApiFixture(
                 }
                 jsonResponse(detail(release(), instruction, "[${releaseRules().joinToString()}]"))
             }
+            "/api/workflows/$WORKFLOW_SHARED/access" ->
+                jsonResponse(
+                    """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}""",
+                )
             "/api/workflows/$WORKFLOW_SHARED" ->
                 jsonResponse(
                     detail(
@@ -283,7 +287,7 @@ internal class WorkflowApiFixture(
 
     private fun detail(summary: String, instruction: String, automations: String) =
         summary.dropLast(1) +
-            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":null,"recap":null,"fileContents":null,"automations":$automations}"""
+            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":[],"recap":null,"fileContents":[],"automations":$automations}"""
 
     private fun schedule(
         id: String = "weekday",

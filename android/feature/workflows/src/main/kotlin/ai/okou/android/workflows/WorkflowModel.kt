@@ -7,8 +7,12 @@ import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.workflows.ChatWorkflow
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
@@ -28,16 +32,20 @@ import androidx.lifecycle.viewModelScope
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class WorkflowState
 internal constructor(
@@ -56,7 +64,12 @@ internal constructor(
     internal val issue: WorkflowWriteIssue?,
     internal val editing: WorkflowEditSession?,
     val savedRuleId: String?,
+    internal val access: WorkflowAccess? = null,
+    internal val deletedId: String? = null,
 ) {
+    internal val contentEditable
+        get() = detail?.canManage == true || access?.canEdit == true
+
     constructor(
         catalog: List<WorkflowCatalogItem>? = null,
         catalogStartedAt: TimeMark? = null,
@@ -110,6 +123,14 @@ internal constructor(
         issue: WorkflowWriteIssue? = this.issue,
         editing: WorkflowEditSession? = this.editing,
         savedRuleId: String? = this.savedRuleId,
+        access: WorkflowAccess? =
+            this.access?.takeIf {
+                detail != null &&
+                    detail.id == this.detail?.id &&
+                    detail.visibility == this.detail?.visibility &&
+                    detail.canManage == this.detail?.canManage
+            },
+        deletedId: String? = this.deletedId,
     ): WorkflowState =
         WorkflowState(
             catalog = catalog,
@@ -127,6 +148,8 @@ internal constructor(
             issue = issue,
             editing = editing,
             savedRuleId = savedRuleId,
+            access = access,
+            deletedId = deletedId,
         )
 
     override fun equals(other: Any?): Boolean {
@@ -146,7 +169,9 @@ internal constructor(
             toggles == other.toggles &&
             issue == other.issue &&
             editing == other.editing &&
-            savedRuleId == other.savedRuleId
+            savedRuleId == other.savedRuleId &&
+            access == other.access &&
+            deletedId == other.deletedId
     }
 
     override fun hashCode(): Int {
@@ -165,12 +190,14 @@ internal constructor(
         result = 31 * result + (issue?.hashCode() ?: 0)
         result = 31 * result + (editing?.hashCode() ?: 0)
         result = 31 * result + (savedRuleId?.hashCode() ?: 0)
+        result = 31 * result + (access?.hashCode() ?: 0)
+        result = 31 * result + (deletedId?.hashCode() ?: 0)
         return result
     }
 
     override fun toString(): String =
         "WorkflowState(catalog=$catalog, catalogStartedAt=$catalogStartedAt, rules=$rules, " +
-            "connections=$connections, detail=$detail, detailReadStart=$detailReadStart, " +
+            "connections=$connections, detailId=${detail?.id}, detailReadStart=$detailReadStart, " +
             "catalogFailure=$catalogFailure, rulesFailure=$rulesFailure, " +
             "connectionsFailure=$connectionsFailure, detailFailure=$detailFailure, " +
             "writing=$writing, toggles=$toggles, issue=$issue, editing=$editing, " +
@@ -198,7 +225,7 @@ data class WorkflowDraftHandoff(
 
 private fun WorkflowState.editingFor(detail: WorkflowDetail?): WorkflowEditSession? = detail?.let {
     val session = editing ?: return null
-    if (writing || session.receiveConfirmed(it)) session else null
+    if (writing || session.receiveConfirmed(it, contentEditable)) session else null
 }
 
 internal enum class WorkflowTogglePhase {
@@ -267,6 +294,8 @@ class WorkflowModel(
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val onRunAccepted: (String) -> Unit = {},
+    importChanges: Flow<Unit> = emptyFlow(),
+    private val onCatalogChanged: () -> Unit = {},
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val operations = service.operations
@@ -285,6 +314,18 @@ class WorkflowModel(
     private var tab = WorkflowTab.Instructions
     private var readSequence = 0L
     private val catalogRead = WorkflowRangeRead()
+    internal val imports =
+        WorkflowImports(
+            operations,
+            importChanges,
+            active = { authorized() && visible && foreground },
+            report = { reportSessionFailure(it) },
+            changed = {
+                onCatalogChanged()
+                catalogRead.invalidate()
+                refresh(catalogScope)
+            },
+        )
     private val rulesRead = WorkflowRangeRead()
     private val connectionsRead = WorkflowRangeRead()
     private val details =
@@ -350,6 +391,7 @@ class WorkflowModel(
 
     override fun onCleared() {
         cancelDraftHandoff()
+        imports.close()
     }
 
     fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {
@@ -359,7 +401,10 @@ class WorkflowModel(
         if (open) {
             if (!retainCurrentVisit) presentCachedRanges()
             refresh()
-        } else stopReads(keepCatalog = searchingCatalog)
+        } else {
+            imports.close()
+            stopReads(keepCatalog = searchingCatalog)
+        }
     }
 
     fun searchVisibilityChanged(open: Boolean) {
@@ -630,6 +675,7 @@ class WorkflowModel(
         val current = mutable.value
         mutable.value =
             current.copy(
+                deletedId = current.deletedId.takeUnless { newSelection },
                 detail = if (newSelection) id?.let(::cachedDetail) else current.detail,
                 detailFailure = current.detailFailure.takeUnless { newSelection },
                 toggles = if (newSelection) emptyMap() else current.toggles,
@@ -980,6 +1026,8 @@ class WorkflowModel(
                                 }
                                 detail != null -> {
                                     publishDetail(detail, sequence)
+                                    if (detail.visibility == WorkflowDetailVisibility.PUBLIC)
+                                        loadAccess(id, sequence)
                                     null
                                 }
                                 else -> error
@@ -1000,7 +1048,38 @@ class WorkflowModel(
         job.start()
     }
 
-    private fun publishUnavailableWorkflow(id: String) {
+    private suspend fun loadAccess(id: String, sequence: Long) {
+        retryReads(::publishDetailFailure) {
+            val result = read { operations.workflowAccess(id) }
+            if (!authorized() || selected != id || mutable.value.detail?.id != id)
+                return@retryReads null
+            val failure = result.exceptionOrNull()
+            when {
+                failure?.isAccessDeniedFailure() == true ||
+                    (failure as? ApiFailure.Http)?.status == 404 -> {
+                    recordDetailUpdate(id, null, sequence)
+                    publishUnavailableWorkflow(id)
+                }
+                failure != null -> return@retryReads failure
+                else -> {
+                    val current = mutable.value
+                    val detail = current.detail ?: return@retryReads null
+                    val access = result.getOrThrow()
+                    if (
+                        access.visibility == WorkflowAccessVisibility.PRIVATE && !access.canManage
+                    ) {
+                        publishUnavailableWorkflow(id)
+                    } else
+                        publishRules(
+                            current.copy(detail = detail.withAccess(access), access = access),
+                        )
+                }
+            }
+            null
+        }
+    }
+
+    private fun publishUnavailableWorkflow(id: String, deleted: Boolean = false) {
         ruleStore.removeWorkflow(id)
         details.remove(id)
         val current = mutable.value
@@ -1011,6 +1090,7 @@ class WorkflowModel(
                     catalog = catalog,
                     detail = null,
                     detailFailure = WorkflowReadFailure.Unavailable,
+                    deletedId = id.takeIf { deleted },
                     editing = null,
                     savedRuleId = null,
                     toggles = emptyMap(),
@@ -1050,7 +1130,11 @@ class WorkflowModel(
         val editor = value?.let {
             val detail = state.detail ?: return
             // A user action can arrive from the frame before the confirmed values changed.
-            it.updateConfirmed(detail, keepInput = state.editor != null || it.changed) ?: return
+            it.updateConfirmed(
+                detail,
+                keepInput = state.editor != null || it.changed,
+                contentEditable = state.contentEditable,
+            ) ?: return
         }
         val issue =
             state.issue?.takeIf {
@@ -1062,6 +1146,7 @@ class WorkflowModel(
         val editing =
             when (editor) {
                 is WorkflowEdit.Instructions -> WorkflowEditSession.Instructions(editor)
+                is WorkflowEdit.File -> WorkflowEditSession.File(editor)
                 is WorkflowEdit.Rule -> WorkflowEditSession.Rule(editor)
                 null -> null
             }
@@ -1080,7 +1165,7 @@ class WorkflowModel(
         return state.editing === editing &&
             !state.writing &&
             authorized() &&
-            state.detail?.canEdit(editing.draft) == true
+            state.detail?.canEdit(editing.draft, state.contentEditable) == true
     }
 
     internal fun editRuleOptions(
@@ -1140,15 +1225,100 @@ class WorkflowModel(
         )
             return
         when (editor) {
+            is WorkflowEdit.File -> {
+                val existing = detail.fileContents?.find { it.path == editor.path }?.content
+                changeFile(detail, editor.path, existing, editor.text)
+            }
             is WorkflowEdit.Instructions ->
-                mutate { before ->
+                mutate(contentWrite = true) { before ->
                     val confirmed = operations.updateWorkflow(before.id, editor.updateRequest())
                     if (confirmed.id != before.id) throw ApiFailure.IncompatibleResponse()
-                    publishDetail(confirmed)
+                    publishDetail(
+                        confirmed.copy(
+                            fileContents =
+                                before.fileContents.takeIf { before.files == confirmed.files },
+                        ),
+                    )
                 }
             is WorkflowEdit.Rule -> {
                 if (editor.blockingConnection(detail, state.connections) == null) saveRule(editor)
             }
+        }
+    }
+
+    internal fun deleteAutomation(workflowId: String, ruleId: String) {
+        if (selected != workflowId || mutable.value.editing != null) return
+        mutate(ruleId = ruleId) {
+            operations.deleteAutomation(ruleId)
+            currentCoroutineContext().ensureActive()
+            if (!authorized()) return@mutate
+            ruleStore.removeRule(workflowId, ruleId)
+            publishRules()
+        }
+    }
+
+    internal fun deleteWorkflow(id: String) {
+        if (selected != id || mutable.value.editing != null) return
+        mutate {
+            operations.deleteWorkflow(id)
+            currentCoroutineContext().ensureActive()
+            if (!authorized()) return@mutate
+            publishUnavailableWorkflow(id, deleted = true)
+            onCatalogChanged()
+            if (selected == id) readsAfterWrite.remove(WorkflowReadScope.Detail)
+            readsAfterWrite.add(WorkflowReadScope.Catalog)
+        }
+    }
+
+    internal fun share(id: String, request: UpdateWorkflowAccessRequest) {
+        if (selected != id || mutable.value.editing != null) return
+        mutate { before ->
+            val access = operations.updateWorkflowAccess(id, request)
+            currentCoroutineContext().ensureActive()
+            if (!authorized()) return@mutate
+            val updated = before.withAccess(access)
+            publishDetail(updated)
+            if (selected == id) mutable.value = mutable.value.copy(access = access)
+            onCatalogChanged()
+            readsAfterWrite.add(WorkflowReadScope.Catalog)
+        }
+    }
+
+    internal fun deleteFile(id: String, path: String, expected: String) {
+        val detail = mutable.value.detail ?: return
+        if (
+            id != detail.id ||
+                mutable.value.editing != null ||
+                detail.fileContents?.none { it.path == path && it.content == expected } != false
+        )
+            return
+        changeFile(detail, path, expected, null)
+    }
+
+    private fun changeFile(
+        detail: WorkflowDetail,
+        path: String,
+        expected: String?,
+        replacement: String?,
+    ) {
+        if (detail.completeFiles() == null) return
+        mutate(contentWrite = true) {
+            // A second editor may have changed another path since the detail opened.
+            val latest = operations.workflow(detail.id)
+            if (latest.id != detail.id) throw ApiFailure.IncompatibleResponse()
+            val request =
+                withContext(Dispatchers.Default) { latest.fileUpdate(path, expected, replacement) }
+            if (!authorized() || selected != detail.id) return@mutate
+            val updated = operations.updateWorkflow(detail.id, request)
+            if (updated.id != detail.id) throw ApiFailure.IncompatibleResponse()
+            publishDetail(
+                updated.copy(
+                    fileContents =
+                        request.files?.map { file ->
+                            WorkflowDetailFileContentsItem(file.path, file.content)
+                        },
+                ),
+            )
         }
     }
 
@@ -1181,6 +1351,7 @@ class WorkflowModel(
 
     private fun mutate(
         creating: Boolean = false,
+        contentWrite: Boolean = false,
         ruleId: String? = null,
         toggleTo: Boolean? = null,
         action: suspend (WorkflowDetail) -> Unit,
@@ -1194,6 +1365,7 @@ class WorkflowModel(
             when {
                 creating -> detail.canAddAutomation
                 ruleId != null -> detail.canManageAutomation(ruleId)
+                contentWrite -> state.contentEditable
                 else -> detail.canManage
             }
         if (!permitted) {
@@ -1206,6 +1378,8 @@ class WorkflowModel(
         if (rulesRead.job?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Rules)
         if (detailLoad?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Detail)
         stopWorkflowReads()
+        chatRead?.cancel()
+        chatRead = null
         val toggles =
             when {
                 ruleId != null && toggleTo != null ->
@@ -1269,7 +1443,8 @@ class WorkflowModel(
                                         creating && (status == null || status >= 500) ->
                                             WorkflowWriteFailure.UncertainCreate
                                         error is ApiFailure.Network -> WorkflowWriteFailure.Network
-                                        !creating && ruleId == null && status == 409 ->
+                                        error is WorkflowFileConflict ||
+                                            !creating && ruleId == null && status == 409 ->
                                             WorkflowWriteFailure.Conflict
                                         else -> WorkflowWriteFailure.Failed
                                     }
@@ -1321,8 +1496,8 @@ class WorkflowModel(
         if (!authorized()) return
         val current = mutable.value
         val selectedMatches = selected == id
-        // Cache metadata separately. The screen does not use the file bodies returned by GET.
-        var detail = response.copy(fileContents = null, automations = emptyList())
+        // Only the active detail retains supporting text. The LRU holds metadata.
+        var detail = response.copy(automations = emptyList())
         // A late detail response can still supply its own fields, while shared fields use a
         // subsequently started read that has already been confirmed.
         if (catalogRead.isNewerThan(sequence)) {
@@ -1331,7 +1506,7 @@ class WorkflowModel(
         if (!rulesRead.isNewerThan(sequence)) {
             ruleStore.replaceWorkflow(detail.chatOwner(), response.automations)
         }
-        details.put(id, detail)
+        details.put(id, detail.copy(fileContents = null))
         val toggles =
             if (selectedMatches && current.toggles.any { it.value.phase.needsReadback }) {
                 current.toggles
@@ -1535,6 +1710,15 @@ private fun WorkflowDetail.withSummary(summary: WorkflowCatalogItem): WorkflowDe
             },
         shadowedBy =
             summary.shadowedBy?.let { WorkflowDetailShadowedBy(it.id, it.name, it.displayName) },
+    )
+
+private fun WorkflowDetail.withAccess(access: WorkflowAccess) =
+    copy(
+        visibility =
+            if (access.visibility == WorkflowAccessVisibility.PRIVATE)
+                WorkflowDetailVisibility.PRIVATE
+            else WorkflowDetailVisibility.PUBLIC,
+        canManage = access.canManage,
     )
 
 private fun WorkflowDetail.withRules(rules: List<WorkflowAutomation>): WorkflowDetail =

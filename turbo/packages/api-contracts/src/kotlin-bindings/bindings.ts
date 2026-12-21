@@ -123,7 +123,9 @@ import {
   workflowSummarySchema,
   workflowsCollectionContract,
   workflowsDetailContract,
+  workflowVisibilityContract,
 } from "../contracts/workflows";
+import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
@@ -815,6 +817,38 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "workflows",
+    name: "deleteWorkflow",
+    response: "Unit",
+    route: workflowsDetailContract.delete,
+  },
+  {
+    domain: "workflows",
+    name: "workflowAccess",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.getAccess,
+  },
+  {
+    domain: "workflows",
+    name: "updateWorkflowAccess",
+    request: "UpdateWorkflowAccessRequest",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.updateAccess,
+  },
+  {
+    domain: "workflows",
+    name: "createSkillImportSession",
+    request: "CreateSkillImportSessionRequest",
+    response: "SkillImportSession",
+    route: skillImportSessionsContract.create,
+  },
+  {
+    domain: "workflows",
+    name: "importedSkills",
+    response: "ImportedSkills",
+    route: skillImportSessionsContract.listSkills,
+  },
+  {
+    domain: "workflows",
     name: "chatWorkflowAutomations",
     response: "ChatWorkflowAutomations",
     route: workflowAutomationsContract.listForChatThread,
@@ -850,6 +884,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.update,
+  },
+  {
+    domain: "workflows",
+    name: "deleteWorkflowAutomation",
+    response: "Unit",
+    route: workflowAutomationsContract.delete,
   },
   {
     domain: "workflows",
@@ -2418,6 +2458,36 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UpdateWorkflowRequest",
     schema: workflowsDetailContract.update.body,
     direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "WorkflowAccess",
+    schema: workflowVisibilityContract.getAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "UpdateWorkflowAccessRequest",
+    schema: workflowVisibilityContract.updateAccess.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "CreateSkillImportSessionRequest",
+    schema: skillImportSessionsContract.create.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "SkillImportSession",
+    schema: skillImportSessionsContract.create.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "ImportedSkills",
+    schema: skillImportSessionsContract.listSkills.responses[200],
+    direction: "output",
   },
   {
     domain: "workflows",

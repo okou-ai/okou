@@ -166,6 +166,11 @@ class RealtimeTokenBridgeTest {
     @Test
     fun chatChangesParsesCanonicalTopicsAndImplementsArtifactCatalogChanges() {
         assertEquals(ChatChanges(list = true), chatChanges("threadListChanged"))
+        val imported = checkNotNull(chatChanges("skillImportChanged"))
+        assertEquals(
+            ChatChanges(list = true, skillImport = true),
+            ChatChanges(list = true) + imported,
+        )
         assertEquals(ChatChanges(indicators = true), chatChanges("chatIndicatorsChanged"))
         assertEquals(ChatChanges(readCursor = true), chatChanges("chatThreadReadCursorUpdated"))
         assertEquals(ChatChanges(forYou = true), chatChanges("agentSuggestionsChanged"))

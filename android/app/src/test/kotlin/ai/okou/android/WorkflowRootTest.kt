@@ -1308,6 +1308,48 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    fun directoryOpensTheImportDialogWithoutCreatingASession() {
+        openHubWithCatalog(waitLabel = "Release checklist")
+        text("Import skills").performClick()
+        text("Codex").performClick()
+        text("Copy instructions").assertIsEnabled()
+        text("Close").performClick()
+        text("Copy instructions").assertDoesNotExist()
+        tag("workflow_create").assertIsEnabled()
+    }
+
+    @Test
+    fun ownersCanReviewSharingAndCancelWorkflowDeletion() {
+        openWorkflowDetail()
+        desc("Actions for Release checklist").performClick()
+        inMenu("Sharing").performClick()
+        text("Workspace members can edit").performClick()
+        text("Save").assertIsEnabled()
+        text("Cancel").performClick()
+        desc("Actions for Release checklist").performClick()
+        inMenu("Delete workflow").performClick()
+        text("Delete").assertIsEnabled()
+        text("Cancel").performClick()
+        tag("workflow_detail_title").assertTextContains("Release checklist")
+    }
+
+    @Test
+    fun senderOnlyGmailFilterCanBeRemovedWithoutEnablingUnfilteredMail() {
+        app.connectorFixture.authorizeGmail()
+        app.fixture.gmailConnected.set(true)
+        openAddAutomation()
+        selectGmailTrigger()
+        text("Choose a filter").performScrollTo().performClick()
+        inMenu("Sender contains …").performClick()
+        desc("Sender contains …").performTextInput("@example.org")
+        tag("workflow_save").assertIsEnabled()
+        text("Remove").performScrollTo().performClick()
+        tag("workflow_save").assertIsNotEnabled()
+        text("Match all incoming mail").performScrollTo().performClick()
+        tag("workflow_save").assertIsEnabled()
+    }
+
+    @Test
     fun frequencyMenuMarksItsValueAndReturnsKeyboardFocus() = withHardwareKeyboard {
         openAddAutomation(keyboard = true)
         val weekdays = text("Weekdays")

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -55,6 +56,37 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowRequest,
     ): Response<WorkflowDetail>
 
+    @DELETE("/api/workflows/{workflowId}")
+    suspend fun `deleteWorkflow`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<Unit>
+
+    @GET("/api/workflows/{workflowId}/access")
+    suspend fun `workflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+    ): Response<WorkflowAccess>
+
+    @PATCH("/api/workflows/{workflowId}/access")
+    suspend fun `updateWorkflowAccess`(
+        @Header("Authorization") token: String,
+        @Path("workflowId") `pathWorkflowId`: String,
+        @Body body: UpdateWorkflowAccessRequest,
+    ): Response<WorkflowAccess>
+
+    @POST("/api/skill-import/sessions")
+    suspend fun `createSkillImportSession`(
+        @Header("Authorization") token: String,
+        @Body body: CreateSkillImportSessionRequest,
+    ): Response<SkillImportSession>
+
+    @GET("/api/skill-import/sessions/{sessionId}/skills")
+    suspend fun `importedSkills`(
+        @Header("Authorization") token: String,
+        @Path("sessionId") `pathSessionId`: String,
+    ): Response<ImportedSkills>
+
     @GET("/api/chat-threads/{threadId}/workflow-automations")
     suspend fun `chatWorkflowAutomations`(
         @Header("Authorization") token: String,
@@ -91,6 +123,12 @@ interface WorkflowsApi {
         @Path("id") `pathId`: String,
         @Body body: UpdateWorkflowAutomationRequest,
     ): Response<WorkflowAutomation>
+
+    @DELETE("/api/workflow-automations/{id}")
+    suspend fun `deleteWorkflowAutomation`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
 
     @POST("/api/workflow-automations/{id}/enable")
     suspend fun `enableWorkflowAutomation`(

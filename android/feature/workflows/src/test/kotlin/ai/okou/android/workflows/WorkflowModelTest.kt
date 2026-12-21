@@ -6,9 +6,15 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.ChatWorkflow
+import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.SkillImportSession
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationRuleOrigin
 import ai.okou.android.api.generated.workflows.WorkflowAutomationRuleOriginReconciliationStatus
@@ -306,6 +312,41 @@ internal abstract class WorkflowModelTestFixture {
     }
 
     internal class Service : WorkflowOperations {
+        var deleteRule: suspend (String) -> Unit = { error("Unexpected rule deletion") }
+        var deleteFlow: suspend (String) -> Unit = { error("Unexpected workflow deletion") }
+        var access: suspend (String) -> WorkflowAccess = {
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.VIEWER,
+                detail.canManage,
+                detail.canManage,
+            )
+        }
+        var share: suspend (UpdateWorkflowAccessRequest) -> WorkflowAccess = {
+            error("Unexpected sharing change")
+        }
+
+        override suspend fun deleteWorkflow(id: String) = deleteFlow(id)
+
+        override suspend fun deleteAutomation(id: String) = deleteRule(id)
+
+        override suspend fun workflowAccess(id: String) = access(id)
+
+        override suspend fun updateWorkflowAccess(
+            id: String,
+            request: UpdateWorkflowAccessRequest,
+        ) = share(request)
+
+        var startImport: suspend (CreateSkillImportSessionRequest) -> SkillImportSession = {
+            error("Unexpected import")
+        }
+        var results: suspend (String) -> List<WorkflowSummary> = { error("Unexpected import read") }
+
+        override suspend fun createImport(request: CreateSkillImportSessionRequest) =
+            startImport(request)
+
+        override suspend fun importedSkills(sessionId: String) = results(sessionId)
+
         val summary =
             WorkflowSummary(
                 id = "a1111111-1111-4111-8111-111111111111",
