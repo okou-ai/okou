@@ -1,6 +1,8 @@
 package ai.okou.android.api
 
+import java.io.IOException
 import java.net.ConnectException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -191,6 +193,40 @@ class CoalescedReadTest {
         assertEquals(1, attempts)
         assertEquals(1, finishes)
         assertTrue(results.isEmpty())
+
+        // Wrapped cancellation thrown as a non-CancellationException never retries or fails.
+        val wrappedGate = CompletableDeferred<String>()
+        var wrappedRetryChecks = 0
+        var wrappedFailures = 0
+        var wrappedFinishes = 0
+        val wrappedSlot =
+            CoalescedRead(
+                scope = this,
+                canRead = { true },
+                retryDelay = { _, _ ->
+                    wrappedRetryChecks++
+                    100L
+                },
+                onFinish = { wrappedFinishes++ },
+                read = {
+                    try {
+                        wrappedGate.await()
+                    } catch (cancelled: CancellationException) {
+                        throw IOException("Canceled", cancelled)
+                    }
+                },
+                onSuccess = { throw AssertionError("Unexpected success") },
+                onFailure = { _, _ -> wrappedFailures++ },
+            )
+        wrappedSlot.refresh()
+        runCurrent()
+        wrappedSlot.cancel()
+        runCurrent()
+
+        assertFalse(wrappedSlot.running)
+        assertEquals(0, wrappedRetryChecks)
+        assertEquals(0, wrappedFailures)
+        assertEquals(1, wrappedFinishes)
     }
 
     @Test
@@ -454,7 +490,7 @@ class CoalescedReadTest {
     @Test
     fun reentrantRefreshInsideOnSuccessQueuesSingleTrailingReadOnQueuedAndImmediateDispatchers() =
         runTest {
-            fun verify(dispatcher: TestDispatcher) {
+            fun verify(dispatcher: TestDispatcher, preQueued: Boolean) {
                 val scope = CoroutineScope(SupervisorJob() + dispatcher)
                 val gate = CompletableDeferred<String>()
                 var attempts = 0
@@ -484,8 +520,9 @@ class CoalescedReadTest {
 
                 slot.refresh()
                 testScheduler.runCurrent()
-                // Queue a refresh before completion AND re-entrantly inside onSuccess.
-                slot.refresh()
+                if (preQueued) {
+                    slot.refresh()
+                }
                 gate.complete("first")
                 testScheduler.runCurrent()
 
@@ -496,8 +533,10 @@ class CoalescedReadTest {
                 scope.cancel()
             }
 
-            verify(StandardTestDispatcher(testScheduler))
-            verify(UnconfinedTestDispatcher(testScheduler))
+            verify(StandardTestDispatcher(testScheduler), preQueued = false)
+            verify(StandardTestDispatcher(testScheduler), preQueued = true)
+            verify(UnconfinedTestDispatcher(testScheduler), preQueued = false)
+            verify(UnconfinedTestDispatcher(testScheduler), preQueued = true)
         }
 
     @Test
