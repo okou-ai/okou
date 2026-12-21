@@ -53,7 +53,9 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">보내기 전에 초안에서 첨부 파일 %1$d개가 삭제됩니다.</item>
     </plurals>
-    <string name="elicitation_title">조치 필요</string>
+    <string name="elicitation_grant_title">%1$s에서 %2$s 사용을 허용할까요?</string>
+    <string name="elicitation_grant_scope">이 워크스페이스의 모든 내 계정과 채팅, 이 도구 이름을 사용하는 모든 경로에 적용됩니다.</string>
+    <string name="elicitation_allow">허용하고 계속</string>
     <string name="elicitation_answer">응답</string>
     <string name="elicitation_decline">거절</string>
     <string name="elicitation_decline_answer">응답 거부</string>
@@ -77,7 +79,6 @@
     <string name="elicitation_min_length">최소 %1$s자 이상 입력하세요.</string>
     <string name="elicitation_min_number">%1$s 이상이어야 합니다.</string>
     <string name="elicitation_select_at_least_one">하나 이상 선택하세요.</string>
-    <string name="elicitation_view_details">세부 정보 보기</string>
     <string name="elicitation_load_failed">이 요청을 불러올 수 없습니다.</string>
     <string name="elicitation_notify_approval">저장된 승인 결정을 채팅으로 보내기</string>
     <string name="elicitation_notify_refusal">저장된 거절 결정을 채팅으로 보내기</string>

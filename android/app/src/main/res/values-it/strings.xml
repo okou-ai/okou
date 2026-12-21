@@ -55,7 +55,9 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
-    <string name="elicitation_title">Azione richiesta</string>
+    <string name="elicitation_grant_title">Consentire a %1$s di usare %2$s?</string>
+    <string name="elicitation_grant_scope">Si applica a tutti i tuoi account e a tutte le chat di questo spazio di lavoro, inclusi tutti i percorsi con questo nome di strumento.</string>
+    <string name="elicitation_allow">Consenti e continua</string>
     <string name="elicitation_answer">Rispondi</string>
     <string name="elicitation_decline">Rifiuta</string>
     <string name="elicitation_decline_answer">Rifiuta di rispondere</string>
@@ -79,7 +81,6 @@
     <string name="elicitation_min_length">Deve contenere almeno %1$s caratteri.</string>
     <string name="elicitation_min_number">Deve essere almeno %1$s.</string>
     <string name="elicitation_select_at_least_one">Seleziona almeno un\'opzione.</string>
-    <string name="elicitation_view_details">Visualizza dettagli</string>
     <string name="elicitation_load_failed">Impossibile caricare questa richiesta.</string>
     <string name="elicitation_notify_approval">Invia l’approvazione salvata alla chat</string>
     <string name="elicitation_notify_refusal">Invia il rifiuto salvato alla chat</string>

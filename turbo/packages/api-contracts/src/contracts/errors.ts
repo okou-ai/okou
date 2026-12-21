@@ -765,6 +765,7 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
 > = {
   unknown: "generic",
   finalization_failed: "generic",
+  heartbeat_failed: "generic",
   session_history_limit: "generic",
   guest_root_filesystem_full: "generic",
   guest_home_filesystem_full: "generic",

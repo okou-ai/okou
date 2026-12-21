@@ -30,9 +30,8 @@ final class ThreadListStore {
   let threadsValue: Computed<[ChatThread]>
   private let confirmedUnread = CCState.State<Set<String>>([])
   private let replaceUnread: Command<Void, Set<String>>
-  /// Chats the read-state snapshot marks unread, kept in the workspace session's Store. Views
-  /// read it through CCStateSwiftUI; `unreadThreadIDs` serves owner logic, actions and tests.
-  let unreadThreadIDsValue: Computed<Set<String>>
+  /// Mark all read includes archived chats and read state received before list metadata.
+  let hasUnreadForMarkAll: Computed<Bool>
   /// Mark-all-read, the indicators read's failure and the rename editor, kept in the workspace
   /// session's Store. Views resolve `statusValue`; the accessors serve owner logic and tests.
   struct Status: Equatable {
@@ -117,7 +116,10 @@ final class ThreadListStore {
     threadsValue = Computed { try $0(confirmedThreads) }
     replaceThreads = Command { context, value in try context.set(confirmedThreads, value) }
     let confirmedUnread = confirmedUnread
-    unreadThreadIDsValue = Computed { try $0(confirmedUnread) }
+    hasUnreadForMarkAll = Computed { get in
+      if try !get(confirmedUnread).isEmpty { return true }
+      return try get(confirmedThreads).contains { !$0.isMuted && $0.indicator == .unread }
+    }
     replaceUnread = Command { context, value in try context.set(confirmedUnread, value) }
     let loadedThreads = loadedThreads
     hasLoadedThreadsValue = Computed { try $0(loadedThreads) }
@@ -585,10 +587,10 @@ extension ThreadListStore {
     }
   }
 
-  private(set) var unreadThreadIDs: Set<String> {
-    get { confirmed(unreadThreadIDsValue) }
+  private var unreadThreadIDs: Set<String> {
+    get { confirmed(confirmedUnread) }
     set {
-      guard newValue != confirmed(unreadThreadIDsValue) else { return }
+      guard newValue != confirmed(confirmedUnread) else { return }
       do { try stateStore.set(replaceUnread, newValue) } catch {
         preconditionFailure("Cannot publish unread chats: \(error)")
       }

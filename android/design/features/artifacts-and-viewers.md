@@ -292,6 +292,31 @@ only when original export is authorized (omitting export guidance when
   falling back to wrapped raw selectable text when blank or exceeding total
   character, line, or `4,096`-character single-line budgets.
 
+### Diff and patch files
+
+- Open complete unified diffs (`.diff` and `.patch`) in the code card. Keep
+  the source order, preamble, file headers, hunk ranges and original signs in
+  one selectable document. Group files visually at their headers. Use the
+  [diff line treatments](../shared/foundations.md#color-exceptions) across
+  the full width of each changed line, including wrap continuations. Find
+  highlights take precedence. Keep the ordinary code or text presentation
+  without a change index for truncated or unrecognized patches.
+- Reserve a row below the scrolling reading area. A `TextButton` with
+  `expand_more` opens **Jump to change**. Show the selected filename where
+  space allows and the current change position. `Previous change` and
+  `Next change` (`keyboard_arrow_up` and `keyboard_arrow_down`) step between
+  hunks across files, disabled at the ends. Keep the selection independent
+  of Find and mark the selected header even if it is already visible.
+  Leave room below the header to read the edits. Show the complete final
+  hunk when it fits in the reading area.
+- Use the [shared adaptive choice panel](../shared/components.md#switches-and-single-choices).
+  Group hunks under their paths and show added and removed line counts per
+  file. Show readable filenames in navigation when Git quotes UTF-8 paths.
+  Keep the original spelling in the document, Find and copied text.
+  Choose a file to reach its start or a hunk to reach its `@@` range.
+  A metadata-only change such as a rename has one destination at the file
+  header. Keep controls and counts out of Find, selection, Quote and copy.
+
 ### Archives
 
 Inspect system-supported archives on-device using Android's built-in
@@ -510,6 +535,9 @@ presentation).
 
 ## Verification
 
+- Check multi-file diff and patch navigation, accurate counts, wrapped edit
+  bands, header-like content, Find, exact source copy and incomplete patches
+  on narrow and wide layouts, in both themes and at large font scales.
 - Verify Artifact catalog date grouping, type filter, pagination, and preview
   framing across phones and wide two-pane expand/collapse.
 - Verify continuous browsing across mixed media/documents/tables, horizontal

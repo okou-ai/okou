@@ -1,3 +1,4 @@
+import type { SocialFormat } from "@okouai/core/social-image-templates";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
@@ -101,6 +102,8 @@ export function createComposerCreateSignals(
       await set(updatePresentationFormat$, format, signal);
     },
   );
+  const imageSize$ = state<SocialFormat | null>(null);
+  const imagePlatform$ = state<SocialFormat["platform"]>("Instagram");
   const slideCount = createPresentationSlideCountSignals();
   const mode$ = computed((get) => {
     return get(internalMode$);
@@ -110,6 +113,9 @@ export function createComposerCreateSignals(
       set(internalMode$, mode);
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
+      if (mode !== "image") {
+        set(imageSize$, null);
+      }
       if (mode !== "presentation") {
         set(internalPresentationFormat$, null);
         set(slideCount.setPresentationSlideCount$, null);
@@ -141,6 +147,8 @@ export function createComposerCreateSignals(
   });
   return {
     mode$,
+    imageSize$,
+    imagePlatform$,
     restoreCheckout$,
     setMode$,
     selectCommand$,

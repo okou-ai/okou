@@ -169,7 +169,7 @@ export function subscriptionUsageDue(
   forceRefresh: boolean,
 ): boolean {
   const { account } = stored;
-  if (account.needsReconnect) {
+  if (account.type === "claude-code-oauth-token" || account.needsReconnect) {
     return false;
   }
   if (forceRefresh) {
@@ -642,7 +642,7 @@ export function subscriptionCacheUpdate(args: {
   ) {
     return measuredQuotaUpdate(ctx);
   }
-  // Non-quota metadata (e.g. Codex credits-only, Claude plan-only, or
+  // Non-quota metadata (e.g. Codex credits-only or
   // reset-only) updates those fields without advancing quota freshness.
   return metadataOnlyUpdate(ctx);
 }
@@ -722,6 +722,14 @@ export function subscriptionResponse(
 ): ModelProviderResponse {
   const { account, snapshot, cachedAtMs } = stored;
   const provider = accountResponse(account);
+  // Previously stored Claude quotas can outlive the last refresh.
+  if (account.type === "claude-code-oauth-token") {
+    return {
+      ...provider,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    };
+  }
   if (account.needsReconnect) {
     return {
       ...provider,
@@ -752,10 +760,9 @@ export function subscriptionResponse(
     .filter((window): window is ModelUsageWindow => {
       return window !== null;
     });
-  const hasVisibleUsage =
-    hasPercentage(fiveHour) ||
-    hasPercentage(weekly) ||
-    modelWindows.some(hasPercentage);
+  const hasVisibleUsage = [fiveHour, weekly, ...modelWindows].some(
+    hasPercentage,
+  );
 
   return {
     ...provider,

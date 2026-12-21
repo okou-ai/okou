@@ -16,7 +16,10 @@ import {
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { command } from "ccstate";
-import { hostContract } from "@okouai/api-contracts/contracts/host";
+import {
+  hostContract,
+  matchesHostedSiteDownload,
+} from "@okouai/api-contracts/contracts/host";
 
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -276,6 +279,14 @@ const filesInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
 
+  if (
+    result.status === "ok" &&
+    !matchesHostedSiteDownload(result.body, query)
+  ) {
+    return conflict(
+      "Hosted deployment or file manifest changed during download",
+    );
+  }
   return hostServiceResponse(result);
 });
 

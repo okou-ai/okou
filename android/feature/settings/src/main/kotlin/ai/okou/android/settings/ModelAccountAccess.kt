@@ -40,9 +40,16 @@ internal enum class LinkPhase {
     Failed,
 }
 
+internal const val MODEL_ACCOUNT_LIMIT_PER_PROVIDER = 10
+
+internal fun WorkspaceSettingsState.isLinkingEnabled(provider: ModelAccountProvider): Boolean =
+    provider != ModelAccountProvider.GoogleAi || conversationOptions.value?.googleAi == true
+
 internal fun WorkspaceSettingsState.canAdd(provider: ModelAccountProvider): Boolean =
-    (provider != ModelAccountProvider.GoogleAi || conversationOptions.value?.googleAi == true) &&
-        accounts.value?.let { list -> list.count { it.provider == provider } < 10 } == true
+    isLinkingEnabled(provider) &&
+        accounts.value?.let { list ->
+            list.count { it.provider == provider } < MODEL_ACCOUNT_LIMIT_PER_PROVIDER
+        } == true
 
 /** One workspace-owned browser attempt survives backgrounding but never enters saved state. */
 internal class ModelAccountAccess(

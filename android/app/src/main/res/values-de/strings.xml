@@ -54,7 +54,9 @@
         <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
         <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
     </plurals>
-    <string name="elicitation_title">Eingabe erforderlich</string>
+    <string name="elicitation_grant_title">Darf %1$s das Tool %2$s verwenden?</string>
+    <string name="elicitation_grant_scope">Gilt für alle deine Konten und Chats in diesem Arbeitsbereich und alle Routen mit diesem Toolnamen.</string>
+    <string name="elicitation_allow">Erlauben und fortfahren</string>
     <string name="elicitation_answer">Antworten</string>
     <string name="elicitation_decline">Ablehnen</string>
     <string name="elicitation_decline_answer">Antwort verweigern</string>
@@ -78,7 +80,6 @@
     <string name="elicitation_min_length">Muss mindestens %1$s Zeichen lang sein.</string>
     <string name="elicitation_min_number">Muss mindestens %1$s sein.</string>
     <string name="elicitation_select_at_least_one">Wählen Sie mindestens eine Option aus.</string>
-    <string name="elicitation_view_details">Details ansehen</string>
     <string name="elicitation_load_failed">Diese Anfrage konnte nicht geladen werden.</string>
     <string name="elicitation_notify_approval">Gespeicherte Zustimmung an den Chat senden</string>
     <string name="elicitation_notify_refusal">Gespeicherte Ablehnung an den Chat senden</string>

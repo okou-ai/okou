@@ -52,7 +52,7 @@ internal fun ElicitationActionSheet(
             skipped = stringResource(R.string.elicitation_skipped),
         )
     SettingsSheet(
-        title = payload.title ?: stringResource(R.string.elicitation_title),
+        title = payload.title ?: stringResource(R.string.elicitation_answer),
         onDismiss = onDismiss,
         modifier = Modifier.testTag("elicitation-action-sheet"),
         contentKey = request.resourceKey,

@@ -1727,6 +1727,8 @@
       "add": "Aggiungi",
       "configureModel": "Configura modello",
       "create": {
+        "imageSize": "Dimensioni immagine",
+        "imageSizeAuto": "Dimensioni automatiche",
         "slideCount": "Numero di diapositive",
         "slideCountAuto": "Automatico",
         "slideCountRange": "{{range}} diapositive"
@@ -1863,11 +1865,11 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "allowAndContinue": "Consenti e continua",
       "cancelRequest": "Annulla richiesta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Rifiuta",
       "declineAnswer": "Rifiuta di rispondere",
-      "defaultTitle": "Azione richiesta",
       "gmail": {
         "name": "Gmail",
         "policyReason": "La tua organizzazione richiede l’approvazione prima che Okou possa leggere queste email.",
@@ -1876,7 +1878,10 @@
         "reviewRequest": "Controlla questa richiesta di Gmail",
         "searchEmails": "Cerca nelle tue email"
       },
+      "grantScope": "Si applica a tutti i tuoi account e a tutte le chat di questo spazio di lavoro, inclusi tutti i percorsi con questo nome di strumento.",
+      "grantTitle": "Consentire a {{slug}} di usare {{toolName}}?",
       "loadFailed": "Impossibile caricare questa richiesta.",
+      "loading": "Caricamento della richiesta…",
       "nextQuestion": "Domanda successiva",
       "no": "No",
       "notifyApproval": "Invia l’approvazione salvata alla chat",

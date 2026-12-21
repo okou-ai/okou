@@ -114,6 +114,7 @@ fun ArtifactStructuredTextPreview(
             ArtifactCodePreview(
                 label = structured.label,
                 language = structured.language,
+                diff = structured.diff,
                 displayText = structured.displayText,
                 copyText = structured.copyText,
                 previewTag = "artifact_code_preview",
@@ -271,6 +272,45 @@ private data class HighlightedCode(
     val text: AnnotatedString,
 )
 
+@Composable
+private fun rememberHighlightedCode(
+    language: String,
+    displayText: String,
+    colors: ColorScheme,
+    background: Color,
+): AnnotatedString {
+    val highlighted by
+        produceState(
+            initialValue =
+                HighlightedCode(language, colors, background, AnnotatedString(displayText)),
+            displayText,
+            language,
+            colors,
+            background,
+        ) {
+            value =
+                HighlightedCode(
+                    language = language,
+                    colors = colors,
+                    background = background,
+                    text =
+                        withContext(Dispatchers.Default) {
+                            codeHighlight(displayText, language, colors, background)
+                        },
+                )
+        }
+    return if (
+        highlighted.language == language &&
+            highlighted.colors == colors &&
+            highlighted.background == background &&
+            highlighted.text.text == displayText
+    ) {
+        highlighted.text
+    } else {
+        AnnotatedString(displayText)
+    }
+}
+
 private class RetainedTextHolder(var value: AnnotatedString)
 
 @Composable
@@ -283,6 +323,7 @@ private fun ArtifactCodePreview(
     sourceTag: String,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    diff: UnifiedDiff? = null,
     active: Boolean = true,
     find: PreviewFindController? = null,
     selectionActive: () -> Boolean = { false },
@@ -329,37 +370,9 @@ private fun ArtifactCodePreview(
         )
     var wrapLines by remember(language, displayText) { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
-    val highlighted by
-        produceState(
-            initialValue =
-                HighlightedCode(language, colors, background, AnnotatedString(displayText)),
-            displayText,
-            language,
-            colors,
-            background,
-        ) {
-            value =
-                HighlightedCode(
-                    language = language,
-                    colors = colors,
-                    background = background,
-                    text =
-                        withContext(Dispatchers.Default) {
-                            codeHighlight(displayText, language, colors, background)
-                        },
-                )
-        }
     val resolvedBaseText =
-        if (
-            highlighted.language == language &&
-                highlighted.colors == colors &&
-                highlighted.background == background &&
-                highlighted.text.text == displayText
-        ) {
-            highlighted.text
-        } else {
-            AnnotatedString(displayText)
-        }
+        if (diff != null) remember(displayText) { AnnotatedString(displayText) }
+        else rememberHighlightedCode(language, displayText, colors, background)
     val retainedBaseText = remember(displayText) { RetainedTextHolder(resolvedBaseText) }
     val hasActiveSelection by remember(selectionActive) { derivedStateOf { selectionActive() } }
     // Hold style-only highlight swaps while text is selected so Compose's SelectionController
@@ -399,6 +412,17 @@ private fun ArtifactCodePreview(
         navigationKey =
             Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0) to wrapLines,
     )
+    val navigation = LocalDiffNavigation.current
+    if (navigation != null) {
+        val jump = navigation.jump
+        BringTextRangeIntoView(
+            bringIntoView,
+            textLayout,
+            jump?.let { it.offset..it.offset },
+            jump,
+            viewportHeightPx = navigation.scrollState.viewportSize,
+        )
+    }
     Surface(
         modifier = modifier.fillMaxWidth().testTag(previewTag),
         shape = MaterialTheme.shapes.medium,
@@ -437,6 +461,7 @@ private fun ArtifactCodePreview(
                 Box(
                     Modifier.fillMaxWidth()
                         .then(scrolling)
+                        .diffBackgrounds(diff, navigation) { textLayout }
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .testTag(sourceTag),
                 ) {

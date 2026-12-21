@@ -704,6 +704,9 @@ pub mod webhooks {
                 /// Required run output failed to persist.
                 #[serde(rename = "finalization_failed")]
                 FinalizationFailed,
+                /// The Guest stopped the run after its control heartbeat failed.
+                #[serde(rename = "heartbeat_failed")]
+                HeartbeatFailed,
                 /// Session history exceeded its size limit.
                 #[serde(rename = "session_history_limit")]
                 SessionHistoryLimit,

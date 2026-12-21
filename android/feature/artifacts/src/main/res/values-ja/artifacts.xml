@@ -38,6 +38,9 @@
     <string name="artifact_content_copied">内容をコピーしました</string>
     <string name="artifact_content_copy_failed">内容をコピーできませんでした。</string>
     <string name="artifact_wrap_lines">行を折り返す</string>
+    <string name="artifact_diff_jump">変更箇所に移動</string>
+    <string name="artifact_diff_previous">前の変更箇所</string>
+    <string name="artifact_diff_next">次の変更箇所</string>
     <string name="artifact_share_link">リンクを共有</string>
     <string name="artifact_manage_access">アクセスを管理</string>
     <string name="artifact_link_private">招待された人</string>

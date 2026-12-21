@@ -871,6 +871,12 @@ object McpToolConfirmationSerializer : KSerializer<McpToolConfirmation> {
 
 typealias McpToolAnswerContent = Map<String, JsonElement>
 
+@Serializable
+data class McpToolAnswerRequestGrant(
+    val `slug`: String,
+    val `toolName`: String,
+)
+
 @Serializable(with = McpToolAnswerRequestAnswerSerializer::class)
 sealed interface McpToolAnswerRequestAnswer
 
@@ -958,6 +964,7 @@ data class McpToolAnswerRequest(
     val `requestId`: String,
     val `threadId`: String,
     val `token`: String,
+    val `grant`: McpToolAnswerRequestGrant? = null,
     val `answer`: McpToolAnswerRequestAnswer,
 )
 

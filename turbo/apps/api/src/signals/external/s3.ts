@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ import {
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
+import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   CURRENT_LINK_LAYOUT,
@@ -327,26 +329,32 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
 });
 
 // Dedicated read-only credentials for immutable drafts. Do not share legacy handoff write credentials.
-const prefillReader = createS3ClientGetter(() => {
+function prefillReaderCredentials(): S3Credentials {
   const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("Prefill reader credentials are missing");
   }
   return { accessKeyId, secretAccessKey };
-});
+}
+const prefillReader = createS3ClientGetter(prefillReaderCredentials);
 const prefillReader$ = computed(() => {
   return prefillReader();
 });
 
-const marketingHandoffS3Client = createS3ClientGetter(() => {
+function isHandoffBucket(bucket: string): boolean {
+  return bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME");
+}
+
+function handoffCredentials(): S3Credentials {
   const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("Marketing handoff storage credentials are not configured");
   }
   return { accessKeyId, secretAccessKey };
-});
+}
+const marketingHandoffS3Client = createS3ClientGetter(handoffCredentials);
 const marketingHandoffS3Client$ = computed(() => {
   return marketingHandoffS3Client();
 });
@@ -358,7 +366,7 @@ function s3ClientForBucket(
   if (bucket === env("R2_STATIC_BUCKET_NAME")) {
     return staticS3Client$;
   }
-  if (bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME")) {
+  if (isHandoffBucket(bucket)) {
     return marketingHandoffS3Client$;
   }
   if (bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")) {
@@ -458,9 +466,10 @@ export function listS3Objects(
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<readonly S3Object[]>> {
-  return computed((get) => {
-    return listS3ObjectsWithClient(
-      get(s3ClientForBucket(bucket)),
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    return await listS3ObjectsWithClient(
+      get(client$),
       bucket,
       prefix,
       counts,
@@ -468,6 +477,18 @@ export function listS3Objects(
     );
   });
 }
+
+export const listS3Objects$ = command(
+  async ({ get }, bucket: string, prefix: string, signal: AbortSignal) => {
+    return await listS3ObjectsWithClient(
+      get(s3ClientForBucket(bucket)),
+      bucket,
+      prefix,
+      undefined,
+      signal,
+    );
+  },
+);
 
 export const listHostedDeploymentSizes$ = command(
   async (
@@ -1742,6 +1763,145 @@ export function isS3PreconditionFailedError(error: unknown): boolean {
   );
 }
 
+// Workers buffer outgoing node:http requests. Keep the GET's Web stream
+// intact through the PUT, using the original bucket-specific credentials.
+function streamingS3Client(credentials: () => S3Credentials) {
+  return computed(() => {
+    return new S3Client({
+      ...s3Settings(),
+      endpoint: internalS3Endpoint(),
+      credentials: credentials(),
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      requestHandler: new FetchHttpHandler({
+        requestInit: () => {
+          return { redirect: "manual" };
+        },
+      }),
+    });
+  });
+}
+
+const prefillStreamReader$ = streamingS3Client(prefillReaderCredentials);
+const handoffStreamReader$ = streamingS3Client(handoffCredentials);
+const privateStreamWriter$ = streamingS3Client(privateArtifactsS3Credentials);
+
+interface AttachmentTransfer {
+  readonly previouslyReserved: boolean;
+  readonly sourceBucket: string;
+  readonly sourceKey: string;
+  readonly destination: {
+    readonly bucket: string;
+    readonly key: string;
+    readonly metadata: Readonly<Record<string, string>>;
+  };
+  readonly contentType: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+// A conditional PUT can lose a race before R2 checks its request body.
+// Verify the winner, including objects written before checksum headers.
+async function verifyExistingAttachment(
+  client: S3Client,
+  args: AttachmentTransfer,
+  signal: AbortSignal,
+): Promise<void> {
+  const { bucket, key } = args.destination;
+  const response = await client.send(
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { abortSignal: signal },
+  );
+  if (
+    response.ContentLength !== args.size ||
+    !isAsyncIterableByteStream(response.Body)
+  ) {
+    closeS3Body(response.Body);
+    throw new Error("Existing attachment size mismatch");
+  }
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of response.Body) {
+    signal.throwIfAborted();
+    size += chunk.byteLength;
+    if (size > args.size) {
+      throw new Error("Existing attachment exceeds its declared size");
+    }
+    hash.update(chunk);
+  }
+  if (size !== args.size || hash.digest("hex") !== args.sha256) {
+    throw new Error("Existing attachment digest mismatch");
+  }
+}
+
+export const streamPrivateAttachment$ = command(
+  async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {
+    const { sourceBucket, sourceKey, destination } = args;
+    const reader$ =
+      sourceBucket === env("R2_PREFILL_BUCKET_NAME")
+        ? prefillStreamReader$
+        : isHandoffBucket(sourceBucket)
+          ? handoffStreamReader$
+          : undefined;
+    if (
+      !reader$ ||
+      destination.bucket !== env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
+    ) {
+      throw new Error("Invalid attachment storage configuration");
+    }
+    const writer = get(privateStreamWriter$);
+    if (args.previouslyReserved) {
+      // A prior attempt can have stored bytes even if it never marked the row ready.
+      const existing = await settle(
+        verifyExistingAttachment(writer, args, signal),
+        signal,
+      );
+      if (existing.ok) {
+        return;
+      }
+      if (!isS3NotFoundError(existing.error)) {
+        throw existing.error;
+      }
+    }
+    const source = await get(reader$).send(
+      new GetObjectCommand({ Bucket: sourceBucket, Key: sourceKey }),
+      { abortSignal: signal },
+    );
+    signal.throwIfAborted();
+    if (!source.Body || source.ContentLength !== args.size) {
+      closeS3Body(source.Body);
+      throw new Error("Source attachment size mismatch");
+    }
+    // R2 validates the signed checksum before committing this single PUT.
+    const written = await settle(
+      writer.send(
+        new PutObjectCommand({
+          Bucket: destination.bucket,
+          Key: destination.key,
+          Body: source.Body,
+          ContentLength: args.size,
+          ChecksumSHA256: Buffer.from(args.sha256, "hex").toString("base64"),
+          IfNoneMatch: "*",
+          CacheControl: IMMUTABLE_CACHE_CONTROL,
+          ContentType: args.contentType,
+          Metadata: destination.metadata,
+        }),
+        { abortSignal: signal },
+      ),
+      signal,
+    );
+    if (!written.ok) {
+      // Fetch owns a locked request stream and cancels it on transport failure.
+      if (!("locked" in source.Body && source.Body.locked)) {
+        closeS3Body(source.Body);
+      }
+      if (!isS3PreconditionFailedError(written.error)) {
+        throw written.error;
+      }
+      await verifyExistingAttachment(writer, args, signal);
+    }
+  },
+);
+
 /**
  * Upload an object exactly once. An existing key is an idempotent success, so
  * callers can safely retry without changing bytes behind an immutable URL.
@@ -2090,48 +2250,60 @@ export function s3ObjectHead(
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<S3ObjectHead>> {
-  return s3ObjectHeadWithClient(
-    s3ClientForBucket(bucket),
-    bucket,
-    key,
-    counts,
-    signal,
-  );
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    return await s3ObjectHeadWithClient(
+      get(client$),
+      bucket,
+      key,
+      counts,
+      signal,
+    );
+  });
 }
 
-function s3ObjectHeadWithClient(
-  client$: Computed<S3Client>,
+export const s3ObjectHead$ = command(
+  async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
+    return await s3ObjectHeadWithClient(
+      get(s3ClientForBucket(bucket)),
+      bucket,
+      key,
+      undefined,
+      signal,
+    );
+  },
+);
+
+async function s3ObjectHeadWithClient(
+  client: S3Client,
   bucket: string,
   key: string,
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
-): Computed<Promise<S3ObjectHead>> {
-  return computed(async (get): Promise<S3ObjectHead> => {
-    const client = get(client$);
-    if (counts) {
-      counts.head += 1;
+): Promise<S3ObjectHead> {
+  if (counts) {
+    counts.head += 1;
+  }
+  const result = await settle(
+    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: signal,
+    }),
+  );
+  if (!result.ok) {
+    if (isS3NotFoundError(result.error)) {
+      return { kind: "missing" };
     }
-    const result = await settle(
-      client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
-        abortSignal: signal,
-      }),
-    );
-    if (!result.ok) {
-      if (isS3NotFoundError(result.error)) {
-        return { kind: "missing" };
-      }
-      throw result.error;
-    }
+    throw result.error;
+  }
 
-    return {
-      kind: "found",
-      contentLength: result.value.ContentLength,
-      contentType: result.value.ContentType,
-      lastModified: result.value.LastModified,
-      metadata: result.value.Metadata ?? {},
-      etag: result.value.ETag,
-    };
-  });
+  return {
+    kind: "found",
+    contentLength: result.value.ContentLength,
+    contentType: result.value.ContentType,
+    lastModified: result.value.LastModified,
+    metadata: result.value.Metadata ?? {},
+    etag: result.value.ETag,
+  };
 }
 
 export function s3ObjectExists(

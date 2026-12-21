@@ -670,7 +670,7 @@ def destination_failure(record):
         and len(errors) == 1
         and errors[0]["message"]["_value"].startswith(
             "Unable to find a device matching the provided destination specifier:\n"
-            "\t\t{ platform:iOS Simulator, OS:27.0, name:iPhone 18 Pro }\n"
+            "\t\t{ platform:iOS Simulator, OS:27.2, name:iPhone 18 Pro }\n"
         )
     )
 

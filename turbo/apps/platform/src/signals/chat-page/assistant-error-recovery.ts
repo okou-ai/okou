@@ -208,6 +208,7 @@ function classifyAssistantErrorFromText(
 const STRUCTURED_RECOVERY_KIND = Object.freeze({
   unknown: null,
   finalization_failed: null,
+  heartbeat_failed: null,
   session_history_limit: "new-chat-required",
   guest_root_filesystem_full: "provider-retryable",
   guest_home_filesystem_full: "provider-retryable",
