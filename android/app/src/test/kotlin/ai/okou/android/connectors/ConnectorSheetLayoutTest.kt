@@ -13,6 +13,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.withViewModel
 import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -70,10 +71,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -1000,25 +997,19 @@ class ConnectorSheetLayoutTest {
     ) {
         ConnectorApiFixture(includeGrantExamples, requireDeviceEnvironment).use { fixture ->
             setup(fixture)
-            val store = ViewModelStore()
-            try {
-                val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ConnectorModel(
-                                        fixture.service,
-                                        { true },
-                                        clock = clock,
-                                        snapshotClock = snapshotClock,
-                                    ) {
-                                        throw AssertionError(it)
-                                    }
-                                }
-                            },
-                        )[ConnectorModel::class]
-                }
+            compose.withViewModel(
+                "connector model",
+                {
+                    ConnectorModel(
+                        fixture.service,
+                        { true },
+                        clock = clock,
+                        snapshotClock = snapshotClock,
+                    ) {
+                        throw AssertionError(it)
+                    }
+                },
+            ) { model ->
                 val content: @Composable () -> Unit = {
                     OkouTheme(false) {
                         WorkspaceHubStandalone(
@@ -1032,8 +1023,6 @@ class ConnectorSheetLayoutTest {
                 if (restoration == null) compose.setContent(content)
                 else restoration.setContent(content)
                 exercise(fixture, model)
-            } finally {
-                compose.runOnIdle { store.clear() }
             }
         }
     }
