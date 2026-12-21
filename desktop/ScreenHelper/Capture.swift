@@ -10,7 +10,7 @@ import VideoToolbox
 // for privacy permissions or opens a listener.
 @main
 enum ScreenHelper {
-  static func main() async throws {
+  @MainActor static func main() async throws {
     let operation = CommandLine.arguments.dropFirst().first
     if operation == "--register-host" || operation == "--check-host" {
       let app = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -24,6 +24,17 @@ enum ScreenHelper {
       // Launch Services will not resolve when Privacy & Security needs it.
       let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
       guard registered?.resolvingSymlinksInPath().path == app.path else { exit(1) }
+      return
+    }
+    if operation == "--watch-permissions" {
+      let events = PermissionEvents {
+        FileHandle.standardOutput.write(Data([1]))
+      }
+      guard let events else { exit(1) }
+      // Close the startup race after registration. EOF means the parent exited.
+      FileHandle.standardOutput.write(Data([1]))
+      await Task.detached { _ = readLine() }.value
+      events.stop()
       return
     }
     if operation == "--diagnose" {

@@ -4,7 +4,6 @@ import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -88,16 +87,14 @@ internal class TerminalSession(private val history: TerminalHistory = TerminalHi
             launch {
                 while (isActive) writeNext(stream)
             }
-            launch(Dispatchers.Main.immediate) {
-                while (isActive) {
-                    refresh()
-                    delay(3000)
-                }
-            }
             try {
+                // The first list subscribes this stream. An idle picker can wait
+                // indefinitely for the next change after the handshake.
+                withContext(Dispatchers.Main.immediate) { refresh() }
                 while (isActive) {
+                    val view = state.value
                     val event =
-                        if (state.value.screen == null) handshake { stream.readFrame() }
+                        if (view.screen == null && !view.choosing) handshake { stream.readFrame() }
                         else stream.readFrame()
                     if (event.string("type") == "output") {
                         state.value.screen
