@@ -427,6 +427,13 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                     model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
                 )
             assertTrue(secondFailure !== failure)
+            model.setForeground(false)
+            assertNull(model.state.value.catalog.refreshFailure)
+
+            model.setForeground(true)
+            assertNotNull(
+                model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
+            )
             model.hide()
             assertNull(model.state.value.catalog.refreshFailure)
         }

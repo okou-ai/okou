@@ -69,10 +69,7 @@ class FeatureSwitchSettings(
                 onEffective(catalog.items.associate { it.key to it.enabled })
             },
             onFailure = { _, denied ->
-                if (denied) {
-                    confirmedAt = null
-                    refreshAfterWrite = false
-                }
+                if (denied) confirmedAt = null
                 mutable.update { it.copy(catalog = it.catalog.failedRead(denied)) }
             },
             onFinish = {
@@ -105,7 +102,6 @@ class FeatureSwitchSettings(
     fun hide() {
         visible = false
         cancelOrdinaryRead()
-        mutable.update { it.copy(catalog = it.catalog.copy(refreshFailure = null)) }
     }
 
     fun dismissRefreshFailure(failure: SettingsRefreshFailure) {
@@ -119,6 +115,11 @@ class FeatureSwitchSettings(
     private fun cancelOrdinaryRead() {
         catalogRead.cancel()
         refreshAfterWrite = false
+        mutable.update {
+            if (it.catalog.refreshFailure != null) {
+                it.copy(catalog = it.catalog.copy(refreshFailure = null))
+            } else it
+        }
     }
 
     fun synchronizeAfterSessionFailure() {
