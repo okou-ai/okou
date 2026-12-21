@@ -210,6 +210,8 @@ struct AppRootView: View {
 
 private struct WorkspaceRootView: View {
   @Environment(\.accountWorkspaces) private var memberships
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var widgets = WorkspaceWidgets()
   let authentication: AuthenticationService
   let workspaceID: String
   let userID: String
@@ -261,13 +263,10 @@ private struct WorkspaceRootView: View {
     .task(id: notifications.pendingDestination) {
       await openPendingNotification()
     }
-    // The widgets show this workspace's confirmed chat list; republish only when it changes.
+    .onChange(of: scenePhase, initial: true) { _, phase in widgets.setPhase(phase) }
     .background {
-      SelectedConversationReader(store: store) { selected in
-        WorkspaceWidgetPublisher(
-          store: store, selected: selected, workspaceID: workspaceID,
-          name: authentication.firstName?.trimmingCharacters(in: .whitespacesAndNewlines))
-      }
+      WorkspaceWidgetUpdates(
+        widgets: widgets, store: store, workspaceID: workspaceID, name: authentication.firstName)
     }
     .task(id: OkouWidgetLinks.shared.requestID) {
       guard let threadID = OkouWidgetLinks.shared.takeChat(in: workspaceID) else { return }
@@ -280,7 +279,7 @@ private struct WorkspaceRootView: View {
     )
     .onDisappear {
       // Signing out or switching workspaces leaves no chat titles behind for the widgets.
-      OkouWidgetPublishing.clear()
+      widgets.clear()
     }
     .modifier(ChatListActionAlert(list: store.list))
     .modifier(RequiredUpdateCover(store: store))
@@ -517,7 +516,7 @@ private struct RequiredUpdateCover: ViewModifier {
 
 /// Resolves the selected chat's owner from the workspace session's graph, for content under the
 /// workspace's Store provider.
-private struct SelectedConversationReader<Content: View>: View {
+struct SelectedConversationReader<Content: View>: View {
   let store: WorkspaceStore
   let content: (ConversationStore?) -> Content
   @ResolvedValue private var selected: ConversationStore??
@@ -529,41 +528,6 @@ private struct SelectedConversationReader<Content: View>: View {
   }
 
   var body: some View { content(selected ?? store.selectedConversation) }
-}
-
-/// Publishes the widget snapshot. The selected chat's draft mark and the API's draft list are
-/// read from the session graph, so the publisher sits under the workspace's Store provider.
-private struct WorkspaceWidgetPublisher: View {
-  let store: WorkspaceStore
-  let workspaceID: String
-  let name: String?
-  private let selectedThreadID: String?
-  @ResolvedValue private var selectedDraft: Bool?
-  @ResolvedValue private var listedDrafts: Set<String>?
-  @ResolvedValue private var threads: [ChatThread]?
-
-  init(store: WorkspaceStore, selected: ConversationStore?, workspaceID: String, name: String?) {
-    self.store = store
-    self.workspaceID = workspaceID
-    self.name = name
-    selectedThreadID = selected?.thread.id
-    _selectedDraft = ResolvedValue(
-      selected?.composer.unsentContent ?? ComposerDraftSignals.noContent)
-    _listedDrafts = ResolvedValue(store.listedDraftIDs)
-    _threads = ResolvedValue(store.list.threadsValue)
-  }
-
-  var body: some View {
-    let listed = listedDrafts
-    let snapshot = OkouWidgetPublishing.snapshot(
-      workspaceID: workspaceID, threads: threads ?? store.list.threads, name: name,
-      hasDraft: { id in
-        id == selectedThreadID ? selectedDraft == true : store.hasDraft(id, listed: listed)
-      })
-    Color.clear
-      .frame(width: 0, height: 0)
-      .task(id: snapshot) { [snapshot] in OkouWidgetPublishing.publish(snapshot) }
-  }
 }
 
 /// Reports a failed chat action once no rename editor is open or saving. The failure and the
