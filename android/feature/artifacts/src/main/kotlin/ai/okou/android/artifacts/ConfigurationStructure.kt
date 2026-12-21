@@ -70,18 +70,31 @@ internal fun StructureBuilder.yaml() {
                     is AliasEvent -> source.substring(from, until)
                     else -> null
                 }
-            val indent = event.startMark.get().column
+            // Empty block items have a zero-width mark just after the dash, even at EOF.
+            val location = if (array && event is ScalarEvent && from == until) start - 1 else start
+            // Block collections start at their indentation after any anchor or tag. A literal
+            // or folded scalar's explicit indentation is relative to its enclosing block.
+            val indent =
+                when {
+                    event is CollectionStartEvent && !event.isFlow -> event.endMark.get().column
+                    event is ScalarEvent && (event.isLiteral || event.isFolded) ->
+                        container.endMark.get().column
+                    else -> 0
+                }
             val node =
                 add(
                     parent,
                     key.ifEmpty { "\"\"" },
                     (if (parent == null) "$" else "") + segment,
-                    start,
+                    location,
                     scalar,
                 ) {
                     val raw = source.substring(from, until)
-                    if (scalar != null) raw.ifEmpty { scalar }
-                    else raw.replace("\n" + " ".repeat(indent), "\n")
+                    when {
+                        raw.isEmpty() -> "null"
+                        indent == 0 -> raw
+                        else -> raw.replace("\n" + " ".repeat(indent), "\n")
+                    }
                 }
             if (scalar == null) {
                 children(node, event)

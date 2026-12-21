@@ -131,6 +131,29 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun emptyYamlItemsLocateTheDashEvenAtEndOfFile() {
+        val raw = "items:\n  -  # no value\n  -\n"
+        val code = checkNotNull(prepareCodeForPreview(raw, "yaml"))
+        val items = checkNotNull(code.structure).nodes.drop(1)
+        assertEquals(listOf("null", "null"), items.map { it.copy() })
+        assertEquals(listOf(raw.indexOf('-'), raw.lastIndexOf('-')), items.map { it.sourceOffset })
+        assertEquals('-', code.displayText[items.last().sourceOffset])
+    }
+
+    @Test
+    fun copiedYamlBlockScalarsKeepExplicitIndentationInMappingsAndSequences() {
+        val raw =
+            "job:\n  notes: |2-\n    title\n      nested\n  commands: &steps\n    - >2\n      build\n      now\n"
+        val tree = checkNotNull(documentStructure("yaml", raw))
+        val values = tree.nodes.filterNot { it.isBranch }
+        assertEquals(listOf("title\n  nested", "build now\n"), values.map { it.value })
+        for (node in values) {
+            val pasted = checkNotNull(documentStructure("yaml", "value: " + node.copy()))
+            assertEquals(node.value, pasted.nodes.single().value)
+        }
+    }
+
+    @Test
     fun truncatedCompleteLookingPrefixesNeverOfferStructure() {
         val json = """{"a": 1}"""
         val prepared =

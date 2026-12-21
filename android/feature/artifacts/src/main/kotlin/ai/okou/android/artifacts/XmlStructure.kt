@@ -6,6 +6,24 @@ import org.xmlpull.v1.XmlPullParserFactory
 
 private val attributeAssignment = Regex("""\s([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')""")
 
+// next() coalesces text around comments, processing instructions and CDATA. Locate the
+// first visible source token without changing the parser's decoded value.
+private val beforeXmlText =
+    Regex("""\s+|<!--.*?-->|<\?.*?\?>|<!\[CDATA\[\s*]]>""", RegexOption.DOT_MATCHES_ALL)
+
+private fun String.xmlTextStart(from: Int): Int {
+    var start = from
+    while (true) {
+        val prefix = beforeXmlText.matchAt(this, start) ?: break
+        start = prefix.range.last + 1
+    }
+    if (startsWith("<![CDATA[", start)) {
+        start += "<![CDATA[".length
+        while (this[start].isWhitespace()) start++
+    }
+    return start
+}
+
 internal fun StructureBuilder.xml() {
     // Reject declarations before feeding untrusted input to the platform XML parser.
     require("<!DOCTYPE" !in source)
@@ -58,7 +76,9 @@ internal fun StructureBuilder.xml() {
                     val text = parser.text
                     if (text.isNotBlank()) {
                         val label = "text()[${++textIndex}]"
-                        add(node, label, "/$label", contentStart, text) { text }
+                        add(node, label, "/$label", source.xmlTextStart(contentStart), text) {
+                            text
+                        }
                     }
                 }
                 XmlPullParser.END_TAG -> {

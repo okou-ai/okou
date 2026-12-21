@@ -316,6 +316,8 @@ only when original export is authorized (omitting export guidance when
   indices, quote ambiguous keys and number repeated XML elements from one.
   Copy the selected value or subtree. TOML uses normalized spelling.
   View in source closes Find and brings the corresponding source into view.
+  Clear that highlight when Find opens or the page becomes inactive. Closing
+  Find or returning to the page must not repeat the earlier jump.
 - Find searches all keys and values, including collapsed and off-page
   descendants. Reveal the active match and its ancestors without changing
   manual expansion. Restore the user's choices when Find closes. Keep

@@ -387,6 +387,8 @@ private fun ArtifactCodePreview(
     // does not reset the active selection or dismiss the context menu.
     val baseText = if (hasActiveSelection) retainedBaseText.value else resolvedBaseText
     SideEffect { retainedBaseText.value = baseText }
+    // A later search or page change takes over navigation. Do not replay the old jump on return.
+    if (activeFind != null || !interactive) SideEffect { outline?.sourceTarget = null }
     val target = outline?.sourceTarget?.takeIf { tree == null && activeFind == null && interactive }
     val currentMatches =
         when {

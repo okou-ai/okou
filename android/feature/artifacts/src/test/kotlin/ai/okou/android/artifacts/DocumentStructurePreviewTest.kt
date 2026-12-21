@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -106,7 +108,11 @@ class DocumentStructurePreviewTest {
         val raw = "jobs:\n  - name: build\n  - name: deploy"
         val yaml =
             checkNotNull(parseArtifactStructuredText(ArtifactDocumentFormat.Code("yaml"), raw))
-        setThemedContent(dark = true) { StructuredPreview("workflow", "workflow.yml", raw, yaml) }
+        lateinit var find: PreviewFindController
+        setThemedContent(dark = true) {
+            find = rememberPreviewFindController(pageKey = "workflow")
+            StructuredPreview("workflow", "workflow.yml", raw, yaml, find = find)
+        }
         compose.onNodeWithContentDescription("Wrap lines").performClick()
         compose.onNodeWithText("Structure").performClick()
         compose.onNodeWithText("[1]").performScrollTo().performClick()
@@ -123,11 +129,25 @@ class DocumentStructurePreviewTest {
         compose.onNodeWithText("View in source").performClick()
         val source = compose.onNodeWithText(raw)
         source.assertIsDisplayed()
-        val layouts = mutableListOf<TextLayoutResult>()
-        source.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
+        fun sourceLayout(): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            source.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            return layouts.single()
         }
-        assertTrue(layouts.single().layoutInput.softWrap)
+        fun hasSourceHighlight() =
+            sourceLayout().layoutInput.text.spanStyles.any {
+                it.start == raw.lastIndexOf("name:") &&
+                    it.end == raw.length &&
+                    it.item.background != Color.Unspecified
+            }
+        assertTrue(sourceLayout().layoutInput.softWrap)
+        assertTrue(hasSourceHighlight())
+        compose.runOnIdle { find.open() }
+        assertFalse(hasSourceHighlight())
+        compose.runOnIdle { find.close() }
+        assertFalse(hasSourceHighlight())
         compose.onNodeWithContentDescription("Copy code").performScrollTo().performClick()
         compose.waitUntil(5_000) { clipboard() == raw }
     }
@@ -149,6 +169,17 @@ class DocumentStructurePreviewTest {
         assertNull(documentStructure("xml", "<x><child></x>"))
         assertNull(documentStructure("xml", "<x/><x/>"))
         assertNull(documentStructure("xml", "<x id='1' id='2'/>"))
+        val content =
+            "<x>\n  <!-- ignored -->\n  <?hint value?>\n  first &amp; second<y/>\n  <![CDATA[\n  last]]></x>"
+        val texts =
+            checkNotNull(documentStructure("xml", content)).nodes.filter {
+                !it.value.isNullOrBlank()
+            }
+        assertEquals(
+            listOf(content.indexOf("first"), content.indexOf("last")),
+            texts.map { it.sourceOffset },
+        )
+        assertEquals("\n  \n  \n  first & second", texts.first().copy())
         val multiline = "<x>\n  <item\n    title='literal id=value'\n    id='target'/>\n</x>"
         val id = checkNotNull(documentStructure("xml", multiline)).nodes.last()
         assertEquals(multiline.lastIndexOf("id="), id.sourceOffset)
