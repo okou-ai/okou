@@ -563,12 +563,9 @@ describe("chat event search projection", () => {
 
   async function startSearchProjectionRun(prompt: string) {
     const actor = fixture.bdd.user();
-    fixture.chatCallbacks.acceptChatObjectStorage();
-    fixture.api.acceptStorageDownloads();
     fixture.api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     fixture.chatCallbacks.disableVapid();
-    fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
     await bdd.bootstrapLimitedFreeOnboarding(actor);
 
