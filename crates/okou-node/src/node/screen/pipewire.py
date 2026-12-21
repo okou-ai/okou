@@ -142,6 +142,8 @@ class PipeWire:
         pw.pw_core_disconnect(self.core)
         pw.pw_context_destroy(self.context)
         pw.pw_thread_loop_destroy(self.thread)
+        # The bound callbacks retain this capture and its last full-size frame.
+        self.events = None
 
     def state(self, _, old, state, error):
         if state <= 0 and self.loop:

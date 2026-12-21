@@ -157,6 +157,7 @@ class Portal:
     def close(self):
         if self.cursor:
             self.cursor.stop()
+            self.cursor = None
         else:
             os.close(self.fd)
 
