@@ -903,7 +903,7 @@ class WorkflowModel(
         val current = mutable.value
         ruleStore.updateCatalog(summaries, updates.keys)
         val previouslyKnown = details.keys.toMutableSet()
-        selected?.let(previouslyKnown::add)
+        selected?.takeUnless { it == current.deletedId }?.let(previouslyKnown::add)
         val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
         for (id in removed) {
             details.remove(id)
@@ -975,6 +975,8 @@ class WorkflowModel(
     }
 
     private fun loadDetail(id: String) {
+        // The route may still be visible while a confirmed deletion is waiting to pop.
+        if (mutable.value.deletedId == id) return
         if (detailLoad?.isActive == true) {
             if (selected == id) detailPendingRefresh = true
             return
@@ -1097,7 +1099,7 @@ class WorkflowModel(
                 current.copy(
                     catalog = catalog,
                     detail = null,
-                    detailFailure = WorkflowReadFailure.Unavailable,
+                    detailFailure = if (deleted) null else WorkflowReadFailure.Unavailable,
                     deletedId = id.takeIf { deleted },
                     editing = null,
                     savedRuleId = null,
@@ -1277,7 +1279,6 @@ class WorkflowModel(
             if (!authorized()) return@mutate
             publishUnavailableWorkflow(id, deleted = true)
             onCatalogChanged()
-            if (selected == id) readsAfterWrite.remove(WorkflowReadScope.Detail)
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
     }

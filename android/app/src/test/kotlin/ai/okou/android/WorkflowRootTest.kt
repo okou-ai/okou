@@ -2529,6 +2529,40 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
 
     @Test
     @Config(application = WorkflowTriggerRootApplication::class)
+    fun deletingAWorkflowFromItsTriggerReturnsToChatWithoutALinkError() {
+        val fixture = app.fixture
+        interceptPath("/api/workflows/$WORKFLOW_RELEASE") { request, respond ->
+            if (request.method == "DELETE") {
+                fixture.releaseInCatalog = false
+                MockResponse().setResponseCode(204)
+            } else respond(request)
+        }
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        waitForWorkflowTrigger(clickable = true).performClick()
+        assertAutomationsOpen("Release checklist")
+        desc("Actions for Release checklist").performClick()
+        inMenu("Delete workflow").performClick()
+        text("Delete").performClick()
+        waitExists(hasTestTag(WorkflowTriggerTag) and !hasClickAction())
+        awaitText("Scheduled run started.").assertIsDisplayed()
+        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        tag("workflow_detail_title").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
+    fun missingWorkflowTriggerStillReportsALinkError() {
+        interceptPath("/api/workflows/$WORKFLOW_RELEASE") { _, _ -> httpStatusResponse(404) }
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        waitForWorkflowTrigger(clickable = true).performClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable)).assertIsDisplayed()
+        node(hasTestTag(WorkflowTriggerTag) and !hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
     fun triggerCanOpenAWorkflowCreatedSinceTheCatalogWasRead() {
         app.fixture.releaseInCatalog = false
         openHubWithCatalog(waitRowId = WORKFLOW_SHARED)

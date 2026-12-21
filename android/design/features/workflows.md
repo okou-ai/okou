@@ -54,8 +54,9 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   deletion in a Material alert naming the target. Explain that deleting a
   rule cancels pending triggers and retains chats and started runs. Deleting
   a workflow also removes its files and everyone's rules. Keep actions
-  disabled during submission. On confirmation remove the affected content
-  and return to the catalog for workflow deletion. Preserve confirmed
+  disabled during submission. After deleting a workflow, return once to the
+  originating catalog or chat. Keep historical chat triggers visible as
+  static text. Show link errors only when navigation fails. Preserve confirmed
   content on failure and use shared write feedback.
 - List supporting files by relative path under Instructions. Open a file
   to read it. Editors may edit text, add a document via the system picker,

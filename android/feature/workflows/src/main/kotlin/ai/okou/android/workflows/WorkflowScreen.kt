@@ -178,20 +178,26 @@ fun WorkflowDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingDiscardAction: (() -> Unit)? = null,
     onClearPendingDiscard: () -> Unit = {},
+    onDeleted: (String) -> Unit = {},
     handleSystemBack: Boolean = true,
     handleRootBack: Boolean = handleSystemBack,
 ) {
     val interactive = LocalDestinationInteractive.current
     val rawState = state ?: remember { WorkflowState() }
+    val deletedId = rawState.deletedId?.takeIf { it == workflowId }
     val state =
         retainLivePageContent(
-            interactive ||
-                rawState.detail?.id == workflowId ||
-                rawState.detailFailure == WorkflowReadFailure.Unavailable,
+            deletedId == null &&
+                (interactive ||
+                    rawState.detail?.id == workflowId ||
+                    rawState.detailFailure == WorkflowReadFailure.Unavailable),
             rawState,
         )
-    LaunchedWhenInteractive(state.deletedId, state.writing, workflowId) {
-        if (workflowId != null && state.deletedId == workflowId && !state.writing) onBack()
+    LaunchedWhenInteractive(deletedId, rawState.writing) {
+        if (deletedId != null && !rawState.writing) {
+            onDeleted(deletedId)
+            onBack()
+        }
     }
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == workflowId }

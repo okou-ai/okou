@@ -53,7 +53,14 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(workflowId, ui.deletedId)
         assertTrue(ui.catalog.orEmpty().isEmpty())
         assertNull(ui.detail)
+        assertNull(ui.detailFailure)
         assertFalse(ui.writing)
+        // A resume or catalog refresh can precede the composable that closes the detail.
+        val reads = service.detailReads
+        reforeground()
+        assertEquals(reads, service.detailReads)
+        assertEquals(workflowId, ui.deletedId)
+        assertNull(ui.detailFailure)
     }
 
     private fun WorkflowTestScope.openSharedEditor() {
