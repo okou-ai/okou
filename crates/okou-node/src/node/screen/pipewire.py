@@ -9,6 +9,7 @@ import ctypes as ct
 Pointer = ct.c_void_p
 UInt = ct.c_uint32
 Int = ct.c_int32
+MEM_PTR, MEM_FD = 1, 2  # SPA_DATA_MemPtr, SPA_DATA_MemFd
 RGBX, BGRX, RGBA, BGRA = 7, 8, 11, 12
 FORMATS = {RGBX: "RGBx", BGRX: "BGRx", RGBA: "RGBA", BGRA: "BGRA"}
 CURSOR = 5  # SPA_META_Cursor
@@ -163,8 +164,9 @@ class PipeWire:
             # Declare nominal timing without synthesizing duplicates.
             self.src.set_property("caps", Gst.Caps.from_string(
                 f"video/x-raw,format={fmt},width={self.w},height={self.h},framerate=60/1"))
-            # SPA_PARAM_Buffers (MemFd), SPA_PARAM_Meta (cursor and bitmap).
-            params = (ct.c_char_p * 2)(pod(0x40004, 5, (6, 4, 1 << 2)),
+            # SPA_PARAM_Buffers (CPU-readable RGB), SPA_PARAM_Meta (cursor and bitmap).
+            memory_types = (1 << MEM_PTR) | (1 << MEM_FD)
+            params = (ct.c_char_p * 2)(pod(0x40004, 5, (6, 4, memory_types)),
                                        pod(0x40005, 6, (1, 3, CURSOR), (2, 4, 48 + 384**2 * 4)))
             if self.pw.pw_stream_update_params(self.stream, params, 2) < 0:
                 raise RuntimeError("Cannot request cursor metadata")
@@ -229,7 +231,7 @@ class PipeWire:
         if chunk and chunk.size and not (chunk.flags & 2):
             row = self.w * 4
             size = (self.h - 1) * chunk.stride + row
-            if (data.type != 2 or not data.data or chunk.flags & 1 or chunk.stride < row
+            if (data.type not in (MEM_PTR, MEM_FD) or not data.data or chunk.flags & 1 or chunk.stride < row
                     or size > chunk.size or chunk.offset + size > data.maxsize):
                 return
             # The portal reuses mapped memory as soon as the buffer is returned.

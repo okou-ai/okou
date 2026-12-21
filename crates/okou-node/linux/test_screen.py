@@ -511,12 +511,12 @@ class ScreenTest(unittest.TestCase):
             bitmap = struct.pack("IIIiI", mod.BGRA, 8, 8, 32, 20) + rgba_bytes
             return header + bitmap
 
-        def feed(frame_bytes, cursor_bytes, chunk_size, chunk_flags=0):
+        def feed(frame_bytes, cursor_bytes, chunk_size, chunk_flags=0, data_type=2):
             frame_c = ctypes.create_string_buffer(frame_bytes)
             cursor_c = ctypes.create_string_buffer(cursor_bytes)
             chunk = mod.Chunk(offset=0, size=chunk_size, stride=64 * 4, flags=chunk_flags)
             data = mod.Data(
-                type=2, flags=0, fd=-1, mapoffset=0, maxsize=len(frame_bytes),
+                type=data_type, flags=0, fd=-1, mapoffset=0, maxsize=len(frame_bytes),
                 data=ctypes.addressof(frame_c), chunk=ctypes.pointer(chunk),
             )
             meta = mod.Meta(type=mod.CURSOR, size=len(cursor_bytes), data=ctypes.addressof(cursor_c))
@@ -560,12 +560,16 @@ class ScreenTest(unittest.TestCase):
         read_video_frame()
         self.assertEqual(len(shapes), 2)
 
+        # A new source can supply mapped RGB through SPA_DATA_MemPtr instead of MemFd.
+        feed(b"\xff" * len(black), make_cursor(0, 0, 0, 0, 0), len(black), data_type=1)
+        read_video_frame()
+
         pixels = subprocess.check_output([
             "ffmpeg", "-loglevel", "error", "-f", "h264", "-i", "-",
             "-vf", "scale=out_range=full", "-fps_mode", "passthrough",
             "-pix_fmt", "gray", "-f", "rawvideo", "-",
         ], input=bytes(frames), timeout=10)
-        self.assertEqual(len(pixels), 5 * 64 * 64)
+        self.assertEqual(len(pixels), 6 * 64 * 64)
 
         def peak(frame_index, x0, y0, x1, y1):
             base = frame_index * 64 * 64
@@ -582,6 +586,7 @@ class ScreenTest(unittest.TestCase):
         self.assertLessEqual(peak(3, 0, 0, 64, 64), 128)
         # Frame 4: observer pointer restored at (49..57, 48..56).
         self.assertGreater(peak(4, 48, 47, 58, 57), 128)
+        self.assertGreater(min(pixels[5 * 64 * 64:]), 128)
 
     def test_capture_limits_keep_the_source_aspect_ratio(self):
         for flags, source, expected in [
