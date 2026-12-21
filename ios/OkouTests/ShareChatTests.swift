@@ -86,18 +86,20 @@ final class ShareChatTests: XCTestCase {
   }
 
   func testClosingDuringUploadPreventsTheFirstMessage() async throws {
+    let arrived = expectation(description: "The selected file reaches its signed upload URL")
     let gate = AuthenticationRequestGate()
     await gate.hold()
-    let fixture = ShareChatFixture(upload: { await gate.enter() })
+    let fixture = ShareChatFixture(upload: {
+      arrived.fulfill()
+      await gate.enter()
+    })
     let draft = ShareChatStore(
       client: fixture.http.client, selection: try await selectFiles(["notes"]))
-    let arrivals = await gate.observeRequests()
     let sending = Task { await draft.send() }
-    for await _ in arrivals.arrivals { break }
+    await fulfillment(of: [arrived], timeout: 5)
     draft.close()
     await gate.releaseAll()
     let sent = await sending.value
-    await gate.stopObserving(arrivals.id)
     XCTAssertFalse(sent)
     XCTAssertTrue(fixture.state.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
   }
