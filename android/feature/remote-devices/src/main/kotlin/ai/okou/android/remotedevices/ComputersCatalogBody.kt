@@ -512,8 +512,7 @@ fun ComputersCatalogBody(
                                         layout = emptyLayout,
                                         action =
                                             R.string.computers_setup_title.takeIf { showConnect },
-                                        actionModifier =
-                                            focusableRowModifier(SetupEntryKey) { true },
+                                        modifier = focusableRowModifier(SetupEntryKey) { true },
                                         onAction = connect,
                                     )
                             }
@@ -1190,8 +1189,8 @@ private fun ComputersDirectoryEmpty(
     title: Int,
     viewportHeight: Dp,
     layout: ContentIllustrationLayout,
+    modifier: Modifier = Modifier,
     action: Int? = null,
-    actionModifier: Modifier = Modifier,
     onAction: () -> Unit = {},
 ) {
     val recovery: (@Composable () -> Unit)? =
@@ -1200,7 +1199,7 @@ private fun ComputersDirectoryEmpty(
             {
                 OkouActionButton(
                     label = stringResource(action),
-                    modifier = actionModifier,
+                    modifier = modifier,
                     onClick = onAction,
                     treatment = OkouActionTreatment.Text,
                 )

@@ -1048,6 +1048,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         )
     }
 
+    suspend fun startComputerChat(deviceId: String, name: String): Boolean {
+        val composer = models.composer ?: return false
+        val projectId = (state.target as? WorkspaceTarget.NewChat)?.projectId
+        if (!state.workspaceReady || state.computersDirectory.deviceId != deviceId) return false
+        if (composer.prefillComputer(deviceId, name, projectId) != ComposerPrefillResult.Ready)
+            return false
+        if (models.composer !== composer || state.computersDirectory.deviceId != deviceId)
+            return false
+        closeSearchNow()
+        startNewChat(projectId, resetDestination = false)
+        return true
+    }
+
     fun startNewChat(projectId: String?, resetDestination: Boolean = true) {
         val activeComposer = models.composer ?: return
         platform.cancelNotificationRouting()

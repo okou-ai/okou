@@ -575,6 +575,54 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun computerPrefillPreservesTheProjectAndDraftAndSendsOnlyOnRequest() =
+        check { service, store, create ->
+            val target = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Mac")
+            val other = ComposerMentionTarget.Project(CHAT_PROJECT, "Notes")
+            val file = attachmentRef()
+            service.enableAttachments()
+            service.drafts[workspaceDraft] =
+                plainDraftDocument(
+                    "Review @Notes",
+                    listOf(file),
+                    mentions = listOf(ComposerInlineMention(7, 13, other)),
+                )
+            val model = openModel(create, projectTarget)
+            assertEquals(
+                ComposerPrefillResult.Ready,
+                model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT),
+            )
+            advanceUntilIdle()
+            val content = checkNotNull(service.drafts[workspaceDraft]?.editableContent())
+            assertEquals("@Mac Review @Notes", content.text)
+            assertEquals(
+                listOf(ComposerInlineMention(0, 4, target), ComposerInlineMention(12, 18, other)),
+                content.mentions,
+            )
+            assertEquals(listOf(file), content.attachments)
+            assertEquals(
+                content.mentions,
+                store.journal().drafts.getValue(workspaceDraft.key).mentions,
+            )
+            assertTrue(service.firstInputs.isEmpty())
+            assertEquals(
+                ComposerPrefillResult.Ready,
+                model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT),
+            )
+            assertEquals(content.text, model.entry(projectTarget).text)
+            model.send(projectTarget)
+            advanceUntilIdle()
+            val sent = service.firstInputs.single()
+            assertEquals(CHAT_PROJECT, (sent.destination as ProjectDest).projectId)
+            assertEquals(
+                wireMessage(
+                    composerMessageParts(content.text, content.mentions, content.attachments),
+                ),
+                sent.userMessage,
+            )
+        }
+
+    @Test
     fun newerEditsAndClearWaitForOlderPatchWithoutLosingTheirIntent() =
         checkOpened { service, _, model ->
             val gate = service.gate()

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">Nova conversa</string>
+    <string name="computer_chat_failed">Não foi possível abrir uma nova conversa. Tente novamente.</string>
+    <string name="computer_usage">Uso do sistema</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Memória usada</string>
+    <string name="computer_disk">Espaço usado no disco da pasta pessoal</string>
+    <string name="computer_download">Download</string>
+    <string name="computer_upload">Upload</string>
+    <string name="computer_rate">%1$s/s</string>
+    <string name="computer_resolution">Resolução</string>
+    <string name="computer_resolution_hint">Alterar o limite de captura reconecta a área de trabalho. A tela do computador continua igual.</string>
+    <string name="computer_auto">Automática</string>
+    <string name="computer_retry_hd">Reconectar em 1080p</string>
+    <string name="computer_stats">Estatísticas de conexão</string>
+    <string name="computer_fps">Quadros por segundo</string>
+    <string name="computer_path">Conexão</string>
+    <string name="computer_direct">Direta</string>
+    <string name="computer_relay">Por retransmissão</string>
+    <string name="computer_rtt">Tempo de ida e volta</string>
+    <string name="computer_ms">%1$d ms</string>
+    <string name="computer_clipboard">Área de transferência</string>
+    <string name="computer_clip_hint">Envie um item copiado de cada vez. Texto de até 1 MiB, PNG de até 16 MiB ou arquivo de até 64 MiB. Depois, cole no computador.</string>
+    <string name="computer_clip_send">Enviar ao computador</string>
+    <string name="computer_clip_receive">Copiar para o celular</string>
+    <string name="computer_clip_text">Texto</string>
+    <string name="computer_clip_waiting">Aguardando a área de transferência. Desbloqueie o computador para continuar.</string>
+    <string name="computer_clip_empty">Copie algo novo no computador para receber aqui.</string>
+    <string name="computer_clip_sent">Copiado para o computador.</string>
+    <string name="computer_clip_failed">Não foi possível transferir o item. Verifique a área de transferência e tente novamente.</string>
+</resources>

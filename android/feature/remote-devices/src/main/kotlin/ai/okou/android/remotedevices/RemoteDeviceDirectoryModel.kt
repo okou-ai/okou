@@ -281,6 +281,23 @@ class RemoteDeviceDirectoryModel(
         mode: ComputerMode,
         session: ComputerSession,
         onHost: suspend (String) -> Unit,
+    ) =
+        withComputer(deviceId, { sessionHost(it, mode) }) { access, host, checkOwner ->
+            onHost(host)
+            access.run(host, mode, checkOwner, session::run)
+        }
+
+    internal suspend fun observeResources(deviceId: String, sample: (ComputerUsage) -> Unit) =
+        withComputer(deviceId, { resourceHost(it) }, interactive = false) { access, host, checkOwner
+            ->
+            access.resources(host, checkOwner, sample)
+        }
+
+    private suspend fun withComputer(
+        deviceId: String,
+        resolve: RemoteDeviceDirectoryUiState.(RemoteDeviceItem) -> String?,
+        interactive: Boolean = true,
+        use: suspend (ComputerSessionAccess, String, suspend () -> Unit) -> Unit,
     ) {
         fun currentHost(): String {
             val state = uiState.value
@@ -293,20 +310,19 @@ class RemoteDeviceDirectoryModel(
             ) {
                 throw SessionException(ViewerFailure.Access)
             }
-            return state.sessionHost(device, mode) ?: throw SessionException(ViewerFailure.Offline)
+            return state.resolve(device) ?: throw SessionException(ViewerFailure.Offline)
         }
         val access = service.sessions ?: throw SessionException(ViewerFailure.Unsupported)
         try {
             val host = currentHost()
-            service.reverify()
+            if (interactive) service.reverify()
             val checkOwner: suspend () -> Unit = {
                 withContext(Dispatchers.Main.immediate) {
                     if (currentHost() != host) throw SessionException(ViewerFailure.Access)
                 }
             }
             checkOwner()
-            onHost(host)
-            access.run(host, mode, checkOwner, session::run)
+            use(access, host, checkOwner)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

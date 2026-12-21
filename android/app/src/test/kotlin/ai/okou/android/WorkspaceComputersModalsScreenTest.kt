@@ -44,6 +44,7 @@ import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -179,6 +181,67 @@ class WorkspaceComputersModalsScreenTest {
         }
         compose.onNodeWithTag("computers-directory").performScrollToNode(hasText(action))
         compose.onNodeWithText(action).performClick()
+    }
+
+    @Test
+    fun recreatingTheActivityKeepsTheLinuxSelectionAndTheOriginalConnectionBaseline() {
+        var devices = emptyList<RemoteDeviceItem>()
+        val model = buildModel(FakeDirectoryService(listHandler = { devices }), setOf("computers"))
+        fun attach() =
+            compose.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    OkouTheme(false) {
+                        WorkspaceHubStandalone(
+                            initialType = WorkspaceSearchType.Computers,
+                            computers = model,
+                            currentUserId = "user-1",
+                        )
+                    }
+                }
+            }
+        attach()
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasText("Connect a computer"))
+        compose.onNodeWithText("Connect a computer").performClick()
+        compose.onNodeWithText("Linux").performClick()
+        compose.runOnIdle { devices = listOf(ownedDevice()) }
+        compose.activityRule.scenario.recreate()
+        attach()
+        compose.onNodeWithText("Linux").assertIsSelected()
+        compose.onNodeWithText("Check connection").performClick()
+        compose.onNodeWithTag("computer-setup-result-dev-owned").assertExists()
+    }
+
+    @Test
+    fun offlineComputerCanSeedAChatButCannotStartLiveMonitoring() {
+        val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
+        val model =
+            buildModel(
+                FakeDirectoryService(listOf(device), RemoteDeviceHostLiveState.Offline),
+                setOf("computers"),
+            )
+        var selected: Pair<String, String>? = null
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    initialComputerId = device.id,
+                    computers = model,
+                    currentUserId = "user-1",
+                    onNewComputerChat = { id, name ->
+                        selected = id to name
+                        false
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("System usage").assertIsNotEnabled()
+        compose.onNodeWithText("New chat").performScrollTo().performClick()
+        compose.onNodeWithText("Couldn’t open a new chat. Try again.").assertExists()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(device.id to device.displayName, selected)
+        }
     }
 
     @Test

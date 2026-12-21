@@ -141,6 +141,25 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 | Connections        | Read-only segmented list of linked connections with connection name and last-seen time.                                                                                                                          |
 | Management actions | Owned computers only: `Rename` opening the shared adaptive panel and destructive `Delete computer` opening the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).     |
 
+### New chat and system usage
+
+Use the workspace Computers switch for both actions. Group them with the
+session actions below the identity header. Use wrapping, outlined buttons and
+the same minimum touch targets as the session actions.
+
+- **New chat** opens the current workspace’s new chat with a removable
+  [computer mention](composer.md#at-sign-mention-suggestions). Offer it for
+  owned and shared devices with a linked connection, even when offline.
+  Keep the current draft and destination. Leave sending and any access
+  decision to the member.
+- **System usage** opens the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  for computers advertising resource monitoring. Require an online connection
+  for owned computers and check shared access when opening. Show CPU usage,
+  used and total memory, used and total home disk and download and upload
+  rates. Use a dash for missing data and stable, wrapping label and value rows.
+  Show progress until the first sample and offer retry on failure. Read only
+  while the panel is visible and resumed. Stop on dismissal or access loss.
+
 ### Personal remote sessions
 
 Under the identity header, place a filled `Remote desktop` button
@@ -175,6 +194,22 @@ the screen private in system previews.
   Offer keyboard input and fullscreen. Send committed text before subsequent
   keys such as Enter, without forwarding IME composition. Start in control. `View only` stops
   remote input while preserving local zoom. `Take control` enables input.
+- **Desktop tools.** Keep the same More menu for desktop-only computers.
+  Open each tool in a private shared adaptive panel above the viewer. Back
+  returns to the same desktop.
+  - **Resolution** uses single-choice rows for Auto, 1080p (default), 1440p
+    and 4K where decoding is supported. Changing the capture ceiling starts
+    a new stream and retains view-only mode. Keep the host display unchanged.
+  - **Connection statistics** shows actual image size and codec, rendered
+    frames per second, desktop upload and download rates, selected path and
+    round-trip time. Refresh once per second. Exclude clipboard transfers.
+  - **Clipboard** is available during control on supported computers. Read
+    the phone clipboard only on explicit send. Support one plain text item,
+    PNG or file within the host limits. Skip sensitive items. Confirm the
+    host write before reporting success. Never type or paste automatically.
+    For a new computer copy, show its type or file name before the member
+    chooses to copy to the phone. Fetch file bytes only on request. Discard
+    earlier offers on change, lock, view-only, interruption or reconnect.
 - **Remote terminal.** Create when no shell exists on first entry, attach
   the only shell or present the shared adaptive `Terminal sessions` panel
   for multiple choices. On refresh, keep the relative order of surviving
@@ -275,6 +310,9 @@ the screen private in system previews.
 - Check first and additional computer setup, shared-only and filtered lists,
   both systems, Mac permission help, quota, retry, concurrent registrations,
   offline results and return to the original directory.
+- Exercise new chat with a draft, offline and shared computers, resource
+  updates and missing disk data, capture changes in view-only, performance
+  samples, clipboard privacy, upload failures and superseded file offers.
 - Check per-connection mode availability, owner vs. shared access, verification,
   Back, mode switching, revocation and reconnect without stale frames or input.
 - Exercise desktop pointer positions at zoom, keyboard, touchpad and view-only

@@ -233,6 +233,7 @@ internal fun WorkspaceHubDetailHost(
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
                 onBack = actions::closeHubComputerDetail,
                 onDeleted = actions::handleDeletedHubComputer,
+                onNewChat = actions::startComputerChat,
             )
         }
         HubDetailKind.Artifact -> {
