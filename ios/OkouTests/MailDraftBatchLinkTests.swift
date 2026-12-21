@@ -93,6 +93,29 @@ final class MailDraftBatchLinkTests: XCTestCase {
       .joined(separator: " · "))
   }
 
+  func testChineseDeliveryCountsUseTheCompiledStringCatalog() throws {
+    let count = 2
+    let labels: [String.LocalizationValue] = [
+      "\(count) emails", "\(count) sent", "\(count) queued", "\(count) not sent",
+      "\(count) bounced", "\(count) failed", "\(count) check status", "\(count) skipped"
+    ]
+    let expectations = [
+      "zh-Hans": [
+        "2 封邮件", "已发 2 封", "2 封排队中", "未发 2 封",
+        "已退信 2 封", "发送失败 2 封", "2 封待确认", "已跳过 2 封"
+      ],
+      "zh-Hant": [
+        "2 封郵件", "已寄 2 封", "2 封排隊中", "未寄 2 封",
+        "已退信 2 封", "傳送失敗 2 封", "2 封待確認", "已略過 2 封"
+      ]
+    ]
+    for (language, expected) in expectations {
+      let url = try XCTUnwrap(Bundle.main.url(forResource: language, withExtension: "lproj"))
+      let bundle = try XCTUnwrap(Bundle(url: url))
+      XCTAssertEqual(labels.map { String(localized: $0, bundle: bundle) }, expected, language)
+    }
+  }
+
   func testBatchLogoUsesOnlyTheSharedProviderAndDoesNotReadDrafts() async throws {
     let fixture = Fixture()
     let registry = activeRegistry(fixture)
