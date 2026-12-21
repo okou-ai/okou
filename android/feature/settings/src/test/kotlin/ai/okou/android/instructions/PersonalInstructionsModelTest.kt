@@ -3,6 +3,7 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -329,6 +330,22 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertEquals(2, service.reads)
         assertEquals("Coalesced latest", model.state.content)
         assertEquals("v2", model.state.saved?.version)
+
+        // UpdateRequired stops any queued coalesced refresh before reporting session failure.
+        val updateGate = CompletableDeferred<Unit>()
+        service.read = {
+            updateGate.await()
+            throw ApiFailure.UpdateRequired(RequiredUpdate("0.3.0"))
+        }
+        model.refresh()
+        runCurrent()
+        assertEquals(3, service.reads)
+        model.refresh()
+        updateGate.complete(Unit)
+        runCurrent()
+        assertEquals(3, service.reads)
+        assertEquals(1, failures.size)
+        assertTrue(failures.single() is ApiFailure.UpdateRequired)
     }
 
     @Test

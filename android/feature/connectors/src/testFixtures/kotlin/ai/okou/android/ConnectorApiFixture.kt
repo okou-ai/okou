@@ -214,6 +214,7 @@ class ConnectorApiFixture(
     val service: ConnectorService
     @Volatile var icons: Map<String, FixtureConnectorIcon> = emptyMap()
     @Volatile var discoveryRequested = CountDownLatch(1)
+    @Volatile var filteredDiscoveryRequested: CountDownLatch? = null
     @Volatile var discoveryGate: CountDownLatch? = null
     @Volatile var detailRequested: CountDownLatch? = null
     @Volatile var detailReplyGate: CountDownLatch? = null
@@ -283,6 +284,7 @@ class ConnectorApiFixture(
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     val overviewRequests = AtomicInteger()
+    @Volatile var accountsRequested: CountDownLatch? = null
     @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var accountListHandler: (() -> MockResponse?)? = null
@@ -473,6 +475,7 @@ class ConnectorApiFixture(
                             )
                     }
                     if (url.encodedPath == "/api/connector-accounts/connections") {
+                        accountsRequested?.countDown()
                         accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
@@ -500,6 +503,7 @@ class ConnectorApiFixture(
                         val category = url.queryParameter("category")
                         if (keyword != null || category != null) {
                             filteredDiscoveryRequests.incrementAndGet()
+                            filteredDiscoveryRequested?.countDown()
                         }
                         discoveryRequested.countDown()
                         discoveryGate?.await()

@@ -466,7 +466,9 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
         // Queue coalesced reruns while both reads are in flight.
         h.model.onExternalChange()
-        h.invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(devices = true, cloudUsage = true))
+        h.invalidations.emit(
+            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
+        )
         runCurrent()
         assertEquals(1, h.service.listCalls)
         assertEquals(1, h.service.cloudUsageCalls)
@@ -477,10 +479,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
         assertEquals(1, h.service.listCalls)
         assertEquals(1, h.service.cloudUsageCalls)
-        assertEquals(
-            RemoteDeviceDirectoryFailure.Unavailable,
-            h.model.uiState.value.directoryFailure,
-        )
+        assertEquals(RemoteDeviceReadFailure.Unavailable, h.model.uiState.value.directoryFailure)
         assertTrue(h.model.uiState.value.cloudFailed)
     }
 

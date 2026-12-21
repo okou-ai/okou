@@ -425,17 +425,13 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     @Test
     fun overlappingRefreshCoalescesAndRefreshFailureClearsOnHideOrSuccess() = runTest {
         withRelease { release ->
-            val entered = CompletableDeferred<Unit>()
             var reads = 0
             withFeatureSwitches(
                 loadInitial = false,
                 serviceFactory = { api ->
                     object : WorkspaceSession by api.service {
                         override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
-                            if (++reads == 1 || reads == 2) {
-                                if (reads == 2) entered.complete(Unit)
-                                release.await()
-                            }
+                            if (++reads == 1) release.await()
                             return api.service.labFeatureSwitches()
                         }
                     }
@@ -447,7 +443,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 model.hide()
                 assertNull(model.state.value.catalog.initialReadStartedAt)
 
-                // Re-enter, load initial catalog, then overlap two refreshes while in flight.
+                // Re-enter after cancelling the cold read and confirm initial catalog loads.
                 release.complete(Unit)
                 model.show()
                 model.state.first { it.catalog.value != null }
@@ -465,8 +461,10 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                             val activeGate = gate
                             if (activeGate != null) {
                                 gate = null
+                                val snapshot = api.service.labFeatureSwitches()
                                 entered.complete(Unit)
                                 activeGate.await()
+                                return snapshot
                             }
                             return api.service.labFeatureSwitches()
                         }
@@ -479,13 +477,12 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 entered.await()
                 model.refresh()
                 model.refresh()
+                fixture.enabledFeatureSwitches = listOf("futureFeature")
                 release.complete(Unit)
-                model.state.first {
-                    !it.catalog.refreshing && fixture.labReads.get() >= readsBefore + 2
-                }
+                model.state.first { it.hasSwitch("futureFeature", true) }
                 assertEquals(readsBefore + 2, fixture.labReads.get())
 
-                // Refresh failure clears on hide and on subsequent success.
+                // Refresh failure clears on hide and on subsequent confirmed HTTP 200 recovery.
                 fixture.labReadStatus = 400
                 model.refresh()
                 model.state.first { it.catalog.refreshFailure != null }
@@ -495,10 +492,13 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 model.show()
                 model.state.first { it.catalog.refreshFailure != null }
                 fixture.labReadStatus = 200
+                fixture.enabledFeatureSwitches = emptyList()
                 model.refresh()
                 val recovered =
                     model.state.first {
-                        !it.catalog.unavailable && it.catalog.refreshFailure == null
+                        !it.catalog.unavailable &&
+                            it.catalog.refreshFailure == null &&
+                            it.hasSwitch("futureFeature", false)
                     }
                 assertNotNull(recovered.catalog.value)
             }

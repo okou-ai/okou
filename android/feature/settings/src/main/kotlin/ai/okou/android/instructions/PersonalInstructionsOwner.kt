@@ -426,7 +426,7 @@ internal class PersonalInstructionsOwner(
                     status >= 500
             replaceDraft(state.draft?.copy(attempted = false), next)
         } else mutable.value = next
-        if (unauthenticated || denied) pendingRefresh = null
+        if (error.isWorkspaceSessionFailure() || denied) pendingRefresh = null
         finish(op)
         if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
@@ -477,7 +477,7 @@ internal class PersonalInstructionsOwner(
                         nextPaneFeedbackOrder()
                     else null,
             )
-        if (unauthenticated || denied) pendingRefresh = null
+        if (error.isWorkspaceSessionFailure() || denied) pendingRefresh = null
         finish(op)
         if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)

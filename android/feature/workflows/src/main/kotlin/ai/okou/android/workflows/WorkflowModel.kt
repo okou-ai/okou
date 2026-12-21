@@ -1125,6 +1125,7 @@ class WorkflowModel(
                 mutate { before ->
                     val confirmed = operations.updateWorkflow(before.id, editor.updateRequest())
                     if (confirmed.id != before.id) throw ApiFailure.IncompatibleResponse()
+                    currentCoroutineContext().ensureActive()
                     publishDetail(confirmed)
                 }
             is WorkflowEdit.Rule -> {
@@ -1185,7 +1186,7 @@ class WorkflowModel(
         }
         if (catalogRead.job?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Catalog)
         if (rulesRead.job?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Rules)
-        if (detailLoad?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Detail)
+        if (detailRead.running) readsAfterWrite.add(WorkflowReadScope.Detail)
         stopWorkflowReads()
         val toggles =
             when {
@@ -1293,11 +1294,10 @@ class WorkflowModel(
         job.start()
     }
 
-    private suspend fun publishDetail(
+    private fun publishDetail(
         response: WorkflowDetail,
         sequence: Long = ++readSequence,
     ) {
-        currentCoroutineContext().ensureActive()
         val id = response.id
         if (!authorized()) return
         val current = mutable.value

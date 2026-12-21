@@ -794,12 +794,16 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             val catalogBefore = fixture.firewallCatalogRequests.get()
 
             val detailStarted = CountDownLatch(1)
+            val accountsStarted = CountDownLatch(1)
+            val matchesStarted = CountDownLatch(1)
             val catalogStarted = CountDownLatch(1)
             val detailGate = CountDownLatch(1)
             val accountsGate = CountDownLatch(1)
             val discoveryGate = CountDownLatch(1)
             val catalogGate = CountDownLatch(1)
             fixture.detailRequested = detailStarted
+            fixture.accountsRequested = accountsStarted
+            fixture.filteredDiscoveryRequested = matchesStarted
             fixture.firewallCatalogStarted = catalogStarted
             fixture.detailReplyGate = detailGate
             fixture.accountsReplyGate = accountsGate
@@ -809,20 +813,22 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 // Start one active refresh across all four read slots.
                 model.resume()
                 detailStarted.awaitReady()
+                accountsStarted.awaitReady()
+                matchesStarted.awaitReady()
                 catalogStarted.awaitReady()
-                withTimeout(5_000) {
-                    while (
-                        fixture.scopedAccountReads() < accountsBefore + 1 ||
-                            fixture.filteredDiscoveryRequests.get() < matchesBefore + 1
-                    ) {
-                        kotlinx.coroutines.delay(10)
-                    }
-                }
 
                 // Trigger overlapping refreshes while all four reads are active.
                 model.resume()
                 model.resume()
 
+                val detailSecond = CountDownLatch(1)
+                val accountsSecond = CountDownLatch(1)
+                val matchesSecond = CountDownLatch(1)
+                val catalogSecond = CountDownLatch(1)
+                fixture.detailRequested = detailSecond
+                fixture.accountsRequested = accountsSecond
+                fixture.filteredDiscoveryRequested = matchesSecond
+                fixture.firewallCatalogStarted = catalogSecond
                 fixture.detailReplyGate = null
                 fixture.accountsReplyGate = null
                 fixture.discoveryGate = null
@@ -832,15 +838,15 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 discoveryGate.countDown()
                 catalogGate.countDown()
 
-                withTimeout(5_000) {
-                    while (
-                        fixture.detailRequests.get() < detailBefore + 2 ||
-                            fixture.scopedAccountReads() < accountsBefore + 2 ||
-                            fixture.filteredDiscoveryRequests.get() < matchesBefore + 2 ||
-                            fixture.firewallCatalogRequests.get() < catalogBefore + 2
-                    ) {
-                        kotlinx.coroutines.delay(10)
-                    }
+                detailSecond.awaitReady()
+                accountsSecond.awaitReady()
+                matchesSecond.awaitReady()
+                catalogSecond.awaitReady()
+                model.await {
+                    it.detail.startedAt == null &&
+                        it.accounts.startedAt == null &&
+                        it.matches?.entries?.startedAt == null &&
+                        it.permissions.startedAt == null
                 }
                 assertEquals(detailBefore + 2, fixture.detailRequests.get())
                 assertEquals(accountsBefore + 2, fixture.scopedAccountReads())
@@ -848,6 +854,8 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 assertEquals(catalogBefore + 2, fixture.firewallCatalogRequests.get())
             } finally {
                 fixture.detailRequested = null
+                fixture.accountsRequested = null
+                fixture.filteredDiscoveryRequested = null
                 fixture.firewallCatalogStarted = null
                 fixture.detailReplyGate = null
                 fixture.accountsReplyGate = null
@@ -872,7 +880,10 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 model.resume()
                 fixture.detailReplyGate = null
                 deniedGate.countDown()
-                model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
+                model.await {
+                    it.detail.failure == ConnectorReadFailure.Unavailable &&
+                        it.detail.startedAt == null
+                }
                 assertEquals(detailBefore403 + 1, fixture.detailRequests.get())
             } finally {
                 fixture.denyCatalogDetail = false
