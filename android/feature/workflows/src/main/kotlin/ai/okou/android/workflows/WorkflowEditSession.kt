@@ -90,13 +90,11 @@ internal sealed class WorkflowEditSession {
         val purpose = TextFieldState(initial.value.purpose)
         val instruction = TextFieldState(initial.value.instruction)
         private var original by mutableStateOf(initial.original)
-        private var suggestedTitle by mutableStateOf(initial.suggestedTitle)
 
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
                 WorkflowEdit.Instructions(
                     original = original,
-                    suggestedTitle = suggestedTitle,
                     value =
                         InstructionsFields(
                             title.text.toString(),
@@ -108,18 +106,17 @@ internal sealed class WorkflowEditSession {
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
-                val current = draft
-                val keepInput = !canAdoptConfirmedForm(current.changed, title, purpose, instruction)
-                val latest =
-                    current.updateConfirmed(detail, keepInput, contentEditable)
-                        ?: return@withMutableSnapshot false
-                original = latest.original
-                suggestedTitle = latest.suggestedTitle
-                if (!keepInput) {
-                    title.replaceTextPreservingSelection(latest.value.title)
-                    purpose.replaceTextPreservingSelection(latest.value.purpose)
-                    instruction.replaceTextPreservingSelection(latest.value.instruction)
+                if (!contentEditable) return@withMutableSnapshot false
+                val latest = detail.editableInstructions().original
+                // Each field is optional in the PATCH. An untouched field must stay omitted.
+                fun TextFieldState.refresh(before: String, after: String) {
+                    if (before != after && canAdoptConfirmedForm(!text.contentEquals(before), this))
+                        replaceTextPreservingSelection(after)
                 }
+                title.refresh(original.title, latest.title)
+                purpose.refresh(original.purpose, latest.purpose)
+                instruction.refresh(original.instruction, latest.instruction)
+                original = latest
                 true
             }
     }

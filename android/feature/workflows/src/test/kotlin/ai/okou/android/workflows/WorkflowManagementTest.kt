@@ -1,5 +1,6 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestProvider
 import ai.okou.android.api.generated.workflows.SkillImportSession
 import ai.okou.android.api.generated.workflows.SkillImportSessionLimits
@@ -82,6 +83,8 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         service.catalogRead = {
             listOf(
                 service.summary.copy(
+                    displayName = service.detail.displayName,
+                    description = service.detail.description,
                     visibility =
                         ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility.PUBLIC,
                     canManage = false,
@@ -121,6 +124,33 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(0, ownerWrites)
         model.edit(checkNotNull(ui.detail).editableInstructions())
         assertTrue(ui.isEditing)
+    }
+
+    @Test
+    fun sharedEditorKeepsAnExplicitClearAndSavesOnlyOutstandingChanges() = workflowTest {
+        service.detail = service.detail.copy(instruction = "Initial steps")
+        openSharedEditor()
+        model.edit(editableInstructions())
+        val editing = ui.editing as WorkflowEditSession.Instructions
+        editing.title.edit { replace(0, length, "Draft title") }
+        editing.instruction.edit { replace(0, length, "") }
+        service.detail = service.detail.copy(displayName = "Draft title", instruction = "New steps")
+        reforeground()
+        assertEquals("", editing.draft.value.instruction)
+        assertTrue(editing.draft.canSave)
+
+        service.detail =
+            service.detail.copy(displayName = "Final title", description = "New purpose")
+        reforeground()
+        assertEquals("Final title", editing.title.text.toString())
+        assertEquals("New purpose", editing.purpose.text.toString())
+        saveAndRun(editing.draft)
+        val sent = service.workflowUpdates.single()
+        assertEquals(CanonicalOptional.Absent, sent.displayName)
+        assertEquals(CanonicalOptional.Absent, sent.description)
+        assertEquals(CanonicalOptional.Present(""), sent.instruction)
+        assertEquals("", ui.detail?.instruction)
+        assertNull(ui.editor)
     }
 
     @Test

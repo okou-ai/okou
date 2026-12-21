@@ -96,7 +96,10 @@ purpose (`<= 1,024` chars), and optional raw-text instructions in a multiline
 `OutlinedTextField` (including Markdown image syntax). Follow
 [shared editing and discard rules](../shared/state-and-feedback.md#editing-and-saving),
 showing field errors on blur or keyboard confirm and keeping `Save` disabled
-while invalid.
+while invalid. Refresh the display name, purpose and instructions independently.
+Keep local edits and selections, including an intentional clear. Show the
+latest confirmed text in untouched fields and omit them from the save request.
+A refresh of those fields alone does not dismiss a save error.
 
 ## Automations
 

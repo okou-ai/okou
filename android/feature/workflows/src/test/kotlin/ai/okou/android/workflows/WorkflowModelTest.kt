@@ -546,8 +546,17 @@ internal abstract class WorkflowModelTestFixture {
             updateInstructions?.let {
                 return it(id, request)
             }
+            fun CanonicalOptional<String?>.applyTo(previous: String?) =
+                when (this) {
+                    CanonicalOptional.Absent -> previous
+                    is CanonicalOptional.Present -> value
+                }
             detail =
-                detail.copy(instruction = (request.instruction as CanonicalOptional.Present).value)
+                detail.copy(
+                    displayName = request.displayName.applyTo(detail.displayName),
+                    description = request.description.applyTo(detail.description),
+                    instruction = request.instruction.applyTo(detail.instruction),
+                )
             return detail
         }
 
@@ -1891,14 +1900,16 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         val draft = instructionDraft()
         assertSame(session, ui.editing)
         assertEquals(selection, session.purpose.selection)
-        assertEquals(edited.value, draft.value)
+        assertEquals(edited.value.copy(instruction = "Updated instruction"), draft.value)
         assertEquals("Updated instruction", draft.original.instruction)
         assertTrue(draft.canSave)
         saveAndRun(draft)
         val sent = service.workflowUpdates.single()
         assertEquals(CanonicalOptional.Absent, sent.displayName)
         assertEquals(CanonicalOptional.Present("My purpose"), sent.description)
-        assertEquals(CanonicalOptional.Present(""), sent.instruction)
+        assertEquals(CanonicalOptional.Absent, sent.instruction)
+        assertEquals("Updated instruction", ui.detail?.instruction)
+        assertEquals("My purpose", ui.detail?.description)
         assertNull(ui.editor)
     }
 
@@ -1920,7 +1931,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
         val draft = instructionDraft()
         assertEquals(confirmedTitle, draft.original.title)
-        assertEquals(service.summary.name, editing.title.text.toString())
+        assertEquals(confirmedTitle, editing.title.text.toString())
         saveAndRun(draft)
 
         val sent = service.workflowUpdates.single()

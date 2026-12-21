@@ -1141,15 +1141,21 @@ class WorkflowModel(
         val editing = value?.let { edit ->
             val detail = state.detail ?: return
             // A user action can arrive from the frame before the confirmed values changed.
-            val keepInput = state.editor != null || edit.changed
             when (edit) {
-                is WorkflowEdit.Instructions ->
-                    WorkflowEditSession.Instructions(
-                        edit.updateConfirmed(detail, keepInput, state.contentEditable) ?: return,
-                    )
+                is WorkflowEdit.Instructions -> {
+                    val current = state.editor as? WorkflowEdit.Instructions
+                    WorkflowEditSession.Instructions(current?.copy(value = edit.value) ?: edit)
+                        .also {
+                            if (!it.receiveConfirmed(detail, state.contentEditable)) return
+                        }
+                }
                 is WorkflowEdit.File ->
                     WorkflowEditSession.File(
-                        edit.updateConfirmed(detail, keepInput, state.contentEditable) ?: return,
+                        edit.updateConfirmed(
+                            detail,
+                            state.editor != null || edit.changed,
+                            state.contentEditable,
+                        ) ?: return,
                     )
                 is WorkflowEdit.Rule ->
                     WorkflowEditSession.Rule(edit).also {

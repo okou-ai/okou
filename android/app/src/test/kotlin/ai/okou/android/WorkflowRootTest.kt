@@ -1256,6 +1256,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             model.state.value.catalog?.firstOrNull { it.id == WORKFLOW_RELEASE }?.description ==
                 latestPurpose
         }
+        desc("Purpose").assertTextContains(latestPurpose)
         instruction.assertTextContains("Check the launch owner.")
         assertTrue(
             text(error).assertIsDisplayed().bounds().bottom <= save.assertIsEnabled().bounds().top,

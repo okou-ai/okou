@@ -795,7 +795,9 @@ private fun WorkflowEdit.hasSameInput(other: WorkflowEdit): Boolean =
     when (this) {
         is WorkflowEdit.File ->
             other is WorkflowEdit.File && path == other.path && text == other.text
-        is WorkflowEdit.Instructions -> other is WorkflowEdit.Instructions && value == other.value
+        // A refresh can change untouched fields without changing the rejected edits.
+        is WorkflowEdit.Instructions ->
+            other is WorkflowEdit.Instructions && updateRequest() == other.updateRequest()
         is WorkflowEdit.Rule -> other is WorkflowEdit.Rule && id == other.id && value == other.value
     }
 

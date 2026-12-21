@@ -218,22 +218,15 @@ internal sealed interface WorkflowEdit {
 
     data class Instructions(
         val original: InstructionsFields,
-        val suggestedTitle: String?,
         val value: InstructionsFields = original,
     ) : WorkflowEdit {
-        private val submittedValue
-            get() =
-                if (value.title == suggestedTitle && value.title != original.title)
-                    value.copy(title = original.title)
-                else value
-
         override val changed
-            get() = original != submittedValue
+            get() = original != value
 
         val canSave
             get() = changed && value.valid
 
-        fun updateRequest() = submittedValue.changesFrom(original)
+        fun updateRequest() = value.changesFrom(original)
     }
 
     data class Rule(
@@ -288,17 +281,6 @@ internal fun WorkflowEdit.File.updateConfirmed(
     return copy(original = content, text = if (keepInput) text else content)
 }
 
-internal fun WorkflowEdit.Instructions.updateConfirmed(
-    detail: WorkflowDetail,
-    keepInput: Boolean,
-    contentEditable: Boolean,
-): WorkflowEdit.Instructions? {
-    if (!detail.canEdit(this, contentEditable)) return null
-    val latest = detail.editableInstructions()
-    // Keep the original suggestion with the displayed input while a draft is retained.
-    return if (keepInput) copy(original = latest.original) else latest
-}
-
 internal const val WORKFLOW_DISPLAY_NAME_LIMIT = 256
 internal const val WORKFLOW_PURPOSE_LIMIT = 1024
 internal const val WORKFLOW_INSTRUCTION_LIMIT = 5 * 1024 * 1024
@@ -335,7 +317,6 @@ internal fun WorkflowDetail.editableInstructions() =
                 description.orEmpty(),
                 instruction.orEmpty(),
             ),
-        suggestedTitle = name.takeIf { displayName.isNullOrBlank() },
     )
 
 internal enum class EditableTrigger(val source: RuleSource) {

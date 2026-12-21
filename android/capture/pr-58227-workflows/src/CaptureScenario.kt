@@ -103,6 +103,19 @@ class CaptureScenario {
             select("Close")
             tap(row)
             capture("files.png", app.pkgText("Add file"))
+            select("Edit instructions")
+            val purpose = "Prepare the release notes."
+            val steps = "Confirm the deployment window."
+            nav.await(app.pkgText(fixture.releasePurpose)).setText(purpose)
+            nav.await(app.pkgText(purpose))
+            scenario.moveToState(Lifecycle.State.CREATED)
+            fixture.instruction = steps
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            nav.await(app.pkgText(steps))
+            capture("instructions-refreshed.png", app.pkgText(purpose))
+            select("Save")
+            nav.await(app.pkgText("Add file"))
+            check(fixture.releasePurpose == purpose && fixture.instruction == steps)
             tap(app.pkgDesc("Actions for docs/checks.md"))
             select("Delete")
             capture("delete-file.png", app.pkgText("Delete file"))
