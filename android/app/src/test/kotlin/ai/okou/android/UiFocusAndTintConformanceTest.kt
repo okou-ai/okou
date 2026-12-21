@@ -52,6 +52,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -432,13 +433,14 @@ class UiFocusAndTintConformanceTest {
         val expanded = mutableStateOf(emptySet<String>())
         renderChatListScreen(state = { projectList() }, expandProjects = { expanded.value })
         val header = compose.onNodeWithText("Research")
+        val child = compose.onNodeWithText("New chat in this Project")
         fun icons() = header.captureToImage().asAndroidBitmap()
 
         val closed = icons()
         compose.runWithManualClock {
             compose.runOnIdle { expanded.value = setOf(ACTION_COLOR_PROJECT) }
-            compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+            // Stop on the first frame that actually lays out the new lazy item.
+            compose.mainClock.advanceTimeUntil(128) { child.isDisplayed() }
             val first = icons()
             compose.mainClock.advanceTimeBy(250)
             val settled = icons()

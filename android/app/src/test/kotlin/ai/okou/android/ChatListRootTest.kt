@@ -1928,14 +1928,23 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 )
             }
 
+        fun toggle(expand: Boolean) {
+            val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
+            val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
+            project.performSemanticsAction(action)
+            // Measure from the header state change, including when interrupting a close.
+            val updated = hasText("Research") and keyDefined(next)
+            compose.mainClock.advanceTimeUntil(128) { hasAny(updated) }
+        }
+
         val closed = icons()
         withManualClock {
-            project.performSemanticsAction(SemanticsActions.Expand)
+            toggle(expand = true)
             advance(80)
             val opening = icons()
             advance(250)
             val open = icons()
-            project.performSemanticsAction(SemanticsActions.Collapse)
+            toggle(expand = false)
             advance(80)
             val closing = icons()
             for (i in closed.indices) {
@@ -1945,8 +1954,8 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 }
             }
 
-            project.performSemanticsAction(SemanticsActions.Expand)
-            advance(48)
+            toggle(expand = true)
+            advance(80)
             val reversing = icons()
             for (i in closed.indices) {
                 assertTrue("Icon $i continues moving", reversing[i] != closing[i])
@@ -1958,8 +1967,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.runOnIdle { animationScale.floatValue = 0f }
             compose.mainClock.advanceTimeByFrame()
             assertEquals(open, icons())
-            project.performSemanticsAction(SemanticsActions.Collapse)
-            advance(48)
+            toggle(expand = false)
             assertEquals(closed, icons())
             assertEquals(header, project.bounds())
         }
