@@ -320,7 +320,7 @@ internal fun WorkspaceChatFeedback(
                             error,
                             stringResource(error.value),
                         ) {
-                            feedbackModel?.dismissFailure(error)
+                            feedbackModel.dismissFailure(error)
                         }
                     }
                 },

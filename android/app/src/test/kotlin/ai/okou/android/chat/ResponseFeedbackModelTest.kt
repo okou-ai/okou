@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
 import ai.okou.android.api.generated.ChatResponseFeedbackRequest
@@ -83,6 +84,29 @@ internal class ResponseFeedbackModelTest : ConversationHistoryTestFixture() {
         assertEquals(Rating.DOWN, owner.state.value.ratings["old"])
         assertNotNull(owner.state.value.failure)
         assertNull(owner.state.value.pending)
+    }
+
+    @Test
+    fun lateListCannotDismissFailedRemovalOnANewReply() = runTest {
+        val service = Service()
+        val owner = ResponseFeedbackModel(service, this, { true }, { throw it })
+        owner.historyChanged(history("old"))
+        owner.load(CHAT_PERSONAL)
+        runCurrent()
+        owner.historyChanged(history("old", "new"))
+        owner.rate("new", Rating.UP)
+        runCurrent()
+        service.reject = true
+        owner.rate("new", Rating.UP)
+        runCurrent()
+        val notice = owner.state.value.failure
+        assertEquals(R.string.response_feedback_save_failed, notice?.value)
+        service.list.complete(emptyMap())
+        runCurrent()
+        assertEquals(notice, owner.state.value.failure)
+        assertEquals(Rating.UP, owner.state.value.ratings["new"])
+        owner.dismissFailure(checkNotNull(notice))
+        assertNull(owner.state.value.failure)
     }
 
     @Test

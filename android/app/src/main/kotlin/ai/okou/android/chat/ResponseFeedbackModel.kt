@@ -115,7 +115,16 @@ internal class ResponseFeedbackModel(
                     val rating = current.ratings[id]
                     if (rating == null) merged.remove(id) else merged[id] = rating
                 }
-                mutable.value = current.copy(ratings = merged, loaded = true, failure = null)
+                // The read may predate a failed action on a new reply.
+                mutable.value =
+                    current.copy(
+                        ratings = merged,
+                        loaded = true,
+                        failure =
+                            current.failure?.takeUnless {
+                                it.value == R.string.response_feedback_load_failed
+                            },
+                    )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -126,7 +135,8 @@ internal class ResponseFeedbackModel(
                     write?.cancel()
                     mutable.value = ResponseFeedbackState(threadId = threadId, failure = failure)
                 } else {
-                    mutable.value = mutable.value.copy(failure = failure)
+                    val current = mutable.value
+                    if (current.failure == null) mutable.value = current.copy(failure = failure)
                 }
             }
         }
