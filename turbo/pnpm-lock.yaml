@@ -192,6 +192,9 @@ importers:
       '@slack/web-api':
         specifier: ^7.13.0
         version: 7.15.0
+      '@smithy/fetch-http-handler':
+        specifier: ^5.8.1
+        version: 5.8.1
       '@stripe/link-sdk':
         specifier: ^0.13.2
         version: 0.13.2
