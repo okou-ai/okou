@@ -7,6 +7,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -201,8 +202,44 @@ class RemoteDeviceBatchOverlayTest {
     }
 
     @Test
+    fun openReviewKeepsItsDurationWhileAComputerDisconnectsAndReconnects() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var status = RemoteDeviceHostLiveState.Online
+        val request = batchRequest(followup = "Continue")
+        val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
+        setHostedContent(
+            service =
+                testRemoteDeviceService(
+                    directory = { RemoteDeviceDirectorySnapshot(listOf(host)) },
+                    presence = { status },
+                ),
+            changes = changes,
+        ) {
+            RemoteDeviceConversationCard(request)
+        }
+
+        compose.onNodeWithText("Review").performClick()
+        sheetText("1 hour").performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        sheetText("Allow").assertIsEnabled()
+
+        emitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
+        sheetText("Offline").assertIsDisplayed()
+        sheetText("Allow").assertIsNotEnabled()
+        sheetText("Cancel").assertIsEnabled()
+
+        emitChange(changes) { status = RemoteDeviceHostLiveState.Online }
+        sheetText("24 hours").assertIsDisplayed()
+        sheetText("Allow").assertIsEnabled()
+        sheetText("Offline").assertDoesNotExist()
+    }
+
+    @Test
     fun singleRemoteCardKeepsAccessDurationLabelVisibleAtNarrowScaleAndRetainsSelectionOffscreen() {
         var mounted by mutableStateOf(true)
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var status = RemoteDeviceHostLiveState.Online
+        val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
         val request =
             RemoteDeviceRequest(
                 threadId = threadId,
@@ -214,9 +251,11 @@ class RemoteDeviceBatchOverlayTest {
             )
         setHostedContent(
             service =
-                remoteDeviceService(
-                    directory = { RemoteDeviceDirectorySnapshot(listOf(batchHost())) },
+                testRemoteDeviceService(
+                    directory = { RemoteDeviceDirectorySnapshot(listOf(host)) },
+                    presence = { status },
                 ),
+            changes = changes,
             density = Density(1f, 2f),
             width = 272.dp,
         ) {
@@ -230,6 +269,12 @@ class RemoteDeviceBatchOverlayTest {
         compose.onNodeWithText("24 hours").assertIsDisplayed()
         assertTrue(compose.onNodeWithText("Allow").getUnclippedBoundsInRoot().right <= 272.dp)
         assertTrue(compose.onNodeWithText("Cancel").getUnclippedBoundsInRoot().right <= 272.dp)
+
+        emitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
+        compose.onNodeWithText("Offline").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("24 hours").assertIsDisplayed()
+        emitChange(changes) { status = RemoteDeviceHostLiveState.Online }
+        compose.onNodeWithText("Allow").assertIsEnabled()
 
         // Scrolling offscreen and remounting must preserve the chosen duration from the model.
         compose.runOnIdle { mounted = false }
