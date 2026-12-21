@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use iroh::EndpointId;
 use iroh::endpoint::{ConnectError, ConnectingError, ConnectionError};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     frame::write_json,
@@ -33,7 +34,11 @@ pub(super) struct DialV3Target {
 /// Dials a target node over native `iroh` QUIC (Okou Tunnel v3) and maps every
 /// accepted connection on the private `streams.sock` directly to a native QUIC
 /// bidirectional stream.
-pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Result<(), String> {
+pub(super) async fn dial_v3(
+    mut control: UnixStream,
+    target: DialV3Target,
+    shutdown: &CancellationToken,
+) -> Result<(), String> {
     // Only fixed diagnostic codes cross the Guest boundary. Upstream errors
     // can contain target addresses, tokens or peer-controlled close reasons.
     let setup = async {
@@ -84,6 +89,7 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
         Ok::<_, &'static str>((endpoint, conn, dir, path, listener))
     };
     let (endpoint, conn, _dir, path, listener) = tokio::select! {
+        _ = shutdown.cancelled() => return Ok(()),
         _ = control.read_u8() => return Ok(()),
         result = setup => match result {
             Ok(ready) => ready,
@@ -110,7 +116,11 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
         let id = control.read_u32().await.ok()?;
         Some((id, control))
     });
-    serve_local(&conn, listener, cancellations).await;
+    // Run shutdown must reach the same bounded QUIC close as a CLI disconnect.
+    tokio::select! {
+        _ = shutdown.cancelled() => (),
+        _ = serve_local(&conn, listener, cancellations) => (),
+    }
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"client_closed");
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.0.close()).await;
     Ok(())

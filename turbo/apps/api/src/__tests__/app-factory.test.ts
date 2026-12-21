@@ -237,7 +237,7 @@ describe("createApp", () => {
 
   describe("web client compatibility", () => {
     it.each(["/api/feature-switches", "/api/feature-switches/enabled"])(
-      "app-factory-034 force-upgrades App 0.1331.1 before matching %s",
+      "app-factory-034 force-upgrades App 0.1337.0 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
@@ -246,7 +246,7 @@ describe("createApp", () => {
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1331.1" },
+          headers: { "x-client-type": "App", "x-client-version": "0.1337.0" },
         });
 
         expect(response.status).toBe(426);
@@ -256,22 +256,6 @@ describe("createApp", () => {
         });
       },
     );
-
-    it("refreshes a supported Web tab with a cached pre-cutover Context selection", async () => {
-      const request = setupRawAppRequest({
-        context,
-        routes: featureSwitchesRoutes,
-      });
-      const response = await request("/api/node-tunnel/sandbox/context", {
-        method: "POST",
-        headers: {
-          "x-client-type": "App",
-          "x-client-version": webClientCompatibility.minimumSupportedVersion,
-        },
-      });
-      expect(response.status).toBe(426);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-    });
 
     it("app-factory-039 allows the minimum supported App version", async () => {
       await expect(

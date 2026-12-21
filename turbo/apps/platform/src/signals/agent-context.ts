@@ -124,6 +124,7 @@ export function createAgentStream(
   liveRunId$: Computed<string | null>,
   activeRunId$: Computed<string | null>,
   visible$: State<boolean | null>,
+  warmRunId$: Computed<Promise<string | null>>,
 ) {
   const openRun$ = state<string | null>(null);
   // When the panel owns the stream, opening the popover doesn't change its target.
@@ -161,6 +162,15 @@ export function createAgentStream(
   const connection$ = state<Promise<unknown> | null>(null);
   const open$ = command(
     async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
+      if (target.activity && get(openRun$) !== target.runId) {
+        const warmRunId = await get(warmRunId$);
+        signal.throwIfAborted();
+        // A tab can hide or the Run can finish while saved activity loads.
+        if (warmRunId !== target.runId || get(target$) !== target) {
+          return;
+        }
+      }
+      set(current$, target);
       // Let a cancelled stream release its throttle slot before reopening it.
       const previous = get(connection$);
       if (previous) {
@@ -187,7 +197,7 @@ export function createAgentStream(
     if (target === get(current$)) {
       return;
     }
-    set(current$, target);
+    set(current$, null);
     const signal = set(reset$, owner);
     if (target) {
       detach(set(open$, target, signal), Reason.Daemon, "Run diagnostics");
