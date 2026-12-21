@@ -39,6 +39,22 @@ Durable job leases and browser protocol deadlines belong to their own lifecycle.
 Use fetch's default redirect handling unless a protocol requires reading the
 redirect itself.
 
+## APNs delivery on Workers
+
+Production signs in the API Worker and calls the private `APNS` service.
+Only that service constructs Apple's device URL. Keep its public endpoints,
+logs and traces disabled because automatic HTTP spans include the token path.
+The service has no signing keys. The API never falls back to direct delivery
+in production. Preview deployments omit the service and APNs credentials.
+
+The API build emits both Workers. Production deploys the transport before
+binding the API. Keep the v1 RPC contract compatible with earlier API releases.
+Use a new service name for a breaking change so the prior API can roll back.
+
+After release, check `apns_accepted` for alerts and badge updates and inspect
+the bounded `phase` and `errorType` on failures. Apple acceptance alone does
+not confirm device receipt. Verify receipt separately on a registered device.
+
 ## FCM authentication on Workers
 
 Workers use a Cloudflare `GCP_MTLS` certificate binding to exchange an X.509

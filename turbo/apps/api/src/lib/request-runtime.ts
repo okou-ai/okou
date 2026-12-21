@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { R2Bucket } from "@cloudflare/workers-types";
 
+import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
 import { singleton } from "./singleton";
 
@@ -27,6 +28,10 @@ export interface StorageBindings {
 export interface RequestRuntime {
   /** Application work, including waitUntil tasks, can outlive the HTTP client. */
   readonly signal: AbortSignal;
+  /** Only the private APNs transport may form device-token URLs. */
+  readonly apns?: {
+    readonly send: (notification: SignedApnsNotification) => Promise<Response>;
+  };
   readonly storage: StorageBindings;
   /** The host owns the client-certificate private key and TLS handshake. */
   readonly gcpMtls?: {

@@ -24,6 +24,7 @@ import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
+  readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
 
@@ -78,6 +79,7 @@ function workerFetch(
     let database: ApiDb | undefined;
     const runtime: RequestRuntime = {
       signal: new AbortController().signal,
+      apns: bindings.APNS,
       gcpMtls: bindings.GCP_MTLS,
       storage: bindings,
       database() {

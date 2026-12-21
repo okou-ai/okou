@@ -109,3 +109,20 @@ export async function bundleWorker(apiRoot, plugins = []) {
   }
   return main;
 }
+
+// Build a separate, self-contained RPC module with no API runtime dependencies.
+// Wrangler identifies module Workers by the default export of their entry file.
+export function bundleApnsTransport(apiRoot) {
+  return build({
+    absWorkingDir: apiRoot,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: 'export { ApnsTransport as default } from "./src/apns-worker";',
+    },
+    bundle: true,
+    external: ["cloudflare:workers"],
+    format: "esm",
+    outfile: "dist-worker/apns-worker.js",
+    write: false,
+  });
+}
