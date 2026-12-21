@@ -248,6 +248,7 @@ public actor HostRuntime {
     }
     await node.setInstallationId(installationId)
     await node.updatePermissions(permissions)
+    guard running, current == generation else { return }
     await node.start()
     await publish()
     guard running, current == generation else { return }
@@ -279,9 +280,14 @@ public actor HostRuntime {
   private func register(generation current: Int) async throws {
     let advertised = await body()
     try checkGeneration(current)
+    let provider = tokenProvider
     let response = try await api.authenticatedRequest(
       ApiRoutes.computerUseHostRegister, body: advertised, timeout: 10,
-      tokenProvider: tokenProvider)
+      tokenProvider: { forceRefresh in
+        let token = try await provider(forceRefresh)
+        try await self.checkGeneration(current)
+        return token
+      })
     guard running, current == generation else {
       if let lateConnection = parsedConnection(response) {
         _ = try? await api.authenticatedRequest(
@@ -366,6 +372,12 @@ public actor HostRuntime {
       await stopTask.value
       return
     }
+    // Stopping the child resumes pending starts before the child has exited.
+    // Retire startup first so those callers cannot register a draining host.
+    if connection == nil {
+      running = false
+      generation += 1
+    }
     let draining = Task { await self.stopRuntime() }
     stopTask = draining
     await draining.value
@@ -379,10 +391,6 @@ public actor HostRuntime {
     // a stopping host instead of a revoked device.
     await stopPresence()
     await publish()
-    if connection == nil {
-      running = false
-      generation += 1
-    }
     // A delayed registration owns its late-connection cleanup. Wait for that
     // request before allowing application termination to discard its result.
     _ = try? await registrationTask?.task.value

@@ -9,6 +9,7 @@ use okou_node::config::NodeConfig;
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {
+    use okou_node::node::iroh::identity::IrohTransportRegistration;
     use okou_node::node::iroh::relay_server::LocalIrohRelay;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
     use std::time::Duration;
@@ -30,13 +31,25 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
         }));
     })
     .await;
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Publication {
+        iroh_transport: IrohTransportRegistration,
+    }
+    let advertises = |expected: Vec<String>| {
+        move |request: &HttpMockRequest| {
+            serde_json::from_slice::<Publication>(request.body_ref()).is_ok_and(|body| {
+                let urls = body.iroh_transport.relay_urls;
+                urls.len() == expected.len() && expected.iter().all(|url| urls.contains(url))
+            })
+        }
+    };
     let state = "/api/computer-use/hosts/host/state";
     let initial = api
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
-                .body_includes(relay.url())
-                .body_excludes(standby.url());
+                .is_true(advertises(vec![relay.url()]));
             then.json_body(json!({
                 "hostId": "host", "ok": true, "irohRelays": [relay.url(), standby.url()]
             }));
@@ -48,8 +61,7 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
-                .body_includes(relay.url())
-                .body_includes(standby.url());
+                .is_true(advertises(vec![relay.url(), standby.url()]));
             then.status(403);
         })
         .await;
