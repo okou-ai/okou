@@ -176,7 +176,7 @@ doppler = {name + suffix: 'fixture-oauth-' + name + suffix
 doppler.update(CODEX_OAUTH_CLIENT_ID='fixture-codex-client', CLAUDE_CODE_OAUTH_CLIENT_ID='fixture-claude-client')
 with tempfile.TemporaryDirectory() as temporary:
     base_env = dict(os.environ,
-                    INPUT_APP='api', INPUT_ENVIRONMENT='preview',
+                    INPUT_ENVIRONMENT='preview',
                     INPUT_JOB_REF='staging',
                     INPUT_APP_URL='https://staging-app.invalid',
                     INPUT_API_BACKEND_URL='https://staging-api.invalid',
@@ -199,7 +199,7 @@ with tempfile.TemporaryDirectory() as temporary:
         assert 'fixture-secret-' not in result.stdout + result.stderr, 'renderer exposed a credential'
         assert result.returncode == 0, result.stdout + result.stderr
         return dict(line.split('=', 1) for line in
-                    (case_dir / 'web-api-api-preview.env').read_text().splitlines())
+                    (case_dir / 'api-preview.env').read_text().splitlines())
 
     fallback_keys = {'R2_USER_ARTIFACTS_ACCESS_KEY_ID', 'R2_USER_ARTIFACTS_SECRET_ACCESS_KEY',
                      'SENTRY_DSN_API', 'SENTRY_DSN_WEB'}

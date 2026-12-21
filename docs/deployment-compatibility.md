@@ -72,21 +72,17 @@ Evaluate all reachable combinations:
 
 #### API Request Drain
 
-Production traffic cutover sends new API requests to the replacement deployment.
-The outgoing deployment receives no new requests after cutover, while requests
-admitted before it can continue running the outgoing code. The API's Vercel
-function uses `maxDuration: 300` in
-[`vite.config.ts`](../turbo/apps/api/vite.config.ts), giving each invocation a
-five-minute execution limit, including time spent in preflight or KMS work.
+Record the outgoing and replacement Worker versions, the verified cutover time,
+and evidence that the relevant work has drained in the owning issue or PR.
+Verify that the replacement serves 100% of traffic and that `api.okou.ai`
+reports the expected commit. Requests admitted on the outgoing version can
+still be running. [Worker HTTP duration](https://developers.cloudflare.com/workers/platform/limits/#duration)
+depends on the client connection. A fixed wait alone cannot establish completion.
 
-Record the outgoing and replacement artifact identities, the verified time
-traffic finished moving off the outgoing deployment, and the outgoing artifact's
-enforced request limit in the owning issue or PR. With the 300-second limit,
-the outgoing-request drain deadline is **verified cutover time + five minutes**.
-After that deadline, outgoing API invocations have ended; individual completion
-logs for every request are unnecessary when both cutover and the enforced limit
-are verified. Check the outgoing artifact's limit rather than assuming it matches
-the replacement. Work outside the API invocation follows its owning lifetime.
+For a breaking change, verify completion of affected requests and any
+`waitUntil` work using the outgoing version's logs or an enforced upper bound
+on that work. Keep compatibility in place if completion is uncertain. Scheduled
+jobs and queued work follow their own lifetimes.
 
 When a protocol change requires preparation before activation, deploy the
 preparation, complete this drain, then activate the change. Waiting after a

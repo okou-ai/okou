@@ -105,7 +105,6 @@ assert_google_fcm_config() {
   local env_file="$1"
   local fcm_account="$2"
   assert_env_value "$env_file" GCP_LLM_PROJECT_ID "vm0-ai-488909"
-  assert_env_value "$env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel"
   assert_env_value "$env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL "$fcm_account"
 }
 
@@ -113,11 +112,6 @@ assert_api_backend_url_canonical() {
   local env_file="$1"
   local expected="$2"
   assert_env_value "$env_file" OKOU_API_BACKEND_URL "$expected"
-}
-
-assert_api_backend_url_absent() {
-  local env_file="$1"
-  assert_env_key_absent "$env_file" OKOU_API_BACKEND_URL
 }
 
 assert_machine_secret_canonical() {
@@ -269,7 +263,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   R2_PREFILL_BUCKET_NAME: "prefill-prod-fixture",
   MARKETING_PREFILL_READER_REF: "pr-123",
   GCP_LLM_PROJECT_ID: "vm0-ai-488909",
-  GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel",
   GCP_FCM_SERVICE_ACCOUNT_EMAIL: "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"
 }')"
 BASE_REPO_SECRETS_JSON="$(jq -cn '{
@@ -320,14 +313,13 @@ BASE_REPO_SECRETS_JSON="$(jq -cn '{
 run_action() {
   local doppler_secrets_json="$1"
   local test_dir="$2"
-  local input_app="${3:-api}"
-  local input_environment="${4:-preview}"
-  local var_overrides="${5:-"{}"}"
-  local secret_overrides="${6:-"{}"}"
-  local input_job_ref="${7-pr-123}"
-  local input_api_backend_url="${8-https://pr-123-api-backend.okou.test}"
-  local input_extension_release_created="${9:-true}"
-  local input_extension_id="${10-$BROWSER_EXTENSION_ID}"
+  local input_environment="${3:-preview}"
+  local var_overrides="${4:-"{}"}"
+  local secret_overrides="${5:-"{}"}"
+  local input_job_ref="${6-pr-123}"
+  local input_api_backend_url="${7-https://pr-123-api-backend.okou.test}"
+  local input_extension_release_created="${8:-true}"
+  local input_extension_id="${9-$BROWSER_EXTENSION_ID}"
   local github_output="${test_dir}/github-output"
   local repo_vars_json="$BASE_REPO_VARS_JSON"
   local repo_secrets_json="$BASE_REPO_SECRETS_JSON"
@@ -343,7 +335,6 @@ run_action() {
     RUNNER_TEMP="$test_dir" \
     GITHUB_OUTPUT="$github_output" \
     GITHUB_SHA="test-sha" \
-    INPUT_APP="$input_app" \
     INPUT_ENVIRONMENT="$input_environment" \
     INPUT_DATABASE_URL="postgres://preview-db" \
     INPUT_JOB_REF="$input_job_ref" \
@@ -453,8 +444,7 @@ gateway_config_keys='[
   "WECHAT_GATEWAY_CONTROL_SECRET"
 ]'
 
-# Both apps use the same integration inputs. The API exposes gateway credentials
-# and derived URLs, while the web render omits them.
+# Verify gateway credentials and URLs derived from the API origin.
 integration_api_origin="https://pr-123-api.okou.test"
 integration_api_url="$integration_api_origin/"
 integration_mcp_issuer="https://clerk-dev.example.test"
@@ -492,61 +482,36 @@ integration_repo_vars="$(
 integration_secrets="$(
   jq -c --argjson vars "$integration_doppler_json" '. + $vars' <<< "$BASE_DOPPLER_SECRETS_JSON"
 )"
-for integration_app in api web; do
-  integration_dir="$(mktemp -d)"
-  TEMP_DIRS+=("$integration_dir")
-  integration_backend_url=""
-  if [[ "$integration_app" == api ]]; then
-    integration_backend_url="$integration_api_url"
-  fi
-  integration_output="$(
-    run_action "$integration_secrets" "$integration_dir" "$integration_app" preview \
-      "$integration_repo_vars" "$integration_repo_secrets" pr-123 "$integration_backend_url" 2>&1
-  )"
-  integration_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${integration_dir}/github-output")"
-  if [[ ! -f "$integration_env_file" || ! -r "$integration_env_file" || ! -s "$integration_env_file" ]]; then
-    fail "expected a readable, nonempty rendered environment for ${integration_app}"
-  fi
-  assert_no_fixture_secret_values "$integration_output"
-  assert_env_absent_value "$integration_env_file" "github-conflicting-integration"
-  if [[ "$integration_app" == api ]]; then
-    integration_rows="$(jq -er 'to_entries[] | [.key, .value] | @tsv' <<< "$integration_doppler_json")"
-    while IFS=$'\t' read -r integration_key integration_value; do
-      assert_env_value "$integration_env_file" "$integration_key" "$integration_value"
-    done <<< "$integration_rows"
-    assert_github_app_source_keys_absent "$integration_env_file"
-    assert_env_value "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES "+1,+49"
-    assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
-    assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
-    assert_env_value "$integration_env_file" MCP_OAUTH_ISSUER "$integration_mcp_issuer"
-    assert_env_value "$integration_env_file" FEISHU_CALLBACK_BASE_URL "$integration_api_url"
-    assert_env_value "$integration_env_file" FINICITY_WEBHOOK_BASE_URL "$integration_api_url"
-  else
-    integration_rows="$(jq -er --argjson keys "$gateway_config_keys" '$keys[] as $key | [$key, .[$key]] | @tsv' \
-      <<< "$integration_doppler_json")"
-    while IFS=$'\t' read -r integration_key integration_value; do
-      assert_env_key_absent "$integration_env_file" "$integration_key"
-      assert_env_absent_value "$integration_env_file" "$integration_value"
-    done <<< "$integration_rows"
-    assert_env_key_absent "$integration_env_file" AXIOM_USAGE_QUERY_TOKEN
-    assert_env_absent_value "$integration_env_file" "doppler-axiom-usage-query-token"
-    assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
-    assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
-    assert_env_key_absent "$integration_env_file" NOTION_WEBHOOK_STAGING_ID
-    assert_env_key_absent "$integration_env_file" NOTION_WEBHOOK_TRUSTED_IDS
-    assert_env_key_absent "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
-    assert_api_backend_url_absent "$integration_env_file"
-    assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL
-    assert_env_key_absent "$integration_env_file" MCP_OAUTH_ISSUER
-  fi
-done
+integration_dir="$(mktemp -d)"
+TEMP_DIRS+=("$integration_dir")
+integration_output="$(
+  run_action "$integration_secrets" "$integration_dir" preview \
+    "$integration_repo_vars" "$integration_repo_secrets" pr-123 "$integration_api_url" 2>&1
+)"
+integration_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${integration_dir}/github-output")"
+if [[ ! -f "$integration_env_file" || ! -r "$integration_env_file" || ! -s "$integration_env_file" ]]; then
+  fail "expected a readable, nonempty rendered environment for the API"
+fi
+assert_no_fixture_secret_values "$integration_output"
+assert_env_absent_value "$integration_env_file" "github-conflicting-integration"
+integration_rows="$(jq -er 'to_entries[] | [.key, .value] | @tsv' <<< "$integration_doppler_json")"
+while IFS=$'\t' read -r integration_key integration_value; do
+  assert_env_value "$integration_env_file" "$integration_key" "$integration_value"
+done <<< "$integration_rows"
+assert_github_app_source_keys_absent "$integration_env_file"
+assert_env_value "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES "+1,+49"
+assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
+assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
+assert_env_value "$integration_env_file" MCP_OAUTH_ISSUER "$integration_mcp_issuer"
+assert_env_value "$integration_env_file" FEISHU_CALLBACK_BASE_URL "$integration_api_url"
+assert_env_value "$integration_env_file" FINICITY_WEBHOOK_BASE_URL "$integration_api_url"
 
 # The optional Link and Antigravity values stay empty despite conflicting GitHub inputs.
 machine_secret_dir="$(mktemp -d)"
 TEMP_DIRS+=("$machine_secret_dir")
 machine_secret_output="$(run_action \
   "$(jq -c 'del(.LINK_OAUTH_CLIENT_ID, .LINK_OAUTH_CLIENT_SECRET, .LINK_STRIPE_PUBLISHABLE_KEY, .ANTIGRAVITY_OAUTH_CLIENT_ID, .ANTIGRAVITY_OAUTH_CLIENT_SECRET)' <<< "$BASE_DOPPLER_SECRETS_JSON")" \
-  "$machine_secret_dir" api preview "" \
+  "$machine_secret_dir" preview "" \
   '{"OKOU_MACHINE_SECRET_KEY":" preview-canonical-machine-secret=bytes "}' "" 2>&1)"
 machine_secret_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${machine_secret_dir}/github-output")"
 assert_no_fixture_secret_values "$machine_secret_output"
@@ -562,9 +527,9 @@ api_backend_url_absent_dir="$(mktemp -d)"
 TEMP_DIRS+=("$api_backend_url_absent_dir")
 status=0
 api_backend_url_absent_output="$(
-  run_action "$BASE_DOPPLER_SECRETS_JSON" "$api_backend_url_absent_dir" api preview "" "" pr-123 "" 2>&1
+  run_action "$BASE_DOPPLER_SECRETS_JSON" "$api_backend_url_absent_dir" preview "" "" pr-123 "" 2>&1
 )" || status=$?
-if [[ "$status" -eq 0 || -e "${api_backend_url_absent_dir}/web-api-api-preview.env" ]]; then
+if [[ "$status" -eq 0 || -e "${api_backend_url_absent_dir}/api-preview.env" ]]; then
   fail "missing API backend URL must fail before creating an environment file"
 fi
 assert_contains "$api_backend_url_absent_output" "::error::api-backend-url is required for API deployments"
@@ -655,44 +620,6 @@ assert_env_key_absent "$success_env_file" POSTHOG_HOST
 assert_env_absent_value "$success_env_file" "github-cloudflare-browser-rendering-token"
 assert_env_absent_value "$success_env_file" "github-artifact-preview-waf-secret"
 
-preview_web_dir="$(mktemp -d)"
-TEMP_DIRS+=("$preview_web_dir")
-preview_web_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$preview_web_dir" web preview 2>&1)"
-preview_web_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${preview_web_dir}/github-output")"
-assert_no_fixture_secret_values "$preview_web_output"
-assert_preview_job_ref_absent "$preview_web_env_file"
-assert_debug_canonical "$preview_web_env_file"
-assert_api_backend_url_canonical "$preview_web_env_file" "https://pr-123-api-backend.okou.test"
-assert_env_key_absent "$preview_web_env_file" OKOU_MACHINE_SECRET_KEY
-assert_env_key_absent "$preview_web_env_file" GCP_LLM_PROJECT_ID
-assert_env_key_absent "$preview_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-assert_env_key_absent "$preview_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
-assert_env_key_absent "$preview_web_env_file" POSTHOG_KEY
-assert_env_key_absent "$preview_web_env_file" POSTHOG_HOST
-
-production_web_dir="$(mktemp -d)"
-TEMP_DIRS+=("$production_web_dir")
-production_web_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$production_web_dir" web production \
-  '{"MCP_OAUTH_ISSUER":"https://clerk.example.test","MCP_RESOURCE_URL":"https://wrong-resource.example.test/mcp"}' 2>&1)"
-production_web_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_web_dir}/github-output")"
-assert_no_fixture_secret_values "$production_web_output"
-assert_env_value "$production_web_env_file" OKOU_HOST_SCHEME "https"
-assert_debug_absent "$production_web_env_file"
-assert_api_backend_url_canonical "$production_web_env_file" "https://pr-123-api-backend.okou.test"
-assert_env_key_absent "$production_web_env_file" MCP_RESOURCE_URL
-assert_env_key_absent "$production_web_env_file" MCP_OAUTH_ISSUER
-assert_env_key_absent "$production_web_env_file" GCP_LLM_PROJECT_ID
-assert_env_key_absent "$production_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-assert_env_key_absent "$production_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
-assert_env_value "$production_web_env_file" POSTHOG_KEY "github-posthog-key"
-assert_env_value "$production_web_env_file" POSTHOG_HOST "https://posthog.github.test"
-assert_env_value "$production_web_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
-assert_env_key_absent "$production_web_env_file" OKOU_MACHINE_SECRET_KEY
-assert_env_absent_value "$production_web_env_file" "OKOU_BROWSER_USE_API_KEY="
-assert_env_key_absent "$production_web_env_file" OKOU_BROWSER_USE_EXTENSION_ID
-assert_env_absent_value "$production_web_env_file" "github-cloudflare-browser-rendering-token"
-assert_env_absent_value "$production_web_env_file" "github-artifact-preview-waf-secret"
-
 production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
@@ -704,27 +631,18 @@ production_api_vars='{
   "OKOU_PRICE_CREDIT_SINGLE": "price_fixture_credit_single",
   "OKOU_REWARD_CATALOG_PRODUCT_ID": "prod_fixture_reward_catalog_v1"
 }'
-production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
+production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
 assert_env_value "$production_api_env_file" OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2 "price_fixture_pro_v2"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fixture_grant_pro"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
 assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
+assert_env_key_absent "$production_api_env_file" VERCEL_AUTOMATION_BYPASS_SECRET
 assert_env_value "$production_api_env_file" OKOU_RELAY_ENV "production"
 assert_env_value "$production_api_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-production-fixture"
 assert_env_value "$success_env_file" OKOU_RELAY_ENV "preview"
 assert_env_value "$success_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-preview-fixture"
-for web_file in "$preview_web_env_file" "$production_web_env_file"; do
-  assert_env_key_absent "$web_file" OKOU_RELAY_ENV
-  assert_env_key_absent "$web_file" OKOU_RELAY_TOKEN_PRIVATE_KEY
-  for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
-    assert_env_key_absent "$web_file" "$key"
-  done
-  assert_env_key_absent "$web_file" R2_PREFILL_BUCKET_NAME
-  assert_env_key_absent "$web_file" R2_PREFILL_ACCESS_KEY_ID
-  assert_env_key_absent "$web_file" R2_PREFILL_SECRET_ACCESS_KEY
-done
 assert_env_value "$success_env_file" R2_PREFILL_BUCKET_NAME "prefill-preview-fixture"
 assert_env_value "$success_env_file" R2_PREFILL_ACCESS_KEY_ID "prefill-preview-key"
 assert_env_value "$success_env_file" R2_PREFILL_SECRET_ACCESS_KEY "prefill-preview-secret"
@@ -743,9 +661,9 @@ queue_prefill_preview_off() {
   (
     local overrides key
     overrides="$(jq -nc --arg selected "$selection" '{MARKETING_PREFILL_READER_REF: $selected}')"
-    run_action "$production_api_doppler_json" "$case_dir" api preview "$overrides" '{}' "$ref" > "$case_dir/off.log"
+    run_action "$production_api_doppler_json" "$case_dir" preview "$overrides" '{}' "$ref" > "$case_dir/off.log"
     for key in R2_PREFILL_BUCKET_NAME R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_SECRET_ACCESS_KEY; do
-      assert_env_key_absent "$case_dir/web-api-api-preview.env" "$key"
+      assert_env_key_absent "$case_dir/api-preview.env" "$key"
     done
   ) >"${case_dir}/worker.log" 2>&1 &
   BG_PIDS+=("$!")
@@ -766,7 +684,7 @@ for prefill_missing in \
     missing_key="${prefill_missing%%|*}"
     failure_msg="${prefill_missing#*|}"
     override_json="$(jq -cn --arg key "$missing_key" '{($key): null}')"
-    if run_action "$production_api_doppler_json" "$prefill_case_dir" api preview '{}' "$override_json" > "$prefill_case_dir/missing.log" 2>&1; then
+    if run_action "$production_api_doppler_json" "$prefill_case_dir" preview '{}' "$override_json" > "$prefill_case_dir/missing.log" 2>&1; then
       fail "$failure_msg"
     fi
     assert_contains "$(cat "$prefill_case_dir/missing.log")" "${missing_key} is missing"
@@ -786,14 +704,6 @@ assert_env_value "$production_api_env_file" APNS_TEAM_ID "TESTTEAM01"
 assert_env_key_absent "$success_env_file" APNS_PRIVATE_KEY_BASE64
 assert_env_key_absent "$success_env_file" APNS_KEY_ID
 assert_env_key_absent "$success_env_file" APNS_TEAM_ID
-assert_env_key_absent "$preview_web_env_file" APNS_PRIVATE_KEY_BASE64
-assert_env_key_absent "$preview_web_env_file" APNS_KEY_ID
-assert_env_key_absent "$preview_web_env_file" APNS_TEAM_ID
-assert_env_key_absent "$production_web_env_file" APNS_PRIVATE_KEY_BASE64
-assert_env_key_absent "$production_web_env_file" APNS_KEY_ID
-assert_env_key_absent "$production_web_env_file" APNS_TEAM_ID
-assert_env_key_absent "$production_web_env_file" R2_STATIC_ACCESS_KEY_ID
-assert_env_key_absent "$production_web_env_file" R2_STATIC_SECRET_ACCESS_KEY
 assert_env_value "$production_api_env_file" R2_STATIC_BUCKET_NAME "static-releases"
 assert_env_value "$production_api_env_file" R2_STATIC_ACCESS_KEY_ID "static-release-key"
 assert_env_value "$production_api_env_file" R2_STATIC_SECRET_ACCESS_KEY "static-release-secret"
@@ -832,7 +742,7 @@ for kms_secret in PREVIEW_KMS_KEY_ID PREVIEW_KMS_ACCESS_KEY_ID PREVIEW_KMS_SECRE
   (
     missing_kms_secret="$(jq -cn --arg key "$kms_secret" '{($key): null}')"
     status=0
-    missing_kms_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$missing_kms_dir" api preview "" "$missing_kms_secret" 2>&1)" || status=$?
+    missing_kms_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$missing_kms_dir" preview "" "$missing_kms_secret" 2>&1)" || status=$?
     if [[ "$status" -eq 0 ]]; then
       fail "preview must reject incomplete KMS credentials instead of using production credentials"
     fi
@@ -852,7 +762,7 @@ assert_env_value "$success_env_file" CLERK_WEBHOOK_SIGNING_SECRET ""
 clerk_staging_missing_dir="$(mktemp -d)"
 TEMP_DIRS+=("$clerk_staging_missing_dir")
 status=0
-clerk_staging_missing_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_missing_dir" api preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": null}' staging 2>&1)" || status=$?
+clerk_staging_missing_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_missing_dir" preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": null}' staging 2>&1)" || status=$?
 if [[ "$status" -eq 0 ]]; then
   fail "staging must reject a missing Clerk webhook signing secret"
 fi
@@ -860,12 +770,12 @@ assert_contains "$clerk_staging_missing_output" "CLERK_WEBHOOK_SIGNING_SECRET is
 assert_no_fixture_secret_values "$clerk_staging_missing_output"
 clerk_staging_dir="$(mktemp -d)"
 TEMP_DIRS+=("$clerk_staging_dir")
-clerk_staging_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_dir" api preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": "github-clerk-webhook-signing-secret"}' staging 2>&1)" ||
+clerk_staging_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_dir" preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": "github-clerk-webhook-signing-secret"}' staging 2>&1)" ||
   fail "staging must render a configured Clerk webhook signing secret"
 assert_no_fixture_secret_values "$clerk_staging_output"
-assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" CLERK_WEBHOOK_SIGNING_SECRET "github-clerk-webhook-signing-secret"
-assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" OKOU_RELAY_ENV "staging"
-assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-staging-fixture"
+assert_env_value "${clerk_staging_dir}/api-preview.env" CLERK_WEBHOOK_SIGNING_SECRET "github-clerk-webhook-signing-secret"
+assert_env_value "${clerk_staging_dir}/api-preview.env" OKOU_RELAY_ENV "staging"
+assert_env_value "${clerk_staging_dir}/api-preview.env" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-staging-fixture"
 
 # Both default API renders have no Doppler Discord config.
 for discord_env_file in "$success_env_file" "$production_api_env_file"; do
@@ -903,7 +813,6 @@ assert_env_value "$production_api_env_file" OKOU_DATA_TOKEN "github-data-router-
 
 assert_env_value "$success_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES ""
 assert_env_value "$production_api_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES ""
-assert_env_key_absent "$production_web_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
 # Exercise the no-release branch through the actual environment producer too.
 coproc EXTENSION_REGISTRY {
   exec node --input-type=module <<'JS'
@@ -938,7 +847,7 @@ IFS= read -r registry_origin <&"${EXTENSION_REGISTRY[0]}"
 lookup_dir="$(mktemp -d)"
 TEMP_DIRS+=("$lookup_dir")
 BROWSER_USE_API_URL="$registry_origin" run_action \
-  "$BASE_DOPPLER_SECRETS_JSON" "$lookup_dir" api preview \
+  "$BASE_DOPPLER_SECRETS_JSON" "$lookup_dir" preview \
   "{}" "{}" pr-123 https://pr-123-api-backend.okou.test false "" \
   > "${lookup_dir}/output"
 lookup_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${lookup_dir}/github-output")"
@@ -947,7 +856,7 @@ missing_lookup_dir="$(mktemp -d)"
 TEMP_DIRS+=("$missing_lookup_dir")
 status=0
 missing_lookup_output="$(BROWSER_USE_API_URL="$registry_origin" run_action \
-  "$BASE_DOPPLER_SECRETS_JSON" "$missing_lookup_dir" api production \
+  "$BASE_DOPPLER_SECRETS_JSON" "$missing_lookup_dir" production \
   "{}" "{}" "" https://api.okou.test false "" 2>&1)" || status=$?
 if [[ "$status" -eq 0 || -s "${missing_lookup_dir}/github-output" ]]; then
   fail "expected an unavailable extension to stop environment publication"
@@ -962,26 +871,19 @@ for picker_env_file in "$success_env_file" "$production_api_env_file"; do
   assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_APP_ID
   assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
 done
-for picker_mode in api:preview api:production web:preview web:production; do
+for picker_environment in preview production; do
   picker_dir="$(mktemp -d)"
   TEMP_DIRS+=("$picker_dir")
   (
-    picker_app="${picker_mode%%:*}"
-    picker_environment="${picker_mode##*:}"
     picker_json="$(jq -c --arg environment "$picker_environment" '. + {
       GOOGLE_PICKER_APP_ID: "123456789012",
       GOOGLE_PICKER_API_KEY: ("doppler-picker-" + $environment)
     }' <<< "$BASE_DOPPLER_SECRETS_JSON")"
-    picker_output="$(run_action "$picker_json" "$picker_dir" "$picker_app" "$picker_environment" 2>&1)"
+    picker_output="$(run_action "$picker_json" "$picker_dir" "$picker_environment" 2>&1)"
     picker_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${picker_dir}/github-output")"
     assert_no_fixture_secret_values "$picker_output"
-    if [[ "$picker_app" == "api" ]]; then
-      assert_env_value "$picker_env_file" GOOGLE_PICKER_APP_ID "123456789012"
-      assert_env_value "$picker_env_file" GOOGLE_PICKER_API_KEY "doppler-picker-${picker_environment}"
-    else
-      assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_APP_ID
-      assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
-    fi
+    assert_env_value "$picker_env_file" GOOGLE_PICKER_APP_ID "123456789012"
+    assert_env_value "$picker_env_file" GOOGLE_PICKER_API_KEY "doppler-picker-${picker_environment}"
   ) >"${picker_dir}/worker.log" 2>&1 &
   BG_PIDS+=("$!")
   BG_LOGS+=("${picker_dir}/worker.log")
@@ -1005,9 +907,7 @@ for hosted_domain_key in "${hosted_domain_keys[@]}"; do
   assert_env_key_absent "$success_env_file" "$hosted_domain_key"
   assert_env_key_absent "$production_api_env_file" "$hosted_domain_key"
 done
-for hosted_domain_mode in api:preview api:production web:production; do
-  hosted_domain_app="${hosted_domain_mode%%:*}"
-  hosted_domain_environment="${hosted_domain_mode##*:}"
+for hosted_domain_environment in preview production; do
   hosted_domain_dir="$(mktemp -d)"
   TEMP_DIRS+=("$hosted_domain_dir")
   hosted_domain_json="$(jq -c --arg environment "$hosted_domain_environment" '. + {
@@ -1021,17 +921,13 @@ for hosted_domain_mode in api:preview api:production web:production; do
     HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES: "203.0.113.3"
   }' <<< "$BASE_DOPPLER_SECRETS_JSON")"
   (
-    hosted_domain_output="$(run_action "$hosted_domain_json" "$hosted_domain_dir" "$hosted_domain_app" "$hosted_domain_environment" 2>&1)"
+    hosted_domain_output="$(run_action "$hosted_domain_json" "$hosted_domain_dir" "$hosted_domain_environment" 2>&1)"
     hosted_domain_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${hosted_domain_dir}/github-output")"
     assert_not_contains "$hosted_domain_output" "fixture-domain-token-"
     assert_not_contains "$hosted_domain_output" "ZmFrZS1kb21haW4tY29ubmVjdC1rZXk="
     for hosted_domain_key in "${hosted_domain_keys[@]}"; do
-      if [[ "$hosted_domain_app" == "api" ]]; then
-        hosted_domain_expected="$(jq -r --arg key "$hosted_domain_key" '.[$key]' <<< "$hosted_domain_json")"
-        assert_env_value "$hosted_domain_env_file" "$hosted_domain_key" "$hosted_domain_expected"
-      else
-        assert_env_key_absent "$hosted_domain_env_file" "$hosted_domain_key"
-      fi
+      hosted_domain_expected="$(jq -r --arg key "$hosted_domain_key" '.[$key]' <<< "$hosted_domain_json")"
+      assert_env_value "$hosted_domain_env_file" "$hosted_domain_key" "$hosted_domain_expected"
     done
   ) >"${hosted_domain_dir}/worker.log" 2>&1 &
   BG_PIDS+=("$!")
