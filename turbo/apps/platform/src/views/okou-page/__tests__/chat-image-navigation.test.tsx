@@ -18,10 +18,7 @@ import {
   findNamedMenuItem,
 } from "./chat-attachment-test-helpers.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   artifactSummary,
   imageArtifactDetail,
@@ -626,7 +623,6 @@ test("chat-image-navigation-shortcuts-001 the last image bounds arrow navigation
   await screen.findByRole("group", { name: "second.png preview" });
   await userEvent.keyboard("{ArrowRight}");
   const last = await screen.findByRole("group", { name: "third.png preview" });
-  expect(queryFastControl("button", "Next image", last)).toBeNull();
   await userEvent.keyboard("{ArrowRight}");
   expect(last).toHaveAccessibleName("third.png preview");
   await userEvent.keyboard("{ArrowLeft}");

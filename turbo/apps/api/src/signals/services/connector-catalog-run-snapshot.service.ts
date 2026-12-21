@@ -19,7 +19,6 @@ import {
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
-import { readPublishedCatalogIdentity$ } from "./connector-catalog-release.service";
 import {
   checkS3ObjectExists$,
   downloadS3BufferWithMaxBytes$,
@@ -260,7 +259,7 @@ async function decodeSnapshot(
 
 /** Return only newly started work. The caller owns its detached lifetime. */
 export const warmRunCatalogSnapshot$ = command(
-  ({ set }, capture?: CatalogCapture): Promise<void> | undefined => {
+  ({ set }, identity: CatalogCapture): Promise<void> | undefined => {
     const cache = state();
     if (cache.pending) {
       return undefined;
@@ -274,10 +273,8 @@ export const warmRunCatalogSnapshot$ = command(
     }
     const ready = cache.ready;
     if (
-      ready !== undefined &&
-      (capture === undefined ||
-        (ready.schemaVersion === capture.schemaVersion &&
-          ready.hash === capture.hash))
+      ready?.schemaVersion === identity.schemaVersion &&
+      ready.hash === identity.hash
     ) {
       return undefined;
     }
@@ -286,16 +283,6 @@ export const warmRunCatalogSnapshot$ = command(
     const signal = AbortSignal.timeout(WARMUP_TIMEOUT_MS);
     return (async () => {
       const result = await settleIncludingAbort(async () => {
-        let identity = capture;
-        if (identity === undefined) {
-          // Only the once-per-instance post-response warmup lacks a Run capture.
-          // Published objects may be staged or rolled back independently.
-          const active = await set(readPublishedCatalogIdentity$, signal);
-          if (!active) {
-            return;
-          }
-          identity = active;
-        }
         if (
           cache.attemptedHash === identity.hash &&
           cache.fetchAfter > startedAt

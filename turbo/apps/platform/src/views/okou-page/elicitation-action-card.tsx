@@ -5,6 +5,7 @@ import {
   useGoogleRemediation,
 } from "./google-approval.tsx";
 import {
+  MCP_ELICITATION_MAX_STRING_VALUE_LENGTH,
   isSingleSelectEnumField,
   mcpElicitationFieldOptions,
   type McpElicitationContentValue,
@@ -17,7 +18,10 @@ import {
   Badge,
   Button,
   Checkbox,
-  IconButton,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Input,
   Radio,
   RadioGroup,
@@ -37,8 +41,8 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  ArrowLeft,
+  Ellipsis,
   ClipboardList,
   Loader2,
 } from "lucide-react";
@@ -499,8 +503,7 @@ interface ElicitationFormButtonsProps {
   readonly pendingAction: ElicitationInFlightAction;
   readonly hasFields: boolean;
   readonly needsChoice: boolean;
-  readonly hasNext: boolean;
-  readonly paged: boolean;
+  readonly question?: QuestionPage;
   readonly busy: boolean;
   readonly onRespond: (action: "decline" | "cancel") => void;
 }
@@ -537,14 +540,106 @@ function NotifyButton({
   );
 }
 
+type QuestionPage = NonNullable<ReturnType<typeof useQuestionPage>["question"]>;
+
+function QuestionButtons({
+  question,
+  busy,
+  needsChoice,
+  pendingAction,
+}: {
+  readonly question: QuestionPage;
+} & Pick<
+  ElicitationFormButtonsProps,
+  "busy" | "needsChoice" | "pendingAction"
+>) {
+  const { t } = useTranslation();
+  const { step, hasNext, moveStep, optional, hasAnswer, skipAll } = question;
+  const skip = optional && !hasAnswer;
+  const primary = !skipAll && !(skip && hasNext);
+  return (
+    <>
+      {step > 0 && (
+        <Button
+          type="button"
+          size="sm"
+          variant="quiet"
+          className="mr-auto rounded-full @max-sm:px-2"
+          disabled={busy}
+          onClick={() => {
+            moveStep("previous");
+          }}
+        >
+          <ArrowLeft className="@max-sm:hidden" />
+          {t(($) => {
+            return $.chat.elicitation.previous;
+          })}
+        </Button>
+      )}
+      {optional && hasAnswer && (
+        <Button
+          type="button"
+          size="sm"
+          variant="quiet"
+          className="rounded-full @max-sm:px-2"
+          disabled={busy}
+          onClick={() => {
+            moveStep("skip");
+          }}
+        >
+          {hasNext
+            ? t(($) => {
+                return $.chat.elicitation.skip;
+              })
+            : t(($) => {
+                return $.chat.elicitation.clear;
+              })}
+        </Button>
+      )}
+      <Button
+        type="submit"
+        size="sm"
+        variant={primary ? "default" : "neutral"}
+        className="rounded-full @max-sm:px-2"
+        disabled={busy || needsChoice}
+        pending={pendingAction !== null}
+      >
+        {hasNext ? (
+          <>
+            {skip
+              ? t(($) => {
+                  return $.chat.elicitation.skip;
+                })
+              : t(($) => {
+                  return $.chat.elicitation.nextQuestion;
+                })}
+            <ArrowRight className="@max-sm:hidden" />
+          </>
+        ) : skipAll ? (
+          t(($) => {
+            return $.chat.elicitation.skipForm;
+          })
+        ) : skip ? (
+          t(($) => {
+            return $.chat.elicitation.submitAnswers;
+          })
+        ) : (
+          t(($) => {
+            return $.chat.elicitation.submit;
+          })
+        )}
+      </Button>
+    </>
+  );
+}
+
 function ElicitationFormButtons({
   google,
   savedDecision,
   pendingAction,
   busy,
   needsChoice,
-  hasNext,
-  paged,
+  question,
   hasFields,
   onRespond,
 }: ElicitationFormButtonsProps) {
@@ -561,10 +656,19 @@ function ElicitationFormButtons({
   if (google) {
     return <GoogleApprovalButtons {...google} busy={busy} />;
   }
+  if (question) {
+    return (
+      <QuestionButtons
+        question={question}
+        busy={busy}
+        needsChoice={needsChoice}
+        pendingAction={pendingAction}
+      />
+    );
+  }
   const submitting = pendingAction === "accept";
   const submit = (
     <Button
-      className={paged ? "rounded-full" : undefined}
       type="submit"
       size="sm"
       disabled={busy || needsChoice}
@@ -582,32 +686,6 @@ function ElicitationFormButtons({
       })}
     </Button>
   );
-  if (paged) {
-    return (
-      <>
-        <Button
-          type="button"
-          size="sm"
-          variant="neutral"
-          className="rounded-full"
-          disabled={busy}
-          pending={pendingAction === "decline"}
-          showTooltip
-          aria-label={t(($) => {
-            return $.chat.elicitation.skipForm;
-          })}
-          onClick={() => {
-            onRespond("decline");
-          }}
-        >
-          {t(($) => {
-            return $.chat.elicitation.skip;
-          })}
-        </Button>
-        {!hasNext && submit}
-      </>
-    );
-  }
   return (
     <>
       {submit}
@@ -690,8 +768,7 @@ function ElicitationFormFooter({
         <div
           className={cn(
             "grid min-w-0 items-center",
-            buttonProps.google && "w-full",
-            buttonProps.paged && "order-last ml-auto",
+            (buttonProps.google || buttonProps.question) && "w-full",
           )}
         >
           <div
@@ -699,7 +776,7 @@ function ElicitationFormFooter({
             inert={answered}
             className={cn(
               "col-start-1 row-start-1 flex flex-wrap items-center gap-2 aria-hidden:invisible",
-              buttonProps.paged && "justify-end",
+              buttonProps.question && "justify-end gap-1",
             )}
           >
             <ElicitationFormButtons {...buttonProps} />
@@ -946,7 +1023,20 @@ function ElicitationFields({
                 onToggleMultiOption={(optionValue, checked) => {
                   toggleMultiOption(key, optionValue, checked);
                 }}
-              />
+              >
+                {paged && (
+                  <QuestionWriteIn
+                    signals={signals}
+                    fieldKey={key}
+                    multiple={field.type === "array"}
+                    answered={answered}
+                    disabled={disabled}
+                    invalid={Boolean(
+                      fieldIssues && Object.hasOwn(fieldIssues, key),
+                    )}
+                  />
+                )}
+              </ElicitationFormField>
             );
           })}
         </div>
@@ -959,22 +1049,56 @@ function QuestionHeader({
   signals,
   entry,
   total,
-  needsChoice,
   controlsDisabled,
+  onSkipAll,
 }: {
   readonly signals: ElicitationFormSignals;
   readonly entry: [string, McpElicitationField];
   readonly total: number;
-  readonly needsChoice: boolean;
   readonly controlsDisabled: boolean;
+  readonly onSkipAll: () => void;
 }) {
   const { t } = useTranslation();
   const { title, source, message } = signals.payload;
   const [key, field] = entry;
   const step = useGet(signals.currentStep$);
-  const moveStep = useSet(signals.moveStep$);
-  const buttonClass =
-    "size-8 text-muted-foreground hover:text-foreground disabled:opacity-40";
+  const progress = (
+    <div className="ml-auto flex shrink-0 items-center gap-2">
+      {total > 1 && (
+        <span
+          className="text-xs tabular-nums text-muted-foreground"
+          aria-live="polite"
+        >
+          {step + 1} / {total}
+        </span>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={controlsDisabled}
+          aria-label={t(($) => {
+            return $.chat.elicitation.more;
+          })}
+          render={
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-sm"
+              highlightWhenOpen
+            />
+          }
+        >
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={controlsDisabled} onClick={onSkipAll}>
+            {t(($) => {
+              return $.chat.elicitation.skipForm;
+            })}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
   return (
     <div className="space-y-2">
       {(title || source) && (
@@ -985,6 +1109,7 @@ function QuestionHeader({
               {source}
             </Badge>
           )}
+          {progress}
         </div>
       )}
       {message !== DEFAULT_QUESTION_MESSAGE && (
@@ -999,46 +1124,16 @@ function QuestionHeader({
             aria-live="polite"
           >
             {field.title ?? key}
+            {field.type === "array" && (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {t(($) => {
+                  return $.chat.elicitation.multi;
+                })}
+              </span>
+            )}
           </h3>
         )}
-        {total > 1 && (
-          <div className="ml-auto flex shrink-0 items-center">
-            <IconButton
-              type="button"
-              showTooltip
-              className={buttonClass}
-              disabled={controlsDisabled || step === 0}
-              aria-label={t(($) => {
-                return $.chat.elicitation.previous;
-              })}
-              onClick={() => {
-                moveStep("previous");
-              }}
-            >
-              <ChevronLeft className="size-4" />
-            </IconButton>
-            <span
-              className="text-xs tabular-nums text-muted-foreground"
-              aria-live="polite"
-            >
-              {step + 1} / {total}
-            </span>
-            <IconButton
-              type="button"
-              showTooltip
-              className={buttonClass}
-              disabled={controlsDisabled || step === total - 1 || needsChoice}
-              aria-label={t(($) => {
-                return $.chat.elicitation.nextQuestion;
-              })}
-              onClick={() => {
-                moveStep("next");
-              }}
-            >
-              <ChevronRight className="size-4" />
-            </IconButton>
-          </div>
-        )}
+        {!title && !source && progress}
       </div>
     </div>
   );
@@ -1053,6 +1148,8 @@ function useQuestionPage(
   const propertyEntries = Object.entries(payload.requestedSchema.properties);
   const step = useGet(signals.currentStep$);
   const setPointerInput = useSet(signals.setPointerInput$);
+  const moveStep = useSet(signals.moveStep$);
+  const answered = useGet(signals.answeredKeys$);
 
   // A receipt can arrive from another tab. Lock the current page in place.
   const paged = variant === "question";
@@ -1060,6 +1157,18 @@ function useQuestionPage(
     ? propertyEntries.slice(step, step + 1)
     : propertyEntries;
   const hasNext = paged && step < propertyEntries.length - 1;
+  const key = entries[0]?.[0];
+  const question =
+    paged && key !== undefined
+      ? {
+          step,
+          moveStep,
+          hasNext,
+          optional: !payload.requestedSchema.required?.includes(key),
+          hasAnswer: answered.has(key),
+          skipAll: !hasNext && answered.size === 0 && validation.valid,
+        }
+      : undefined;
   const needsChoice =
     entries.length === 1 &&
     isSingleSelectEnumField(entries[0]![1]) &&
@@ -1068,8 +1177,8 @@ function useQuestionPage(
   return {
     entries,
     total: propertyEntries.length,
+    question,
     paged,
-    hasNext,
     needsChoice,
     inputHandlers: paged
       ? {
@@ -1077,8 +1186,16 @@ function useQuestionPage(
           onPointerDownCapture: () => {
             setPointerInput(true);
           },
-          onKeyDownCapture: () => {
+          onKeyDownCapture: (event: KeyboardEvent<HTMLFormElement>) => {
             setPointerInput(false);
+            // Finishing the last answer should not implicitly submit or skip the form.
+            if (
+              !hasNext &&
+              event.key === "Enter" &&
+              event.target instanceof HTMLInputElement
+            ) {
+              event.preventDefault();
+            }
           },
         }
       : {},
@@ -1141,8 +1258,7 @@ function ElicitationCardContent({
     controlsDisabled,
     alertKind,
   } = useElicitationResponse(signals, receiptState);
-  const moveStep = useSet(signals.moveStep$);
-  const { entries, total, paged, hasNext, needsChoice, inputHandlers } =
+  const { entries, total, question, paged, needsChoice, inputHandlers } =
     useQuestionPage(signals, variant);
   const spacing = paged ? "space-y-2" : "space-y-4";
 
@@ -1169,13 +1285,15 @@ function ElicitationCardContent({
     if (controlsDisabled || (google && !savedDecision)) {
       return;
     }
-    if (hasNext) {
-      if (moveStep("next")) {
+    if (question?.hasNext) {
+      if (question.moveStep("next")) {
         event.currentTarget.focus({ preventScroll: true });
       }
       return;
     }
-    handleResponse(savedDecision ? "notify" : "accept");
+    handleResponse(
+      savedDecision ? "notify" : question?.skipAll ? "decline" : "accept",
+    );
   };
 
   return (
@@ -1192,7 +1310,9 @@ function ElicitationCardContent({
           signals={signals}
           entry={entries[0]!}
           total={total}
-          needsChoice={needsChoice}
+          onSkipAll={() => {
+            handleResponse("decline");
+          }}
           controlsDisabled={controlsDisabled}
         />
       ) : (
@@ -1214,7 +1334,7 @@ function ElicitationCardContent({
         <ElicitationFields
           entries={entries}
           paged={paged}
-          autoAdvance={hasNext && !controlsDisabled}
+          autoAdvance={Boolean(question?.hasNext) && !controlsDisabled}
           signals={signals}
           google={google}
           answered={isAnswered || savedDecision !== null}
@@ -1226,8 +1346,7 @@ function ElicitationCardContent({
           savedDecision={google && isAnswered ? null : savedDecision}
           pendingAction={isAnswered ? null : inFlightAction}
           hasFields={total > 0}
-          hasNext={hasNext}
-          paged={paged}
+          question={question}
           needsChoice={needsChoice}
           busy={controlsDisabled}
           alertKind={alertKind}
@@ -1288,8 +1407,55 @@ function ElicitationBooleanField({
   );
 }
 
+function QuestionWriteIn({
+  signals,
+  fieldKey,
+  multiple,
+  answered,
+  disabled,
+  invalid,
+}: {
+  readonly signals: ElicitationFormSignals;
+  readonly fieldKey: string;
+  readonly multiple: boolean;
+  readonly answered: boolean;
+  readonly disabled: boolean;
+  readonly invalid: boolean;
+}) {
+  const { t } = useTranslation();
+  const customText = useGet(signals.customText$);
+  const setCustomText = useSet(signals.setCustomText$);
+  const placeholder = multiple
+    ? t(($) => {
+        return $.chat.elicitation.addAnswer;
+      })
+    : t(($) => {
+        return $.chat.elicitation.writeIn;
+      });
+  return (
+    <Input
+      type="text"
+      className="mt-3"
+      disabled={disabled}
+      maxLength={MCP_ELICITATION_MAX_STRING_VALUE_LENGTH}
+      value={
+        !answered && Object.hasOwn(customText, fieldKey)
+          ? customText[fieldKey]
+          : ""
+      }
+      aria-label={placeholder}
+      aria-invalid={(!answered && invalid) || undefined}
+      placeholder={placeholder}
+      onChange={(event) => {
+        setCustomText(fieldKey, event.target.value);
+      }}
+    />
+  );
+}
+
 function ElicitationFormField({
   fieldKey,
+  children,
   paged,
   field,
   required,
@@ -1303,6 +1469,7 @@ function ElicitationFormField({
   onToggleMultiOption,
 }: {
   readonly fieldKey: string;
+  readonly children?: React.ReactNode;
   readonly paged: boolean;
   readonly field: McpElicitationField;
   readonly required: boolean;
@@ -1401,6 +1568,7 @@ function ElicitationFormField({
         <>
           {header}
           {control}
+          {children}
         </>
       ) : (
         <label className="block space-y-1.5">

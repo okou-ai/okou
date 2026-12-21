@@ -58,8 +58,12 @@ workflow files. Verify it live before dispatching a production migration.
 
 ## Protected execution
 
-1. Run **KMS Production Preflight** on `main` with the current production API
-   Vercel deployment ID. Approve its `production` job. It checks the exact
+The steps below document the completed backfill. Current
+[KMS Production Backup](../workflows/kms-production-backup.yml) runs require
+the deployment UUID of the Cloudflare Worker serving the production API.
+
+1. Run **KMS Production Preflight** on `main` with the API deployment ID
+   recorded for the migration. Approve its `production` job. It checks the exact
    current target IAM user, loads the old user only from the verified rollback
    backup, proves synthetic forward and rollback reads, and authenticates all
    stored ciphertext using the target runtime user. It creates no role and

@@ -1,9 +1,6 @@
 import type { Breadcrumb, ErrorEvent } from "@sentry/node";
 import { safeSync } from "../signals/utils";
 
-export const DISCORD_OAUTH_CALLBACK_PATH =
-  "/api/integrations/discord/oauth/callback";
-
 /** Match only credential-bearing Discord OAuth traffic, including relative URLs. */
 export function isDiscordOauthTelemetryUrl(value: string): boolean {
   const parsed = safeSync(() => {

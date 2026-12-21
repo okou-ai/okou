@@ -23,7 +23,7 @@ struct APIHTTPResponseDiagnostic: Sendable {
     status = response.statusCode
     headers = Dictionary(
       uniqueKeysWithValues: [
-        "cf-ray", "x-vercel-id", "x-vercel-cache", "x-request-id", "server", "content-type",
+        "cf-ray", "x-request-id", "server", "content-type",
         "retry-after",
       ].compactMap { name -> (String, String)? in
         guard let value = response.value(forHTTPHeaderField: name) else { return nil }

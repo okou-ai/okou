@@ -1785,8 +1785,10 @@
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "addAnswer": "还可以补充其他答案",
       "allowAndContinue": "允许并继续",
       "cancelRequest": "取消请求",
+      "clear": "清空本题",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
@@ -1802,6 +1804,8 @@
       "grantTitle": "允许 {{slug}} 使用 {{toolName}}？",
       "loadFailed": "无法加载此请求。",
       "loading": "正在加载请求…",
+      "more": "更多操作",
+      "multi": "可多选",
       "nextQuestion": "下一题",
       "no": "否",
       "notifyApproval": "将已保存的同意决定发送到对话",
@@ -1809,10 +1813,11 @@
       "openConversation": "打开对话",
       "previous": "上一题",
       "selectPlaceholder": "请选择一项",
-      "skip": "跳过",
-      "skipForm": "跳过整份表单",
+      "skip": "跳过本题",
+      "skipForm": "全部跳过",
       "skipped": "已跳过",
       "submit": "提交",
+      "submitAnswers": "提交已填项",
       "submitFailed": "无法提交你的回复，请重试。",
       "submitted": "已提交回复",
       "submitting": "正在提交…",
@@ -1834,6 +1839,7 @@
         "required": "此项为必填",
         "selectAtLeastOne": "请至少选择一项"
       },
+      "writeIn": "或直接输入其他答案",
       "yes": "是"
     },
     "errors": {

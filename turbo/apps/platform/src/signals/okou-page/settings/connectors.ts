@@ -8,7 +8,6 @@ import {
   type AuthorizationWindowRequest,
 } from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
-import { delay } from "signal-timers";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../../../lib/accept.ts";
@@ -901,7 +900,7 @@ function secondsToMilliseconds(value: number): number {
 // OAuth device authorization flow state
 // ---------------------------------------------------------------------------
 
-const OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS = IN_VITEST ? 10 : 1000;
+const OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS = 1000;
 
 type DeviceAuthParams = GrantParams & {
   readonly startOptions?: ConnectorDeviceAuthStartOptions;
@@ -1117,9 +1116,7 @@ export const connectBuiltinConnectorOAuthDeviceAuth$ = command(
           secondsToMilliseconds(result.interval),
           OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS,
         );
-        await delay(Math.min(interval, remaining), { signal: loopSignal });
-        loopSignal.throwIfAborted();
-        return false;
+        return { nextIntervalMs: Math.min(interval, remaining) };
       },
       0,
       signal,

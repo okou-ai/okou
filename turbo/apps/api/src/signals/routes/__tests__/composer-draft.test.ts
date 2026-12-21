@@ -247,11 +247,12 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
       [200],
     );
   };
-  await write("明天🍵一起开会");
-  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-    "draftChanged:new",
-    null,
-  );
+  const saved = (await write("明天🍵一起开会")).body.sync;
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith("draftChanged:new", {
+    epoch: saved.epoch,
+    revision: saved.revision,
+    signature: saved.signature,
+  });
   await write("明天🍵开会吗？");
   await write("明天🍵开会吗？");
   const merged = (await readDraft(member)).body;
@@ -263,6 +264,11 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
     [200],
   );
   const cleared = (await readDraft(member)).body;
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith("draftChanged:new", {
+    epoch: cleared.sync?.epoch,
+    revision: cleared.sync?.revision,
+    signature: cleared.sync?.signature,
+  });
   expect(cleared.draftUserMessage).toBeNull();
   expect(cleared.sync?.epoch).toBe(first?.epoch);
   await write("明天🍵开会，补充");
@@ -279,11 +285,12 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
   );
   context.mocks.ably.publish.mockClear();
   await write("stale");
-  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-    "draftChanged:new",
-    null,
-  );
   const reset = (await readDraft(member)).body;
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith("draftChanged:new", {
+    epoch: reset.sync?.epoch,
+    revision: reset.sync?.revision,
+    signature: reset.sync?.signature,
+  });
   expect(reset.draftUserMessage).toBeNull();
   expect(reset.sync?.epoch).toBe(1);
   expect(reset.sync?.ydoc).toBe("AAA=");

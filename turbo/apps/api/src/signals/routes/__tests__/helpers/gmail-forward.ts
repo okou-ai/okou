@@ -73,10 +73,14 @@ async function setup(context: TestContext, enabled = true) {
   const responses: unknown[] = [];
   server.use(
     http.post(endpoint, async ({ request }) => {
-      const { id, params } = (await request.json()) as {
+      const { id, method, params } = (await request.json()) as {
         id: string;
-        params: unknown;
+        method: string;
+        params: { name: string };
       };
+      expect(method).toBe("tools/call");
+      expect(request.headers.get("Mcp-Method")).toBe(method);
+      expect(request.headers.get("Mcp-Name")).toBe(params.name);
       calls.push({ token: request.headers.get("Authorization"), params });
       const result = responses.shift();
       if (!result) {

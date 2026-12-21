@@ -6,6 +6,7 @@ import {
   formatElicitationIntentMessage,
   initialElicitationContent,
   isSingleSelectEnumField,
+  mcpElicitationFieldOptions,
   parseElicitationActionUrlParts,
   validateElicitationContent,
   type ElicitationContentValidationResult,
@@ -92,7 +93,7 @@ export interface ElicitationFormSignals {
   readonly toolContext?: string;
   readonly currentStep$: Computed<number>;
   readonly setPointerInput$: Command<void, [boolean]>;
-  readonly moveStep$: Command<boolean, ["previous" | "next" | "auto"]>;
+  readonly moveStep$: Command<boolean, ["previous" | "next" | "auto" | "skip"]>;
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
   readonly locked$: Computed<boolean>;
@@ -102,6 +103,9 @@ export interface ElicitationFormSignals {
     Readonly<Record<string, McpElicitationContentValue | undefined>>
   >;
   readonly numericText$: Computed<Readonly<Record<string, string>>>;
+  readonly customText$: Computed<Readonly<Record<string, string>>>;
+  readonly setCustomText$: Command<void, [key: string, text: string]>;
+  readonly answeredKeys$: Computed<ReadonlySet<string>>;
   readonly validation$: Computed<ElicitationContentValidationResult>;
   readonly showValidation$: Computed<boolean>;
   readonly inFlightAction$: Computed<ElicitationInFlightAction>;
@@ -192,7 +196,48 @@ function resolveNumericDraftValue(rawText: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
-function createElicitationDraftSignals(payload: McpElicitationPayload) {
+function applyWriteIns(
+  properties: McpElicitationPayload["requestedSchema"]["properties"],
+  merged: Record<string, McpElicitationContentValue | undefined>,
+  custom: Readonly<Record<string, string>>,
+) {
+  // Only paged chat questions offer write-ins. Keep the original options for
+  // display, and validate counts against the combined answer without changing
+  // the schema used by tool confirmations or other cards.
+  for (const [key, text] of Object.entries(custom)) {
+    const extra = text.trim();
+    if (!extra) {
+      continue;
+    }
+    const field = properties[key]!;
+    const options = mcpElicitationFieldOptions(field)!;
+    const value =
+      options.find((option) => {
+        return option.label === extra;
+      })?.value ?? extra;
+    if (field.type === "array") {
+      const selected = merged[key];
+      merged[key] = [
+        ...new Set([...(Array.isArray(selected) ? selected : []), value]),
+      ];
+      const allowed = options.map((option) => {
+        return option.value;
+      });
+      properties[key] = {
+        ...field,
+        items: { type: "string", enum: [...allowed, value] },
+      };
+    } else {
+      merged[key] = value;
+      properties[key] = { type: "string" };
+    }
+  }
+}
+
+function createElicitationDraftSignals(
+  payload: McpElicitationPayload,
+  chatQuestion: boolean,
+) {
   const schema = payload.requestedSchema;
   const draftState$ = state<
     Record<string, McpElicitationContentValue | undefined>
@@ -201,20 +246,39 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
     initialNumericTexts(payload),
   );
 
-  const effectiveContent$ = computed((get): Record<string, unknown> => {
+  const customText$ = state<Record<string, string>>({});
+  const effectiveContent$ = computed((get) => {
     const draft = get(draftState$);
     const numericTexts = get(numericTextState$);
-    const merged: Record<string, unknown> = { ...draft };
+    const custom = get(customText$);
+    const merged = { ...draft };
+    const properties = { ...schema.properties };
     for (const [key, field] of Object.entries(schema.properties)) {
       if (field.type === "number" || field.type === "integer") {
         merged[key] = resolveNumericDraftValue(numericTexts[key] ?? "");
       }
     }
-    return merged;
+    applyWriteIns(properties, merged, custom);
+    return { merged, properties };
+  });
+
+  const answeredKeys$ = computed((get) => {
+    const keys = new Set<string>();
+    for (const [key, value] of Object.entries(get(effectiveContent$).merged)) {
+      if (
+        value !== undefined &&
+        value !== "" &&
+        !(Array.isArray(value) && value.length === 0)
+      ) {
+        keys.add(key);
+      }
+    }
+    return keys;
   });
 
   const validation$ = computed((get): ElicitationContentValidationResult => {
-    return validateElicitationContent(schema, get(effectiveContent$));
+    const { merged, properties } = get(effectiveContent$);
+    return validateElicitationContent({ ...schema, properties }, merged);
   });
 
   const setFieldValue$ = command(
@@ -224,6 +288,19 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
       });
     },
   );
+
+  const setCustomText$ = command(({ set }, key: string, text: string) => {
+    const field = schema.properties[key]!;
+    if (!chatQuestion || !mcpElicitationFieldOptions(field)) {
+      return;
+    }
+    if (text.trim() && field.type === "string") {
+      set(setFieldValue$, key, undefined);
+    }
+    set(customText$, (current) => {
+      return { ...current, [key]: text };
+    });
+  });
 
   const setNumericText$ = command(({ set }, key: string, text: string) => {
     set(numericTextState$, (current) => {
@@ -255,6 +332,11 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
       return get(numericTextState$);
     }),
     validation$,
+    answeredKeys$,
+    customText$: computed((get) => {
+      return get(customText$);
+    }),
+    setCustomText$,
     setFieldValue$,
     setNumericText$,
     toggleMultiOption$,
@@ -477,23 +559,32 @@ function createQuestionSignals(
   // Arrow keys also change the selected radio. Only pointer choices advance.
   const pointerInput$ = state(false);
   const moveStep$ = command(
-    ({ get, set }, direction: "previous" | "next" | "auto") => {
+    ({ get, set }, direction: "previous" | "next" | "auto" | "skip") => {
       const index = get(step$);
+      if (get(locked$)) {
+        return false;
+      }
+      const key = keys[index]!;
+      if (direction === "skip") {
+        if (payload.requestedSchema.required?.includes(key)) {
+          return false;
+        }
+        set(draft.setFieldValue$, key, undefined);
+        set(draft.setCustomText$, key, "");
+        set(draft.setNumericText$, key, "");
+        set(showValidationState$, false);
+      }
       const next = direction === "previous" ? index - 1 : index + 1;
       if (
         next < 0 ||
         next >= keys.length ||
-        (direction === "auto" && !get(pointerInput$)) ||
-        get(locked$)
+        (direction === "auto" && !get(pointerInput$))
       ) {
         return false;
       }
       if (direction !== "previous") {
         const validation = get(validation$);
-        if (
-          !validation.valid &&
-          Object.hasOwn(validation.fieldIssues, keys[index]!)
-        ) {
+        if (!validation.valid && Object.hasOwn(validation.fieldIssues, key)) {
           set(showValidationState$, true);
           return false;
         }
@@ -515,12 +606,11 @@ function createQuestionSignals(
         return;
       }
       set(draft.setFieldValue$, key, value);
-      if (
-        autoAdvance &&
-        typeof value === "string" &&
-        isSingleSelectEnumField(payload.requestedSchema.properties[key]!)
-      ) {
-        set(moveStep$, "auto");
+      if (isSingleSelectEnumField(payload.requestedSchema.properties[key]!)) {
+        set(draft.setCustomText$, key, "");
+        if (autoAdvance && typeof value === "string") {
+          set(moveStep$, "auto");
+        }
       }
     },
   );
@@ -584,7 +674,8 @@ function createElicitationFormSignals(
   answeredInTranscript$: Computed<boolean>,
 ): ElicitationFormSignals {
   const { threadId, requestId, payload } = descriptor;
-  const draft = createElicitationDraftSignals(payload);
+  const chatQuestion = !descriptor.confirmation && isChatQuestion(payload);
+  const draft = createElicitationDraftSignals(payload, chatQuestion);
   const { setFieldValue$, ...draftSignals } = draft;
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
   const { savedDecision$, prepareCallback$ } =
@@ -619,9 +710,7 @@ function createElicitationFormSignals(
           threadId,
           callbackPrompt,
           userMessage:
-            result !== "notify" &&
-            !descriptor.confirmation &&
-            isChatQuestion(payload)
+            result !== "notify" && chatQuestion
               ? questionAnswerDocument(requestId, payload, result)
               : undefined,
           callbackIds: {

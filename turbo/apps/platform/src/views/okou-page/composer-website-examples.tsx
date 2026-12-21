@@ -1,4 +1,4 @@
-import { Button, Input, TabsContent } from "@okouai/ui";
+import { Button, Input, RailViewport, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -15,9 +15,10 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  TemplateCoverImage,
-  TemplatePreviewGroup,
-} from "./website-motion-preview.tsx";
+  bindWebsitePreviews$,
+  commitWebsitePreviews$,
+} from "../../signals/okou-page/website-motion-preview.ts";
+import { TemplateCoverImage } from "./website-motion-preview.tsx";
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 import { templateCardSkeletons } from "./template-card.tsx";
 import {
@@ -55,6 +56,8 @@ export function ComposerWebsiteExamples({
   const setCategory = useSet(filters.category$);
   const trayQuery = useGet(filters.query$);
   const resetFilters = useSet(filters.resetFilters$);
+  const bindPreviews = useSet(bindWebsitePreviews$);
+  const commitPreviews = useSet(commitWebsitePreviews$);
   // A page searches from its first line, like every other type; the legacy
   // tray keeps its own field on the purposes' line.
   const query = page ? page.query : trayQuery;
@@ -121,9 +124,11 @@ export function ComposerWebsiteExamples({
                   )}
                 </div>
               ) : (
-                <TemplatePreviewGroup
+                <RailViewport
                   className={EXAMPLE_GRID}
-                  websiteRevision={matches
+                  onViewportMount={bindPreviews}
+                  onContentCommit={commitPreviews}
+                  contentRevision={matches
                     .map(({ item }) => {
                       return item.slug;
                     })
@@ -142,7 +147,7 @@ export function ComposerWebsiteExamples({
                       />
                     );
                   })}
-                </TemplatePreviewGroup>
+                </RailViewport>
               )}
             </div>
           </TemplateCategoryBody>

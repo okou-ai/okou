@@ -95,6 +95,24 @@ class RemoteDevicesServiceAndStateTest {
     }
 
     @Test
+    fun setupHeadingAccountsForSharedOnlyReturnPositions() {
+        val shared =
+            RemoteDeviceItem("shared", "Shared Mac", accessAllowed = false, sharedWithMe = true)
+        val state = RemoteDeviceDirectoryUiState(devices = listOf(shared))
+        val key = computerRowKey(shared.id)
+        val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")
+        // Cloud and active chats headings, My devices with Connect, then Shared with me.
+        assertEquals(
+            RowPosition(key, 4),
+            computersReturnRowPosition(all, true, key, showConnect = true),
+        )
+        assertEquals(
+            RowPosition(key, 3),
+            computersReturnRowPosition(all, true, key, showConnect = false),
+        )
+    }
+
+    @Test
     fun canonicalServiceReadsReleasesPresenceAndRunsMutations() =
         withDirectoryService(CloudComputersUsage(limit = 3, active = 1, available = 2)) {
             server,

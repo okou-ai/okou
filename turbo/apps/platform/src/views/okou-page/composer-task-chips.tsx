@@ -40,10 +40,7 @@ import {
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
-import {
-  TemplateCoverImage,
-  TemplatePreviewGroup,
-} from "./website-motion-preview.tsx";
+import { TemplateCoverImage } from "./website-motion-preview.tsx";
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 
 /**
@@ -92,7 +89,6 @@ function ComposerTemplateCover({
   page,
   title,
   coverUrl,
-  previewVideoUrl,
   ratio,
   documentPage,
   brandGuide,
@@ -103,7 +99,6 @@ function ComposerTemplateCover({
   readonly title: string;
   readonly page: boolean;
   readonly coverUrl: string | null;
-  readonly previewVideoUrl?: string;
   readonly ratio: string;
   readonly brandGuide?: boolean;
   readonly previewOnly?: boolean;
@@ -158,10 +153,7 @@ function ComposerTemplateCover({
           hasMorePages={documentPage.hasMorePages}
         />
       ) : coverUrl ? (
-        <TemplateCoverImage
-          coverUrl={coverUrl}
-          previewVideoUrl={previewVideoUrl}
-        />
+        <TemplateCoverImage coverUrl={coverUrl} />
       ) : (
         <Image size={24} aria-hidden />
       )}
@@ -195,8 +187,7 @@ function ComposerTemplateShelf({
   };
   const label = labels[task];
   return (
-    <TemplatePreviewGroup
-      websiteRevision={task === "website" ? String(previews.length) : undefined}
+    <div
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
@@ -210,7 +201,7 @@ function ComposerTemplateShelf({
         previews={previews}
         isLoading={builtinLoading}
       />
-    </TemplatePreviewGroup>
+    </div>
   );
 }
 
@@ -336,7 +327,6 @@ function ComposerTemplateRail({
               previewOnly={previewFirst || !!preview.pages}
               title={preview.title}
               coverUrl={preview.coverUrl}
-              previewVideoUrl={websiteItem?.previewVideoUrl}
               ratio={ratio}
               onPreview={
                 websiteItem || page || previewFirst

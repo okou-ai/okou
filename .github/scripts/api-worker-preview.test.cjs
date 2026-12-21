@@ -220,12 +220,7 @@ test("an unreadable later Hyperdrive page stops cleanup before mutations", async
   await assert.rejects(main("cleanup"), /HTTP 500/);
 });
 
-function deploymentFixture(
-  t,
-  environment = {},
-  production = false,
-  existing = false,
-) {
+function deploymentFixture(t, environment = {}, production = false) {
   const root = path.resolve(__dirname, "../..");
   const cwd = process.cwd();
   process.chdir(root);
@@ -238,7 +233,7 @@ function deploymentFixture(
   const envFile = path.join(directory, "runtime.env");
   fs.writeFileSync(
     envFile,
-    `ENV=preview\nOKOU_API_BACKEND_URL=https://okou-api-preview-${previewRef}.vm0.workers.dev\nGIT_COMMIT_SHA=${"3".repeat(40)}\nAXIOM_DATASET_SUFFIX=dev\nAXIOM_TOKEN_TELEMETRY=\nPRIVATE_KEY=private-runtime-credential\nAPI_VALIDATED_ENV={"DATABASE_URL":"postgresql://pooled.example.neon.tech/neondb"}\n`,
+    `ENV=preview\nDATABASE_URL=postgresql://pooled.example.neon.tech/neondb\nSENTRY_AUTH_TOKEN=build-credential\nOKOU_API_BACKEND_URL=https://okou-api-preview-${previewRef}.vm0.workers.dev\nGIT_COMMIT_SHA=${"3".repeat(40)}\nAXIOM_DATASET_SUFFIX=dev\nAXIOM_TOKEN_TELEMETRY=\nPRIVATE_KEY=private-runtime-credential\nAPI_VALIDATED_ENV={"DATABASE_URL":"postgresql://pooled.example.neon.tech/neondb"}\n`,
     { mode: 0o600 },
   );
   const outputFile = path.join(directory, "outputs");
@@ -267,16 +262,29 @@ function deploymentFixture(
     current_state: "ready",
   };
   const hyperdrive = {
-    id: "b".repeat(32),
+    id: production ? "e6429223ada347a9bd4e3c2fb949fbd5" : "b".repeat(32),
     name: production ? "okou-api-production" : `okou-api-preview-${previewRef}`,
     caching: { disabled: true },
   };
-  const databaseHost = production
-    ? "ep-production.example.neon.tech"
-    : "ep-shared.example.neon.tech";
-  const databaseUser = production ? "production" : "preview";
+  const databaseHost = "ep-shared.example.neon.tech";
+  const databaseUser = "preview";
   const mutations = [];
   server.use(
+    http.get(`${cfBase}/workers/scripts/${hyperdrive.name}/settings`, () =>
+      HttpResponse.json({
+        success: true,
+        result: { bindings: [{ type: "secret_text", name: "API_ENV_JSON_9" }] },
+      }),
+    ),
+    http.get(`${cfBase}/workers/scripts/${hyperdrive.name}/subdomain`, () =>
+      HttpResponse.json({
+        success: true,
+        result: { enabled: false, previews_enabled: false },
+      }),
+    ),
+    http.get(`${cfBase}/hyperdrive/configs/${hyperdrive.id}`, () =>
+      HttpResponse.json({ success: true, result: hyperdrive }),
+    ),
     http.get(`${cfBase}/workers/subdomain`, () =>
       HttpResponse.json({
         success: true,
@@ -316,20 +324,17 @@ function deploymentFixture(
       const page = Number(query.get("page"));
       return HttpResponse.json({
         success: true,
-        result: existing
-          ? page === 1
+        result:
+          page === 1
             ? Array.from({ length: 100 }, (_, i) => ({
                 id: i.toString(16).padStart(32, "0"),
                 name: `okou-api-preview-pr-${i + 1}`,
               }))
-            : [hyperdrive]
-          : production
-            ? []
             : [hyperdrive],
       });
     }),
-    (production && !existing ? http.post : http.put)(
-      `${cfBase}/hyperdrive/configs${production && !existing ? "" : `/${hyperdrive.id}`}`,
+    http.put(
+      `${cfBase}/hyperdrive/configs/${hyperdrive.id}`,
       async ({ request: incoming }) => {
         assert.equal(
           incoming.headers.get("authorization"),
@@ -364,7 +369,7 @@ function validateEnvironment(args) {
   const runtime = parseEnvironment(fs.readFileSync(file, "utf8"));
   fs.appendFileSync(
     file,
-    `API_VALIDATED_ENV=${JSON.stringify({ DATABASE_URL: runtime.DATABASE_URL })}\n`,
+    `API_VALIDATED_ENV=${JSON.stringify({ DATABASE_URL: runtime.DATABASE_URL, ENV: runtime.ENV, DB_POOL_MAX: 10 })}\n`,
   );
   return { file, runtime };
 }
@@ -386,7 +391,7 @@ test("a superseded merge group cannot republish a PR preview after building", as
   );
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) validateEnvironment(args);
-    else if (args.includes("build:worker")) built = true;
+    else if (args.includes("build")) built = true;
     else assert.fail("Unexpected upload");
     return { status: 0 };
   });
@@ -404,7 +409,7 @@ function failUploads(t, failures) {
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) {
       validateEnvironment(args);
-    } else if (args.includes("build:worker")) {
+    } else if (args.includes("build")) {
       calls.builds++;
     } else {
       assert.ok(args.includes("deploy"));
@@ -463,7 +468,7 @@ async function captureDeployment(t, mode) {
     if (args.includes("env:validate")) {
       validated = validateEnvironment(args);
       commands.push("validate");
-    } else if (args.includes("build:worker")) {
+    } else if (args.includes("build")) {
       commands.push("build");
     } else {
       assert.ok(args.includes("deploy"));
@@ -480,20 +485,28 @@ async function captureDeployment(t, mode) {
           (_, i) => secrets[`API_ENV_JSON_${i}`],
         ).join(""),
       );
-      assert.deepEqual(JSON.parse(API_VALIDATED_ENV), {
-        DATABASE_URL: runtime.DATABASE_URL,
-      });
+      assert.deepEqual(JSON.parse(API_VALIDATED_ENV), { DB_POOL_MAX: 10 });
+      assert.equal(secrets.API_ENV_JSON_9, "{}");
       upload = { args, config, runtime };
       commands.push("upload");
     }
     return { status: 0 };
   });
   await main(mode);
-  assert.deepEqual(commands, ["validate", "build", "upload"]);
+  assert.deepEqual(
+    commands,
+    mode === "deploy-production"
+      ? ["validate", "upload"]
+      : ["validate", "build", "upload"],
+  );
   assert.equal(fs.existsSync(configPath), false);
   assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
   assert.equal(fs.existsSync(path.dirname(validated.file)), false);
-  assert.deepEqual(upload.runtime, validated.runtime);
+  const { DATABASE_URL, AXIOM_TOKEN_TELEMETRY, ...rest } = validated.runtime;
+  assert.deepEqual(
+    upload.runtime,
+    AXIOM_TOKEN_TELEMETRY ? { ...rest, AXIOM_TOKEN_TELEMETRY } : rest,
+  );
   assert.ok(
     upload.config.compatibility_flags.includes("global_fetch_strictly_public"),
   );
@@ -524,20 +537,16 @@ test("preview binds native exports without a destination credential in the Worke
     { binding: "HYPERDRIVE", id: hyperdrive.id },
   ]);
   assertExports(config.observability, "okou-api-dev", 1);
-  assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "");
+  assert.equal(config.workers_dev, true);
   assert.equal(runtime.PRIVATE_KEY, "private-runtime-credential");
   assert.equal(JSON.stringify(config).includes(runtime.PRIVATE_KEY), false);
-  assert.equal(
-    new URL(runtime.DATABASE_URL).hostname,
-    "ep-shared.example.neon.tech",
-  );
   assert.equal(
     fs.readFileSync(outputFile, "utf8"),
     `worker-url=https://okou-api-preview-pr-123.vm0.workers.dev\nsource-sha=${"3".repeat(40)}\n`,
   );
 });
 
-test("staging keeps its private credential and Google identity separate from the shared Vercel environment", async (t) => {
+test("staging deploys its private credential and Google certificate identity", async (t) => {
   const provider =
     "projects/123456789/locations/global/workloadIdentityPools/api-staging/providers/x509";
   const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
@@ -555,8 +564,7 @@ test("staging keeps its private credential and Google identity separate from the
         "AXIOM_TOKEN_TELEMETRY=private-product-token\n",
       ) +
     "GCP_LLM_PROJECT_ID=test-project\n" +
-    "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n" +
-    "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/vercel/providers/oidc\n";
+    "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n";
   fs.writeFileSync(envFile, sharedEnvironment);
   const { config, runtime } = await captureDeployment(t, "deploy");
   assert.equal(config.name, "okou-api-preview-staging");
@@ -567,7 +575,7 @@ test("staging keeps its private credential and Google identity separate from the
     { binding: "GCP_MTLS", certificate_id: "c".repeat(32) },
   ]);
   assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "private-product-token");
-  assert.equal(runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER, provider);
+  assert.equal(runtime.GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER, provider);
   assert.equal(runtime.GCP_MTLS_CERTIFICATE_CHAIN, certificateChain);
   assert.equal(runtime.GCP_LLM_PROJECT_ID, "test-project");
   assert.equal(
@@ -581,7 +589,7 @@ const schedulesUrl = `${cfBase}/workers/scripts/okou-api-production/schedules`;
 const schedules = require("../../turbo/apps/api/cron-schedules.json");
 const productionCrons = [...new Set(Object.values(schedules))];
 
-function productionFixture(t, { existing = false, ...environment } = {}) {
+function productionFixture(t, environment = {}) {
   server.use(
     http.get(schedulesUrl, () =>
       HttpResponse.json({
@@ -599,6 +607,8 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
     t,
     {
       JOB_REF: undefined,
+      NEON_API_KEY: undefined,
+      NEON_PROJECT_ID: undefined,
       GH_TOKEN: undefined,
       GITHUB_REPOSITORY: undefined,
       EXPECTED_PR_HEAD_SHA: undefined,
@@ -610,7 +620,6 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
       ...environment,
     },
     true,
-    existing,
   );
   const releaseRuntime = {
     ENV: "production",
@@ -625,8 +634,6 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
     GCP_LLM_PROJECT_ID: "test-project",
     GCP_FCM_SERVICE_ACCOUNT_EMAIL:
       "fcm-production@test-project.iam.gserviceaccount.com",
-    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER:
-      "projects/123456789/locations/global/workloadIdentityPools/vercel-production/providers/oidc",
   };
   const sharedEnvironment = `${Object.entries(releaseRuntime)
     .map(([key, value]) => `${key}=${value}\n`)
@@ -634,11 +641,10 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
       "",
     )}API_VALIDATED_ENV={"DATABASE_URL":"${releaseRuntime.DATABASE_URL}"}\n`;
   fs.writeFileSync(envFile, sharedEnvironment);
+  const { DATABASE_URL, ...workerSettings } = releaseRuntime;
   const workerRuntime = {
-    ...releaseRuntime,
-    DATABASE_URL:
-      "postgresql://production:password@ep-production.example.neon.tech/neondb?sslmode=verify-full",
-    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: provider,
+    ...workerSettings,
+    GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
     GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
   };
   return {
@@ -654,7 +660,7 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
 
 const versionsUrl = `${cfBase}/workers/scripts/okou-api-production/versions`;
 
-test("production succeeds on the third retry with a single build and Hyperdrive mutation", async (t) => {
+test("production retries the prebuilt Worker upload without changing Hyperdrive", async (t) => {
   const { mutations, outputFile, releaseRuntime } = productionFixture(t);
   server.use(
     http.get(versionsUrl, () =>
@@ -663,14 +669,39 @@ test("production succeeds on the third retry with a single build and Hyperdrive 
   );
   const calls = failUploads(t, 3);
   await main("deploy-production");
-  assert.deepEqual(calls, { builds: 1, uploads: 4 });
-  assert.deepEqual(mutations, [
-    ["POST", `/client/v4/accounts/${"a".repeat(32)}/hyperdrive/configs`],
-  ]);
+  assert.deepEqual(calls, { builds: 0, uploads: 4 });
+  assert.deepEqual(mutations, []);
   assert.ok(
     fs
       .readFileSync(outputFile, "utf8")
       .includes(`source-sha=${releaseRuntime.GIT_COMMIT_SHA}`),
+  );
+});
+
+test("production fails verification if the workers.dev origin is still enabled", async (t) => {
+  const { outputFile } = productionFixture(t);
+  server.use(
+    http.get(`${cfBase}/workers/scripts/okou-api-production/subdomain`, () =>
+      HttpResponse.json({
+        success: true,
+        result: { enabled: true, previews_enabled: false },
+      }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(main("deploy-production"), /workers.dev/);
+  assert.equal(calls.uploads, 1);
+  assert.equal(fs.existsSync(outputFile), false);
+});
+
+test("production stops before upload when its Hyperdrive enables caching", async (t) => {
+  const { hyperdrive, mutations } = productionFixture(t);
+  hyperdrive.caching.disabled = false;
+  await assertRejectedBeforeBuild(
+    t,
+    "deploy-production",
+    mutations,
+    /caching disabled/,
   );
 });
 
@@ -683,7 +714,7 @@ test("missing production Cron Triggers fail verification without repeating the u
   );
   const calls = failUploads(t, 0);
   await assert.rejects(main("deploy-production"), /Cron Triggers/);
-  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.deepEqual(calls, { builds: 0, uploads: 1 });
   assert.equal(fs.existsSync(outputFile), false);
 });
 
@@ -703,11 +734,11 @@ test("a failed upload that created the production tag cannot duplicate rollback 
   );
   const calls = failUploads(t, 1);
   await assert.rejects(main("deploy-production"), /release tag already exists/);
-  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.deepEqual(calls, { builds: 0, uploads: 1 });
   assert.equal(fs.existsSync(outputFile), false);
 });
 
-test("production updates a paginated database binding and publishes the tagged release", async (t) => {
+test("production publishes the tagged release with its pinned Hyperdrive and public origin", async (t) => {
   const {
     envFile,
     outputFile,
@@ -716,7 +747,7 @@ test("production updates a paginated database binding and publishes the tagged r
     releaseRuntime,
     sharedEnvironment,
     workerRuntime,
-  } = productionFixture(t, { existing: true });
+  } = productionFixture(t);
   const { args, config, runtime } = await captureDeployment(
     t,
     "deploy-production",
@@ -724,7 +755,8 @@ test("production updates a paginated database binding and publishes the tagged r
   assert.equal(args[args.indexOf("--tag") + 1], releaseRuntime.GIT_COMMIT_SHA);
   assert.equal(config.name, "okou-api-production");
   assert.deepEqual(config.placement, { region: "aws:us-west-2" });
-  assert.equal(config.workers_dev, true);
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
   assert.deepEqual(config.routes, []);
   assert.deepEqual(config.triggers.crons, productionCrons);
   assertExports(config.observability, "okou-api-prod", 0.1);
@@ -735,15 +767,10 @@ test("production updates a paginated database binding and publishes the tagged r
     { binding: "GCP_MTLS", certificate_id: "d".repeat(32) },
   ]);
   assert.deepEqual(runtime, workerRuntime);
-  assert.deepEqual(mutations, [
-    [
-      "PUT",
-      `/client/v4/accounts/${"a".repeat(32)}/hyperdrive/configs/${hyperdrive.id}`,
-    ],
-  ]);
+  assert.deepEqual(mutations, []);
   assert.equal(
     fs.readFileSync(outputFile, "utf8"),
-    `worker-url=https://okou-api-production.test-account.workers.dev\nsource-sha=${releaseRuntime.GIT_COMMIT_SHA}\n`,
+    `worker-url=https://api.okou.ai\nsource-sha=${releaseRuntime.GIT_COMMIT_SHA}\n`,
   );
   assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
 });

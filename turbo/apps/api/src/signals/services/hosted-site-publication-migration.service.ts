@@ -284,7 +284,10 @@ export const readHostedPointerPublication$ = command(
       audience: "public",
       pointerKey,
     };
-    const registry = await get(storedObject(args.bucket, key, signal));
+    const [registry, active] = await Promise.all([
+      get(storedObject(args.bucket, key, signal)),
+      get(storedObject(args.bucket, pointerKey, signal)),
+    ]);
     signal.throwIfAborted();
     const previous = registry ? parseDeliveryRecord(registry) : null;
     if (
@@ -294,8 +297,6 @@ export const readHostedPointerPublication$ = command(
     ) {
       hostedSiteAliasConflict();
     }
-    const active = await get(storedObject(args.bucket, pointerKey, signal));
-    signal.throwIfAborted();
     const pointer = active
       ? retainedPointer(
           site,

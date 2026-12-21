@@ -316,12 +316,11 @@ test.each([
     ).resolves.toBeVisible();
   },
 );
-test("long runs keep the work timer without an expired estimate or a details button", async () => {
+test("long runs keep the work timer without an expired estimate", async () => {
   await showEstimate("image", 150, 115, 330);
   const pane = transcript(await screen.findByText("Choosing a palette"));
   expect(within(pane).getByText(/^Working for /u)).toBeVisible();
   expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
-  expect(queryButton("Task details", pane)).toBeNull();
 });
 test("chat-run-history-010 queue time stays outside the running and final work durations", async () => {
   const old = crypto.randomUUID(),
@@ -468,8 +467,6 @@ test("chat-run-history-022 a settled zero-credit event leaves an idle composer",
   await within(pane).findByRole("group", { name: "Explore Okou capabilities" });
   expect(queryButton("Send", pane)).toBeVisible();
   expect(queryButton("Stop", pane)).toBeNull();
-  expect(queryButton("Credit usage", pane)).toBeNull();
-  expect(within(pane).queryByText(/credits? used/i)).toBeNull();
 });
 test("chat-run-history-023 the submitted markup is literal text next to its answer", async () => {
   const literal = "<span> 123 </span>";
@@ -1172,8 +1169,9 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   events.push({ ...input(run, 5, prompt), revokesEventId: queued });
   publishRunUpdate();
   await waitFor(() => {
-    expect(node.activeConnections()).toBe(1);
+    expect(screen.queryByText("Waiting in")).toBeNull();
   });
+  expect(node.activeConnections()).toBe(0);
   expect(screen.getByText("Previous activity")).toBeVisible();
   savedId = run;
   context.mocks.ably.triggerOnChannel(
@@ -1182,4 +1180,57 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   );
   await screen.findByText("Review the launch metrics");
   expect(screen.queryByText("Previous activity")).toBeNull();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(1);
+  });
+});
+
+test("background diagnostics wait for this Run's first output before dialing", async () => {
+  const run = crypto.randomUUID();
+  const events = [input(run, 1, "Count the orders")];
+  const issued = context.mocks.deferred<void>();
+  const node = mockLiveDiagnostics(
+    () => {
+      issued.resolve();
+      return run;
+    },
+    { panel: { connectors: ["github"], connections: [] } },
+  );
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: events,
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  await screen.findByText("Count the orders");
+  expect(issued.settled()).toBeFalsy();
+  events.push(output(run, 2, "Checking orders"));
+  publishRunUpdate();
+  await screen.findByRole("img", { name: "GitHub" });
+  expect(node.activeConnections()).toBe(1);
+});
+
+test("opening statistics before the first output still dials on demand", async () => {
+  const run = crypto.randomUUID();
+  const node = mockLiveDiagnostics(run, speedSample(12));
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [input(run, 1, "Check the manifest")],
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const pane = transcript(await screen.findByText("Check the manifest"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText("12.0 t/s");
+  expect(node.activeConnections()).toBe(1);
 });

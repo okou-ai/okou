@@ -701,13 +701,15 @@ test("realtime thread waits for message acceptance before starting the next draf
   });
 });
 
-test("a new chat reads once after creation and refreshes on a draft signal", async () => {
+test("a new chat ignores its own save notification and a delayed older revision but picks up the next phone edit", async () => {
   const sync = {
     epoch: 0,
     revision: 1,
     ydoc: "initial",
     signature: "1".repeat(64),
   };
+  const saved = context.mocks.deferred<void>();
+  const receipt = { epoch: 0, revision: 2, signature: "2".repeat(64) };
   const creating = context.mocks.deferred<string>();
   const confirm = context.mocks.deferred<void>();
   const reads: string[] = [];
@@ -748,6 +750,15 @@ test("a new chat reads once after creation and refreshes on a draft signal", asy
     reads.push(params.id);
     return respond(200, current);
   });
+  context.mocks.api(chatThreadDraftContract.sync, ({ params, respond }) => {
+    current = {
+      ...textContinuityDraft("Web edit"),
+      sync: { ...receipt, ydoc: "web" },
+    };
+    context.mocks.ably.trigger("draftChanged:" + params.id, receipt);
+    saved.resolve();
+    return respond(200, { sync: current.sync, refresh: false });
+  });
   await setupPage({
     context,
     path: "/",
@@ -777,15 +788,65 @@ test("a new chat reads once after creation and refreshes on a draft signal", asy
     expect(next).toHaveTextContent("First draft from phone");
   });
   expect(reads).toStrictEqual([id]);
+  await fill(next, "Web edit");
+  await saved.promise;
+  const topic = "draftChanged:" + id;
+  context.mocks.ably.trigger(topic, {
+    epoch: 0,
+    revision: 1,
+    signature: sync.signature,
+  });
+  const update = { epoch: 0, revision: 3, signature: "3".repeat(64) };
   current = {
     ...textContinuityDraft("Updated on phone"),
-    sync: { ...sync, revision: 2, ydoc: "second" },
+    sync: { ...update, ydoc: "second" },
   };
-  context.mocks.ably.trigger("draftChanged:" + id, null);
+  context.mocks.ably.trigger(topic, update);
   await waitFor(() => {
     expect(next).toHaveTextContent("Updated on phone");
   });
   expect(reads).toStrictEqual([id, id]);
+});
+
+test("a draft notification before the save receipt still applies a concurrent deletion at the same revision", async () => {
+  const initial = {
+    epoch: 0,
+    revision: 1,
+    signature: "1".repeat(64),
+    ydoc: "initial",
+  };
+  const branch = {
+    epoch: 0,
+    revision: 3,
+    signature: "2".repeat(64),
+    ydoc: "branch",
+  };
+  const merged = { epoch: 0, revision: 3, signature: "3".repeat(64) };
+  let current = { ...textContinuityDraft("First draft"), sync: initial };
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, current);
+  });
+  context.mocks.api(composerDraftContract.sync, ({ respond }) => {
+    current = {
+      ...textContinuityDraft("First edit"),
+      sync: { ...merged, ydoc: "merged" },
+    };
+    context.mocks.ably.trigger("draftChanged:new", merged);
+    return respond(200, { sync: branch, refresh: true });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First draft");
+  });
+  await fill(editor, "First draft edit");
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First edit");
+  });
 });
 
 test("a refresh during an in-flight save applies the merged draft at the receipt revision", async () => {

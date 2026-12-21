@@ -70,7 +70,7 @@ author_pools() {
     [range($counts | length) as $author | range($counts[$author]) |
       {login: (if $author == 0 then "developer" else "author-\($author)" end)}
     ] as $authors |
-    .[].data.repository.pullRequests.nodes |= map(.author = $authors[.number - 42])
+    (.[].data.repository | .pullRequests.nodes[], .pullRequest) |= (.author = $authors[.number - 42])
   ' "${test_root}/response.json" >"${test_root}/authors.json"
   mv "${test_root}/authors.json" "${test_root}/response.json"
 }
@@ -101,32 +101,35 @@ run_admission() {
   summary=$(cat "${test_root}/summary.md")
 }
 
-# Each PR here has an author slot; the effective threshold is greater than 40.
-response 40
-run_admission
-[[ "$status" == 0 ]] || fail "40 open PRs should be admitted: $output"
-assert_contains "$output" 'Open PRs: 40'
+# All 41 PRs have author slots. Only the highest number misses the repository cutoff.
+author_pools '[10,10,10,10,1]' 81
+run_admission pull_request 0 40 10
+[[ "$status" == 0 ]] || fail "the 40th of 41 candidates should pass: $output"
+assert_contains "$output" 'repository position: 40'
 
-response 41
-run_admission
-[[ "$status" == 1 ]] || fail "an unqueued PR at 41 effective candidates should fail"
+author_pools '[10,10,10,10,1]' 82
+run_admission pull_request 0 40 10
+[[ "$status" == 1 ]] || fail "the 41st candidate should wait"
 assert_contains "$output" 'CI_CAPACITY_LIMIT'
-assert_contains "$output" '41 open PRs'
-assert_contains "$output" 'at most 40'
+assert_contains "$output" 'position 41 by PR number among 41 CI candidate PRs'
+assert_contains "$summary" 'repository position is at most 40'
 [[ "$output" != *CI_AUTHOR_PR_LIMIT* ]] || fail "repository capacity must still apply to an author's lowest-numbered PR"
 assert_contains "$output" 'gh run rerun 123 --repo test/repo'
 assert_contains "$summary" '**41 CI candidate PRs**'
 assert_contains "$summary" '**41 open PRs**'
 assert_contains "$summary" 'not in the merge queue'
 assert_contains "$summary" 'not a code or test failure'
-assert_contains "$summary" 'pullRequests(states: OPEN)'
+assert_contains "$summary" 'position 41 by PR number among 41 CI candidate PRs'
 assert_contains "$summary" 'not a count of running jobs or live Neon branches'
 assert_contains "$summary" 'gh run rerun 123 --repo test/repo'
 
-# A later retry of the same run must read the new count and recover.
-response 39
-run_admission
-[[ "$status" == 0 ]] || fail "a retry after capacity recovers should pass: $output"
+# A lower PR closes and a higher one opens. The same target moves up despite unchanged demand.
+jq '.[0].data.repository.pullRequests.nodes[0].number = 83' \
+  "${test_root}/response.json" >"${test_root}/replaced.json"
+mv "${test_root}/replaced.json" "${test_root}/response.json"
+run_admission pull_request 0 40 10
+[[ "$status" == 0 ]] || fail "PR #82 should move into the 40th slot on retry: $output"
+assert_contains "$output" 'CI candidate PRs: 41'
 
 # Excess ordinary backlog is capped independently for every author.
 author_pools '[30,15]'
@@ -139,15 +142,11 @@ run_admission pull_request 0 40 10
 assert_contains "$output" 'CI_AUTHOR_PR_LIMIT'
 [[ "$output" != *CI_CAPACITY_LIMIT* ]] || fail "ordinary backlog must not exhaust global capacity"
 
-# Capped multi-author pools still enforce the exact 40/41 global boundary.
-author_pools '[20,10,10,10]'
+# The first author's ten excess PRs must not displace the 40th candidate.
+author_pools '[20,10,10,10,1]' 91
 run_admission pull_request 0 40 10
-[[ "$status" == 0 ]] || fail "50 raw PRs with exactly 40 candidates should pass: $output"
-assert_contains "$output" 'CI candidate PRs: 40'
-author_pools '[20,10,10,10,1]'
-run_admission pull_request 0 40 10
-[[ "$status" == 1 ]] || fail "41 candidates should fail despite per-author capping"
-assert_contains "$output" '41 CI candidate PRs (51 open PRs; limit: 40)'
+[[ "$status" == 0 ]] || fail "the 50th open PR is the 40th candidate: $output"
+assert_contains "$output" 'Open PRs: 51; CI candidate PRs: 41'
 
 # Fixtures omit timestamps; admission uses the author's lowest PR numbers.
 response 30 null 21
@@ -166,8 +165,7 @@ assert_contains "$output" 'position 21 by PR number among 21 open PRs by develop
 assert_contains "$summary" 'Author **developer**: **21 open PRs**'
 assert_contains "$summary" 'PR-number position **21**'
 assert_contains "$summary" "among the author's 20 lowest-numbered open PRs"
-assert_contains "$summary" 'repos/test/repo/pulls?state=open&per_page=100'
-assert_contains "$summary" 'sort_by(.number)'
+assert_contains "$output" 'repository position: unranked'
 [[ "$output" != *CI_CAPACITY_LIMIT* ]] || fail "author limit must apply below the repository limit"
 
 # Retrying admits the first and last author slots, and rejects the next PR.
@@ -235,9 +233,9 @@ jq '
 ' "${test_root}/response.json" >"${test_root}/gapped.json"
 mv "${test_root}/gapped.json" "${test_root}/response.json"
 run_admission pull_request 0 10 10
-[[ "$status" == 1 ]] || fail "the numerically 11th queued PR must add an outside candidate"
-assert_contains "$output" '11 CI candidate PRs'
-[[ "$output" != *CI_AUTHOR_PR_LIMIT* ]] || fail "the lowest gapped PR must retain its first author slot"
+[[ "$status" == 0 ]] || fail "a higher-numbered queued PR must not displace PR #2: $output"
+assert_contains "$output" 'CI candidate PRs: 11'
+assert_contains "$output" 'repository position: 1'
 
 # Other authors do not consume slots, even if their PR numbers are lower.
 response 35 null 11 developer 51
@@ -271,7 +269,7 @@ run_admission pull_request 0 50 50
 [[ "$output" != *CI_CAPACITY_LIMIT* ]] || fail "one author's excess must not inflate the global pool"
 assert_contains "$output" 'CI_AUTHOR_PR_LIMIT'
 assert_contains "$output" 'CI candidate PRs: 50'
-assert_contains "$summary" 'at most 50 CI candidate PRs'
+assert_contains "$summary" 'repository position is at most 50'
 assert_contains "$summary" "among the author's 50 lowest-numbered open PRs"
 
 response 12 null 6 developer 47
@@ -279,10 +277,11 @@ run_admission pull_request 0 12 6
 [[ "$status" == 0 ]] || fail "configured limits should allow their exact boundaries: $output"
 response 14 null 7 developer 48
 run_admission pull_request 0 12 6
-[[ "$status" == 1 ]] || fail "both configured limits should reject excess PRs"
-assert_contains "$output" '13 CI candidate PRs (14 open PRs; limit: 12)'
+[[ "$status" == 1 ]] || fail "a PR outside the author slots must wait"
+assert_contains "$output" 'CI candidate PRs: 13'
 assert_contains "$output" 'position 7 by PR number among 7 open PRs'
-assert_contains "$summary" 'at most 12 CI candidate PRs'
+[[ "$output" != *CI_CAPACITY_LIMIT* ]] || fail "PRs excluded by the author cap have no repository rank"
+assert_contains "$summary" 'repository position is at most 12'
 assert_contains "$summary" "among the author's 6 lowest-numbered open PRs"
 
 # A zero limit explicitly pauses unqueued admission; invalid config fails closed.
@@ -325,13 +324,12 @@ run_admission pull_request 0 0 0 '62,62'
 for bypass_list in '' '  ' '162,620'; do
   run_admission pull_request 0 40 20 "$bypass_list"
   [[ "$status" == 1 ]] || fail "empty or unrelated bypass lists must not grant admission"
-  assert_contains "$output" 'CI_CAPACITY_LIMIT'
   assert_contains "$output" 'CI_AUTHOR_PR_LIMIT'
   [[ "$output" != *CI_PR_ADMISSION_BYPASS:* ]] || fail "bypass matching must be exact"
 done
 
-# MQ/bypass overlap inside ordinary slots must not double count or refill slots.
-author_pools '[12,10,10,10]'
+# At the cutoff, each distinct lower-numbered exception outside author slots moves PR #83 back one.
+author_pools '[12,10,10,10]' 83
 jq '.[0].data.repository.pullRequests.nodes[1].mergeQueueEntry = {id: "queued-43"}' \
   "${test_root}/response.json" >"${test_root}/queue.json"
 mv "${test_root}/queue.json" "${test_root}/response.json"
@@ -348,10 +346,10 @@ run_admission pull_request 0 41 10 '43,52,52,999'
 assert_contains "$output" 'CI candidate PRs: 41'
 run_admission pull_request 0 40 10 '52'
 [[ "$status" == 1 ]] || fail "an outside MQ candidate must consume global capacity"
-assert_contains "$output" '41 CI candidate PRs'
+assert_contains "$output" 'position 41 by PR number among 41 CI candidate PRs'
 run_admission pull_request 0 41 10 '52,53,53'
 [[ "$status" == 1 ]] || fail "distinct outside exceptions must consume distinct slots"
-assert_contains "$output" '42 CI candidate PRs'
+assert_contains "$output" 'position 42 by PR number among 42 CI candidate PRs'
 run_admission pull_request 0 42 10 '52,53'
 [[ "$status" == 0 ]] || fail "the exact exception-union boundary should pass: $output"
 
@@ -369,7 +367,7 @@ jq '.[0].data.repository.pullRequests.nodes[1].mergeQueueEntry = {id: "queued-43
 mv "${test_root}/queue.json" "${test_root}/response.json"
 run_admission pull_request 0 1 0 '53'
 [[ "$status" == 1 ]] || fail "zero author slots must not erase exempt candidates"
-assert_contains "$output" '2 CI candidate PRs'
+assert_contains "$output" 'CI candidate PRs: 2'
 assert_contains "$output" 'CI_AUTHOR_PR_LIMIT'
 
 # Invalid configuration or unavailable GitHub state cannot be bypassed.
@@ -391,7 +389,7 @@ run_admission pull_request 3 40 20 '62'
 assert_contains "$output" 'CI_ADMISSION_QUERY_FAILED'
 
 # Group complete mixed-author pages before capping, regardless of response order.
-author_pools '[60,60]'
+author_pools '[60,60]' 111
 jq '
   [.[].data.repository.pullRequests.nodes[]] | reverse
 ' "${test_root}/response.json" >"${test_root}/nodes.json"
@@ -409,22 +407,23 @@ jq '.[].data.repository.pullRequests.nodes |= map(
 mv "${test_root}/queue.json" "${test_root}/response.json"
 run_admission pull_request 0 20 10 '159'
 [[ "$status" == 1 ]] || fail "outside exceptions on mixed pages must consume capacity"
-assert_contains "$output" '22 CI candidate PRs (120 open PRs; limit: 20)'
+assert_contains "$output" 'position 21 by PR number among 22 CI candidate PRs'
 
-# Execute the actual printed count command with the same mocked provider snapshot.
-candidate_command=$(awk '
-  $0 == "Check repository CI candidate PRs:" { found = 1; next }
+# The recovery command must report the same positions from the mixed pages.
+position_command=$(awk '
+  $0 == "Check current PR positions and counts:" { found = 1; next }
   found && $0 == "```sh" { copy = 1; next }
   copy && $0 == "```" { exit }
   copy { print }
 ' "${test_root}/summary.md")
-[[ -n "$candidate_command" ]] || fail "the effective-count recovery command must be printed"
-manual_count=$(
+[[ -n "$position_command" ]] || fail "the position recovery command must be printed"
+positions=$(
   PATH="${test_root}/bin:$PATH" \
     MOCK_ATTEMPTS="${test_root}/attempts" MOCK_RESPONSE="${test_root}/response.json" MOCK_FAILURES=0 \
-    bash -e -o pipefail -c "$candidate_command"
+    bash -e -o pipefail -c "$position_command"
 )
-[[ "$manual_count" == 22 ]] || fail "the recovery command must match production's distinct pool: $manual_count"
+jq -e '.candidates == 22 and .repository_position == 21 and .author_position == 10' <<<"$positions" >/dev/null ||
+  fail "the recovery command must match admission: $positions"
 jq '.[-1].data.repository.pullRequests.pageInfo.hasNextPage = true' \
   "${test_root}/response.json" >"${test_root}/invalid.json"
 mv "${test_root}/invalid.json" "${test_root}/response.json"
@@ -432,7 +431,7 @@ manual_status=0
 manual_output=$(
   PATH="${test_root}/bin:$PATH" \
     MOCK_ATTEMPTS="${test_root}/attempts" MOCK_RESPONSE="${test_root}/response.json" MOCK_FAILURES=0 \
-    bash -e -o pipefail -c "$candidate_command" 2>&1
+    bash -e -o pipefail -c "$position_command" 2>&1
 ) || manual_status=$?
 [[ "$manual_status" != 0 ]] || fail "the recovery command must reject incomplete observations"
 assert_contains "$manual_output" 'Invalid or incomplete PR CI admission state'
@@ -446,7 +445,7 @@ jq '
   .[1].data.repository.pullRequests.nodes[0] = $author_pr
 ' "${test_root}/response.json" >"${test_root}/paginated.json"
 mv "${test_root}/paginated.json" "${test_root}/response.json"
-run_admission pull_request 0 101 20
+run_admission pull_request 0 1 20
 [[ "$status" == 0 ]] || fail "the lowest PR number on the last page should be admitted: $output"
 assert_contains "$output" 'PR #42 author position (lowest PR number first): 1'
 
@@ -455,10 +454,6 @@ run_admission pull_request 0 101 20
 [[ "$status" == 1 ]] || fail "the author's 21st PR must fail even with repository capacity"
 assert_contains "$output" 'CI_AUTHOR_PR_LIMIT'
 [[ "$output" != *CI_CAPACITY_LIMIT* ]] || fail "repository capacity should allow its exact boundary"
-run_admission
-[[ "$status" == 1 ]] || fail "both exceeded limits should fail"
-assert_contains "$output" 'CI_CAPACITY_LIMIT'
-assert_contains "$output" 'CI_AUTHOR_PR_LIMIT'
 assert_contains "$summary" '**101 open PRs**'
 assert_contains "$summary" '**21 open PRs**'
 
@@ -527,13 +522,13 @@ run_admission
 assert_contains "$output" 'CI_ADMISSION_QUERY_FAILED'
 
 # Null authors are not one known shared author that may be capped.
-response 13
-jq '.[0].data.repository.pullRequests.nodes[1:] |= map(.author = null)' \
+response 13 null 13 developer 54
+jq '.[0].data.repository.pullRequests.nodes[:-1] |= map(.author = null)' \
   "${test_root}/response.json" >"${test_root}/deleted-author.json"
 mv "${test_root}/deleted-author.json" "${test_root}/response.json"
 run_admission pull_request 0 12 10
 [[ "$status" == 1 ]] || fail "unknown authors must each consume a conservative candidate slot"
-assert_contains "$output" '13 CI candidate PRs'
+assert_contains "$output" 'position 13 by PR number among 13 CI candidate PRs'
 [[ "$output" != *CI_AUTHOR_PR_LIMIT* ]] || fail "unknown authors must not consume the target's author positions"
 
 # Unrelated PRs from deleted authors still consume repository capacity only.

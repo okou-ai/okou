@@ -14,7 +14,6 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
-import { integrationsPhoneMessageRoutes } from "../integrations-phone-message";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   AGENTPHONE_BDD_AGENT_ID,
@@ -1153,7 +1152,7 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     });
 
     integrations.configureAgentPhoneProvider();
-    let providerMode: "ok" | "missing-id" | "503" = "ok";
+    let providerMode: "ok" | "503" = "ok";
     const verificationTexts: string[] = [];
     server.use(
       http.post(
@@ -1171,14 +1170,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
           }
           if (body.body) {
             verificationTexts.push(body.body);
-          }
-          if (providerMode === "missing-id") {
-            return HttpResponse.json({
-              status: "sent",
-              channel: "sms",
-              from_number: AGENTPHONE_BDD_PHONE_NUMBER,
-              to_number: body.to_number ?? phoneHandle,
-            });
           }
           return HttpResponse.json({
             id: "msg-bdd-agentphone",
@@ -1267,24 +1258,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
       channel: "sms",
       toNumber: phoneHandle,
     });
-
-    providerMode = "missing-id";
-    const rawPhoneRequest = setupRawAppRequest({
-      context,
-      routes: integrationsPhoneMessageRoutes,
-    });
-    const missingIdRes = await rawPhoneRequest(
-      "/api/integrations/phone/message",
-      {
-        method: "POST",
-        headers: { ...signIn(user), "content-type": "application/json" },
-        body: JSON.stringify({
-          text: "missing id",
-          agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID,
-        }),
-      },
-    );
-    expect(missingIdRes.status).toBe(500);
 
     providerMode = "503";
     const providerDown = await integrations.requestSendPhoneMessage(

@@ -187,7 +187,7 @@ impl AcpContext {
 pub(super) async fn start_node(
     runtime: &CliRuntimeConfig<'_>,
     containment: Option<&crate::workload_containment::WorkloadContainment>,
-) -> Option<tokio::process::Child> {
+) -> Option<(tokio::process::Child, AbortOnDropHandle<()>)> {
     use tokio::io::AsyncReadExt;
     if user_env_value(runtime.user_env, "OKOU_TOKEN").is_empty()
         || user_env_value(runtime.user_env, "OKOU_SANDBOX_NODE") != "1"
@@ -219,12 +219,74 @@ pub(super) async fn start_node(
     {
         return None;
     }
-    Some(child)
+    let diagnostic = AbortOnDropHandle::new(tokio::spawn(async move {
+        if let Some(failure) = read_host_failure(ready).await {
+            guest_telemetry::log_warn!(
+                super::LOG_TAG,
+                "Thread host stopped: stage={} http_status={:?}",
+                failure.stage,
+                failure.status
+            );
+        }
+    }));
+    Some((child, diagnostic))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HostFailure {
+    stage: String,
+    status: Option<u16>,
+}
+
+// The unprivileged child may send one bounded diagnostic after readiness.
+// Never forward arbitrary process output into Guest logs.
+async fn read_host_failure(stdout: impl tokio::io::AsyncRead + Unpin) -> Option<HostFailure> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+    let mut line = String::new();
+    BufReader::new(stdout.take(128))
+        .read_line(&mut line)
+        .await
+        .ok()?;
+    let failure: HostFailure = serde_json::from_str(line.strip_suffix('\n')?).ok()?;
+    if !matches!(
+        failure.stage.as_str(),
+        "register"
+            | "bind"
+            | "refresh"
+            | "assignment"
+            | "endpoint"
+            | "relay"
+            | "realtime-token"
+            | "exchange"
+            | "presence"
+    ) || failure
+        .status
+        .is_some_and(|status| !(400..600).contains(&status))
+    {
+        return None;
+    }
+    Some(failure)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn guest_accepts_only_bounded_thread_diagnostics() {
+        let valid = b"{\"stage\":\"refresh\",\"status\":503}\n";
+        let error = read_host_failure(&valid[..]).await.unwrap();
+        assert_eq!(error.stage, "refresh");
+        assert_eq!(error.status, Some(503));
+        for invalid in [
+            "{\"stage\":\"private data\",\"status\":503}\n".to_string(),
+            "{\"stage\":\"bind\",\"message\":\"private data\"}\n".to_string(),
+            format!("{}{{\"stage\":\"register\"}}\n", " ".repeat(128)),
+        ] {
+            assert!(read_host_failure(invalid.as_bytes()).await.is_none());
+        }
+    }
+
     #[test]
     fn acp_uses_current_window_and_only_visible_bytes() {
         let mut counts = AcpCounts::default();

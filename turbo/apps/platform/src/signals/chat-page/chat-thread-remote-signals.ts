@@ -1,5 +1,6 @@
 import {
   chatThreadDraftSchema,
+  draftSnapshotSchema,
   type DraftSnapshot,
 } from "@okouai/api-contracts/validators/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -42,6 +43,7 @@ import {
 import {
   setAblyInvalidationLoop$,
   setAblyLoop$,
+  setAblyPayloadLoop$,
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
 import { logger } from "../log.ts";
@@ -281,6 +283,10 @@ function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
 function createDraftReader(draft: DraftSignals, threadId: string | null) {
   const subscription$ = resetSignal();
   const snapshot$ = state<DraftSnapshot | null>(null);
+  const pendingWrite$ = state<{
+    signal: AbortSignal;
+    promise: Promise<void>;
+  } | null>(null);
   const dirty$ = state(false);
   const changes$ = state(0);
   const queuedRemote$ = state<ChatThreadDraft | null>(null);
@@ -361,6 +367,7 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
     read$,
     receive$,
     snapshot$,
+    pendingWrite$,
     queuedRemote$,
     dirty$,
     changes$,
@@ -369,16 +376,49 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
   };
 }
 
+const draftChangedSchema = draftSnapshotSchema.pick({
+  epoch: true,
+  revision: true,
+  signature: true,
+});
+
 function createDraftOpen(
   threadId: string | null,
-  { read$, receive$ }: ReturnType<typeof createDraftReader>,
+  {
+    read$,
+    receive$,
+    snapshot$,
+    pendingWrite$,
+  }: ReturnType<typeof createDraftReader>,
 ) {
-  const refresh$ = command(async ({ set }, signal: AbortSignal) => {
-    const remote = await set(read$, signal);
-    signal.throwIfAborted();
-    await set(receive$, remote, signal);
-    return false;
-  });
+  const refresh$ = command(
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+      const change = draftChangedSchema.safeParse(payload);
+      if (change.success) {
+        // Ably can beat the PUT response. Let the writer install its receipt
+        // before comparing. A failed write still needs the server snapshot.
+        const pending = get(pendingWrite$);
+        if (pending && !pending.signal.aborted) {
+          await Promise.allSettled([pending.promise]);
+          signal.throwIfAborted();
+        }
+        const local = get(snapshot$);
+        if (
+          local &&
+          local.epoch === change.data.epoch &&
+          (local.revision > change.data.revision ||
+            (local.revision === change.data.revision &&
+              local.signature === change.data.signature))
+        ) {
+          return false;
+        }
+      }
+      const remote = await set(read$, signal);
+      signal.throwIfAborted();
+      await set(receive$, remote, signal);
+      return false;
+    },
+  );
   return command(async ({ set }, signal: AbortSignal) => {
     if (threadId) {
       await set(waitForThreadCreation$, threadId, signal);
@@ -386,7 +426,7 @@ function createDraftOpen(
     }
     const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
     set(
-      setAblyLoop$,
+      setAblyPayloadLoop$,
       {
         scope: "credential",
         topic: "draftChanged:" + (threadId ?? "new"),
@@ -417,6 +457,7 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
     read$,
     receive$,
     snapshot$,
+    pendingWrite$,
     queuedRemote$,
     dirty$,
     changes$,
@@ -537,12 +578,12 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       }
     },
   );
-  return { withRealtime, publish$, changes$, dirty$, creating$ };
+  return { withRealtime, publish$, pendingWrite$, changes$, dirty$, creating$ };
 }
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
 export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const sending$ = state(false);
-  const { withRealtime, publish$, changes$, dirty$, creating$ } =
+  const { withRealtime, publish$, pendingWrite$, changes$, dirty$, creating$ } =
     createLiveDraft(draft, threadId);
   const write$ = command(
     async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
@@ -600,8 +641,16 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         if (action === "save" && (get(sending$) || changes !== get(changes$))) {
           return;
         }
-        await set(publish$, body, action, changes, signal);
-        return;
+        const pending = {
+          signal,
+          promise: set(publish$, body, action, changes, signal),
+        };
+        set(pendingWrite$, pending);
+        return pending.promise.finally(() => {
+          if (get(pendingWrite$) === pending) {
+            set(pendingWrite$, null);
+          }
+        });
       }
       if (creating$ && get(creating$)) {
         return;

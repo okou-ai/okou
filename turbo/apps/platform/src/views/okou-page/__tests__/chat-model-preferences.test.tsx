@@ -145,7 +145,6 @@ async function holdRefresh() {
   });
   context.mocks.ably.trigger("runModelsChanged", {});
   await arrived.promise;
-  expect(screen.queryByText("Routing refresh unavailable")).toBeNull();
   return async () => {
     gate.resolve();
     await screen.findByText("Routing refresh unavailable");

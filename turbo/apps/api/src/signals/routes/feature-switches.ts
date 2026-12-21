@@ -99,7 +99,7 @@ const enabledFeatureSwitchesResponse$ = command(
     // Old Web builds treat missing entries as disabled. Remove after the
     // replacement App is live and the Web floor refreshes all older tabs.
     if (clientType === CLIENT_TYPE_APP) {
-      enabled.push("threadNodes", "accountSettingsDialog");
+      enabled.push("accountSettingsDialog");
     }
     // Older Web tabs and iOS builds still gate the Computers destination.
     // Remove both markers when their version floors exclude gated clients.
