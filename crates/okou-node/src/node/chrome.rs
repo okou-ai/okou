@@ -156,8 +156,12 @@ impl Hub {
         }
     }
     fn clear(&self) {
-        self.enabled
-            .store(false, std::sync::atomic::Ordering::Release);
+        if !self
+            .enabled
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            return;
+        }
         for (_, p) in self.entries().drain() {
             p.port.stop.cancel();
         }
@@ -181,6 +185,18 @@ impl Host {
         ctx.chrome.clear();
     }
     pub(super) fn configure(
+        &mut self,
+        ctx: &Arc<NodeContext>,
+        home: &Path,
+        extension: Option<String>,
+    ) -> io::Result<()> {
+        let result = self.apply(ctx, home, extension);
+        // Acknowledge explicit Chrome requests even when the listener could not bind.
+        ctx.chrome.updated.send_replace(());
+        result
+    }
+
+    fn apply(
         &mut self,
         ctx: &Arc<NodeContext>,
         home: &Path,
@@ -224,7 +240,6 @@ impl Host {
         ctx.chrome
             .enabled
             .store(true, std::sync::atomic::Ordering::Release);
-        ctx.chrome.updated.send_replace(());
         let owner = ctx.clone();
         let task = tokio::spawn(async move {
             let mut ports = JoinSet::new();

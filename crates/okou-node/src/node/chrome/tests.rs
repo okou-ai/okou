@@ -57,6 +57,24 @@ fn client(ctx: &Arc<NodeContext>, expiry: watch::Receiver<u64>) -> tokio::io::Du
 }
 
 #[test]
+fn inactive_host_is_silent_until_explicitly_configured() {
+    let ctx = context(NodeKind::Desktop);
+    ctx.chrome.clear();
+    ctx.native_screen.send_replace(false);
+    let mut host = Host::default();
+    let mut status = ctx.chrome.changed();
+    host.stop(&ctx);
+    assert!(!status.has_changed().unwrap());
+    host.configure(&ctx, Path::new("/"), Some("p".repeat(32)))
+        .unwrap();
+    assert!(status.has_changed().unwrap());
+    assert!(host.active_id().is_none());
+    status.borrow_and_update();
+    host.stop(&ctx);
+    assert!(!status.has_changed().unwrap());
+}
+
+#[test]
 fn requires_desktop_permissions_switch_and_valid_extension_id() {
     let ctx = context(NodeKind::Standalone);
     assert!(!ctx.chrome.available(&ctx));
