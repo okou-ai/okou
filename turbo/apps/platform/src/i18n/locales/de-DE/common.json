@@ -2859,6 +2859,10 @@
       "categoryLabel": "Zweck der Website",
       "empty": "Keine passenden Beispiele",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "Gestalte eine interaktive Galerie für meine Make-up-Linie mit Themenräumen, Geschichten zu den Farbtönen und Produktdetails.",
+          "title": "Make-up-Kollektion"
+        },
         "beauty-riot": {
           "prompt": "Erstelle eine Website für ein unabhängiges Modelabel, auf der Besucher die Saisonkollektionen entdecken, die Markengeschichte kennenlernen und limitierte Stücke kaufen können.",
           "title": "Unabhängiges Modelabel"
@@ -2879,9 +2883,25 @@
           "prompt": "Erstelle eine Website für eine Marke für Sprudelgetränke, auf der Kunden drei Sorten entdecken, eine Kistengröße wählen und regelmäßige Lieferungen abonnieren können.",
           "title": "Getränke-Shop"
         },
+        "consumer-limelight": {
+          "prompt": "Präsentiere meine neuen Limonaden mit drehbaren 3D-Dosen, einer Übersicht der Sorten und den wichtigsten Zutaten.",
+          "title": "Neue Erfrischungsgetränke"
+        },
+        "creative-driftwall": {
+          "prompt": "Erstelle eine Website für meine Fotoagentur mit einer bewegten Bilderwand, Fotografenporträts und ausgewählten Auftragsarbeiten.",
+          "title": "Fotoagentur"
+        },
         "creative-orbit": {
           "prompt": "Erstelle eine Portfolio-Website für ein Kreativstudio mit einem interaktiven Projekt-Globus, ausführlichen Fallstudien und einem klaren Weg, ein Projekt anzufragen.",
           "title": "Studio-Portfolio"
+        },
+        "creative-tearline": {
+          "prompt": "Stelle mein Designstudio mit einer zoombaren Projektwand, unserem Gestaltungsprozess und unseren Leistungspaketen vor.",
+          "title": "Studio für Markendesign"
+        },
+        "creator-posterfield": {
+          "prompt": "Erstelle eine Website für meinen Interview-Podcast mit verschiebbaren Episodenpostern, Gästeprofilen und einem Audioplayer.",
+          "title": "Podcast-Archiv"
         },
         "creator-signature": {
           "prompt": "Erstelle eine Website für einen Leadership-Coach, auf der Besucher die Coaching-Philosophie kennenlernen, Einzelprogramme entdecken und ein Erstgespräch buchen können.",
@@ -2891,13 +2911,29 @@
           "prompt": "Erstelle eine Website für ein interaktives Wissenschaftsmuseum, auf der Besucher die Ausstellungen entdecken und Tickets mit Zeitfenster buchen können.",
           "title": "Museumstickets buchen"
         },
+        "culture-stillwater": {
+          "prompt": "Gestalte eine begehbare 3D-Ausstellung meiner Gemälde mit Werkkommentaren und einem bebilderten Verzeichnis.",
+          "title": "Virtuelle Kunstausstellung"
+        },
+        "culture-understory": {
+          "prompt": "Erzähle beim Scrollen mit Fotos, Stimmen aus der Gemeinde und Kennzahlen vom letzten Jahr unserer gemeinnützigen Organisation.",
+          "title": "Wirkungsbericht"
+        },
         "dot-matrix": {
           "prompt": "Erstelle die Website eines Markenstudios mit unseren Leistungen und einem Link zum Beratungsgespräch.",
           "title": "Markenstudio-Beratung"
         },
+        "events-bigtop": {
+          "prompt": "Gestalte eine Festivalwebsite mit interaktiver Bühne, Line-up, Tagesprogramm und Ticketoptionen.",
+          "title": "Musikfestival"
+        },
         "events-cobalt": {
           "prompt": "Erstelle eine Website für eine Business-Konferenz, auf der Teilnehmende Speaker entdecken, ihren Ablauf planen, Tickets vergleichen und sich online anmelden können.",
           "title": "Konferenzanmeldung"
+        },
+        "events-frieze": {
+          "prompt": "Gestalte eine verspielte Einladung zu unserer Teamreise mit Illustrationen vom Reiseziel, Tagesplänen und einer Packliste.",
+          "title": "Teamreise"
         },
         "frame-stack": {
           "prompt": "Erstelle eine Website, die durch die wichtigsten Produktfunktionen führt und zur kostenlosen Testversion einlädt.",
@@ -2919,6 +2955,10 @@
           "prompt": "Erstelle eine Website für eine kleine Zahnarztpraxis, die ihre Philosophie erzählt, Behandlungen und Behandler vorstellt und Terminanfragen entgegennimmt.",
           "title": "Zahnarztpraxis"
         },
+        "health-nimbus": {
+          "prompt": "Erstelle eine Website für meine Zahnarztpraxis mit Tag- und Nachtansicht, Behandlungsangeboten und einem Formular für Terminanfragen.",
+          "title": "Zahnarztpraxis"
+        },
         "hotel-cumulus": {
           "prompt": "Erstelle eine Website für ein familiengeführtes Ferienhaus am See, auf der Gäste die Zimmer ansehen, die Gastgeber kennenlernen und ihren Aufenthalt direkt buchen können.",
           "title": "Ferienhaus buchen"
@@ -2927,9 +2967,17 @@
           "prompt": "Erstelle eine Website für sechs gastgebergeführte Design-Apartments in Gent, auf der Gäste die Zimmer entdecken, den Gastgeber kennenlernen und direkt eine Buchung anfragen können.",
           "title": "Design-Apartments buchen"
         },
+        "professional-casefile": {
+          "prompt": "Stelle unsere Steuerrechtskanzlei mit Tätigkeitsfeldern, Anwaltsprofilen und ausgewählten Fachartikeln vor.",
+          "title": "Kanzlei für Steuerrecht"
+        },
         "professional-halftone": {
           "prompt": "Erstelle eine Website für eine Strategieberatung, auf der Besucher einen interaktiven Essay lesen, die Partner kennenlernen und ein Erstgespräch buchen können.",
           "title": "Strategieberatung"
+        },
+        "professional-tessera": {
+          "prompt": "Präsentiere unsere Prozessberatung mit einer animierten Büroszene, einem Selbsttest und einem Kontaktformular.",
+          "title": "Prozessberatung"
         },
         "realestate-axon": {
           "prompt": "Erstelle eine Website für ein Wohnprojekt am Wasser, auf der Käufer das Gebäude Etage für Etage erkunden, freie Wohnungen vergleichen und eine Besichtigung anfragen können.",
@@ -2938,6 +2986,10 @@
         "restaurant-roundel": {
           "prompt": "Erstelle eine Website für ein familiengeführtes Restaurant im Viertel, auf der Gäste die Tagesgerichte ansehen, einen Tisch reservieren und Essen zum Mitnehmen bestellen können.",
           "title": "Tischreservierung"
+        },
+        "restaurant-stacker": {
+          "prompt": "Gestalte eine Website für meine Bagel-Bar mit einer 3D-Animation der Zubereitung, unseren Spezialitäten, Öffnungszeiten und Hinweisen zur Abholung.",
+          "title": "Bagel-Bar"
         },
         "saas-glassline": {
           "prompt": "Erstelle eine Website für einen KI-Meeting-Assistenten für kleine Teams, die zeigt, wie er Meetings aufzeichnet, transkribiert und zusammenfasst, und zu einer Testphase oder Demo einlädt.",
