@@ -586,11 +586,12 @@ jobs:
       - name: Build unsigned Android APK
         env:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-          # R8 and Release lint share the Gradle JVM on the hosted runner.
+          # R8 uses all runner cores internally and shares the Gradle JVM with Release lint;
+          # cap Gradle at 2 workers so parallel lintVital tasks do not oversubscribe R8.
           GRADLE_OPTS: >-
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
             -Dorg.gradle.parallel=true
-            -Dorg.gradle.workers.max=4
+            -Dorg.gradle.workers.max=2
         run: |
           : "${SENTRY_DSN_ANDROID:?Set the public Android Sentry DSN}"
           test "$(git rev-parse HEAD)" = "$ANDROID_RELEASE_SOURCE_SHA"
