@@ -754,6 +754,8 @@ test("shows effective account and service permissions independently of the histo
   await within(dialog).findByText("Update repository data");
   expect(dialog).not.toHaveTextContent("Read repository data");
   expect(dialog).toHaveTextContent("Until ");
+  // Open-ended access carries no label; only the temporary grant says when.
+  expect(dialog).not.toHaveTextContent("Always");
   click(getControl("radio", "Remote devices", dialog));
   await findControl("button", /^Yuma Mac/u, dialog);
   expect(getControl("radio", "Remote devices", dialog)).toHaveAttribute(
@@ -846,8 +848,17 @@ test("searches current permissions by connector, account and device, and clears 
   ).not.toBeInTheDocument();
   await fill(search, "files linux");
   expect(rows()).toStrictEqual([]);
-  expect(dialog).toHaveTextContent("No matching connectors or devices");
+  const noResults = within(dialog)
+    .getByText("No matching connectors or devices")
+    .closest<HTMLElement>("[role=status]");
+  if (!noResults) {
+    throw new Error("The no-results state is not a status");
+  }
+  click(getControl("button", "Clear search", noResults));
+  expect(search).toHaveValue("");
+  expect(rows()).toHaveLength(3);
 
+  await fill(search, "gc");
   await user.click(getControl("button", "Clear search", dialog));
   expect(search).toHaveValue("");
   expect(search).toHaveFocus();

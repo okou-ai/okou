@@ -3,8 +3,8 @@ import type {
   AuditEvent,
   AuditOutcome,
 } from "@okouai/api-contracts/contracts/audit-events";
-import { cn } from "@okouai/ui";
-import { useGet, useLastLoadable } from "ccstate-react";
+import { buttonVariants, cn, Skeleton, surfaceVariants } from "@okouai/ui";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import {
   Ban,
   Bot,
@@ -19,7 +19,12 @@ import {
   Terminal,
   UserRound,
 } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
+import { Link } from "../router/link.tsx";
+import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { resolveEventPrimaryResource } from "../../signals/audit-page/audit-page-model.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
@@ -39,6 +44,103 @@ async function awaitVoid(promise: Promise<unknown>): Promise<void> {
 
 export function runAuditCommand(promise: Promise<unknown>): void {
   detach(awaitVoid(promise), Reason.DomCallback);
+}
+
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
+
+/**
+ * The artifacts list skeleton: a heading over the inset rows it stands for.
+ * Both the activity and the permissions tabs load into it.
+ */
+export function AuditRowsSkeleton({ label }: { readonly label: string }) {
+  return (
+    <div role="status" aria-label={label}>
+      <div className="mb-3 flex h-5 items-center">
+        <Skeleton className="h-3.5 w-20" />
+      </div>
+      <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
+        {SKELETON_ROWS.map((index) => {
+          return (
+            <div key={index}>
+              {index > 0 ? <div className="mx-3 h-px bg-divider/50" /> : null}
+              <div className="flex items-center gap-3 px-3 py-3">
+                <Skeleton className="size-8 shrink-0 rounded-lg" />
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton className="h-3.5 w-2/5" />
+                  <Skeleton className="h-3 w-1/4" />
+                </div>
+                <Skeleton className="h-3 w-10" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The workflow and artifact list states: one surface holding the product's
+ * empty illustration, a title, one sentence and a small button. A failed read
+ * keeps the same footprint without the illustration, as the artifact library
+ * does, so a retry that lands either way does not move.
+ */
+export function AuditStateSurface({
+  role,
+  image,
+  title,
+  description,
+  children,
+}: {
+  readonly role: "alert" | "status";
+  readonly image?: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <div
+      role={role}
+      className={surfaceVariants({
+        className:
+          "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
+      })}
+    >
+      {image && (
+        <img src={image} alt="" className="mb-3 h-24 w-36 object-contain" />
+      )}
+      <h3 className="text-sm font-medium text-foreground">{title}</h3>
+      {description && (
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+          {description}
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function ViewConnectorsLink() {
+  const { t } = useTranslation();
+  const closeSettings = useSet(closeSettingsModal$);
+  return (
+    <Link
+      pathname={ROUTES.connectors}
+      onClick={(clickEvent: MouseEvent<HTMLAnchorElement>) => {
+        if (shouldHandleLinkClick(clickEvent)) {
+          closeSettings();
+        }
+      }}
+      className={cn(
+        buttonVariants({ variant: "neutral", size: "sm" }),
+        "mt-4 no-underline",
+      )}
+    >
+      {t(($) => {
+        return $.auditHistory.states.viewConnectors;
+      })}
+    </Link>
+  );
 }
 
 export function useAuditResourceLine(event: AuditEvent): {
