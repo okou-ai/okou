@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { number, object, string } from "zod";
+import { literal, number, object, string } from "zod";
 
 import { accountResponse } from "./model-provider-account.service";
 import type {
@@ -32,6 +32,7 @@ const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
+  claudeUsageSource: literal("runner").optional(),
   metadataObservedAtMs: number().optional(),
   usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
@@ -122,11 +123,15 @@ function serializeModelWindows(
 }
 
 export function storedSubscription(account: AccountRow) {
-  const snapshot = account.subscriptionUsageCache
-    ? storedSubscriptionUsageCacheSchema.safeParse(
-        account.subscriptionUsageCache,
-      ).data
-    : undefined;
+  const cache = account.subscriptionUsageCache;
+  // Legacy Claude reads can contain exhausted windows that survive the TTL.
+  // Exclude them before merging a partial observation as well as on reads.
+  const snapshot =
+    cache &&
+    (account.type !== "claude-code-oauth-token" ||
+      cache.claudeUsageSource === "runner")
+      ? storedSubscriptionUsageCacheSchema.safeParse(cache).data
+      : undefined;
   return {
     account,
     snapshot,
@@ -208,6 +213,7 @@ function accountResetFields(
   weekly: UsageWindow | null = null,
 ) {
   if (
+    account.type !== "claude-code-oauth-token" &&
     account.subscriptionNextResetAt &&
     account.subscriptionNextResetAt.getTime() > nowMs
   ) {
@@ -519,6 +525,7 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
+    claudeUsageSource: observed.snapshot.claudeUsageSource,
     ...reset,
     ...(antigravityMetadataObservedAtMs !== undefined
       ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
@@ -722,8 +729,7 @@ export function subscriptionResponse(
 ): ModelProviderResponse {
   const { account, snapshot, cachedAtMs } = stored;
   const provider = accountResponse(account);
-  // Previously stored Claude quotas can outlive the last refresh.
-  if (account.type === "claude-code-oauth-token") {
+  if (account.type === "claude-code-oauth-token" && !snapshot) {
     return {
       ...provider,
       subscriptionUsage: null,

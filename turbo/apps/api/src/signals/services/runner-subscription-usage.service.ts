@@ -18,6 +18,7 @@ import {
   parseAntigravityLoadCodeAssistJson,
   parseAntigravityQuotaSummaryJson,
 } from "./antigravity-usage.service";
+import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import { usageAuthRetryAfterMs } from "./subscription-usage-backoff";
@@ -35,7 +36,8 @@ const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 // loadCodeAssist and retrieveUserQuotaSummary arriving milliseconds apart).
 const MAX_CAS_ATTEMPTS = 3;
 
-type SupportedWebhookProviderType = "codex-oauth-token" | "antigravity";
+type SupportedWebhookProviderType =
+  "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
 
 const ENDPOINT_PROVIDER_TYPES: Readonly<
   Record<
@@ -43,6 +45,7 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
     SupportedWebhookProviderType
   >
 > = {
+  claude_code_usage: "claude-code-oauth-token",
   codex_usage: "codex-oauth-token",
   antigravity_load_code_assist: "antigravity",
   antigravity_quota_summary: "antigravity",
@@ -100,6 +103,9 @@ function parseAuthRejectedWebhook(
   effectiveObservedAtMs: number,
 ): ParsedUsageObservation | null {
   switch (body.endpoint) {
+    case "claude_code_usage": {
+      return null;
+    }
     case "codex_usage": {
       if (body.httpStatus !== 401) {
         return null;
@@ -141,6 +147,22 @@ function parsePublishedWebhook(
   nowMs: number,
 ): ParsedUsageObservation | null {
   switch (endpoint) {
+    case "claude_code_usage": {
+      const usage = parseClaudeCodeUsageResponseJson(responseBody, nowMs);
+      if (!usage) {
+        return null;
+      }
+      return {
+        kind: "published",
+        effectiveObservedAtMs,
+        freshnessScope: "quota",
+        observed: {
+          snapshot: { claudeUsageSource: "runner" },
+          usage,
+          startedAtMs: effectiveObservedAtMs,
+        },
+      };
+    }
     case "codex_usage": {
       const parsed = parseCodexUsageResponseJson(
         responseBody,
