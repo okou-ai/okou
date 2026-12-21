@@ -52,6 +52,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,8 +105,7 @@ class MemberConfirmationElicitationCardTest {
         render { ElicitationActionCard(grant) }
         try {
             await("Allow gmail to use create_label?")
-            compose.onNodeWithText("Action required").assertDoesNotExist()
-            compose.onNodeWithText("View details").assertDoesNotExist()
+            compose.onNodeWithText("Allow gmail to use create_label?").assertIsDisplayed()
             compose.onNodeWithText("Allow and continue").assertDoesNotExist()
             compose.runOnIdle {
                 assertEquals(1, backend.reads.size)
@@ -120,19 +120,20 @@ class MemberConfirmationElicitationCardTest {
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            val response = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("1h"), response.content["duration"])
         }
     }
 
     @Test
-    fun activationLoadsToolContextAndInlineChoiceAndSubmitsAfterReverify() {
+    fun activationLoadsProviderContextAndSubmitsTheChoiceWithoutReverification() {
         val gate = CompletableDeferred<Unit>()
         backend.onRead = { _, _ ->
             gate.await()
             MemberConfirmationForm.Pending(
                 payload = memberPayload(),
                 token = MemberConfirmationTestToken,
-                source = MemberConfirmationSource.Okou,
+                source = MemberConfirmationSource.Provider,
             )
         }
         render { ElicitationActionCard(request) }
@@ -162,8 +163,12 @@ class MemberConfirmationElicitationCardTest {
         compose.onNodeWithText("Submit").assertIsEnabled().performClick()
         await("Response submitted")
         compose.runOnIdle {
-            assertEquals(1, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            assertEquals(0, backend.reverifyCount)
+            val response = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(
+                JsonPrimitive("ALLOW_RESOURCE_ALWAYS"),
+                response.content["approval_choice"],
+            )
             assertEquals(1, composer.writes.size)
         }
     }
@@ -336,10 +341,11 @@ class MemberConfirmationElicitationCardTest {
         val history = MutableStateFlow(historyWithInput(request.threadId, request.requestId))
         render(history = history) { ElicitationActionCard(request) }
         await("Response submitted")
-        compose.onNodeWithText("Action required").assertDoesNotExist()
-        compose.onNodeWithText("View details").assertDoesNotExist()
-        compose.onNodeWithText("Spoofed title").assertDoesNotExist()
-        compose.runOnIdle { assertTrue(backend.reads.isEmpty()) }
+        compose.runOnIdle {
+            assertTrue(backend.reads.isEmpty())
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(composer.writes.isEmpty())
+        }
     }
 
     @Test

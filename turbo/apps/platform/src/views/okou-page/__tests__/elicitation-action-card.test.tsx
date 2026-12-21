@@ -870,8 +870,7 @@ test("inline member confirmation automatically loads the saved prompt and sends 
   const view = within(card);
   await view.findByText("Confirm Gmail draft send");
   click(await view.findByText("Allow once"));
-  expect(queryButton("View details", card)).toBeNull();
-  expect(view.queryByText("Action required")).toBeNull();
+  expect(view.getByText("Confirm Gmail draft send")).toBeVisible();
   expect(answers).toHaveLength(0);
   expect(reads).toStrictEqual([{ requestId, threadId }]);
   expect(within(cards[1]!).getByText("Allow once")).toBeInTheDocument();
