@@ -612,7 +612,9 @@
     "current": {
       "empty": "No active permissions",
       "error": "Couldn’t load permissions",
-      "noActions": "No actions allowed without approval"
+      "noActions": "No actions allowed without approval",
+      "noResults": "No matching connectors or devices",
+      "search": "Search"
     },
     "dates": {
       "today": "Today, {{date}}",

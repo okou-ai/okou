@@ -27,6 +27,10 @@ import {
   type AuditTypeFilter,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
+  auditPermissionQuery$,
+  setAuditPermissionQuery$,
+} from "../../signals/audit-page/audit-permissions.ts";
+import {
   setAuditActionFilter$,
   setAuditResourceFilter$,
   setAuditRunFilter$,
@@ -35,6 +39,7 @@ import {
   showAuditPermissions$,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { SearchField } from "../okou-page/search-field.tsx";
 import { auditFilterActionLabel, auditTimeRangeText } from "./audit-labels.ts";
 import { runAuditCommand } from "./audit-shared.tsx";
 
@@ -257,6 +262,24 @@ function ScopedFilterChip({
   );
 }
 
+// Current permissions has no activity filters, so its search takes their place
+// at the end of the row, and a line of its own once the row runs short.
+function PermissionSearch() {
+  const { t } = useTranslation();
+  const query = useGet(auditPermissionQuery$);
+  const setQuery = useSet(setAuditPermissionQuery$);
+  return (
+    <SearchField
+      label={t(($) => {
+        return $.auditHistory.current.search;
+      })}
+      value={query}
+      onChange={setQuery}
+      className="w-full @3xl:ml-auto @3xl:w-56"
+    />
+  );
+}
+
 function AuditSegment({
   value,
   label,
@@ -342,7 +365,9 @@ export function AuditToolbar({
             )}
           </SegmentControl>
         </div>
-        {!permissions && (
+        {permissions ? (
+          <PermissionSearch />
+        ) : (
           <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
             <TimeRangeSelect value={filters.timeRange} />
             <ActionFilterSelect
