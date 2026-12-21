@@ -182,6 +182,47 @@ assert not publish_gmd_avd.get('continue-on-error', False)
 assert save_gmd_avd['with']['path'] == restore_gmd_avd['with']['path']
 assert save_gmd_avd['with']['key'].startswith(restore_gmd_avd['with']['restore-keys'])
 assert 'libs.versions.toml' not in restore_gmd_avd['with']['restore-keys']
+prepare_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('name') == 'Prepare an empty Pixel 2 API 35 managed device')
+assert gmd_avd_job['steps'].index(prepare_gmd_avd) < gmd_avd_job['steps'].index(publish_gmd_avd)
+
+with tempfile.TemporaryDirectory() as temp:
+    work = Path(temp)
+    sdk = work / 'sdk'
+    (sdk / 'emulator').mkdir(parents=True)
+    (sdk / 'emulator/stale').write_text('old')
+    sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+    sdkmanager.parent.mkdir(parents=True)
+    sdkmanager.write_text('''#!/usr/bin/env bash
+set -eu
+test ! -e "$ANDROID_HOME/emulator/stale"
+test "$1" = "--sdk_root=$ANDROID_HOME"
+test "$2" = emulator
+test "$3" = 'system-images;android-35;default;x86_64'
+mkdir -p "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
+''')
+    sdkmanager.chmod(0o755)
+    (work / 'android/scripts').mkdir(parents=True)
+    gradlew = work / 'android/gradlew'
+    gradlew.write_text('''#!/usr/bin/env bash
+set -eu
+test -d "$ANDROID_AVD_HOME"
+test "$ANDROID_AVD_HOME" = "$OKOU_AVD_ROOT/avd"
+printf '%s\\n' "$@" > "$FIXTURE/setup-args.log"
+''')
+    gradlew.chmod(0o755)
+    (work / 'android/scripts/release_avd.py').write_text(
+        'import os, pathlib, sys\n'
+        'assert sys.argv[1:] == ["--pack-gmd"], sys.argv\n'
+        'pathlib.Path(os.environ["FIXTURE"], "packed").touch()\n'
+    )
+    env = dict(os.environ, ANDROID_HOME=str(sdk), FIXTURE=str(work), OKOU_AVD_ROOT=str(work / 'okou-gmd'))
+    subprocess.run(['bash', '-ec', prepare_gmd_avd['run']], cwd=work, env=env, check=True)
+    assert (work / 'setup-args.log').read_text().splitlines() == [
+        ':app:pixel2Api35Setup', '--no-daemon',
+        '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
+        '--stacktrace', '--console=plain',
+    ]
+    assert (work / 'packed').exists()
 
 with tempfile.TemporaryDirectory() as temp:
     runner = Path(temp)
@@ -926,11 +967,14 @@ if [[ "${1:-}" == :app:pixel2Api35DebugAndroidTest ]]; then
   test -f "$ANDROID_HOME/emulator/fresh-emulator"
   test ! -e "$ANDROID_HOME/emulator/stale-preinstalled"
   test -f "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties"
+  test -d "$ANDROID_AVD_HOME"
   test "$ANDROID_AVD_HOME" = "$OKOU_AVD_ROOT/avd"
   printf '%s\\n' "$@"
   echo "phase2:$*" >> "$FIXTURE/gradle-calls.log"
   exit "$PHASE2_EXIT"
 fi
+test -d "$ANDROID_AVD_HOME"
+test "$ANDROID_AVD_HOME" = "$OKOU_AVD_ROOT/avd"
 printf '%s\\n' "$@"
 echo "phase1:$*" >> "$FIXTURE/gradle-calls.log"
 ''')

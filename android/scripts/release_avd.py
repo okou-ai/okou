@@ -198,11 +198,22 @@ def restore_gmd(root, sdk_runtime, sdk_packages, *, versions_toml=None):
 
 def check_gmd_refresh(root, output_path=None):
     ready = root / "ready"
-    needs_refresh = not ready.is_file() or (root / "refresh").exists()
-    if not needs_refresh:
-        expected = ready.read_text(encoding="ascii").strip()
-        snap = gmd_snapshot(gmd_home(root))
-        needs_refresh = not snap.is_file() or digest(snap) != expected
+    snap = gmd_snapshot(gmd_home(root))
+    if not snap.is_file():
+        print(f"::warning::Instrumentation AVD snapshot not found at {snap}")
+        needs_refresh = True
+    elif not ready.is_file():
+        print(f"Instrumentation AVD snapshot miss ({snap.stat().st_size} bytes)")
+        needs_refresh = True
+    elif (root / "refresh").exists():
+        print(f"Instrumentation AVD snapshot age refresh ({snap.stat().st_size} bytes)")
+        needs_refresh = True
+    elif digest(snap) != ready.read_text(encoding="ascii").strip():
+        print(f"Instrumentation AVD snapshot regenerated ({snap.stat().st_size} bytes)")
+        needs_refresh = True
+    else:
+        print(f"Instrumentation AVD snapshot hit ({snap.stat().st_size} bytes)")
+        needs_refresh = False
     if needs_refresh and output_path is not None:
         with Path(output_path).open("a", encoding="ascii") as output:
             print("refresh-avd=true", file=output)

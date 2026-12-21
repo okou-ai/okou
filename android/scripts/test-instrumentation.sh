@@ -56,6 +56,8 @@ else
   work=$(mktemp -d)
 fi
 export ANDROID_AVD_HOME="$work/avd"
+# AGP ignores ANDROID_AVD_HOME unless the directory already exists on disk.
+mkdir "$ANDROID_AVD_HOME"
 device_sdk="$work/sdk"
 daemon_started=false
 

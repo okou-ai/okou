@@ -214,6 +214,8 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         (self.runner / "gmd-avd-url").unlink()
         self.assertFalse(self.restore())
         self.assertTrue(release_avd.check_gmd_refresh(self.root))
+        release_avd.gmd_snapshot(self.home).unlink()
+        self.assertTrue(release_avd.check_gmd_refresh(self.root))
 
     def test_changed_agp_or_sdk_skips_transfer(self):
         self.assertEqual(
