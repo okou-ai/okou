@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.drainScopeJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
@@ -35,7 +36,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -44,7 +44,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
@@ -140,7 +139,7 @@ internal suspend fun TestScope.withActionCardModels(
                 store.clear()
                 runCurrent()
             } finally {
-                withContext(NonCancellable) { owner?.join() }
+                drainScopeJobs(listOfNotNull(owner))
             }
         } finally {
             Dispatchers.resetMain()

@@ -513,36 +513,42 @@ class ConversationHandoffTest {
                 else -> HandoffResult(HandoffStatus.Open)
             }
         }) {
-            // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
-            activate(spendReq)
-            firstStarted.await()
-            assertTrue(entry(spendReq)?.busy == true)
-            deactivate(spendReq)
-            assertNull(entry(spendReq))
+            try {
+                // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
+                activate(spendReq)
+                firstStarted.await()
+                assertTrue(entry(spendReq)?.busy == true)
+                deactivate(spendReq)
+                assertNull(entry(spendReq))
 
-            activate(spendReq)
-            secondStarted.await()
-            assertTrue(entry(spendReq)?.busy == true)
-            release(releaseFirst)
-            assertTrue(entry(spendReq)?.busy == true)
-            assertFalse(entry(spendReq)?.failed == true)
-            release(releaseSecond)
-            assertEquals(HandoffResult(HandoffStatus.Pending), entry(spendReq)?.result)
-            assertFalse(entry(spendReq)?.busy == true)
+                activate(spendReq)
+                secondStarted.await()
+                assertTrue(entry(spendReq)?.busy == true)
+                release(releaseFirst)
+                assertTrue(entry(spendReq)?.busy == true)
+                assertFalse(entry(spendReq)?.failed == true)
+                release(releaseSecond)
+                assertEquals(HandoffResult(HandoffStatus.Pending), entry(spendReq)?.result)
+                assertFalse(entry(spendReq)?.busy == true)
 
-            // Refresh read on a retained Plan entry cancels and restores its prior snapshot.
-            activate(planReq)
-            assertEquals("free", entry(planReq)?.result?.tier)
-            model.refreshPlans()
-            scope.runCurrent()
-            planStarted.await()
-            assertTrue(entry(planReq)?.busy == true)
-            deactivate(planReq)
-            val restored = checkNotNull(entry(planReq))
-            assertFalse(restored.busy)
-            assertEquals("free", restored.result?.tier)
-            release(releasePlan)
-            assertEquals("free", entry(planReq)?.result?.tier)
+                // Refresh read on a retained Plan entry cancels and restores its prior snapshot.
+                activate(planReq)
+                assertEquals("free", entry(planReq)?.result?.tier)
+                model.refreshPlans()
+                scope.runCurrent()
+                planStarted.await()
+                assertTrue(entry(planReq)?.busy == true)
+                deactivate(planReq)
+                val restored = checkNotNull(entry(planReq))
+                assertFalse(restored.busy)
+                assertEquals("free", restored.result?.tier)
+                release(releasePlan)
+                assertEquals("free", entry(planReq)?.result?.tier)
+            } finally {
+                releaseFirst.complete(Unit)
+                releaseSecond.complete(Unit)
+                releasePlan.complete(Unit)
+            }
         }
     }
 

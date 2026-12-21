@@ -1145,8 +1145,8 @@ class ArtifactPresentationAndAvatarTest {
         configure: (ChatListApiFixture, ArtifactApiFixture) -> List<ArtifactItem>,
         block: (ArtifactApiFixture) -> Unit,
     ) {
-        compose.withViewModelStore { viewModels ->
-            ChatListApiFixture().use { api ->
+        ChatListApiFixture().use { api ->
+            compose.withViewModelStore { viewModels ->
                 val fixture =
                     ArtifactApiFixture(api, includeVideo = includeVideo).apply { install() }
                 val items = configure(api, fixture)
