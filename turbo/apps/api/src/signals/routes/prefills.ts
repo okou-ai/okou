@@ -3,7 +3,6 @@ import {
   prefillManifestSchema,
   prefillsContract,
 } from "@okouai/api-contracts/contracts/prefills";
-import { mapConcurrent } from "../../lib/map-concurrent";
 import { env } from "../../lib/env";
 import {
   badRequestMessage,
@@ -17,14 +16,12 @@ import { bodyResultOf } from "../context/request";
 import {
   downloadS3BufferWithMaxBytes$,
   isS3NotFoundError,
+  listS3Objects,
   S3ObjectSizeLimitError,
   s3ObjectHead,
 } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
-import {
-  ATTACHMENT_IMPORT_CONCURRENCY,
-  importMarketingFiles$,
-} from "../services/marketing-handoff.service";
+import { importMarketingFiles$ } from "../services/marketing-handoff.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import { safeJsonParse, settle } from "../utils";
 
@@ -98,23 +95,30 @@ const readPrefill$ = command(
         key: `${prefix}/files/${index}`,
       };
     });
-    const heads = await mapConcurrent(
-      files,
-      ATTACHMENT_IMPORT_CONCURRENCY,
-      ({ key }) => {
-        return get(s3ObjectHead(bucket, key, undefined, signal));
-      },
-    );
-    signal.throwIfAborted();
-    if (
-      heads.some((head, index) => {
-        return (
-          head.kind === "missing" ||
-          head.contentLength !== files[index]?.file.size
-        );
-      })
-    ) {
-      return unavailable();
+    const [only] = files;
+    if (files.length > 1) {
+      const objects = await get(
+        listS3Objects(bucket, `${prefix}/files/`, undefined, signal),
+      );
+      signal.throwIfAborted();
+      const sizes = new Map(
+        objects.map(({ key, size }) => {
+          return [key, size] as const;
+        }),
+      );
+      if (
+        files.some(({ key, file }) => {
+          return sizes.get(key) !== file.size;
+        })
+      ) {
+        return unavailable();
+      }
+    } else if (only) {
+      const head = await get(s3ObjectHead(bucket, only.key, undefined, signal));
+      signal.throwIfAborted();
+      if (head.kind === "missing" || head.contentLength !== only.file.size) {
+        return unavailable();
+      }
     }
     return { auth, bucket, manifest, files };
   },

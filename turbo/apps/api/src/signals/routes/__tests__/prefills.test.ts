@@ -4,10 +4,12 @@ import { createRouteMocks } from "./helpers/route-test";
 import { createHash, randomUUID } from "node:crypto";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { testContext, accept } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { prefillRoutes } from "../prefills";
 import { webFileUrlRoutes } from "../web-file-url";
 
@@ -39,7 +41,7 @@ function prefillStorage() {
     });
     expect(response.status).toBe(200);
   };
-  return { id, publish };
+  return { id, publish, sourceUrl: `${endpoint}/${prefix}/files` };
 }
 
 describe("Private prefill attachments", () => {
@@ -72,12 +74,15 @@ describe("Private prefill attachments", () => {
       "application/json",
     );
     await publish("files/0", skipped, file.contentType);
+    // A longer key with matching size cannot stand in for files/1.
+    await publish("files/10", body.toString(), file.contentType);
     const owner = account();
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const client = setupApp({ context, routes: prefillRoutes })(
       prefillsContract,
     );
     const headers = { authorization };
+    await accept(client.resolve({ headers, body: { id } }), [404]);
     await accept(
       client.importFiles({
         headers,
@@ -86,11 +91,30 @@ describe("Private prefill attachments", () => {
       [404],
     );
     await publish("files/1", body.toString(), file.contentType);
+    // Both routes validate the entire manifest, even for a partial selection.
+    await publish("files/0", "truncated", file.contentType);
+    await accept(client.resolve({ headers, body: { id } }), [404]);
+    await accept(
+      client.importFiles({
+        headers,
+        body: { id, intentId: randomUUID(), indices: [1] },
+      }),
+      [404],
+    );
+    await publish("files/0", skipped, file.contentType);
     const resolved = await accept(
       client.resolve({ headers, body: { id } }),
       [200],
     );
     expect(resolved.body).toStrictEqual(manifest);
+    const empty = await accept(
+      client.importFiles({
+        headers,
+        body: { id, intentId: randomUUID(), indices: [] },
+      }),
+      [200],
+    );
+    expect(empty.body.files).toStrictEqual([]);
     const importFiles = async (intentId: string) => {
       const response = await accept(
         client.importFiles({ headers, body: { id, intentId, indices: [1] } }),
@@ -132,6 +156,49 @@ describe("Private prefill attachments", () => {
     expect(Buffer.from(await download.arrayBuffer())).toStrictEqual(body);
     const otherUrl = await fileUrl(account());
     expect([ownerUrl.status, otherUrl.status]).toStrictEqual([200, 404]);
+  });
+
+  it("extends a selection when the first source download is unavailable on retry", async () => {
+    const { id, publish, sourceUrl } = prefillStorage();
+    const files = ["first", "second"].map((content) => {
+      return {
+        filename: `${content}.txt`,
+        contentType: "text/plain",
+        size: Buffer.byteLength(content),
+        hash: createHash("sha256").update(content).digest("hex"),
+      };
+    });
+    await publish("files/0", "first", "text/plain");
+    await publish("files/1", "second", "text/plain");
+    await publish(
+      "manifest.json",
+      JSON.stringify({ version: 1, prompt: "Compare", files }),
+      "application/json",
+    );
+    const owner = account();
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const client = setupApp({ context, routes: prefillRoutes })(
+      prefillsContract,
+    );
+    const headers = { authorization };
+    const intentId = randomUUID();
+    const first = await accept(
+      client.importFiles({ headers, body: { id, intentId, indices: [0] } }),
+      [200],
+    );
+    server.use(
+      http.get(`${sourceUrl}/0`, () => {
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const extended = await accept(
+      client.importFiles({ headers, body: { id, intentId, indices: [1, 0] } }),
+      [200],
+    );
+    expect(extended.body.files).toStrictEqual([
+      expect.objectContaining({ filename: "second.txt" }),
+      first.body.files[0],
+    ]);
   });
 
   it("recovers a multi-file import with a bad checksum and returns the selection in order", async () => {

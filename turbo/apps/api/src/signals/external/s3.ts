@@ -1743,6 +1743,7 @@ const handoffStreamReader$ = streamingS3Client(marketingHandoffCredentials);
 const privateStreamWriter$ = streamingS3Client(privateArtifactsS3Credentials);
 
 interface AttachmentTransfer {
+  readonly previouslyReserved: boolean;
   readonly sourceBucket: string;
   readonly sourceKey: string;
   readonly destination: {
@@ -1805,6 +1806,19 @@ export const streamPrivateAttachment$ = command(
       throw new Error("Invalid attachment storage configuration");
     }
     const writer = get(privateStreamWriter$);
+    if (args.previouslyReserved) {
+      // A prior attempt can have stored bytes even if it never marked the row ready.
+      const existing = await settle(
+        verifyExistingAttachment(writer, args, signal),
+        signal,
+      );
+      if (existing.ok) {
+        return;
+      }
+      if (!isS3NotFoundError(existing.error)) {
+        throw existing.error;
+      }
+    }
     const source = await get(reader$).send(
       new GetObjectCommand({ Bucket: sourceBucket, Key: sourceKey }),
       { abortSignal: signal },
