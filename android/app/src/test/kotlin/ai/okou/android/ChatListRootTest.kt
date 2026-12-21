@@ -235,6 +235,41 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp")
+    fun chatStatusKeepsTheFailureAndRetryWhenNarrowingHidesTheList() {
+        val events = chatApp.fixture.rowEventTail()
+        val writes = AtomicInteger()
+        interceptPersonalRename { request ->
+            if (writes.incrementAndGet() == 1) httpStatusResponse(400)
+            else {
+                val body = request.jsonCommandBody()
+                events += renamedChatEvent(24, body.str("title"), body.str("eventId"))
+                httpStatusResponse(204)
+            }
+        }
+        startList()
+        chatRow().performClick()
+        chooseRowAction("Chat status")
+        text("Urgent").performClick()
+        val failure = str(R.string.chat_status_failed)
+        waitText(failure)
+
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h800dp")
+            recreate()
+            tag("chat_list").assertDoesNotExist()
+            text(failure).assertIsDisplayed()
+            text("Urgent").assertIsEnabled().performClick()
+            waitText("🔥 Personal chat")
+            assertMissing(text("Urgent"), text(failure))
+            assertEquals(2, writes.get())
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
+    }
+
+    @Test
     fun clearingStatusKeepsItsProgressRowWhenSyncRemovesTheEmoji() {
         val events = chatApp.fixture.rowEventTail()
         val started = CountDownLatch(1)

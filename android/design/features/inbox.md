@@ -159,7 +159,8 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   the chosen action. Show progress in that row's reserved slot and prevent
   dismissal and repeat actions. Close on confirmation. On failure, show
   `Couldn’t confirm the change to chat status.` once in the reserved feedback
-  space and let the user retry against the latest title.
+  space and let the user retry against the latest title. Keep the error
+  visible in the open panel if resizing hides the originating pane.
 
 ## New chat action and list bottom
 

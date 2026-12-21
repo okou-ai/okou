@@ -216,27 +216,27 @@ internal fun WorkspaceChatFeedback(
         hiddenConversationUndo?.let(chats::dismissRowUndo)
     }
     val openRenameId = (renameEditor?.target as? WorkspaceRenameTarget.Chat)?.id
-    val failures = list.rowActionFailures
+    // The open editor owns its failure even if a resize hides the pane that opened it.
+    val paneFailures =
+        if (openRenameId == null) list.rowActionFailures
+        else list.rowActionFailures.filterNot { it.renameThreadId == openRenameId }
     fun ChatRowActionFailure.isVisible(): Boolean =
         when {
             feedbackWorkflowId != null -> feedbackWorkflowId == visibleWorkflowId
             feedbackConversationId != null -> feedbackConversationId == visibleConversationId
             else -> showChatList && !feedbackInSearch
         }
-    LaunchedEffect(chats, failures, showChatList, visibleConversationId, visibleWorkflowId) {
-        failures.forEach {
+    LaunchedEffect(chats, paneFailures, showChatList, visibleConversationId, visibleWorkflowId) {
+        paneFailures.forEach {
             // The destination visit owns list-bound deletes, including handoff from a conversation.
             val returnsToList = it.action == ChatRowAction.Delete && it.feedbackWorkflowId == null
             if (!it.isVisible() && !returnsToList) chats.dismissRowActionFailure(it)
         }
     }
 
-    val conversationFailures = failures.filter {
-        visibleConversationId != null &&
-            it.feedbackConversationId == visibleConversationId &&
-            (it.renameThreadId == null || it.renameThreadId != openRenameId)
+    val conversationError = paneFailures.firstOrNull {
+        visibleConversationId != null && it.feedbackConversationId == visibleConversationId
     }
-    val conversationError = conversationFailures.firstOrNull()
     val controlErrors = conversationControlErrors(runControls, chats.history, visibleConversationId)
     val obsoleteControls = controlErrors.filter { it.second == null }
     LaunchedEffect(runControls, obsoleteControls) {
@@ -344,13 +344,9 @@ internal fun WorkspaceChatFeedback(
     LaunchedEffect(chats, showChatList, batchFailures) {
         if (!showChatList) batchFailures.forEach(chats::dismissMarkAllReadFailure)
     }
-    val listFailures = failures.filter {
-        it.feedbackConversationId == null &&
-            it.feedbackWorkflowId == null &&
-            it.isVisible() &&
-            (it.renameThreadId == null || it.renameThreadId != openRenameId)
+    val rowError = paneFailures.firstOrNull {
+        it.feedbackConversationId == null && it.feedbackWorkflowId == null && it.isVisible()
     }
-    val rowError = listFailures.firstOrNull()
     val projectError = deleteFeedback.firstOrNull()
     val batchError = batchFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =
