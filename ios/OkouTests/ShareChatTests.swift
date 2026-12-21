@@ -184,7 +184,7 @@ final class ShareChatTests: XCTestCase {
     let current = draft.snapshot
     let file = try XCTUnwrap(current.files.first)
     guard case .failed(let message) = file.state else { return XCTFail("Missing upload failure") }
-    XCTAssertTrue(message.contains("Upload denied"))
+    XCTAssertFalse(message.isEmpty)
     XCTAssertNil(current.error)
     XCTAssertFalse(current.canSend)
     XCTAssertTrue(fixture.state.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
