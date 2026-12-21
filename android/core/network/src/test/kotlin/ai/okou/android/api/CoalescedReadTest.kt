@@ -57,6 +57,33 @@ class CoalescedReadTest {
                 onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
             )
 
+        // Two synchronous refresh() calls before initial dispatch coalesce into one read.
+        var preDispatchStarts = 0
+        var preDispatchAttempts = 0
+        var preDispatchFinishes = 0
+        val preDispatchResults = mutableListOf<String>()
+        val preDispatchSlot =
+            CoalescedRead(
+                scope = this,
+                canRead = { true },
+                onStart = { preDispatchStarts++ },
+                onFinish = { preDispatchFinishes++ },
+                read = {
+                    preDispatchAttempts++
+                    "single"
+                },
+                onSuccess = { preDispatchResults += it },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        preDispatchSlot.refresh()
+        preDispatchSlot.refresh()
+        runCurrent()
+        assertFalse(preDispatchSlot.running)
+        assertEquals(1, preDispatchStarts)
+        assertEquals(1, preDispatchAttempts)
+        assertEquals(1, preDispatchFinishes)
+        assertEquals(listOf("single"), preDispatchResults)
+
         slot.refresh()
         assertTrue(slot.running)
         runCurrent()
@@ -297,6 +324,76 @@ class CoalescedReadTest {
         assertEquals(1, finishes)
         assertTrue(failures.isEmpty())
         assertEquals(listOf("recovered"), results)
+
+        // refresh() arriving during retry backoff is satisfied by the upcoming retry attempt:
+        // (a) retry recovery does not fire a duplicate trailing read.
+        var backoffRecoverAttempts = 0
+        var backoffRecoverFinishes = 0
+        val backoffRecoverResults = mutableListOf<String>()
+        val backoffRecoverSlot =
+            CoalescedRead(
+                scope = this,
+                canRead = { true },
+                retryDelay = { error, retries ->
+                    if (error.isTransientApiFailure() && retries == 0) 250L else null
+                },
+                onFinish = { backoffRecoverFinishes++ },
+                read = {
+                    backoffRecoverAttempts++
+                    if (backoffRecoverAttempts == 1) throw ApiFailure.Http(503, null, null, null)
+                    "fresh-retry"
+                },
+                onSuccess = { backoffRecoverResults += it },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        backoffRecoverSlot.refresh()
+        runCurrent()
+        assertEquals(1, backoffRecoverAttempts)
+        advanceTimeBy(100L)
+        backoffRecoverSlot.refresh()
+        advanceTimeBy(150L)
+        runCurrent()
+
+        assertFalse(backoffRecoverSlot.running)
+        assertEquals(2, backoffRecoverAttempts)
+        assertEquals(1, backoffRecoverFinishes)
+        assertEquals(listOf("fresh-retry"), backoffRecoverResults)
+
+        // (b) exhausted retry after backoff-time refresh reports terminal onFailure once.
+        var backoffFailAttempts = 0
+        var backoffFailFinishes = 0
+        val backoffFailErrors = mutableListOf<Exception>()
+        val backoffFailSlot =
+            CoalescedRead(
+                scope = this,
+                canRead = { true },
+                retryDelay = { error, retries ->
+                    if (error.isTransientApiFailure() && retries == 0) 250L else null
+                },
+                onFinish = { backoffFailFinishes++ },
+                read = {
+                    backoffFailAttempts++
+                    throw ApiFailure.Http(503, "RETRY-$backoffFailAttempts", null, null)
+                },
+                onSuccess = { throw AssertionError("Unexpected success") },
+                onFailure = { error, denied ->
+                    assertFalse(denied)
+                    backoffFailErrors += error
+                },
+            )
+        backoffFailSlot.refresh()
+        runCurrent()
+        assertEquals(1, backoffFailAttempts)
+        advanceTimeBy(100L)
+        backoffFailSlot.refresh()
+        advanceTimeBy(150L)
+        runCurrent()
+
+        assertFalse(backoffFailSlot.running)
+        assertEquals(2, backoffFailAttempts)
+        assertEquals(1, backoffFailFinishes)
+        assertEquals(1, backoffFailErrors.size)
+        assertEquals("RETRY-2", (backoffFailErrors.single() as ApiFailure.Http).code)
     }
 
     @Test
@@ -702,6 +799,34 @@ class CoalescedReadTest {
         assertFalse(queuedSlot.running)
         assertEquals(0, queuedReads)
         assertEquals(1, queuedFinishes)
+
+        // Case 2b: replace() on cancelled scope with active queued job cancels synchronously.
+        val replaceDeadScope =
+            CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        var replaceDeadReads = 0
+        var replaceDeadFinishes = 0
+        val replaceDeadSlot =
+            CoalescedRead(
+                scope = replaceDeadScope,
+                canRead = { true },
+                onFinish = { replaceDeadFinishes++ },
+                read = {
+                    replaceDeadReads++
+                    "never"
+                },
+                onSuccess = { throw AssertionError("Unexpected success") },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        replaceDeadSlot.refresh()
+        assertTrue(replaceDeadSlot.running)
+        replaceDeadScope.cancel()
+        replaceDeadSlot.replace()
+        assertFalse(replaceDeadSlot.running)
+        assertEquals(1, replaceDeadFinishes)
+        runCurrent()
+        assertFalse(replaceDeadSlot.running)
+        assertEquals(0, replaceDeadReads)
+        assertEquals(1, replaceDeadFinishes)
 
         // Case 3: scope.cancel() inside onStart skips read() and fires onFinish once.
         val startScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))

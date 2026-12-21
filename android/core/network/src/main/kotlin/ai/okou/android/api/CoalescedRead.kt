@@ -89,6 +89,7 @@ class CoalescedRead<T : Any>(
                         var completed: T? = null
                         val error =
                             retryBoundedRead(canRead = ::current, retryDelay = retryDelay) {
+                                pending = false
                                 try {
                                     completed = read()
                                     null
