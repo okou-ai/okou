@@ -144,6 +144,7 @@ class WorkflowHostUiTest {
                         restoreEditorFocus = false,
                         onEditorFocusRestored = {},
                         onToggle = {},
+                        onDelete = {},
                         onViewConnection = { _, _ -> },
                         restoreConnectionFocus = pending.value,
                         onConnectionFocusRestored = { pending.value = false },

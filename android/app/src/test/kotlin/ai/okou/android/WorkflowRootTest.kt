@@ -1356,6 +1356,37 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
 )
 internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
+    fun repeatedHourRulesKeepTheirOwnOffsetInTheListConfirmationAndEditor() {
+        app.fixture.useRepeatedHourRules()
+        openAutomations()
+        val first = "London (UTC+1)"
+        val second = "London (UTC+0)"
+        ruleNode("first", "Time zone · $first").assertIsDisplayed()
+        ruleNode("second", "Time zone · $second").performScrollTo().assertIsDisplayed()
+        node(hasContentDescription(first, substring = true) and ruleAncestor("first"))
+            .performScrollTo()
+            .performClick()
+        inMenu("Delete automation").performClick()
+        node(hasText(first, substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        text("Cancel").performClick()
+
+        ruleNode("first", "Edit").performClick()
+        val zone = tag("workflow_timezone")
+        zone.performScrollTo().assertTextContains(first).performClick()
+        node(hasText(first) and isSelectable()).assertIsSelected().performClick()
+        text("UTC+1").assertIsSelected()
+        desc("Date").performScrollTo().performClick()
+        text(compose.activity.getString(android.R.string.ok)).performClick()
+        text("UTC+1").assertIsSelected()
+        pickWorkflowTime(desc("Time").performScrollTo(), 1, 15)
+        text("UTC+1").assertIsSelected()
+        tag("workflow_save").assertIsNotEnabled()
+        text("UTC+0").performScrollTo().performClick()
+        zone.assertTextContains(second)
+        tag("workflow_save").assertIsEnabled()
+    }
+
+    @Test
     fun closingInstructionsEditorReturnsKeyboardFocusToItsAction() = withHardwareKeyboard {
         openWorkflowDetail()
         val edit = text("Edit instructions")

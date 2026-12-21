@@ -13,14 +13,15 @@ fun TimezoneSelectionSheet(
     current: String,
     title: String,
     dismiss: () -> Unit,
+    atMillis: Long? = null,
     onSelect: (String) -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val utcName = stringResource(UiR.string.settings_timezone_utc)
-    val openingTime = remember { System.currentTimeMillis() }
+    val referenceTime = remember(atMillis) { atMillis ?: System.currentTimeMillis() }
     val options =
-        remember(current, locale, utcName) {
-            timezoneOptions(current, locale, utcName, atMillis = openingTime)
+        remember(current, locale, utcName, referenceTime) {
+            timezoneOptions(current, locale, utcName, atMillis = referenceTime)
         }
     SettingsChoiceSheet(
         title,

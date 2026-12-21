@@ -325,6 +325,16 @@ internal class WorkflowApiFixture(
             ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":${Json.encodeToString(metadata)},"recap":null,"fileContents":${Json.encodeToString(bodies)},"automations":$automations}"""
     }
 
+    fun useRepeatedHourRules() {
+        fun once(id: String, at: String) =
+            """{"id":"$id","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"schedule","schedule":{"type":"once","atTime":"$at","timezone":"Europe/London"},"scheduleSummary":"Once at 01:15"}"""
+        additionalRules =
+            listOf(
+                once("first", "2030-10-27T00:15:23.456Z"),
+                once("second", "2030-10-27T01:15:23.456Z"),
+            )
+    }
+
     private fun schedule(
         id: String = "weekday",
         enabled: Boolean = active.get(),

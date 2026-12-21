@@ -103,7 +103,10 @@ system-managed rules stay read-only).
   connection`), optional recovery guidance on its own line, and wrapping
   actions (`8dp` gaps). Wrap long names, IDs, and patterns in full.
   - *Schedules:* Frequency, local time, and zone label (e.g. `Shanghai (UTC+8)`),
-    plus server-confirmed next run once enabled.
+    plus server-confirmed next run once enabled. Use the UTC offset at that
+    run or, for Once, at the scheduled instant even while paused. Include the
+    Once zone and offset in the action label and deletion confirmation so
+    the two occurrences of a repeated hour are distinguishable.
   - *Chat run finished:* Full watched chat ID, matching run outcomes
     (completed/failed/canceled by default), and optional output pattern
     (distinct from rule enabled/paused status).
@@ -148,7 +151,9 @@ positive whole duration measured after completion. The first run can start
 immediately. Once uses a Material date picker, time and zone for a future
 instant. Disable Save and show the time error when the chosen instant passes,
 including on return to the app. Reject nonexistent local times and distinguish
-repeated times.
+repeated times. Once a valid instant is selected, use it as the reference
+for the zone field and picker. Confirming an unchanged date, time or zone
+preserves the chosen offset and any seconds in the original timestamp.
 Retain hidden frequency-specific edits while switching frequencies, comparing
 only canonical submitted values of the active frequency for `Save` eligibility.
 

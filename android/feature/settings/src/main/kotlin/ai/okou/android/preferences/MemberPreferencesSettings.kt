@@ -156,7 +156,7 @@ fun TimezonePicker(
         awaitFallbackFocus = awaitFallbackFocus,
     ) { dismiss ->
         if (current == null || onSelect == null) return@SettingsPickerRow
-        TimezoneSelectionSheet(current, title, dismiss, onSelect)
+        TimezoneSelectionSheet(current, title, dismiss, onSelect = onSelect)
     }
 }
 

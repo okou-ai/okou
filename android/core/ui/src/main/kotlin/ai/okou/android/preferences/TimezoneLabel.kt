@@ -67,14 +67,14 @@ private fun timezoneOption(
 }
 
 @Composable
-fun timezoneLabel(id: String): String {
+fun timezoneLabel(id: String, atMillis: Long? = null): String {
     val locale = LocalConfiguration.current.locales[0]
     val revision = rememberSystemTimeFormatRevision()
     val names = remember(locale) { TimeZoneNames.getInstance(locale) }
     val utcName = stringResource(UiR.string.settings_timezone_utc)
     val option =
-        remember(id, names, utcName, revision) {
-            timezoneOption(id, names, utcName, System.currentTimeMillis())
+        remember(id, names, utcName, revision, atMillis) {
+            timezoneOption(id, names, utcName, atMillis ?: System.currentTimeMillis())
         }
     return timezoneLabel(option)
 }
