@@ -1,5 +1,6 @@
 import { BRAND_GUIDES, findBrandGuide } from "../brand-guide-templates";
 import {
+  LEGACY_SOCIAL_DESIGNS,
   SOCIAL_DESIGNS,
   SOCIAL_FORMATS,
   findSocialImage,
@@ -153,8 +154,17 @@ describe("builtin templates catalog", () => {
   });
 });
 
-it("resolves every social placement to an official reference and a unique selection", () => {
-  expect(SOCIAL_DESIGNS).toHaveLength(16);
+it("resolves each social design to one official cover without a placement", () => {
+  for (const design of SOCIAL_DESIGNS) {
+    const cover = socialImageSelection(design);
+    expect(cover.id).toBe(`social-image:${design.slug}`);
+    expect(findSocialImage(cover.id)).toStrictEqual(cover);
+    expect(isOfficialTemplatePreviewUrl(cover.url)).toBe(true);
+  }
+});
+
+it("preserves official references and unique IDs for legacy social placements", () => {
+  expect(LEGACY_SOCIAL_DESIGNS).toHaveLength(16);
   expect(
     new Set(
       SOCIAL_FORMATS.map((format) => {
@@ -163,7 +173,7 @@ it("resolves every social placement to an official reference and a unique select
     ).size,
   ).toBe(8);
   const ids = new Set<string>();
-  for (const design of SOCIAL_DESIGNS) {
+  for (const design of LEGACY_SOCIAL_DESIGNS) {
     for (const format of SOCIAL_FORMATS) {
       const selection = socialImageSelection(design, format);
       expect(findSocialImage(selection.id)).toStrictEqual(selection);

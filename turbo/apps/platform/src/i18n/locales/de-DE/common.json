@@ -1710,6 +1710,8 @@
       "add": "Hinzufügen",
       "configureModel": "Modell konfigurieren",
       "create": {
+        "imageSize": "Bildgröße",
+        "imageSizeAuto": "Automatische Größe",
         "slideCount": "Folienanzahl",
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"

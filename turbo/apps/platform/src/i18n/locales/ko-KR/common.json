@@ -1704,6 +1704,8 @@
       "add": "추가",
       "configureModel": "모델 구성",
       "create": {
+        "imageSize": "이미지 크기",
+        "imageSizeAuto": "자동 크기",
         "slideCount": "슬라이드 수",
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"

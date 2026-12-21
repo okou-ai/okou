@@ -544,19 +544,30 @@ function buildIllustrationGenerationTemplatePrompt(
   );
   if (social) {
     const { design, format, url } = social;
-    const size = `${format.width}x${format.height}`;
+    const size = format ? `${format.width}x${format.height}` : undefined;
     return {
       status: "resolved",
       render: () => {
         return [
           ...templateFraming("a social media image"),
           `- Template: ${design.title}`,
-          `- Placement: ${format.platform} ${format.placement.replaceAll(/([A-Z])/gu, " $1").toLowerCase()}, ${size} px`,
+          ...(format
+            ? [
+                `- Placement: ${format.platform} ${format.placement.replaceAll(/([A-Z])/gu, " $1").toLowerCase()}, ${size} px`,
+              ]
+            : [
+                "- Adapt the reference composition to the requested output size. The reference does not set the aspect ratio.",
+              ]),
           `- Layout reference: ${url}`,
           "- Follow the reference composition, typography and visual hierarchy. Replace the example content, logos and claims with the user's brief.",
           ...(imageGenerationEnabled
             ? [
-                `- Use okou generate image with --image-url ${url}. Use the closest supported aspect ratio, then lay out and export at exactly ${size} pixels. Verify dimensions and keep all text and subjects within the frame without stretching.`,
+                `- Use okou generate image with --image-url ${url}.`,
+                ...(size
+                  ? [
+                      `- Use the closest supported aspect ratio, then lay out and export at exactly ${size} pixels unless the user selected a different output size. Verify dimensions and keep all text and subjects within the frame without stretching.`,
+                    ]
+                  : []),
               ]
             : []),
         ].join("\n");

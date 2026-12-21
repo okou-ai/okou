@@ -1704,6 +1704,8 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
+        "imageSize": "图片尺寸",
+        "imageSizeAuto": "自动尺寸",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
