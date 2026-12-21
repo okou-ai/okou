@@ -38,13 +38,27 @@ if [[ ${1:-} == --install-emulator ]]; then
   # Only the device tools see this SDK. Gradle and signing keep the original
   # SDK throughout, including while sdkmanager updates package metadata.
   install_emulator() {
-    local start=$SECONDS
-    mkdir -p "$device_sdk/cmdline-tools"
-    cp -R "$ANDROID_HOME/cmdline-tools/13114758" "$device_sdk/cmdline-tools/"
-    cp -R "$ANDROID_HOME"/{licenses,platform-tools} "$device_sdk/"
-    ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk" \
-      "$device_sdk/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$device_sdk" \
-        emulator 'system-images;android-35;google_apis;x86_64'
+    local start=$SECONDS attempt status
+    for attempt in 1 2; do
+      mkdir -p "$device_sdk/cmdline-tools"
+      cp -R "$ANDROID_HOME/cmdline-tools/13114758" "$device_sdk/cmdline-tools/"
+      cp -R "$ANDROID_HOME"/{licenses,platform-tools} "$device_sdk/"
+      if ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk" \
+        "$device_sdk/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$device_sdk" \
+          emulator 'system-images;android-35;google_apis;x86_64' 2>&1 | tee "$work/sdkmanager.log"; then
+        break
+      else
+        status=$?
+      fi
+      if (( status != 1 )) || ! grep -Fq 'System Image: Error on ZipFile unknown archive' "$work/sdkmanager.log"; then
+        return "$status"
+      fi
+      find "$device_sdk" -type f -name 'x86_64-35_r*.zip' -exec wc -c {} +
+      if (( attempt == 2 )); then return "$status"; fi
+      # Discard partial installs without changing the absolute path recorded by Quick Boot.
+      echo "::warning::Unreadable Android system image archive, retrying once with a clean device SDK"
+      rm -rf "$device_sdk"
+    done
     echo "Release emulator packages installed in $((SECONDS - start))s"
     if [[ -n "${OKOU_AVD_ROOT:-}" ]]; then
       timeout --foreground 270s python3 scripts/release_avd.py || echo "::warning::Release AVD restore unavailable"

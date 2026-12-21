@@ -742,6 +742,10 @@ the emulator and API 35 Google APIs image in a temporary SDK while Gradle
 assembles the Release APK. The build and signing tools keep their original SDK.
 Both operations must succeed before the signed APK checks and emulator startup.
 
+If `sdkmanager` reports `Error on ZipFile unknown archive` for the system
+image, CI reports the size of any retained image ZIP and retries once with
+a clean device SDK. Other setup errors and a failed retry stop the job.
+
 The CI device setup can restore a clean Pixel 2 [Quick Boot snapshot](https://developer.android.com/studio/run/emulator-snapshots)
 during assembly. A separate job on a successful main Release smoke run creates
 the snapshot when missing, unusable or seven days old. This job never installs
