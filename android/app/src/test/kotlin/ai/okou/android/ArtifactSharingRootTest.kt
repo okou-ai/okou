@@ -584,13 +584,11 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val authority = "${activity.packageName}.chat-attachments"
         val directory = File(activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val file = File.createTempFile("saved-artifact", ".md", directory)
-        val uri = FileProvider.getUriForFile(activity, authority, file)
-        releaseLatches(*latches) {
-            try {
-                block(file, uri)
-            } finally {
-                file.delete()
-            }
+        try {
+            val uri = FileProvider.getUriForFile(activity, authority, file)
+            releaseLatches(*latches) { block(file, uri) }
+        } finally {
+            file.delete()
         }
     }
 

@@ -10,6 +10,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.rememberWorkspaceChatNavigation
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.text
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -33,7 +34,7 @@ import org.robolectric.annotation.Config
 internal class ChatRecompositionTest : ComposeRuleFixture {
     @get:Rule override val compose = createComposeRule()
 
-    private val chat = chatConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
+    private val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
 
     @Test
     fun streamingAcrossASteerKeepsSettledRowsAndRefreshesEarlierRepliesAndActions() {
@@ -449,7 +450,7 @@ internal class ChatRecompositionTest : ComposeRuleFixture {
     fun inboxKeepsGroupsWhileUnreadFilterFollowsEffectiveMembership() {
         val timestamp = "2026-11-13T00:00:00Z"
         val thread =
-            chatConfirmedChat(id = "chat", title = "Chat", date = timestamp, pinnedAt = timestamp)
+            testConfirmedChat(id = "chat", title = "Chat", sortAt = timestamp, pinnedAt = timestamp)
         val state = mutableStateOf(ChatListUiState(threads = listOf(thread)))
         lateinit var renderedGroups: List<ChatListGroup>
         compose.setContent {

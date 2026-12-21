@@ -53,7 +53,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     @get:Rule
     override val compose =
-        createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(chatMotionScale(scale)))
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(TestMotionDurationScale(scale)),
+        )
     @get:Rule val temporary = TemporaryFolder()
 
     private val service = HistoryService()
@@ -664,7 +666,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
-        val chat = chatConfirmedChat(id = CHAT_PERSONAL, title = "Conversation")
+        val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Conversation")
         model = compose.runOnUiThread {
             ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also { it.open(chat) }
         }

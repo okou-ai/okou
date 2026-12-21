@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.desc
 import ai.okou.android.historyEventWire
+import ai.okou.android.isColorClose
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.tag
@@ -642,7 +643,7 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
             val actual = pixels[pixels.width / 2, outlineY]
             assertTrue(
                 "Expected focus outline $expected, saw $actual",
-                actual.chatColorCloseTo(expected, tolerance = 1.01f / 255f),
+                isColorClose(actual, expected),
             )
         }
 

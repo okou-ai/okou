@@ -4,6 +4,7 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
 import ai.okou.android.advanceFrame
@@ -54,7 +55,9 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
     @get:Rule
     override val compose =
-        createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(chatMotionScale(scale)))
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(TestMotionDurationScale(scale)),
+        )
     @get:Rule val temporary = TemporaryFolder()
 
     private val restoration = StateRestorationTester(compose)

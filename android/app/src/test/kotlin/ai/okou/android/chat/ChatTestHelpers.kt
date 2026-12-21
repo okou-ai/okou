@@ -1,16 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.historyEventWire
+import ai.okou.android.runWithCleanups
+import ai.okou.android.testConfirmedChat
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.FloatState
-import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
@@ -22,39 +20,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.File
 import java.nio.file.Files
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-
-internal fun chatRunCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
-    var testError: Throwable? = null
-    try {
-        block()
-    } catch (error: Throwable) {
-        testError = error
-        throw error
-    } finally {
-        var cleanupError: Throwable? = null
-        for (step in cleanups) {
-            try {
-                step()
-            } catch (error: Throwable) {
-                if (cleanupError == null) cleanupError = error
-                else cleanupError.addSuppressed(error)
-            }
-        }
-        val primary = testError
-        if (primary != null) {
-            cleanupError?.let(primary::addSuppressed)
-        } else {
-            cleanupError?.let { throw it }
-        }
-    }
-}
 
 internal class RecoveryUiHarness(
     val remote: RecoveryApiFixture,
@@ -88,18 +59,18 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     val owners = ViewModelStore()
     var lease: ChatCacheStore.Lease? = null
     var history: ConversationHistoryModel? = null
-    chatRunCleanups(
+    runWithCleanups(
         { runBlocking { journalStore.close() } },
         { runBlocking { cacheStore.close() } },
         { cacheDir.deleteRecursively() },
         { journalDir.deleteRecursively() },
     ) {
         ChatListApiFixture().use { api ->
-            chatRunCleanups(
+            runWithCleanups(
                 beforeCleanup,
                 {
                     runOnUiThread {
-                        chatRunCleanups(
+                        runWithCleanups(
                             { history?.close() },
                             { lease?.close() },
                             { scope.cancel() },
@@ -152,7 +123,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         }
                         .also { owners.put("cards", it) }
                 val thread =
-                    chatConfirmedChat(
+                    testConfirmedChat(
                         id = CHAT_PERSONAL,
                         title = "Thread",
                         selectedModel = selectedModel,
@@ -189,41 +160,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
         }
     }
 }
-
-internal fun chatMotionScale(scale: FloatState): MotionDurationScale =
-    object : MotionDurationScale {
-        override val scaleFactor: Float
-            get() = scale.floatValue
-    }
-
-internal fun chatConfirmedChat(
-    id: String = CHAT_PERSONAL,
-    title: String? = "Chat",
-    projectId: String? = null,
-    date: String = CHAT_DATE,
-    pinnedAt: String? = null,
-    archived: Boolean = false,
-    muted: Boolean = false,
-    renamedAt: String? = null,
-    pinOrder: String? = null,
-    selectedModel: String? = null,
-    serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
-) =
-    ConfirmedChat(
-        id = id,
-        projectId = projectId,
-        title = title,
-        createdAt = date,
-        updatedAt = date,
-        sortAt = date,
-        pinnedAt = pinnedAt,
-        archived = archived,
-        muted = muted,
-        renamedAt = renamedAt,
-        pinOrder = pinOrder,
-        selectedModel = selectedModel,
-        serviceTier = serviceTier,
-    )
 
 internal fun projectEvents(
     events: List<HistoryEvent>,
@@ -290,8 +226,3 @@ internal fun chatCacheStoreWithDriver(
             .setQueryCoroutineContext(dispatcher)
             .build()
     }
-
-internal fun Color.chatColorCloseTo(other: Color, tolerance: Float = 2f / 255f): Boolean =
-    abs(red - other.red) <= tolerance &&
-        abs(green - other.green) <= tolerance &&
-        abs(blue - other.blue) <= tolerance

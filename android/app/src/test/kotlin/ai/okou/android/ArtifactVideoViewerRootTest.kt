@@ -605,17 +605,15 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 }
 
 internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
-    .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, block: (A) -> Unit) {
+    .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, noinline block: (A) -> Unit) {
     val pendingApp = app as A
-    try {
+    runWithCleanups(
+        { pendingApp.accept.countDown() },
+        { extraLatches.forEach(CountDownLatch::countDown) },
+        { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
+        { pendingApp.closeJournal() },
+    ) {
         block(pendingApp)
-    } finally {
-        pendingApp.accept.countDown()
-        extraLatches.forEach(CountDownLatch::countDown)
-        runAllCleanups(
-            { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
-            { pendingApp.closeJournal() },
-        )
     }
 }
 

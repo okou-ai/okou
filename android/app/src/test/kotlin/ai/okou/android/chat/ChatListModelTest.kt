@@ -40,6 +40,7 @@ import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.push.AndroidNotificationReconciler
+import ai.okou.android.testConfirmedChat
 import android.database.SQLException
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -116,7 +117,7 @@ private fun confirmedChat(
     title: String = "Personal",
     pinnedAt: String? = null,
     pinOrder: String? = null,
-) = chatConfirmedChat(id = id, title = title, pinnedAt = pinnedAt, pinOrder = pinOrder)
+) = testConfirmedChat(id = id, title = title, pinnedAt = pinnedAt, pinOrder = pinOrder)
 
 private fun chatSnapshot(
     url: String = "https://fixture.test/archive",

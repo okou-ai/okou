@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.testConfirmedChat
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -27,7 +28,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
-    private val thread = chatConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+    private val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
     private val reply =
         HistoryMessage(
             CHAT_EVENT,

@@ -19,6 +19,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -379,7 +380,7 @@ class ChatReplayTest {
             assertEquals(cutoff, restored.lastArchivedAt)
             assertEquals("a0", restored.sortOrder)
             val old =
-                chatConfirmedChat(
+                testConfirmedChat(
                     id = "old",
                     title = "Old unread",
                     projectId = CHAT_PROJECT,

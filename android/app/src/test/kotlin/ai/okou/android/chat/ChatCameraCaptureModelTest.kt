@@ -7,6 +7,7 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.RandomAccessFile
@@ -284,7 +285,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             service.enableAttachments()
             val composer = openIdle(create, existing)
-            val thread = chatConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+            val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
             val reply =
                 HistoryMessage(
                     CHAT_EVENT,

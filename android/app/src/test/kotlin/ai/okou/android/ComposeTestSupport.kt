@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListScreen
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -357,7 +359,6 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
 }
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
-private const val DEFAULT_TEST_CHAT_DATE = "2026-04-06T00:00:00Z"
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
@@ -397,6 +398,32 @@ internal fun runAllCleanups(cleanups: Iterable<() -> Unit>) {
         }
     }
     MultipleFailureException.assertEmpty(failures)
+}
+
+internal fun runWithCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
+    var testError: Throwable? = null
+    try {
+        block()
+    } catch (error: Throwable) {
+        testError = error
+        throw error
+    } finally {
+        var cleanupError: Throwable? = null
+        for (step in cleanups) {
+            try {
+                step()
+            } catch (error: Throwable) {
+                if (cleanupError == null) cleanupError = error
+                else cleanupError.addSuppressed(error)
+            }
+        }
+        val primary = testError
+        if (primary != null) {
+            cleanupError?.let(primary::addSuppressed)
+        } else {
+            cleanupError?.let { throw it }
+        }
+    }
 }
 
 internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
@@ -444,8 +471,9 @@ internal fun MainActivityComposeFixture.closeAndDrainReadyJobs(
     },
 ) = compose.closeAndDrainReadyJobs(timeoutMillis, select)
 
-internal class TestMotionDurationScale(initial: Float = 1f) : MotionDurationScale {
-    private val state = mutableFloatStateOf(initial)
+internal class TestMotionDurationScale(private val state: MutableFloatState) : MotionDurationScale {
+    constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
+
     override var scaleFactor by state
     val scaleState: FloatState
         get() = state
@@ -567,18 +595,20 @@ internal inline fun MainActivityComposeFixture.withLargeText(
     }
 
 internal fun testConfirmedChat(
-    id: String,
+    id: String = CHAT_PERSONAL,
     title: String? = "Chat",
     projectId: String? = null,
-    sortAt: String = DEFAULT_TEST_CHAT_DATE,
+    sortAt: String = CHAT_DATE,
     createdAt: String = sortAt,
     updatedAt: String = sortAt,
     pinnedAt: String? = null,
     pinOrder: String? = null,
     archived: Boolean = false,
     hidden: Boolean? = null,
-    muted: Boolean? = null,
+    muted: Boolean? = false,
     renamedAt: String? = null,
+    selectedModel: String? = null,
+    serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
 ): ConfirmedChat =
     ConfirmedChat(
         id = id,
@@ -593,6 +623,8 @@ internal fun testConfirmedChat(
         hidden = hidden,
         muted = muted,
         renamedAt = renamedAt,
+        selectedModel = selectedModel,
+        serviceTier = serviceTier,
     )
 
 @Composable

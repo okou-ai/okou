@@ -932,7 +932,7 @@ class ConnectorConversationModelTest {
 
     private fun chatHistory() =
         MutableStateFlow(
-            ConversationUiState(thread = chatConfirmedChat(threadId, title = "Calendar")),
+            ConversationUiState(thread = testConfirmedChat(threadId, title = "Calendar")),
         )
 
     private fun promptInput(id: String, text: String) = promptInputHistoryEvent(id, threadId, text)

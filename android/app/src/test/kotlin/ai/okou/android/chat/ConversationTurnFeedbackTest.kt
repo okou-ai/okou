@@ -18,6 +18,7 @@ import ai.okou.android.desc
 import ai.okou.android.historyEventWire
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithCleanups
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
@@ -730,7 +731,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
         var lease: ChatCacheStore.Lease? = null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val viewModelStore = ViewModelStore()
-        chatRunCleanups(
+        runWithCleanups(
             { viewModelStore.clear() },
             { scope.cancel() },
             { lease?.close() },

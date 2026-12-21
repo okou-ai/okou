@@ -20,6 +20,7 @@ import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.text
 import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
@@ -360,7 +361,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
             assertEquals(id, connectorConversationId(member, "second"))
 
             val showMember = mutableStateOf(false)
-            val chat = chatConfirmedChat(threadId, title = "Calendar")
+            val chat = testConfirmedChat(threadId, title = "Calendar")
             val history = MutableStateFlow(ConversationUiState(thread = chat))
             compose.renderConnectorConversation(
                 fixture.service,
@@ -393,7 +394,7 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
             val account = CONNECTOR_CALENDAR_PRIMARY
             fixture.expiredExactAccountId = account
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val chat = chatConfirmedChat(threadId, title = "Calendar")
+            val chat = testConfirmedChat(threadId, title = "Calendar")
             val history = MutableStateFlow(ConversationUiState(thread = chat))
             compose.renderConnectorActionCard(
                 fixture.service,

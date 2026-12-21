@@ -7,6 +7,7 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -30,7 +31,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     private val serverTarget = ServerDraftTarget(CHAT_PERSONAL)
     private val quoteSel =
         ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
-    private val thread = chatConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+    private val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
     private val reply =
         HistoryMessage(
             CHAT_EVENT,

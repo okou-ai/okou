@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.historyEventWire
+import ai.okou.android.testConfirmedChat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -100,7 +101,7 @@ class ConversationModelChangesTest {
     @Test
     fun activePreviewUsesOptimisticEditsAndDisappearsOnRollbackOrCompletion() {
         val history = transcript(input(1, "one", "original"))
-        val chat = chatConfirmedChat(CHAT_PERSONAL, title = "Chat", selectedModel = "original")
+        val chat = testConfirmedChat(CHAT_PERSONAL, title = "Chat", selectedModel = "original")
         assertNull(history.activeModelChange(chat))
         val edit =
             ConversationModelEdit(
@@ -135,7 +136,7 @@ class ConversationModelChangesTest {
                 input(2, "one", "steer-model"),
             )
         val chat =
-            chatConfirmedChat(
+            testConfirmedChat(
                 CHAT_PERSONAL,
                 title = null,
                 selectedModel = "gpt-model",

@@ -24,6 +24,7 @@ import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.own
 import ai.okou.android.state.ConnectorDirectoryScope
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
@@ -315,7 +316,7 @@ class WorkspaceSearchModelTest {
             val expected = store.observe(identity).first()
             withModel(recents = store) { model ->
                 val chat =
-                    chatConfirmedChat(id = "archived", title = "Archived chat", archived = true)
+                    testConfirmedChat(id = "archived", title = "Archived chat", archived = true)
                 model.opened(chat)
                 runCurrent()
                 assertEquals(expected, store.observe(identity).first())

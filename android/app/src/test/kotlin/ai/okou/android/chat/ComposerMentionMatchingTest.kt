@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.workflows.ComposerWorkflow
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Rect
@@ -122,7 +123,7 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun emptyQueryListsLoadedProjectsAndVisibleTitledChats() {
-        val confirmed = chatConfirmedChat(id = CHAT_PERSONAL, title = chat.title)
+        val confirmed = testConfirmedChat(id = CHAT_PERSONAL, title = chat.title)
         val source =
             composerMentionSource(
                 listOf(ConfirmedProject(CHAT_PROJECT, project.title, CHAT_DATE, CHAT_DATE)),

@@ -512,7 +512,7 @@ class CustomConnectorConversationModelTest {
     @Test
     fun externalInvalidationsRefreshCustomCardsAndHistoryReceiptSettlesWithoutResending() {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
-        val chat = chatConfirmedChat(threadId, title = "Custom connector chat")
+        val chat = testConfirmedChat(threadId, title = "Custom connector chat")
         val history = MutableStateFlow(ConversationUiState(thread = chat))
         runCustomTest(
             CustomConnectorTestApi(),

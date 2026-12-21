@@ -4,6 +4,7 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
@@ -72,7 +73,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
     @get:Rule
     override val compose =
         createAndroidComposeRule<ComponentActivity>(
-            ComposeUiTestConfig(chatMotionScale(animationScale)),
+            ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
         )
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"

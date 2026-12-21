@@ -8,6 +8,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
@@ -87,7 +88,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     @get:Rule
     override val compose =
         createAndroidComposeRule<ComponentActivity>(
-            ComposeUiTestConfig(chatMotionScale(animationScale)),
+            ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
         )
 
     private val threadId = "10000000-0000-7000-8000-000000000001"

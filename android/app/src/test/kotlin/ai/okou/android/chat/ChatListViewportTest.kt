@@ -3,10 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
 import ai.okou.android.advanceFrame
 import ai.okou.android.desc
+import ai.okou.android.isColorClose
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
@@ -68,7 +70,8 @@ import org.robolectric.annotation.GraphicsMode
 internal class ChatListViewportTest : ComposeRuleFixture {
     private val animationScale = mutableFloatStateOf(1f)
     @get:Rule
-    override val compose = createComposeRule(ComposeUiTestConfig(chatMotionScale(animationScale)))
+    override val compose =
+        createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
 
     @Test
     fun floatingActionKeepsListGeometryStableUnderFeedback() {
@@ -106,15 +109,17 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val buttonPixels = action.captureToImage().toPixelMap()
         assertTrue(
             "Disabled container uses 12% OnSurface",
-            buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].chatColorCloseTo(
+            isColorClose(
+                buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6],
                 container,
+                tolerance = 2f / 255f,
             ),
         )
         assertTrue(
             "Disabled content uses 38% OnSurface over the container",
             (0 until buttonPixels.width).any { x ->
                 (0 until buttonPixels.height).any { y ->
-                    buttonPixels[x, y].chatColorCloseTo(content)
+                    isColorClose(buttonPixels[x, y], content, tolerance = 2f / 255f)
                 }
             },
         )

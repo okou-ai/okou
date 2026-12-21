@@ -11,6 +11,7 @@ import ai.okou.android.advanceFrame
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.tag
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import androidx.compose.foundation.background
@@ -499,7 +500,7 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
             }
         }
         val foreground = tag("swipe_foreground")
-        val thread = chatConfirmedChat(id = "chat-1", date = "2026-12-06T00:00:00.000Z")
+        val thread = testConfirmedChat(id = "chat-1", sortAt = "2026-12-06T00:00:00.000Z")
         for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle {
                 transition.value = null

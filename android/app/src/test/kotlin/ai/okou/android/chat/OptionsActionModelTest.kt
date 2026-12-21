@@ -5,6 +5,7 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.historyEventWire
+import ai.okou.android.testConfirmedChat
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -573,7 +574,7 @@ class OptionsActionModelTest {
         val transcript = projectEvents(rows.toList(), threadId = request.threadId)
         history.value =
             ConversationUiState(
-                thread = chatConfirmedChat(request.threadId),
+                thread = testConfirmedChat(request.threadId),
                 transcript = transcript,
             )
         return transcript

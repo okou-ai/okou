@@ -6,10 +6,12 @@ import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
+import ai.okou.android.isColorClose
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
@@ -83,7 +85,9 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
     @get:Rule
     override val compose =
-        createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(chatMotionScale(scale)))
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(TestMotionDurationScale(scale)),
+        )
 
     private var recording by mutableStateOf<VoiceCapture?>(null)
     private var hasDraft by mutableStateOf(false)
@@ -600,11 +604,11 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
         assertTrue(
             "Expected M3 default disabled container $expectedContainer, saw $actual",
-            actual.chatColorCloseTo(expectedContainer),
+            isColorClose(actual, expectedContainer, tolerance = 2f / 255f),
         )
         assertFalse(
             "Disabled action button must not use surfaceVariant ($surfaceVariant)",
-            actual.chatColorCloseTo(surfaceVariant),
+            isColorClose(actual, surfaceVariant, tolerance = 2f / 255f),
         )
     }
 
