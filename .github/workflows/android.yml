@@ -311,8 +311,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/gmd-avd-receipt
-          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh', 'android/gradle/libs.versions.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh', 'android/gradle/libs.versions.toml') }}-
+          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}-
       - name: Authorize a single Instrumentation emulator snapshot download
         id: authorize-gmd-avd
         if: >-
@@ -618,7 +618,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/gmd-avd-receipt
-          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh', 'android/gradle/libs.versions.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   retrace-failure:
     needs: release-smoke

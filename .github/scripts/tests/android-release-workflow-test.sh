@@ -181,6 +181,7 @@ assert gmd_avd_job['steps'].index(publish_gmd_avd) < gmd_avd_job['steps'].index(
 assert not publish_gmd_avd.get('continue-on-error', False)
 assert save_gmd_avd['with']['path'] == restore_gmd_avd['with']['path']
 assert save_gmd_avd['with']['key'].startswith(restore_gmd_avd['with']['restore-keys'])
+assert 'libs.versions.toml' not in restore_gmd_avd['with']['restore-keys']
 
 with tempfile.TemporaryDirectory() as temp:
     runner = Path(temp)

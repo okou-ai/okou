@@ -69,7 +69,7 @@ def fingerprint(root):
 
 def gmd_fingerprint(root, sdk_runtime, sdk_packages, *, versions_toml=None):
     agp = gmd_agp_version(versions_toml)
-    seed = f"{sdk_runtime}:{root}:{GMD_IMAGE}:{GMD_PROFILE}:{GPU}:{agp}"
+    seed = f"{Path(sdk_runtime)}:{Path(root)}:{GMD_IMAGE}:{GMD_PROFILE}:{GPU}:{agp}"
     return _package_fingerprint(seed, Path(sdk_packages), GMD_IMAGE)
 
 

@@ -216,6 +216,14 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         self.assertTrue(release_avd.check_gmd_refresh(self.root))
 
     def test_changed_agp_or_sdk_skips_transfer(self):
+        self.assertEqual(
+            release_avd.gmd_fingerprint(
+                f"{self.root}/", f"{self.runtime_sdk}/", self.staging_sdk, versions_toml=self.versions,
+            ),
+            release_avd.gmd_fingerprint(
+                self.root, self.runtime_sdk, self.staging_sdk, versions_toml=self.versions,
+            ),
+        )
         self.publish()
         self.versions.write_text('agp = "9.6.0"\n', encoding="utf-8")
         self.assertFalse(self.restore())
