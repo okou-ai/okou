@@ -441,7 +441,7 @@ async fn finalizer_closes_network_log_session_before_parking() {
 }
 
 #[tokio::test]
-async fn finalizer_emits_joined_severe_memory_retention_warning() {
+async fn finalizer_reports_severe_memory_retention_once_at_info() {
     let (_budget, lease) = test_budget_lease();
     let fixture = FinalizeTestFixture::new().await;
     let network_log_session = fixture.network_log_session().await;
@@ -476,7 +476,7 @@ async fn finalizer_emits_joined_severe_memory_retention_warning() {
     let mut context = fixture.finalize_context(
         run_id,
         sandbox_id,
-        "thread:severe-memory-warning",
+        "thread:severe-memory-retention",
         network_log_session,
         RunCancellationHandle::new(),
     );
@@ -496,17 +496,20 @@ async fn finalizer_emits_joined_severe_memory_retention_warning() {
     let matching_events: Vec<_> = events
         .iter()
         .filter(|event| {
-            event.fields.get("message").is_some_and(|message| {
-                message == "sandbox parked with severe memory retention, destroying sandbox"
-            })
+            event
+                .fields
+                .get("admission_action")
+                .is_some_and(|action| action == "reject_and_destroy")
         })
         .collect();
     assert_eq!(matching_events.len(), 1, "captured={events:#?}");
-    let event = captured_event(
-        &events,
+    let event = matching_events[0];
+    assert_eq!(event.level, Level::INFO);
+    assert_event_field(
+        event,
+        "message",
         "sandbox parked with severe memory retention, destroying sandbox",
     );
-    assert_eq!(event.level, Level::WARN);
     assert_event_field(event, "run_id", &run_id.to_string());
     assert_event_field(event, "sandbox_id", &sandbox_id.to_string());
     assert_event_field(event, "runner_id", "runner-attribution-test");
@@ -570,7 +573,6 @@ async fn finalizer_emits_joined_severe_memory_retention_warning() {
     );
     assert_eq!(event.field_kinds.get("guest_mem_total_bytes"), Some(&"u64"));
     assert_event_field(event, "reason", "severe_memory_retention");
-    assert_event_field(event, "admission_action", "reject_and_destroy");
 }
 
 #[tokio::test]

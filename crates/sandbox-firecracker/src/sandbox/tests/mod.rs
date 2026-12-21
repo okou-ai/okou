@@ -5346,12 +5346,10 @@ async fn wait_for_balloon_sample_count<F>(
     }
 }
 
-async fn advance_balloon_wait_to_fresh_guest_snapshot<F>(
+async fn advance_balloon_wait_to_initial_deadline<F>(
     mut future: std::pin::Pin<&mut F>,
     captured: &CapturedEvents,
-    guest_stream: &mut UnixStream,
-) -> RawMessage
-where
+) where
     F: Future,
 {
     wait_for_balloon_sample_count(future.as_mut(), captured, 1).await;
@@ -5362,7 +5360,17 @@ where
     tokio::time::advance(BALLOON_SETTLE_INITIAL_TIMEOUT - BALLOON_SETTLE_FAST_POLL_INTERVALS[0])
         .await;
     tokio::time::resume();
+}
 
+async fn advance_balloon_wait_to_fresh_guest_snapshot<F>(
+    mut future: std::pin::Pin<&mut F>,
+    captured: &CapturedEvents,
+    guest_stream: &mut UnixStream,
+) -> RawMessage
+where
+    F: Future,
+{
+    advance_balloon_wait_to_initial_deadline(future.as_mut(), captured).await;
     tokio::select! {
         request = read_vsock_message(guest_stream) => request,
         _ = future.as_mut() => panic!("balloon wait completed before requesting fresh memory"),
@@ -5375,15 +5383,7 @@ async fn advance_balloon_wait_to_progress_grace<F>(
 ) where
     F: Future,
 {
-    wait_for_balloon_sample_count(future.as_mut(), captured, 1).await;
-    tokio::time::advance(BALLOON_SETTLE_FAST_POLL_INTERVALS[0]).await;
-    tokio::time::resume();
-    wait_for_balloon_sample_count(future.as_mut(), captured, 2).await;
-    tokio::time::pause();
-
-    tokio::time::advance(BALLOON_SETTLE_INITIAL_TIMEOUT - BALLOON_SETTLE_FAST_POLL_INTERVALS[0])
-        .await;
-    tokio::time::resume();
+    advance_balloon_wait_to_initial_deadline(future.as_mut(), captured).await;
     loop {
         if has_captured_event(
             &captured.entries(),
@@ -5447,6 +5447,15 @@ fn captured_event_field<'a>(event: &'a CapturedEvent, field: &str) -> &'a str {
 fn assert_event_field(event: &CapturedEvent, field: &str, expected: &str) {
     let actual = captured_event_field(event, field);
     assert_eq!(actual, expected, "field {field} mismatch; event={event:#?}");
+}
+
+fn assert_no_park_rejection_log(events: &[CapturedEvent]) {
+    assert!(
+        events
+            .iter()
+            .all(|event| !event.fields.contains_key("admission_action")),
+        "the supervisor owns the final rejection diagnostic: {events:#?}"
+    );
 }
 
 fn captured_message_count(events: &[CapturedEvent], message: &str) -> usize {
@@ -6198,17 +6207,11 @@ async fn wait_for_balloon_rejects_insufficient_fresh_guest_memory_without_retry(
     );
     assert!(diagnostics.guest_memory_snapshot_attempted);
     assert_eq!(diagnostics.guest_memory_snapshot, Some(snapshot));
-    let event = captured_event(
-        &events,
-        "balloon inflate incomplete after 5s, pausing anyway",
+    assert_eq!(
+        outcome.telemetry_outcome,
+        SandboxFinalExecParkSubstageOutcome::Deadline
     );
-    assert_eq!(event.level, Level::WARN);
-    assert_event_field(
-        event,
-        "progress_extension_blocker",
-        "Some(\"fresh_guest_available_reserve_insufficient\")",
-    );
-    assert_event_field(event, "guest_memory_snapshot_attempted", "true");
+    assert_no_park_rejection_log(&events);
 }
 
 #[tokio::test]
@@ -6362,7 +6365,7 @@ async fn wait_for_balloon_progress_extensions_stop_when_progress_stalls() {
     drop(guard);
     let events = captured.entries();
 
-    expect_severe_memory_retention(outcome.park_outcome);
+    let diagnostics = expect_severe_memory_retention(outcome.park_outcome);
     assert_eq!(
         outcome.telemetry_outcome,
         SandboxFinalExecParkSubstageOutcome::Deadline
@@ -6374,20 +6377,13 @@ async fn wait_for_balloon_progress_extensions_stop_when_progress_stalls() {
         ),
         2
     );
-    let event = captured_event(
-        &events,
-        "balloon inflate incomplete after 15s, pausing anyway",
+    assert_eq!(diagnostics.actual_mib, Some(2314));
+    assert_eq!(diagnostics.deficit_mib, Some(758));
+    assert_eq!(
+        diagnostics.progress_extension_blocker,
+        Some("actual_not_progressing"),
     );
-    assert_eq!(event.level, Level::WARN);
-    assert_event_field(event, "actual", "Some(2314)");
-    assert_event_field(event, "deficit_mib", "Some(758)");
-    assert_event_field(event, "reason", "severe_deficit");
-    assert_event_field(event, "admission_action", "reject_and_destroy");
-    assert_event_field(
-        event,
-        "progress_extension_blocker",
-        "Some(\"actual_not_progressing\")",
-    );
+    assert_no_park_rejection_log(&events);
 }
 
 #[tokio::test]
@@ -6575,14 +6571,7 @@ async fn wait_for_balloon_reusable_progressing_timeout_logs_at_info() {
     let wait = wait_for_balloon_with_outcome(&client, target_mib, "reusable-progress-timeout");
     tokio::pin!(wait);
 
-    wait_for_balloon_sample_count(wait.as_mut(), &captured, 1).await;
-    tokio::time::advance(BALLOON_SETTLE_FAST_POLL_INTERVALS[0]).await;
-    tokio::time::resume();
-    wait_for_balloon_sample_count(wait.as_mut(), &captured, 2).await;
-    tokio::time::pause();
-    tokio::time::advance(BALLOON_SETTLE_INITIAL_TIMEOUT - BALLOON_SETTLE_FAST_POLL_INTERVALS[0])
-        .await;
-    tokio::time::resume();
+    advance_balloon_wait_to_initial_deadline(wait.as_mut(), &captured).await;
     let outcome = wait.await;
     drop(guard);
     let events = captured.entries();
@@ -6837,7 +6826,7 @@ async fn wait_for_balloon_stats_poll_is_bounded_by_settle_timeout() {
 }
 
 #[tokio::test]
-async fn wait_for_balloon_timeout_logs_severe_deficit_at_warn_with_memory_stats() {
+async fn wait_for_balloon_warns_when_severe_deficit_has_no_progress_history() {
     let target_mib = 2048 - balloon::MIN_GUEST_MIB;
     let stats = MockBalloonStats::new(target_mib, 600)
         .with_memory(mib(32), mib(0), mib(2048))
@@ -6868,6 +6857,10 @@ async fn wait_for_balloon_timeout_logs_severe_deficit_at_warn_with_memory_stats(
     assert_eq!(diagnostics.deficit_mib, Some(424));
     assert_eq!(diagnostics.actual_delta_mib, Some(0));
     assert_eq!(diagnostics.sample_count, 1);
+    assert_eq!(
+        diagnostics.progress_extension_blocker,
+        Some("recent_progress_unavailable")
+    );
     assert_eq!(diagnostics.reported_free_memory_bytes, Some(mib(32)));
     assert_eq!(diagnostics.reported_available_memory_bytes, Some(0));
     assert_eq!(diagnostics.reported_total_memory_bytes, Some(mib(2048)));
@@ -8156,29 +8149,43 @@ async fn park_pauses_when_balloon_reclaim_is_pressure_limited() {
 
 #[tokio::test]
 async fn park_rejects_severe_balloon_retention_after_pausing() {
-    // Balloon never progresses despite observing the requested target.
-    // Parking must still pause the VM, then report it as non-reusable.
-    let target_mib = 2048 - balloon::MIN_GUEST_MIB;
+    // Inflation is progressing, but the cached available memory is 1 MiB short
+    // of covering both the 878 MiB deficit and the 192 MiB reserve.
+    let target_mib = 4096 - balloon::MIN_GUEST_MIB;
     let mut api = MockLifecycleApi::with_stats(
         std::collections::VecDeque::new(),
-        std::collections::VecDeque::from([MockBalloonStatsReply::Ok(MockBalloonStats::new(
-            target_mib, 0,
-        ))]),
+        std::collections::VecDeque::from([
+            MockBalloonStatsReply::Ok(MockBalloonStats::new(target_mib, 0)),
+            MockBalloonStatsReply::Ok(MockBalloonStats::new(target_mib, 2194).with_memory(
+                mib(100),
+                mib(1069),
+                mib(4096),
+            )),
+        ]),
     );
     let mut is_parked = false;
-
-    let (result, _) = capture_balloon_timeout_after_sample(park_inner(
-        &mut is_parked,
-        2048,
-        api.socket_path(),
-        "timeout-test",
-    ))
-    .await;
-    let outcome = result.unwrap();
+    let captured = CapturedEvents::default();
+    let subscriber = tracing_subscriber::registry().with(captured.clone());
+    let guard = tracing::subscriber::set_default(subscriber);
+    tracing::callsite::rebuild_interest_cache();
+    tokio::time::pause();
+    let outcome = {
+        let park = park_inner(&mut is_parked, 4096, api.socket_path(), "timeout-test");
+        tokio::pin!(park);
+        advance_balloon_wait_to_initial_deadline(park.as_mut(), &captured).await;
+        park.await.unwrap()
+    };
+    drop(guard);
 
     let diagnostics = expect_severe_memory_retention(outcome);
+    assert_eq!(diagnostics.deficit_mib, Some(878));
+    assert_eq!(
+        diagnostics.progress_extension_blocker,
+        Some("cached_available_reserve_insufficient")
+    );
     assert_eq!(diagnostics.guest_memory_snapshot, None);
     assert!(is_parked);
+    assert_no_park_rejection_log(&captured.entries());
 
     let reqs = api.drain_requests();
 
