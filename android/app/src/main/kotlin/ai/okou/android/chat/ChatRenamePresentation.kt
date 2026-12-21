@@ -22,7 +22,11 @@ internal sealed interface WorkspaceRenameTarget {
         WorkspaceRenameTarget
 }
 
-internal data class ChatStatusSubmission(val eventId: String, val emoji: String?)
+internal data class ChatStatusSubmission(
+    val eventId: String,
+    val emoji: String?,
+    val titleAtSelection: String,
+)
 
 internal class ChatRenameEditor(
     val target: WorkspaceRenameTarget,

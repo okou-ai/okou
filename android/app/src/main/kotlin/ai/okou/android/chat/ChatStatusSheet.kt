@@ -95,6 +95,7 @@ internal fun ChatStatusSheet(
             ) {
                 items(options, key = { it.key }) { option ->
                     val selected = option.emoji != null && option.emoji == parts.emoji
+                    val savingChoice = pending != null && pending.emoji == option.emoji
                     SettingsChoiceRow(
                         label = stringResource(option.label),
                         selected = selected,
@@ -102,16 +103,19 @@ internal fun ChatStatusSheet(
                         onClick = { if (selected) dismiss() else select(option.emoji) },
                         modifier = position(option.key),
                         leading = { StatusIcon(option) },
+                        // Only radio rows reserve a trailing slot by default.
                         selectionIndicator =
-                            if (pending != null && pending.emoji == option.emoji) {
+                            if (savingChoice || option.emoji == null) {
                                 {
-                                    OkouCircularProgressIndicator(
-                                        Modifier.size(20.dp).semantics {
-                                            contentDescription = saving
-                                            liveRegion = LiveRegionMode.Polite
-                                        },
-                                        strokeWidth = 2.dp,
-                                    )
+                                    if (savingChoice) {
+                                        OkouCircularProgressIndicator(
+                                            Modifier.size(20.dp).semantics {
+                                                contentDescription = saving
+                                                liveRegion = LiveRegionMode.Polite
+                                            },
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
                                 }
                             } else null,
                         selectable = option.emoji != null,

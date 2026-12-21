@@ -154,11 +154,12 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   If another emoji would become the status, label the action
   `Remove first emoji`. A single emoji can be replaced or edited through
   `Rename chat`.
-- Apply a change immediately using the latest title. Keep the confirmed
-  selection and title while saving, show progress on the chosen row and
-  prevent dismissal and repeat actions. Close on confirmation. Reserve the
-  feedback space so the choices stay in place on failure. Keep the panel open
-  for retry and show `Couldn’t confirm the change to chat status.` once.
+- Apply a change immediately using the latest title. While saving, keep the
+  panel's choices and selection in place even if a synced title would remove
+  the chosen action. Show progress in that row's reserved slot and prevent
+  dismissal and repeat actions. Close on confirmation. On failure, show
+  `Couldn’t confirm the change to chat status.` once in the reserved feedback
+  space and let the user retry against the latest title.
 
 ## New chat action and list bottom
 

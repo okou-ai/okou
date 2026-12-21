@@ -235,6 +235,41 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun clearingStatusKeepsItsProgressRowWhenSyncRemovesTheEmoji() {
+        val events = chatApp.fixture.rowEventTail()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        interceptPersonalRename {
+            started.countDown()
+            awaitLatch(release)
+            httpStatusResponse(400)
+        }
+        startList()
+        events += renamedChatEvent(24, "🔥 Personal chat")
+        refreshWorkspaceChats()
+        awaitConfirmedTitle("🔥 Personal chat")
+        chooseRowAction("Chat status")
+        node(keyDefined(SemanticsProperties.SelectableGroup))
+            .performScrollToNode(hasText("Clear status"))
+        val clear = text("Clear status")
+        val bounds = clear.bounds()
+        releaseLatches(release) {
+            clear.performClick()
+            waitLatch(started)
+            events += renamedChatEvent(25, "Synced chat")
+            refreshWorkspaceChats()
+            awaitConfirmedTitle("Synced chat")
+            clear.assertIsDisplayed().assertIsNotEnabled()
+            assertEquals(bounds, clear.bounds())
+            desc(UiR.string.settings_saving).assertIsDisplayed()
+        }
+        waitText(str(R.string.chat_status_failed))
+        clear.assertDoesNotExist()
+        text("Shipped").assertIsEnabled()
+        assertEquals("Synced chat", thread()?.title)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w320dp-h400dp")
     fun chatStatusUsesTheLatestTitleAndKeepsTheLastChoiceReachable() {
         val events = chatApp.fixture.rowEventTail()

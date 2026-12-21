@@ -484,22 +484,25 @@ private fun WorkspaceRenameForm(
             }
             if (target.editStatus) {
                 val submitted = editor.submittedStatus
+                val pending = submitted?.takeIf { status == RenameStatus.Saving }
+                // Sync may remove the clear action while it still owns the progress indicator.
+                val titleForChoices = pending?.titleAtSelection ?: title
                 if (
-                    title.isBlank() ||
+                    titleForChoices.isBlank() ||
                         (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
                 ) {
                     LaunchedEffect(editor) { close() }
                     return
                 }
                 ChatStatusSheet(
-                    title = title,
+                    title = titleForChoices,
                     enabled = enabled,
-                    pending = submitted?.takeIf { status == RenameStatus.Saving },
+                    pending = pending,
                     failed = submitted != null && submitted.eventId == failure?.renameEventId,
                     dismiss = close,
                     select = { emoji ->
                         chats.setChatStatus(id, emoji, target.fromConversation)?.let {
-                            editor.submittedStatus = ChatStatusSubmission(it.eventId, emoji)
+                            editor.submittedStatus = ChatStatusSubmission(it.eventId, emoji, title)
                         }
                     },
                 )
