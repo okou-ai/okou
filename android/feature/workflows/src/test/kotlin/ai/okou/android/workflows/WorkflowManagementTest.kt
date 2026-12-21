@@ -24,6 +24,15 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal fun testImportSession(sequence: Int, now: Instant) =
+    SkillImportSession(
+        "test-$sequence",
+        "https://example.org/upload",
+        "temporary-$sequence",
+        now.plusSeconds(60).toString(),
+        SkillImportSessionLimits(1, 2, 3, 4, 5, 6),
+    )
+
 internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     @Test
     fun deletingARuleOnlyRemovesTheConfirmedRule() = workflowTest {
@@ -353,6 +362,48 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun importResultsSurviveExpiryButStayBoundToTheCopiedSession() = runTest {
+        val service = Service()
+        var now = Instant.parse("2026-10-01T09:00:00Z")
+        var created = 0
+        var changed = 0
+        val imports =
+            WorkflowImports(service, emptyFlow(), { true }, { throw it }, { changed++ }, { now })
+        service.startImport = {
+            created++
+            testImportSession(created, now)
+        }
+        imports.open()
+        imports.copy {}
+        service.results = { id ->
+            assertEquals("test-1", id)
+            // The upload expires before this authenticated read completes.
+            now = now.plusSeconds(61)
+            imports.expire()
+            listOf(service.summary)
+        }
+        imports.observe()
+        val expired = checkNotNull(imports.progress.value)
+        assertTrue(expired.expired)
+        assertEquals(service.summary.displayName, expired.imported[service.summary.id])
+        assertEquals(1, created)
+        assertEquals(1, changed)
+
+        service.results = { id ->
+            assertEquals("test-1", id)
+            // Renew the session before the old result arrives.
+            imports.copy {}
+            listOf(service.summary.copy(displayName = "Late result"))
+        }
+        imports.observe()
+        val renewed = checkNotNull(imports.progress.value)
+        assertFalse(renewed.expired)
+        assertTrue(renewed.imported.isEmpty())
+        assertEquals(2, created)
+        assertEquals(1, changed)
+    }
+
+    @Test
     fun importCopiesOnlyOnRequestAndRenewsAnExpiredSession() = runTest {
         val service = Service()
         var now = Instant.parse("2026-10-01T09:00:00Z")
@@ -363,13 +414,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         service.startImport = { request ->
             created++
             assertEquals(CreateSkillImportSessionRequestProvider.CODEX, request.provider)
-            SkillImportSession(
-                "test-$created",
-                "https://example.org/upload",
-                "temporary-$created",
-                now.plusSeconds(60).toString(),
-                SkillImportSessionLimits(1, 2, 3, 4, 5, 6),
-            )
+            testImportSession(created, now)
         }
         service.results = { id ->
             assertEquals("test-1", id)

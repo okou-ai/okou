@@ -19,12 +19,15 @@ import kotlinx.coroutines.flow.onStart
 internal data class ImportProgress(
     val provider: Provider = Provider.CLAUDECODE,
     val copyAttempt: Any? = null,
-    val copied: Boolean = false,
+    val sessionId: String? = null,
     val copyFailed: Boolean = false,
     val resultsFailed: Boolean = false,
     val expired: Boolean = false,
     val imported: Map<String, String> = emptyMap(),
 ) {
+    val copied: Boolean
+        get() = sessionId != null
+
     val copying: Boolean
         get() = copyAttempt != null
 }
@@ -72,7 +75,7 @@ internal class WorkflowImports(
             currentCoroutineContext().ensureActive()
             if (pending() != null && current !== previous) {
                 session = current
-                mutable.value = ImportProgress(before.provider, copied = true)
+                mutable.value = ImportProgress(before.provider, sessionId = current.sessionId)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -97,8 +100,9 @@ internal class WorkflowImports(
     }
 
     suspend fun observe() {
-        val current = session ?: return
-        fun valid() = active() && session === current
+        // Result reads use member authentication and remain valid after the upload token expires.
+        val id = mutable.value?.sessionId ?: return
+        fun valid() = active() && mutable.value?.sessionId == id
         changes
             .onStart { emit(Unit) }
             .conflate()
@@ -107,7 +111,7 @@ internal class WorkflowImports(
                 val items =
                     try {
                         readWithBoundedRetry(::valid) {
-                            operations.importedSkills(current.sessionId)
+                            operations.importedSkills(id)
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled

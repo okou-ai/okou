@@ -28,9 +28,9 @@ internal fun WorkflowImportDialog(imports: WorkflowImports) {
     val state = progress ?: return
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    if (state.copied && !state.expired && !state.copying) {
-        LaunchedWhileInteractive(imports, state.provider) { imports.expire() }
-        LaunchedWhileInteractive(imports, state.provider) { imports.observe() }
+    state.sessionId?.let { id ->
+        LaunchedWhileInteractive(imports, id) { imports.expire() }
+        LaunchedWhileInteractive(imports, id) { imports.observe() }
     }
     OkouConfirmationDialog(
         title = stringResource(R.string.workflow_import),

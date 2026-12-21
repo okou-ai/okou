@@ -82,8 +82,10 @@ instructions contain a temporary credential for the user's own desktop
 session. Copy on explicit request with the system sensitive flag. Show the
 private workflows actually created in this session, refresh the directory,
 and allow a fresh session after expiry. Keep incoming results and expiry
-visible when copying again. Keep credentials out of displayed
-text, saved state and logs.
+visible when copying again. While the dialog stays open, refresh its results
+on resume even if the upload credential expired in the background. Release
+the expired credential and keep only the session ID for member-authorized
+reads. Keep credentials out of displayed text, saved state and logs.
 
 ## Workflow editor
 
