@@ -1,5 +1,8 @@
+import CCStateSwiftUI
 import ChatData
+import ChatDomain
 import Foundation
+import SwiftUI
 import UniformTypeIdentifiers
 import XCTest
 
@@ -7,6 +10,42 @@ import XCTest
 
 @MainActor
 final class ShareChatTests: XCTestCase {
+  func testSharedNativeComposerKeepsNewlinesAndCommitsMarkedTextBeforeSending() async throws {
+    let fixture = ShareChatFixture()
+    let draft = ShareChatStore(
+      client: fixture.http.client, selection: try await selectFiles(["notes"]))
+    defer { draft.close() }
+    let host = UIHostingController(rootView: StoreProvider(draft.graph) {
+      ShareChatView(draft: draft, cancel: {}, finish: {})
+    })
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    input.insertText("First\nSecond ")
+    input.setMarkedText("研究", selectedRange: NSRange(location: 2, length: 0))
+
+    let sent = await draft.send()
+    XCTAssertTrue(sent)
+    XCTAssertEqual(fixture.state.value.withLock { $0.accepted.map(\.prompt) }, ["First\nSecond 研究"])
+  }
+
+  func testSharedSubmissionPreservesInlineReferencesAlongsideSelectedFiles() async throws {
+    let fixture = ShareChatFixture()
+    let draft = ShareChatStore(
+      client: fixture.http.client, selection: try await selectFiles(["notes"]))
+    defer { draft.close() }
+    let reference = MentionNavigationFixture.inlineReferenceDraft
+    draft.edit(reference)
+
+    let sent = await draft.send()
+    XCTAssertTrue(sent)
+    let result = fixture.state.value.withLock { $0 }
+    let document = try XCTUnwrap(result.accepted.first).userMessage
+    XCTAssertEqual(Array(document.parts.dropLast()), reference.parts)
+    XCTAssertEqual(document.parts.last?["fileId"]?.string, result.preparations.first?.id)
+  }
+
   func testShareRetainsFilesAndSendsOnlyTheEditedSelectionAfterConfirmation() async throws {
     let fixture = ShareChatFixture()
     let selection = try await selectFiles(["first", "second"])

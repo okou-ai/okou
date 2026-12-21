@@ -1,5 +1,6 @@
 import CCState
 import ChatData
+import ChatDomain
 import Foundation
 
 /// One extension invocation owns its draft, uploads and explicit first-message delivery.
@@ -17,50 +18,70 @@ final class ShareChatStore {
   }
 
   struct Content: Equatable {
-    var text = ""
-    var files: [ShareAttachmentSelection.File]
-    var uploaded: [UUID: ChatAttachment] = [:]
+    var document = ChatDraftDocument()
+    var files: [ComposerAttachment]
+    var importingCount = 0
     var attempt: Attempt?
     var delivery = Delivery.editing
     var error: String?
+
+    var text: String { document.text }
+    var uploaded: [UUID: ChatAttachment] {
+      Dictionary(uniqueKeysWithValues: files.compactMap { item in
+        if case .ready(let file) = item.state { return (item.id, file) }
+        return nil
+      })
+    }
 
     var canEdit: Bool {
       attempt == nil && delivery != .sending && delivery != .sent && delivery != .blocked
     }
     var canSend: Bool {
       delivery != .sending && delivery != .sent && delivery != .blocked
-        && (!files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        && importingCount == 0 && document.isSupported
+        && hasContent
     }
+    var hasContent: Bool { !files.isEmpty || !document.trimmingWhitespace().parts.isEmpty }
     var canCancel: Bool { delivery != .sending || attempt == nil }
   }
 
   let graph = CCState.Store()
   let initialContent: Content
   let value: Computed<Content>
+  let editor: ComposerEditor
   private let content: CCState.State<Content>
   private let selection: ShareAttachmentSelection
   private let commands: ChatCommands
   private let sync: ChatSync
-  private let replaceText: Command<Void, String>
+  private let replaceDocument: Command<Void, ChatDraftDocument>
   private let removeFile: Command<Void, UUID>
   private var sendTask: Task<Void, Never>?
+  private var imports: [UUID: Task<Void, Never>] = [:]
   private var closed = false
 
   init(client: APIClient, selection: ShareAttachmentSelection) {
     self.selection = selection
+    editor = ComposerEditor(graph: graph)
     sync = ChatSync(client: client)
     commands = ChatCommands(client: client, sync: sync)
-    initialContent = Content(files: selection.files)
+    initialContent = Content(files: selection.files.map {
+      ComposerAttachment(
+        id: $0.id,
+        file: ImportedAttachmentFile(
+          url: $0.url, filename: $0.filename, contentType: $0.contentType, size: $0.size,
+          thumbnail: $0.thumbnail),
+        state: .selected)
+    })
     let content = CCState.State(initialContent)
     self.content = content
     value = Computed { get in try get(content) }
-    replaceText = Command { context, text in
+    replaceDocument = Command { context, document in
       guard try context.get(content).canEdit else { return }
       try context.set(
         content,
         update: { previous in
           var next = previous
-          next.text = text
+          next.document = document
           return next
         })
     }
@@ -84,21 +105,31 @@ final class ShareChatStore {
   }
 
   func edit(_ text: String) {
+    var document = snapshot.document
+    document.replaceText(text)
+    edit(document)
+  }
+
+  func edit(_ document: ChatDraftDocument) {
     guard !closed else { return }
-    do { try graph.set(replaceText, text) } catch {
+    do { try graph.set(replaceDocument, document) } catch {
       preconditionFailure("Cannot edit the share draft: \(error)")
     }
   }
 
   func remove(_ id: UUID) {
-    guard !closed else { return }
+    guard !closed, snapshot.canEdit else { return }
+    let file = snapshot.files.first(where: { $0.id == id })?.file
     do { try graph.set(removeFile, id) } catch {
       preconditionFailure("Cannot remove the shared attachment: \(error)")
     }
+    file?.remove()
   }
 
   @discardableResult
   func send() async -> Bool {
+    // Resigning the shared native editor commits any marked text before capture.
+    editor.dismissKeyboard()
     guard !closed, !Task.isCancelled, sendTask == nil, snapshot.canSend else { return false }
     update {
       $0.delivery = .sending
@@ -114,15 +145,36 @@ final class ShareChatStore {
     return !closed && snapshot.delivery == .sent
   }
 
+  func importImages(_ providers: [NSItemProvider]) {
+    guard !closed, snapshot.canEdit else { return }
+    let id = UUID()
+    update { $0.importingCount += 1 }
+    imports[id] = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        imports[id] = nil
+        if !closed { update { $0.importingCount -= 1 } }
+      }
+      do {
+        for provider in providers {
+          let file = try await AttachmentFileImporter.image(from: provider)
+          guard !closed, !Task.isCancelled, snapshot.canEdit else {
+            file.remove()
+            return
+          }
+          update { $0.files.append(ComposerAttachment(file: file, state: .selected)) }
+        }
+      } catch {
+        guard !closed, !Task.isCancelled else { return }
+        update { $0.error = error.localizedDescription }
+      }
+    }
+  }
+
   private func submit() async {
     do {
       try ensureOpen()
-      for file in snapshot.files where snapshot.uploaded[file.id] == nil {
-        let uploaded = try await commands.uploadAttachment(
-          file: file.url, filename: file.filename, contentType: file.contentType)
-        try ensureOpen()
-        update { $0.uploaded[file.id] = uploaded }
-      }
+      try await uploadFiles()
       var attempt = snapshot.attempt ?? Attempt()
       update { $0.attempt = attempt }
       if attempt.creationRequested && !attempt.created {
@@ -145,21 +197,16 @@ final class ShareChatStore {
         attempt.created = true
         update { $0.attempt = attempt }
       }
-      if attempt.needsReconciliation {
-        let history = try await sync.eventHistory(threadID: attempt.threadID)
-        try ensureOpen()
-        if history.messages.contains(where: { $0.id == attempt.messageID }) {
-          update { $0.delivery = .sent }
-          return
-        }
-      }
+      let reconciling = attempt.needsReconciliation
       attempt.needsReconciliation = true
       update { $0.attempt = attempt }
       let current = snapshot
       _ = try await commands.send(
         threadID: attempt.threadID, text: current.text,
         attachments: current.files.compactMap { current.uploaded[$0.id] },
-        clientEventID: attempt.messageID, chatThreadSortEventID: attempt.sortEventID)
+        document: current.document,
+        clientEventID: attempt.messageID, chatThreadSortEventID: attempt.sortEventID,
+        reconciling: reconciling)
       try ensureOpen()
       update { $0.delivery = .sent }
     } catch {
@@ -180,9 +227,44 @@ final class ShareChatStore {
   }
 
   func close() {
+    editor.dismissKeyboard()
     closed = true
     sendTask?.cancel()
+    for task in imports.values { task.cancel() }
+    for file in snapshot.files { file.file.remove() }
     commands.closeFileCache()
+  }
+
+  private func uploadFiles() async throws {
+    for item in snapshot.files where snapshot.uploaded[item.id] == nil {
+      updateFile(item.id, .uploading(0))
+      do {
+        let file = item.file
+        let uploaded = try await commands.uploadAttachment(
+          file: file.url, filename: file.filename, contentType: file.contentType
+        ) { [weak self] fraction in
+          Task { @MainActor [weak self] in
+            guard let self, !closed,
+              let current = snapshot.files.first(where: { $0.id == item.id }),
+              case .uploading = current.state
+            else { return }
+            updateFile(item.id, .uploading(fraction))
+          }
+        }
+        try ensureOpen()
+        updateFile(item.id, .ready(uploaded))
+      } catch {
+        if !closed, !Task.isCancelled { updateFile(item.id, .failed(error.localizedDescription)) }
+        throw error
+      }
+    }
+  }
+
+  private func updateFile(_ id: UUID, _ state: ComposerAttachment.UploadState) {
+    update {
+      guard let index = $0.files.firstIndex(where: { $0.id == id }) else { return }
+      $0.files[index].state = state
+    }
   }
 
   private func ensureOpen() throws {
@@ -202,5 +284,8 @@ final class ShareChatStore {
     } catch { preconditionFailure("Cannot update the share draft: \(error)") }
   }
 
-  isolated deinit { sendTask?.cancel() }
+  isolated deinit {
+    sendTask?.cancel()
+    for task in imports.values { task.cancel() }
+  }
 }

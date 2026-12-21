@@ -327,13 +327,13 @@ private struct WorkspaceRootView: View {
         )
         .id(conversation.thread.id)
       } else {
-        newChatHome
-          .frame(minHeight: 0, maxHeight: .infinity)
-          .safeAreaInset(edge: .bottom, spacing: 0) {
-            newChatComposer
-              .chatFeedbackAnchor()
-          }
-          .modifier(NewChatVoiceAnimation(store: store, reduceMotion: reduceMotion))
+        NewChatHome(greeting: greetingText, greetingID: taglineIndex, dismissKeyboard: {
+          store.newComposer.editor.dismissKeyboard()
+        }) {
+          newChatComposer.chatFeedbackAnchor()
+        }
+        .modifier(NewChatTaglineReset(store: store, taglineIndex: $taglineIndex))
+        .modifier(NewChatVoiceAnimation(store: store, reduceMotion: reduceMotion))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -359,29 +359,6 @@ private struct WorkspaceRootView: View {
       store: store, notifications: notifications, reduceMotion: reduceMotion
     )
     .transition(.identity)
-  }
-
-  private var newChatHome: some View {
-    return VStack(spacing: OkouSpace.xxl) {
-      Spacer(minLength: 24)
-      // Background restoration keeps the entrance; user navigation starts a fresh greeting.
-      NewChatGreeting(
-        text: greetingText
-      )
-      .id(taglineIndex)
-      Spacer(minLength: 24)
-    }
-    .frame(maxWidth: 440)
-    .padding(.horizontal, OkouSpace.xxl)
-    .frame(maxWidth: .infinity)
-    .frame(maxHeight: .infinity)
-    // A tap anywhere on the empty page puts the keyboard away, as on the transcript.
-    .contentShape(Rectangle())
-    .onTapGesture {
-      UIApplication.shared.sendAction(
-        #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-    .modifier(NewChatTaglineReset(store: store, taglineIndex: $taglineIndex))
   }
 
   private var greetingText: String {

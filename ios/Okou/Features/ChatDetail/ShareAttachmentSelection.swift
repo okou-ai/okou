@@ -9,6 +9,7 @@ final class ShareAttachmentSelection: Sendable {
     let url: URL
     let contentType: String
     let size: Int
+    var thumbnail: Data?
     var filename: String { url.lastPathComponent }
   }
 
@@ -37,7 +38,7 @@ final class ShareAttachmentSelection: Sendable {
           })
         else { throw SelectionError.unsupported }
         let progress = Progress(totalUnitCount: 1)
-        let file: File = try await withTaskCancellationHandler {
+        var file: File = try await withTaskCancellationHandler {
           try await withCheckedThrowingContinuation { continuation in
             let receive: @Sendable (URL?, Error?) -> Void = { url, error in
               do {
@@ -64,6 +65,9 @@ final class ShareAttachmentSelection: Sendable {
           }
         } onCancel: {
           progress.cancel()
+        }
+        if file.contentType.hasPrefix("image/") {
+          file.thumbnail = await AttachmentFileImporter.shared.thumbnail(file.url)
         }
         try Task.checkCancellation()
         files.append(file)
