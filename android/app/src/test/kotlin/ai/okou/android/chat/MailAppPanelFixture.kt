@@ -4,13 +4,11 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.OkouTheme
 import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +20,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -34,7 +31,6 @@ abstract class MailAppPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     protected fun withMailFixture(
-        batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         authorization: ConnectorModel? = null,
         batchFailure: ApiFailure? = null,
@@ -47,7 +43,6 @@ abstract class MailAppPanelFixture {
     ) {
         val fixture =
             Fixture(
-                batchEnabled = batchEnabled,
                 draft = draft,
                 authorization = authorization,
                 batchFailure = batchFailure,
@@ -123,10 +118,6 @@ abstract class MailAppPanelFixture {
                                                     review,
                                                     focusKey,
                                                     url,
-                                                    awaitBatchSwitch =
-                                                        review is MailReviewLink.Batch &&
-                                                            fixture.model.switches.value
-                                                                .batchEnabled == null,
                                                 )
                                         } else fixture.externalLinks += url
                                     },
@@ -141,36 +132,16 @@ abstract class MailAppPanelFixture {
                                     open = null
                                     restoreKey = visit.focusKey
                                 }
-                                val switches by fixture.model.switches.collectAsStateWithLifecycle()
-                                val enabled = switches.batchEnabled
-                                if (visit.review is MailReviewLink.Batch && enabled == false) {
-                                    LaunchedEffect(visit) {
-                                        dismiss()
-                                        if (visit.awaitBatchSwitch) {
-                                            fixture.externalLinks += visit.url
-                                        }
-                                    }
-                                } else {
-                                    if (
-                                        visit.awaitBatchSwitch &&
-                                            (visit.review !is MailReviewLink.Batch ||
-                                                enabled == true)
-                                    ) {
-                                        LaunchedEffect(visit) {
-                                            open = visit.copy(awaitBatchSwitch = false)
-                                        }
-                                    }
-                                    MailReviewPanel(
-                                        model = fixture.model,
-                                        review = visit.review,
-                                        attachmentHost = AppMailAttachmentHost,
-                                        onUnavailable = {
-                                            fixture.externalLinks += visit.url
-                                            open = null
-                                        },
-                                        dismiss = dismiss,
-                                    )
-                                }
+                                MailReviewPanel(
+                                    model = fixture.model,
+                                    review = visit.review,
+                                    attachmentHost = AppMailAttachmentHost,
+                                    onUnavailable = {
+                                        fixture.externalLinks += visit.url
+                                        open = null
+                                    },
+                                    dismiss = dismiss,
+                                )
                             }
                         }
                     }
@@ -186,11 +157,9 @@ abstract class MailAppPanelFixture {
         val review: MailReviewLink,
         val focusKey: String,
         val url: String,
-        val awaitBatchSwitch: Boolean,
     )
 
     protected class Fixture(
-        var batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         internal val authorization: ConnectorModel? = null,
         private val batchFailure: ApiFailure? = null,
@@ -209,14 +178,6 @@ abstract class MailAppPanelFixture {
         var partBytes: ByteArray? = null
         val externalLinks = mutableListOf<String>()
         var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
-        private val featureSwitches =
-            WorkspaceFeatureSwitches({
-                    buildSet {
-                        if (batchEnabled) add("mailBatchSend")
-                        add("mailBounceStatus")
-                    }
-                })
-                .also { owners.put("switches", it) }
         private val overlays = ConversationCardOverlaySlot()
         private val overlayAuthorization = authorization?.let {
             ConversationConnectorAuthorization(it, overlays)
@@ -227,7 +188,6 @@ abstract class MailAppPanelFixture {
                         mailDrafts =
                             MailDraftModel(
                                 this,
-                                featureSwitches,
                                 { throw AssertionError(it) },
                                 scope,
                                 reconnectHost =

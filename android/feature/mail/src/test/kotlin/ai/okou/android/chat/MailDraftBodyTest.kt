@@ -192,7 +192,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                     """
                             .trimIndent(),
                 )
-        withMailFixture(batchEnabled = false, draft = draft) {
+        withMailFixture(standalone = true, draft = draft) {
             waitText(draft.subject)
             openDraft()
             val expected = "Stage | Owner\nLaunch | Morgan\n1. Email the team\n2. Call the team"
@@ -222,7 +222,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                     inlineImages = listOf(MailDraftImage("diagram", "figure", "Mail diagram")),
                 )
         withMailFixture(
-            batchEnabled = false,
+            standalone = true,
             draft = draft,
             configure = { it.readPart = { mailDiagramPng() } },
         ) { fixture ->
@@ -264,7 +264,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
         val loadingLabel = compose.activity.getString(MediaR.string.artifact_image_loading)
         val unavailableLabel = compose.activity.getString(MediaR.string.artifact_image_unavailable)
         withMailFixture(
-            batchEnabled = false,
+            standalone = true,
             draft = initialDraft,
             configure = {
                 it.readPart = {

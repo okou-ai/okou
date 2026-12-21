@@ -31,7 +31,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun singleDraftTimeoutShowsDedicatedCardAndPanelStateAndSharesInFlightRetry() =
         withMailFixture(
-            batchEnabled = false,
             readFailure = gmailTimeout(),
             standalone = true,
         ) { fixture ->
@@ -91,7 +90,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2.0f)
     fun timeoutCardAndPanelWrapCleanlyAtNarrow200Percent() =
         withMailFixture(
-            batchEnabled = false,
             readFailure = gmailTimeout(),
             standalone = true,
         ) {
@@ -112,7 +110,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun batchReviewStreamsRowsProgressivelyAndLoadsFullDetailLazilyOnRowTap() =
         withMailFixture(
-            batchEnabled = true,
             configure = { fixture ->
                 val releaseSecond = fixture.gate()
                 fixture.reviewStreamHandler = {
@@ -160,7 +157,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun batchReviewIsolatesPerItemFailureAndRecoversWhenOpenedForLazyRetry() =
         withMailFixture(
-            batchEnabled = true,
             configure = {
                 it.reviewStreamHandler = {
                     flow {
@@ -203,7 +199,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun unconfirmedBatchRowKeepsOutcomeUnknownAcrossFailedReviewRefresh() =
         withMailFixture(
-            batchEnabled = true,
             configure = {
                 it.onSendBatch = {
                     throw ApiFailure.Network(IOException("Lost batch send response"))
@@ -242,7 +237,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
 
     @Test
     fun cachedDraftRefreshGmailTimeoutHidesWriteFooterUntilTryAgainRecovers() =
-        withMailFixture(batchEnabled = false, standalone = true) { fixture ->
+        withMailFixture(standalone = true) { fixture ->
             waitNode(hasText("Release review") and !inPanel)
             openDraft()
             waitNode(hasText(REVIEW_BODY) and inPanel)

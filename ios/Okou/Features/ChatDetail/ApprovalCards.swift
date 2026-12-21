@@ -94,8 +94,6 @@ final class ApprovalCardRegistry {
 
   var stateStore: CCState.Store { graph }
   private let remoteBatchEnabled: Computed<Bool>
-  let mailBatchEnabled: Computed<Bool>
-  let mailBounceEnabled: Computed<Bool>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -143,14 +141,6 @@ final class ApprovalCardRegistry {
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("remoteBatchApproval") == true
     }
-    mailBatchEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
-    }
-    mailBounceEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("mailBounceStatus") == true
-    }
   }
 
   var isBusy: Bool {
@@ -189,20 +179,13 @@ final class ApprovalCardRegistry {
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {
-    let card = resolveMailDraft(id)
-    card.retainStandaloneDemand()
-    return card
-  }
-
-  private func resolveMailDraft(_ id: String) -> MailDraftCardStore {
     let key = id.lowercased()
     return mailDrafts.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftCardStore(
           id: key, client: client, readLimit: mailDraftReads, graph: graph, didFail: didFail,
-          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
-          batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true })
+          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) })
       },
       activate: { $0.activate() }, close: { $0.close() })
   }
@@ -222,13 +205,13 @@ final class ApprovalCardRegistry {
   ) -> MailDraftBatchStore {
     let key = action.batchID
     let memberIDs = Set(batch.drafts.map { $0.mailDraftId.lowercased() })
-    let cards = batch.drafts.map { resolveMailDraft($0.mailDraftId) }
+    let cards = batch.drafts.map { mailDraft($0.mailDraftId) }
     return mailDraftBatches.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftBatchStore(
           action: action, title: batch.title, cards: cards, client: client, graph: graph,
-          enabled: mailBatchEnabled, didFail: didFail,
+          didFail: didFail,
           didBeginOperation: { [weak self] card in self?.mailDraftBatches.retain(card, for: key) },
           didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) },
           didChangeBatch: { [weak self] in self?.invalidateMailBatchLinks(ids: memberIDs) })
@@ -239,13 +222,6 @@ final class ApprovalCardRegistry {
   private func invalidateMailBatchLinks(ids: Set<String>?) {
     guard !closed else { return }
     for link in mailDraftBatchLinks.liveCards() { link.invalidate(ids: ids) }
-  }
-
-  private var allowsMailBatchReads: Bool {
-    do { return try graph.get(mailBatchEnabled) } catch {
-      didFail(error)
-      return false
-    }
   }
 
   /// Existing live per-ID resources only: an event never registers arbitrary draft IDs.

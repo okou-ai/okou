@@ -5,7 +5,6 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
@@ -503,14 +502,12 @@ class ConversationConnectorAuthorizationTest {
                         maxBytes: Long,
                     ) = error("Unexpected download")
                 }
-            val switches = add("switches", WorkspaceFeatureSwitches({ emptySet() }))
             return checkNotNull(
                 addCards("mail", overlays = overlay.overlays) { scope ->
                         ConversationActionCardStores(
                             mailDrafts =
                                 MailDraftModel(
                                     service,
-                                    featureSwitches = switches,
                                     onSessionFailure = { throw AssertionError(it) },
                                     scope = scope,
                                     reconnectHost = ConversationMailReconnectHost(overlay),

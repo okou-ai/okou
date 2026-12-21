@@ -1516,82 +1516,6 @@ test("Untrusted or malformed batch links remain ordinary links without partially
   expect(mailbox.batchReads).toStrictEqual([]);
 });
 
-test("With MailBatchSend off the batch stays a portable plain link and legacy single email cards still work", async () => {
-  const id = batchMailId(1);
-  const url = batchMailUrl(context, [id], "Batch compatibility");
-  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-  installCapabilityChat({
-    events: completedConversation(
-      `${url}\n\n${singleMailUrl(id)}\n\nCompatibility response complete.`,
-    ),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    ...batchMailPageFixture(false),
-  });
-  const transcript = await readyChat();
-  await findMailButton("Open draft email: Proposal 1");
-  const link = queryAllByRoleFast("link", transcript).find((candidate) => {
-    return candidate.getAttribute("href") === url;
-  });
-  expect(link).toHaveAttribute("href", url);
-  expect(screen.queryByTestId("mail-draft-batch-card-shell")).toBeNull();
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-
-  click(await findMailButton("Open draft email: Proposal 1"));
-
-  const single = await screen.findByTestId("mail-draft-sidebar");
-  await expect(
-    within(single).findByText("Message contents 1"),
-  ).resolves.toBeInTheDocument();
-  expect(mailbox.sends).toStrictEqual([]);
-});
-
-test.each(["batch", "detail"] as const)(
-  "With batch mail off a customer sees plain batch links and cannot load a direct %s URL",
-  async (view) => {
-    const id = batchMailId(1);
-    const url = batchMailUrl(context, [id], "Private review");
-    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-    installCapabilityChat({
-      events: completedConversation(
-        `${url}\n\n[Inline review](${url})\n\nPrivate review response complete.`,
-      ),
-    });
-    const params = new URLSearchParams({
-      mailThread: RUN_THREAD_ID,
-      mailView: view,
-      mailBatch: new URL(url).searchParams.get("batch")!,
-      ...(view === "detail" ? { mailId: id, mailFrom: "batch" } : {}),
-    });
-
-    await setupPage({
-      context,
-      path: `${RUN_PATH}?${params.toString()}`,
-      host: "app.okou.ai",
-      ...batchMailPageFixture(false, "customer-mail-user", "org_customer"),
-    });
-
-    const transcript = await readyChat();
-    await within(transcript).findByText("Private review response complete.");
-    expect(
-      queryAllByRoleFast("link", transcript).filter((link) => {
-        return link.getAttribute("href") === url;
-      }),
-    ).toHaveLength(2);
-    expect(screen.queryByTestId("mail-draft-batch-card-shell")).toBeNull();
-    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
-    expect(mailbox.reads).toStrictEqual([]);
-    expect(mailbox.reviews).toStrictEqual([]);
-    expect(mailbox.batchReads).toStrictEqual([]);
-    expect(mailbox.sends).toStrictEqual([]);
-    expect(mailbox.discards).toStrictEqual([]);
-  },
-);
-
 async function openRestoredChat(view: "batch" | "detail") {
   const first = batchMailId(1);
   const second = batchMailId(2);
@@ -1906,14 +1830,12 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
       batchMailUrl(context, [first, second], "Review emails"),
     ),
   });
-  const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    ...fixture,
+    ...batchMailPageFixture(),
     featureSwitches: {
-      ...fixture.featureSwitches,
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
     },
   });
@@ -1977,14 +1899,12 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
       batchMailUrl(context, [first, second], "Review emails"),
     ),
   });
-  const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    ...fixture,
+    ...batchMailPageFixture(),
     featureSwitches: {
-      ...fixture.featureSwitches,
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
     },
   });
@@ -2033,13 +1953,11 @@ test("Gmail batch recovery narrows the selection to ready drafts and never sends
     );
   });
   installCapabilityChat({ events: completedConversation(url) });
-  const fixture = batchMailPageFixture();
   const page = {
     path: RUN_PATH,
     host: "app.okou.ai",
-    ...fixture,
+    ...batchMailPageFixture(),
     featureSwitches: {
-      ...fixture.featureSwitches,
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
     },
   };

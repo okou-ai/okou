@@ -778,22 +778,14 @@ export function createThreadMailSignals(
       set(registry.subscribe$, signal);
     },
   );
-  const prepareLocation$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
-      const current = get(threadMailLocation$);
-      if (current?.threadId !== threadId || current.view !== "detail") {
-        return;
-      }
-      if (current.fromBatchId !== undefined) {
-        const features = await get(featureSwitches$);
-        signal.throwIfAborted();
-        if (!features[FeatureSwitchKey.MailBatchSend]) {
-          return;
-        }
-      }
-      set(prepareDraft$, current.mailDraftId, signal);
-    },
-  );
+  const prepareLocation$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const current = get(threadMailLocation$);
+    if (current?.threadId !== threadId || current.view !== "detail") {
+      return;
+    }
+    set(prepareDraft$, current.mailDraftId, signal);
+  });
   const filteredDrafts$ = computed(async (get) => {
     return (await get(filtered$)).filter(isReadyMail);
   });

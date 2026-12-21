@@ -67,8 +67,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
     [FeatureSwitchKey.SessionOutputRpc, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
-    [FeatureSwitchKey.MailBatchSend, "released"],
-    [FeatureSwitchKey.MailBounceStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

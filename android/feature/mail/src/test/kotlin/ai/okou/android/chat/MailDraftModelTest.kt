@@ -4,7 +4,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -393,16 +392,12 @@ class MailDraftModelTest {
         val batchSends = mutableListOf<List<String>>()
         val deletes = mutableListOf<String>()
         val sessionFailures = mutableListOf<ApiFailure>()
-        var batchEnabled = true
-        var switchFailure: ApiFailure? = null
         var onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) }
         var readFailure: ApiFailure? = null
         var onGet: (suspend (String) -> MailDraft)? = null
         var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
         var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
-        var beforeSwitches: suspend () -> Unit = {}
-        var onSwitches: (suspend () -> Set<String>)? = null
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var onSendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = { ids ->
             MailDraftBatchSendResponse(
@@ -425,13 +420,6 @@ class MailDraftModelTest {
                     val mailDrafts =
                         MailDraftModel(
                             this@Fixture,
-                            WorkspaceFeatureSwitches({
-                                    beforeSwitches()
-                                    switchFailure?.let { throw it }
-                                    onSwitches?.invoke()
-                                        ?: if (batchEnabled) setOf("mailBatchSend") else emptySet()
-                                })
-                                .also { store.put("switches-$next", it) },
                             {
                                 sessionFailures += it
                                 onSessionFailure(it)
@@ -729,23 +717,6 @@ class MailDraftBulkModelTest {
     }
 
     @Test
-    fun confirmBatchSendEnabledChecksLiveSwitchAndReportsSessionFailures() = mailTest {
-        fixture.onSessionFailure = {}
-        assertEquals(SwitchCheck.Enabled, model.confirmBatchSendEnabled())
-        assertEquals(true, model.switches.value.batchEnabled)
-        fixture.batchEnabled = false
-        assertEquals(SwitchCheck.Disabled, model.confirmBatchSendEnabled())
-        assertEquals(false, model.switches.value.batchEnabled)
-        fixture.switchFailure = ApiFailure.Network(IOException("offline"))
-        assertEquals(SwitchCheck.Failed, model.confirmBatchSendEnabled())
-        assertTrue(fixture.sessionFailures.isEmpty())
-        fixture.switchFailure = ApiFailure.Unauthenticated()
-        assertEquals(SwitchCheck.Failed, model.confirmBatchSendEnabled())
-        assertEquals(1, fixture.sessionFailures.size)
-        assertTrue(model.switches.value.failed)
-    }
-
-    @Test
     fun bulkDiscardPreservesOutlookReadbackAndStopsEarlyOnRateLimitOrAuthFailure() = mailTest {
         val allIds = arrayOf(firstMailId, secondMailId, thirdMailId, fourthMailId)
         fixture.setDrafts(
@@ -966,32 +937,31 @@ class MailDraftBulkModelTest {
     }
 
     @Test
-    fun confirmAndSendBatchSurvivesDeactivationDuringSwitchCheck() = mailTest {
+    fun confirmedBatchSendSurvivesDeactivationDuringWrite() = mailTest {
         activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
         model.openBatchConfirmation(
             mailBatchId,
             MailDraftModel.Write.Send,
             listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
         )
-        val switchStarted = CompletableDeferred<Unit>()
-        val releaseSwitch = CompletableDeferred<Unit>()
-        fixture.beforeSwitches = {
-            switchStarted.complete(Unit)
-            releaseSwitch.await()
+        val writeStarted = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
+        val send = fixture.onSendBatch
+        fixture.onSendBatch = { ids ->
+            writeStarted.complete(Unit)
+            releaseWrite.await()
+            send(ids)
         }
         step { model.confirmAndSendBatch(mailBatchId) }
-        switchStarted.await()
-        assertTrue(model.batchReviews.value[mailBatchId]?.checkingBatchSwitch == true)
-        // Simulate configuration change / unmount while switch check is in flight.
+        writeStarted.await()
         model.deactivateBatch(mailBatchId)
         deactivate(firstMailId, secondMailId)
         runCurrent()
         assertTrue(mailBatchId in model.batches.value)
         assertTrue(firstMailId in model.state.value)
-        idle { releaseSwitch.complete(Unit) }
+        idle { releaseWrite.complete(Unit) }
         assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
         assertEquals(1, batchResult().sent)
-        assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingBatchSwitch)
         assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
     }
 
@@ -1049,8 +1019,6 @@ private typealias Status = MailDraftStatus
 private typealias MailError = MailDraftModel.Error
 
 private typealias Outcome = MailDraftBatchSendOutcome
-
-private typealias SwitchCheck = MailDraftModel.BatchSendSwitchCheck
 
 private typealias BatchResult = MailDraftModel.BatchActionResult
 

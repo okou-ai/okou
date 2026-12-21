@@ -106,7 +106,6 @@
         <item quantity="other">%d ड्राफ़्ट हटाएँ?</item>
     </plurals>
     <string name="mail_review_batch_discard_description">इससे चुने गए ड्राफ़्ट आपके ईमेल खाते से हट जाएँगे। भेजे गए ईमेल प्रभावित नहीं होंगे।</string>
-    <string name="mail_review_batch_switch_check_failed">बैच भेजने की उपलब्धता की पुष्टि नहीं हो सकी। फिर से कोशिश करें।</string>
     <string name="mail_review_batch_discarding_progress">%2$d में से %1$d हटाया जा रहा है…</string>
     <string name="mail_review_batch_row_failed">विफल</string>
     <string name="mail_review_batch_row_unconfirmed">परिणाम अज्ञात</string>

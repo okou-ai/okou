@@ -95,7 +95,6 @@
         <item quantity="other">要捨棄這 %d 封草稿嗎？</item>
     </plurals>
     <string name="mail_review_batch_discard_description">這會從你的郵件帳號移除所選草稿，不影響已傳送的郵件。</string>
-    <string name="mail_review_batch_switch_check_failed">無法確認批次傳送是否可用，請再試一次。</string>
     <string name="mail_review_batch_discarding_progress">正在捨棄 %1$d / %2$d…</string>
     <string name="mail_review_batch_row_failed">失敗</string>
     <string name="mail_review_batch_row_unconfirmed">結果不明</string>

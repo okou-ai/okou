@@ -48,6 +48,10 @@ function featureSwitchResponseBody(params: {
       // remoteDevices to choose Remote Devices controls. Remove once iOS
       // client-version floors exclude pre-cutover builds (#55971).
       remoteDevices: true,
+      // Older mobile clients merge these responses after changing Lab settings.
+      // Retire with the enabled-list entries once those builds are excluded.
+      mailBatchSend: true,
+      mailBounceStatus: true,
     },
   };
 }
@@ -84,9 +88,12 @@ const enabledFeatureSwitchesResponse$ = command(
     readonly body: EnabledFeatureSwitchesResponse;
   }> => {
     const { effective } = await set(loadEffectiveFeatureSwitches$, signal);
-    const enabled = Object.values(FeatureSwitchKey).filter((key) => {
+    const enabled: string[] = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
     });
+    // Pre-cleanup Web, native and Runner CLI builds interpret missing mail
+    // keys as disabled. Remove after client floors and Runner drain exclude them.
+    enabled.push("mailBatchSend", "mailBounceStatus");
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
     return {
       status: 200 as const,

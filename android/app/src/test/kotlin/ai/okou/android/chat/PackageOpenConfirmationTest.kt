@@ -4,7 +4,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.content.Intent
@@ -23,7 +22,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModelStore
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -385,9 +383,7 @@ internal class PackageOpenConfirmationTest {
                     file.writeBytes("mail-apk".toByteArray())
                 }
             }
-        val store = ViewModelStore()
-        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
-        val model = MailDraftModel(service, switches, { throw it }, scope)
+        val model = MailDraftModel(service, { throw it }, scope)
         val attachment =
             MailDraftAttachment(
                 filename = "ci-build.apk",
@@ -455,7 +451,6 @@ internal class PackageOpenConfirmationTest {
             assertEquals("ci-build.apk", view.clipData?.description?.label)
         } finally {
             scope.cancel()
-            compose.runOnIdle { store.clear() }
         }
     }
 
@@ -491,9 +486,7 @@ internal class PackageOpenConfirmationTest {
                     file.writeBytes("mail-staged-bytes".toByteArray())
                 }
             }
-        val store = ViewModelStore()
-        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
-        val model = MailDraftModel(service, switches, { throw it }, scope)
+        val model = MailDraftModel(service, { throw it }, scope)
         val attachment =
             MailDraftAttachment(
                 filename = "brief.docx",
@@ -547,7 +540,6 @@ internal class PackageOpenConfirmationTest {
             assertEquals("mail-staged-bytes", bytes.decodeToString())
         } finally {
             scope.cancel()
-            compose.runOnIdle { store.clear() }
         }
     }
 

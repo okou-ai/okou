@@ -160,16 +160,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Review and approve remote access to multiple computer services together.",
     enabled: true,
   },
-  [FeatureSwitchKey.MailBatchSend]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Review and send multiple email drafts in one card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.MailBounceStatus]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Check emails sent through Gmail for bounced recipients.",
-    enabled: true,
-  },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
     description:

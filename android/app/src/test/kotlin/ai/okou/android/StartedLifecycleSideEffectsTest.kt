@@ -24,7 +24,6 @@ import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.LoadNextArtifactPage
 import ai.okou.android.artifacts.PresentationViewerPage
 import ai.okou.android.auth.WorkspaceChooser
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
@@ -1168,7 +1167,6 @@ internal class StartedLifecycleSideEffectsTest {
     ) {
         compose.withViewModelStore { store ->
             val cards = compose.runOnUiThread {
-                val switches = store.own("switches", WorkspaceFeatureSwitches({ emptySet() }))
                 store.own(
                     "cards",
                     ConversationActionCards.forTesting { scope ->
@@ -1176,7 +1174,6 @@ internal class StartedLifecycleSideEffectsTest {
                             mailDrafts =
                                 MailDraftModel(
                                     service,
-                                    switches,
                                     { throw AssertionError(it) },
                                     scope,
                                 ),

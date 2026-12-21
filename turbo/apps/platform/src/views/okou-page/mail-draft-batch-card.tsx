@@ -1,7 +1,6 @@
 import type { MailProvider } from "@okouai/api-contracts/contracts/mail";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
@@ -14,7 +13,6 @@ import {
   activeSidebarMailDraftBatch$,
   openThreadMailBatch$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -34,16 +32,12 @@ export function MailDraftBatchCard({
   readonly signals: MailDraftBatchSignals;
   readonly children: ReactNode;
 }) {
-  const switches = useLoadable(featureSwitches$);
   const summary = useLastLoadable(signals.cardSummary$);
   const cached = useGet(signals.cachedPreview$);
   const resolved = summary.state === "hasData" && summary.data !== null;
   const preview =
     summary.state === "hasData" ? (summary.data ?? undefined) : cached;
   const unavailable =
-    switches.state === "hasError" ||
-    (switches.state === "hasData" &&
-      !switches.data[FeatureSwitchKey.MailBatchSend]) ||
     summary.state === "hasError" ||
     (summary.state === "hasData" && summary.data === null);
   return (

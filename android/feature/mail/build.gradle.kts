@@ -12,7 +12,6 @@ android {
 }
 
 dependencies {
-    api(project(":core:auth"))
     api(project(":core:media"))
     api(project(":core:network"))
     api(project(":core:realtime"))

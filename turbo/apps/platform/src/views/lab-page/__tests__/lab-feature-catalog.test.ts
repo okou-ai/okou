@@ -98,8 +98,6 @@ test("lab-page-002 Each registered feature has exactly one switch under its roll
 });
 
 test.each([
-  [FeatureSwitchKey.MailBatchSend, "Released"],
-  [FeatureSwitchKey.MailBounceStatus, "Released"],
   [FeatureSwitchKey.MarkdownFootnotes, "Beta"],
   [FeatureSwitchKey.ForYouReflection, "Beta"],
 ] as const)("Staff see %s enabled by default in %s", async (key, stage) => {

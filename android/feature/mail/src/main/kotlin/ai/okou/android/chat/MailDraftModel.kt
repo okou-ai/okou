@@ -5,7 +5,6 @@ import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -16,9 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -85,7 +82,6 @@ interface MailProviderMark
 
 class MailDraftModel(
     private val service: MailDraftService,
-    private val featureSwitches: WorkspaceFeatureSwitches,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
     private val reconnectHost: MailReconnectHost? = null,
@@ -180,12 +176,6 @@ class MailDraftModel(
         val unavailable: Boolean = false,
     )
 
-    internal enum class BatchSendSwitchCheck {
-        Enabled,
-        Disabled,
-        Failed,
-    }
-
     data class BatchActionResult(
         val id: Long,
         val action: Write,
@@ -218,9 +208,6 @@ class MailDraftModel(
         val selectedIds: Set<String> = emptySet(),
         val openedBatch: Boolean = false,
         val confirmation: MailBatchConfirmation? = null,
-        val checkingBatchSwitch: Boolean = false,
-        val switchCheckFailed: Boolean = false,
-        val dismissBatchSendDisabled: Boolean = false,
     )
 
     data class DraftReviewState(
@@ -236,12 +223,6 @@ class MailDraftModel(
     private class BatchReviewStream(val job: Job) {
         var refreshPending = false
     }
-
-    data class Switches(
-        val batchEnabled: Boolean? = null,
-        val bounceEnabled: Boolean = false,
-        val failed: Boolean = false,
-    )
 
     data class Reconnect(
         val draftId: String,
@@ -271,8 +252,6 @@ class MailDraftModel(
     val batchReviews = mutableBatchReviews.asStateFlow()
     private val mutableDraftReviews = MutableStateFlow<Map<String, DraftReviewState>>(emptyMap())
     val draftReviews = mutableDraftReviews.asStateFlow()
-    private val mutableSwitches = MutableStateFlow(Switches())
-    val switches = mutableSwitches.asStateFlow()
     private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
     internal val inlineImageCacheScope by lazy { UUID.randomUUID().toString() }
     private val marks = MutableStateFlow<Map<MailDraftProvider, MailProviderMark?>>(emptyMap())
@@ -291,12 +270,7 @@ class MailDraftModel(
     private val batchReviewStarted = mutableSetOf<String>()
     private val batchReviewNeedsRefresh = mutableSetOf<String>()
     private val reviewingBatches = mutableSetOf<String>()
-    private val batchReviewGenerations = mutableMapOf<String, Long>()
     private val unconfirmedWrites = mutableMapOf<String, PendingWrite>()
-    private var mountedSwitchObservers = 0
-    private var resumedSwitchObservers = 0
-    private var switchRead: Job? = null
-    private var pendingSwitchRead = false
     private var nextBatchResultId = 0L
 
     init {
@@ -321,26 +295,6 @@ class MailDraftModel(
                 }
             }
         }
-        scope.launch {
-            featureSwitches.snapshot
-                .map { it["mailBatchSend"] to it["mailBounceStatus"] }
-                .distinctUntilChanged()
-                .collect { (batch, bounce) ->
-                    if (batch == null && bounce == null) return@collect
-                    mutableSwitches.update { current ->
-                        Switches(
-                            batchEnabled = batch ?: current.batchEnabled,
-                            bounceEnabled =
-                                when {
-                                    bounce == false -> false
-                                    resumedSwitchObservers > 0 && bounce != null -> bounce
-                                    else -> current.bounceEnabled
-                                },
-                            failed = if (batch != null && bounce != null) false else current.failed,
-                        )
-                    }
-                }
-        }
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -350,7 +304,6 @@ class MailDraftModel(
                 changes.mailConnectorSlugs.isEmpty()
         )
             return
-        if (changes.resync) refreshSwitches()
         visibleBatches.keys.toList().forEach { id ->
             val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
             if (
@@ -447,90 +400,13 @@ class MailDraftModel(
             }
         }
 
-    fun mountSwitches() {
-        mountedSwitchObservers++
-    }
-
-    fun unmountSwitches() {
-        // A pause keeps mounted content. A new visit must confirm bounce visibility again.
-        if (--mountedSwitchObservers == 0) {
-            mutableSwitches.update { it.copy(bounceEnabled = false) }
-        }
-    }
-
-    fun observeSwitches(reviewing: Boolean = false) {
-        if (++resumedSwitchObservers == 1) {
-            refreshSwitches()
-        } else if (reviewing) {
-            retrySwitches()
-        }
-    }
-
-    fun stopObservingSwitches() {
-        if (--resumedSwitchObservers <= 0) {
-            resumedSwitchObservers = 0
-            pendingSwitchRead = false
-            switchRead?.cancel()
-            switchRead = null
-        }
-    }
-
-    fun retrySwitches() {
-        if (mutableSwitches.value.failed) refreshSwitches()
-    }
-
     fun isBatchUnavailable(id: String): Boolean =
         id in batchMisses.value || batchEntries.value[id]?.unavailable == true
 
     fun reviewLink(url: String, webOrigin: String, apiOrigin: String): MailReviewLink? =
         mailReviewLink(url, webOrigin, apiOrigin)?.takeUnless {
-            it is MailReviewLink.Batch &&
-                (mutableSwitches.value.batchEnabled == false || isBatchUnavailable(it.id))
+            it is MailReviewLink.Batch && isBatchUnavailable(it.id)
         }
-
-    private fun refreshSwitches() {
-        if (resumedSwitchObservers <= 0) return
-        if (switchRead?.isActive == true) {
-            pendingSwitchRead = true
-            return
-        }
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                mutableSwitches.update { it.copy(failed = false) }
-                try {
-                    val enabled =
-                        readWithBoundedRetry({ resumedSwitchObservers > 0 }) {
-                            featureSwitches.read()
-                        }
-                    currentCoroutineContext().ensureActive()
-                    mutableSwitches.update {
-                        Switches(
-                            batchEnabled = "mailBatchSend" in enabled,
-                            bounceEnabled = "mailBounceStatus" in enabled,
-                        )
-                    }
-                } catch (error: ApiFailure) {
-                    currentCoroutineContext().ensureActive()
-                    val clearSwitches =
-                        error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
-                    if (clearSwitches) pendingSwitchRead = false
-                    mutableSwitches.update {
-                        if (clearSwitches) Switches(failed = true) else it.copy(failed = true)
-                    }
-                    report(error)
-                } finally {
-                    if (switchRead === currentCoroutineContext()[Job]) {
-                        switchRead = null
-                        if (pendingSwitchRead) {
-                            pendingSwitchRead = false
-                            refreshSwitches()
-                        }
-                    }
-                }
-            }
-        switchRead = job
-        job.start()
-    }
 
     fun activateBatch(id: String, reviewing: Boolean = false) {
         if (reviewing) {
@@ -576,10 +452,7 @@ class MailDraftModel(
             batchReviewStarted.remove(id)
         }
         clearBatchReviewStreaming(id)
-        if (
-            mutableBatchReviews.value[id]?.checkingBatchSwitch != true &&
-                mutableBatchActions.value[id]?.busy != true
-        ) {
+        if (mutableBatchActions.value[id]?.busy != true) {
             batchEntries.update { it - id }
             if (id !in reviewingBatches) {
                 mutableBatchMemberReviews.update { if (id in it) it - id else it }
@@ -598,8 +471,7 @@ class MailDraftModel(
 
     fun setBatchFilter(batchId: String, filter: MailBatchFilter) {
         updateBatchReview(batchId) {
-            if (it.filter == filter) it
-            else it.copy(filter = filter, requestedPage = 0, switchCheckFailed = false)
+            if (it.filter == filter) it else it.copy(filter = filter, requestedPage = 0)
         }
     }
 
@@ -614,7 +486,7 @@ class MailDraftModel(
         clearBatchActionResult(batchId)
         updateBatchReview(batchId) {
             val next = if (checked) it.selectedIds + draftId else it.selectedIds - draftId
-            it.copy(selectedIds = next, switchCheckFailed = false)
+            it.copy(selectedIds = next)
         }
     }
 
@@ -627,7 +499,7 @@ class MailDraftModel(
         updateBatchReview(batchId) {
             val next =
                 if (selectAll) it.selectedIds + targetIds else it.selectedIds - targetIds.toSet()
-            it.copy(selectedIds = next, switchCheckFailed = false)
+            it.copy(selectedIds = next)
         }
     }
 
@@ -641,72 +513,23 @@ class MailDraftModel(
         updateBatchReview(batchId) {
             it.copy(
                 confirmation = MailBatchConfirmation(action, drafts),
-                switchCheckFailed = false,
-                dismissBatchSendDisabled = false,
             )
         }
     }
 
     internal fun dismissBatchConfirmation(batchId: String) {
         updateExistingBatchReview(batchId) {
-            if (it.checkingBatchSwitch) it else it.copy(confirmation = null)
+            it.copy(confirmation = null)
         }
     }
 
     internal fun confirmAndSendBatch(batchId: String) {
-        val current = mutableBatchReviews.value[batchId] ?: return
-        val confirmation = current.confirmation ?: return
-        if (confirmation.action != Write.Send || current.checkingBatchSwitch) return
+        val confirmation = mutableBatchReviews.value[batchId]?.confirmation ?: return
+        if (confirmation.action != Write.Send) return
         val confirmationIds = confirmation.drafts.map { it.first }
         val reviewedSnapshot = confirmation.drafts.toMap()
-        val generation = batchReviewGeneration(batchId)
-        updateBatchReview(batchId) {
-            it.copy(
-                checkingBatchSwitch = true,
-                switchCheckFailed = false,
-                dismissBatchSendDisabled = false,
-            )
-        }
-        scope.launch {
-            try {
-                when (confirmBatchSendEnabled()) {
-                    BatchSendSwitchCheck.Enabled -> {
-                        if (batchReviewGeneration(batchId) != generation) return@launch
-                        updateExistingBatchReview(batchId) {
-                            it.copy(confirmation = null, checkingBatchSwitch = false)
-                        }
-                        sendBatch(batchId, confirmationIds, reviewedSnapshot)
-                    }
-                    BatchSendSwitchCheck.Disabled -> {
-                        if (batchReviewGeneration(batchId) != generation) return@launch
-                        updateExistingBatchReview(batchId) {
-                            it.copy(
-                                confirmation = null,
-                                checkingBatchSwitch = false,
-                                dismissBatchSendDisabled = true,
-                            )
-                        }
-                    }
-                    BatchSendSwitchCheck.Failed -> {
-                        if (batchReviewGeneration(batchId) != generation) return@launch
-                        updateExistingBatchReview(batchId) {
-                            it.copy(
-                                confirmation = null,
-                                checkingBatchSwitch = false,
-                                switchCheckFailed = true,
-                            )
-                        }
-                    }
-                }
-            } finally {
-                if (batchReviewGeneration(batchId) == generation) {
-                    updateExistingBatchReview(batchId) {
-                        if (it.checkingBatchSwitch) it.copy(checkingBatchSwitch = false) else it
-                    }
-                }
-                releaseUnpinnedAfterBatchSendCheck(batchId, confirmationIds)
-            }
-        }
+        updateExistingBatchReview(batchId) { it.copy(confirmation = null) }
+        sendBatch(batchId, confirmationIds, reviewedSnapshot)
     }
 
     internal fun confirmAndDiscardBatch(batchId: String) {
@@ -724,7 +547,6 @@ class MailDraftModel(
         batchReviewNeedsRefresh.remove(batchId)
         batchReviewStreams.remove(batchId)?.job?.cancel()
         clearBatchReviewStreaming(batchId)
-        batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
         val previous = mutableBatchReviews.value[batchId]
         previous?.selectedDraftId?.let(::closeDraftReview)
         mutableBatchReviews.update { it - batchId }
@@ -732,8 +554,6 @@ class MailDraftModel(
             mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
         }
         clearBatchActionResult(batchId)
-        val pinnedIds = previous?.confirmation?.drafts?.map { it.first }.orEmpty()
-        releaseUnpinnedAfterBatchSendCheck(batchId, pinnedIds)
     }
 
     internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
@@ -818,8 +638,6 @@ class MailDraftModel(
         for (id in mutableDraftReviews.value.keys.toList()) reconcileDraftReview(id)
     }
 
-    private fun batchReviewGeneration(batchId: String): Long = batchReviewGenerations[batchId] ?: 0L
-
     private fun updateBatchReview(
         batchId: String,
         change: (BatchReviewState) -> BatchReviewState,
@@ -839,40 +657,6 @@ class MailDraftModel(
             val current = reviews[batchId] ?: return@update reviews
             val next = change(current)
             if (next == current) reviews else reviews + (batchId to next)
-        }
-    }
-
-    private fun isPinnedByBatchSendCheck(draftId: String): Boolean =
-        mutableBatchReviews.value.values.any { review ->
-            review.checkingBatchSwitch &&
-                review.confirmation?.drafts?.any { it.first == draftId } == true
-        }
-
-    private fun releaseUnpinnedAfterBatchSendCheck(batchId: String, draftIds: List<String>) {
-        if (
-            batchId !in visibleBatches.keys &&
-                mutableBatchReviews.value[batchId]?.checkingBatchSwitch != true &&
-                mutableBatchActions.value[batchId]?.busy != true
-        ) {
-            batchEntries.update { it - batchId }
-            if (batchId !in reviewingBatches) {
-                mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
-            }
-        }
-        if (draftIds.isNotEmpty()) {
-            mutable.update { entries ->
-                var next = entries
-                for (id in draftIds) {
-                    if (
-                        !drafts.isVisible(id) &&
-                            next[id]?.busy != true &&
-                            !isPinnedByBatchSendCheck(id)
-                    ) {
-                        next = next - id
-                    }
-                }
-                next
-            }
         }
     }
 
@@ -930,34 +714,6 @@ class MailDraftModel(
             if (current.busy || current.result == null) actions else actions - batchId
         }
     }
-
-    internal suspend fun confirmBatchSendEnabled(): BatchSendSwitchCheck =
-        try {
-            val enabled = featureSwitches.read()
-            currentCoroutineContext().ensureActive()
-            val batchEnabled = "mailBatchSend" in enabled
-            val bounceEnabled = "mailBounceStatus" in enabled
-            mutableSwitches.update { current ->
-                Switches(
-                    batchEnabled = batchEnabled,
-                    bounceEnabled =
-                        when {
-                            !bounceEnabled -> false
-                            resumedSwitchObservers > 0 -> true
-                            else -> current.bounceEnabled
-                        },
-                )
-            }
-            if (batchEnabled) BatchSendSwitchCheck.Enabled else BatchSendSwitchCheck.Disabled
-        } catch (error: ApiFailure) {
-            currentCoroutineContext().ensureActive()
-            if (error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()) {
-                pendingSwitchRead = false
-                mutableSwitches.update { Switches(failed = true) }
-            }
-            report(error)
-            BatchSendSwitchCheck.Failed
-        }
 
     private fun refreshBatch(id: String) {
         if (isBatchUnavailable(id) || id !in visibleBatches.keys || id in pausedBatches) return
@@ -1423,8 +1179,7 @@ class MailDraftModel(
             clearChecking(id)
             clearRetrying(id)
             mutable.update { entries ->
-                if (entries[id]?.busy != true && !isPinnedByBatchSendCheck(id)) entries - id
-                else entries
+                if (entries[id]?.busy != true) entries - id else entries
             }
         }
     }
@@ -1527,7 +1282,7 @@ class MailDraftModel(
                             (it == Error.WriteRejected || it == Error.ReviewChanged)
                     }
         syncBatchMember(id, summary, survivingOutlookDraft, error)
-        if (drafts.isVisible(id) || id in mutable.value || isPinnedByBatchSendCheck(id)) {
+        if (drafts.isVisible(id) || id in mutable.value) {
             put(id, Entry(draft, error, writing = existing?.writing))
         } else {
             pruneBatchReviewSelections()
@@ -1682,7 +1437,7 @@ class MailDraftModel(
         } else if (unconfirmedError != null) {
             updateAllBatchMemberReviews(id) { it.copy(error = unconfirmedError) }
         }
-        if (drafts.isVisible(id) || id in mutable.value || isPinnedByBatchSendCheck(id)) {
+        if (drafts.isVisible(id) || id in mutable.value) {
             val current = mutable.value[id] ?: Entry()
             put(
                 id,
@@ -2229,10 +1984,7 @@ class MailDraftModel(
                 actions - batchId
             }
         }
-        if (
-            batchId !in visibleBatches.keys &&
-                mutableBatchReviews.value[batchId]?.checkingBatchSwitch != true
-        ) {
+        if (batchId !in visibleBatches.keys) {
             batchEntries.update { it - batchId }
             if (batchId !in reviewingBatches) {
                 mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }

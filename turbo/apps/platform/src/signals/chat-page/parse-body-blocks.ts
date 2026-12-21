@@ -185,7 +185,6 @@ interface EventBodyPlanOptions {
   /** A streaming bare URL needs a following boundary before becoming a card. */
   readonly requireUrlTerminator?: boolean;
   readonly chatActionContext?: ChatActionContext;
-  readonly mailDraftBatchEnabled?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -874,7 +873,6 @@ function retainedActionEmphasis(
 interface ActionLinkOptions {
   readonly requireUrlTerminator: boolean;
   readonly allowMailDraftCard: boolean;
-  readonly mailDraftBatchEnabled: boolean;
 }
 
 function terminatedActionLinkUrl(
@@ -960,9 +958,7 @@ function actionLinksFromText(
         return match;
       }
       if (match.includes("/mail/drafts/batch")) {
-        return options.mailDraftBatchEnabled && parseMailDraftBatchUrl(match)
-          ? cardSlotMarkdown(match)
-          : match;
+        return parseMailDraftBatchUrl(match) ? cardSlotMarkdown(match) : match;
       }
       const url = trimPreviewUrl(match);
       const block = createActionBlockFromUrl(url, chatActionContext);
@@ -1364,7 +1360,6 @@ export function eventBodyPlan(
           options.requireUrlTerminator === true &&
           lineIndex === lines.length - 1,
         allowMailDraftCard: mailDraftRows.has(lineIndex),
-        mailDraftBatchEnabled: options.mailDraftBatchEnabled === true,
       },
     );
     if (actionLine.matches.length > 0) {

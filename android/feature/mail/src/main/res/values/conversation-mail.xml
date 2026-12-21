@@ -108,7 +108,6 @@
         <item quantity="other">Discard %d drafts?</item>
     </plurals>
     <string name="mail_review_batch_discard_description">This removes the selected drafts from your mail account. Sent emails aren’t affected.</string>
-    <string name="mail_review_batch_switch_check_failed">Couldn’t verify batch sending availability. Try again.</string>
     <string name="mail_review_batch_discarding_progress">Discarding %1$d of %2$d…</string>
     <string name="mail_review_batch_row_failed">Failed</string>
     <string name="mail_review_batch_row_unconfirmed">Outcome unknown</string>

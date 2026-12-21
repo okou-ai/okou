@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -34,7 +33,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -178,22 +176,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     }
 
     @Test
-    fun bulkSendConfirmationRechecksSwitchAndAbortsWithoutSendingWhenDisabled() =
-        withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
-            checkbox(firstMailId).performClick()
-            checkbox(secondMailId).performClick()
-            panelText("Send 2").performClick()
-
-            text("Send 2 emails?").assertIsDisplayed()
-            text("Each email will be sent separately.").assertIsDisplayed()
-
-            fixture.batchEnabled = false
-            dialogAction("Send 2").performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("mail-review-panel"), 10_000)
-            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
-        }
-
-    @Test
     fun bulkSendReportsPartialSentAndQueuedOutcomeAndUpdatesSelection() =
         withBatch(
             waitFor = hasText("Quarterly follow-up"),
@@ -304,19 +286,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             // Manual selection toggle clears the previous partial outcome notice.
             checkbox(secondMailId).performScrollTo().performClick().assertIsOff()
             assertTextNotShown("1 discarded · 1 failed")
-        }
-
-    @Test
-    fun bulkSendConfirmationSurfacesSwitchCheckFailureWithoutSending() =
-        withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            text("Send 1 email?").assertIsDisplayed()
-
-            fixture.switchFailure = ApiFailure.Network(IOException("offline"))
-            dialogAction("Send 1").performClick()
-            waitText("Couldn’t verify batch sending availability. Try again.")
-            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
         }
 
     @Test
@@ -506,7 +475,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         block: (Fixture) -> Unit,
     ) =
         withMailFixture(
-            batchEnabled = true,
             draft = draft,
             moreDrafts = moreDrafts,
             keyboard = keyboard,

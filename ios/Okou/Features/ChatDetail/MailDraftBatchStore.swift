@@ -145,7 +145,6 @@ final class MailDraftBatchStore {
   private let reviewLoading = CCState.State(false)
   private let result = CCState.State<MailDraftBatchResult?>(nil)
   private let client: APIClient
-  private let enabled: Computed<Bool>
   private let didFail: @MainActor (Error) -> Void
   private let didBeginOperation: @MainActor (MailDraftBatchStore) -> Void
   private let didEndOperation: @MainActor () -> Void
@@ -165,7 +164,7 @@ final class MailDraftBatchStore {
 
   init(
     action: ChatMailDraftBatchAction, title: String, cards: [MailDraftCardStore],
-    client: APIClient, graph: CCState.Store, enabled: Computed<Bool>,
+    client: APIClient, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
     didBeginOperation: @escaping @MainActor (MailDraftBatchStore) -> Void,
     didEndOperation: @escaping @MainActor () -> Void,
@@ -176,7 +175,6 @@ final class MailDraftBatchStore {
     self.cards = cards
     self.client = client
     stateStore = graph
-    self.enabled = enabled
     self.didFail = didFail
     self.didBeginOperation = didBeginOperation
     self.didEndOperation = didEndOperation
@@ -219,7 +217,7 @@ final class MailDraftBatchStore {
   }
 
   private func streamReview(refreshAll: Bool) async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled else { return }
+    guard active, !closed, !Task.isCancelled else { return }
     reviewTask?.cancel()
     reviewTask = nil
     if refreshAll {
@@ -246,7 +244,7 @@ final class MailDraftBatchStore {
           delivered.withLock { _ = $0.insert(id) }
           await MainActor.run { [weak self] in
             guard let self, self.active, !self.closed, self.reviewStreamID == streamID,
-              self.snapshot(self.enabled), !Task.isCancelled
+              !Task.isCancelled
             else { return }
             self.cardByID[id]?.applyStreamedReview(item)
           }
@@ -271,27 +269,27 @@ final class MailDraftBatchStore {
   }
 
   func loadDetails(id: String) async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled,
+    guard active, !closed, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     await card.load()
   }
 
   func refresh(id: String) async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled,
+    guard active, !closed, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     await card.refresh()
   }
 
   func discard(id: String) async {
-    guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled,
+    guard active, !closed, operation == nil, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     setResult(nil)
     await card.discard { [weak self] in
       guard let self else { return false }
-      return active && !closed && snapshot(enabled)
+      return active && !closed
     }
     guard active, !closed, !Task.isCancelled else { return }
     didChangeBatch()
@@ -311,7 +309,7 @@ final class MailDraftBatchStore {
   /// The caller has shown native confirmation for this exact selected/all-ready snapshot.
   /// Submits one server-side `POST /api/mail/drafts/send` request (immediate first Gmail + queue).
   func send(ids: [String]) async {
-    guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled else { return }
+    guard active, !closed, operation == nil, !Task.isCancelled else { return }
     let requested = Set(ids.map { $0.lowercased() })
     let ready = Set(snapshot(items).filter(\.isReady).map(\.id))
     let selected = cards.filter { requested.contains($0.id) && ready.contains($0.id) }

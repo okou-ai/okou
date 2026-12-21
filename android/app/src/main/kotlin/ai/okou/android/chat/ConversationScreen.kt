@@ -977,10 +977,6 @@ internal fun ConversationRoute(
                                             link = link,
                                             source = source,
                                             threadId = threadId,
-                                            awaitBatchSwitch =
-                                                review is MailReviewLink.Batch &&
-                                                    mailModel?.switches?.value?.batchEnabled ==
-                                                        null,
                                         ),
                                     )
                                 } else onLink?.invoke(link, source)
@@ -1678,59 +1674,40 @@ internal fun ConversationRoute(
                     val review = activeMail.review
                     val link = activeMail.link
                     val source = activeMail.source
-                    val awaitBatchSwitch = overlayState.mailBatchSwitchPending
                     val dismiss: () -> Unit = {
                         actionCards.closeMailReview(activeMail, returnFocus = true)
                         source?.key?.let { mailLinkRestore = it }
                     }
-                    val enabled =
-                        mailModel.switches.collectAsStateWithLifecycle().value.batchEnabled
-                    if (review is MailReviewLink.Batch && enabled == false) {
-                        LaunchedWhenInteractive(activeMail) {
-                            dismiss()
-                            if (awaitBatchSwitch && link != null && source != null) {
-                                onLink?.invoke(link, source)
+                    MailReviewPanel(
+                        model = mailModel,
+                        review = review,
+                        attachmentHost = AppMailAttachmentHost,
+                        onUnavailable = {
+                            if (onLink == null || link == null || source == null) dismiss()
+                            else {
+                                actionCards.closeMailReview(activeMail)
+                                onLink(link, source)
                             }
-                        }
-                    } else {
-                        if (
-                            awaitBatchSwitch && (review !is MailReviewLink.Batch || enabled == true)
-                        ) {
-                            LaunchedWhenInteractive(activeMail) {
-                                actionCards.clearMailBatchSwitchPending(activeMail)
-                            }
-                        }
-                        MailReviewPanel(
-                            model = mailModel,
-                            review = review,
-                            attachmentHost = AppMailAttachmentHost,
-                            onUnavailable = {
-                                if (onLink == null || link == null || source == null) dismiss()
-                                else {
-                                    actionCards.closeMailReview(activeMail)
-                                    onLink(link, source)
-                                }
-                            },
-                            selectionModifier =
-                                mailSelectionQuoteModifier(
-                                    onQuoteSelection
-                                        ?.takeIf { shareVisit == null }
-                                        ?.let { quote ->
-                                            { selection ->
-                                                quote(selection).also { accepted ->
-                                                    if (accepted) {
-                                                        actionCards.closeMailReview(
-                                                            activeMail,
-                                                            returnFocus = false,
-                                                        )
-                                                    }
+                        },
+                        selectionModifier =
+                            mailSelectionQuoteModifier(
+                                onQuoteSelection
+                                    ?.takeIf { shareVisit == null }
+                                    ?.let { quote ->
+                                        { selection ->
+                                            quote(selection).also { accepted ->
+                                                if (accepted) {
+                                                    actionCards.closeMailReview(
+                                                        activeMail,
+                                                        returnFocus = false,
+                                                    )
                                                 }
                                             }
-                                        },
-                                ),
-                            dismiss = dismiss,
-                        )
-                    }
+                                        }
+                                    },
+                            ),
+                        dismiss = dismiss,
+                    )
                 }
             }
         }

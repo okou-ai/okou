@@ -8,7 +8,6 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
 import android.content.ComponentName
@@ -356,7 +355,7 @@ internal class ComposerFeedbackUiTest {
                     maxBytes: Long,
                 ) = error("unused")
             }
-        return MailDraftModel(service, WorkspaceFeatureSwitches({ emptySet() }), {}, scope)
+        return MailDraftModel(service, {}, scope)
     }
 
     @Test

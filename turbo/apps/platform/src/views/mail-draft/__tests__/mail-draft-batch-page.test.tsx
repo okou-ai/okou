@@ -456,27 +456,7 @@ test.each(invalidPaths)(
   },
 );
 
-test("With MailBatchSend disabled a direct batch link cannot expose review or send actions", async () => {
-  const id = batchMailId(1);
-  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-
-  await setupPage({
-    context,
-    path: batchMailPath(context, [id], "Disabled batch"),
-    host: "app.okou.ai",
-    ...batchMailPageFixture(false),
-  });
-
-  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-  expect(screen.queryByText("Proposal 1")).toBeNull();
-  expect(mailbox.reads).toStrictEqual([]);
-  expect(mailbox.reviews).toStrictEqual([]);
-  expect(mailbox.sends).toStrictEqual([]);
-  expect(mailbox.discards).toStrictEqual([]);
-});
-
-test("A customer who opts into batch mail can review a standalone batch URL", async () => {
+test("A customer can review a standalone batch URL", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
@@ -484,7 +464,7 @@ test("A customer who opts into batch mail can review a standalone batch URL", as
     context,
     path: batchMailPath(context, [id], "Private review"),
     host: "app.okou.ai",
-    ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
+    ...batchMailPageFixture("customer-mail-user", "org_customer"),
   });
 
   const panel = await screen.findByTestId("mail-draft-batch-panel");

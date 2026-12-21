@@ -132,14 +132,15 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
         block: (Fixture) -> Unit,
     ) =
         withMailFixture(
-            batchEnabled = false,
             draft = draft,
             mount = extraProviders.isEmpty(),
             configure = configure,
             onFinally = onFinally,
         ) { fixture ->
             if (extraProviders.isNotEmpty()) content(fixture, extraProviders = extraProviders)
-            tag("mail-review-card").performClick()
+            val card = hasTestTag("mail-review-card") and hasText(draft.subject)
+            waitExists(card)
+            compose.onNode(card).performClick()
             block(fixture)
         }
 

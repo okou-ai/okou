@@ -201,7 +201,7 @@ private struct MessageRenderUnitView: View {
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(
-          store: approvals.mailDraft(id), bounceEnabled: approvals.mailBounceEnabled,
+          store: approvals.mailDraft(id),
           loadsState: message.loadsActions)
       }
     case .mailDraftBatch(let action):

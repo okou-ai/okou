@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +50,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -150,7 +147,6 @@ abstract class MailReviewPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     protected fun withMailFixture(
-        batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         readFailure: ApiFailure? = null,
         batchFailure: ApiFailure? = null,
@@ -158,7 +154,6 @@ abstract class MailReviewPanelFixture {
         precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
         singleMemberBatch: Boolean = false,
-        bounceEnabled: Boolean = true,
         keyboard: Boolean = false,
         inlineBatch: Boolean = false,
         dark: Boolean = false,
@@ -170,7 +165,6 @@ abstract class MailReviewPanelFixture {
     ) {
         val fixture =
             Fixture(
-                batchEnabled = batchEnabled,
                 draft = draft,
                 readFailure = readFailure,
                 batchFailure = batchFailure,
@@ -178,7 +172,6 @@ abstract class MailReviewPanelFixture {
                 precedingUnavailable = precedingUnavailable,
                 moreDrafts = moreDrafts,
                 singleMemberBatch = singleMemberBatch,
-                bounceEnabled = bounceEnabled,
             )
         try {
             configure(fixture)
@@ -302,9 +295,6 @@ abstract class MailReviewPanelFixture {
                                 review = review,
                                 focusKey = focusKey,
                                 url = url,
-                                awaitBatchSwitch =
-                                    review is MailReviewLink.Batch &&
-                                        fixture.model.switches.value.batchEnabled == null,
                             )
                     } else {
                         fixture.externalLinks += url
@@ -395,36 +385,16 @@ abstract class MailReviewPanelFixture {
                                     open = null
                                     restoreKey = visit.focusKey
                                 }
-                                val switches by fixture.model.switches.collectAsStateWithLifecycle()
-                                val enabled = switches.batchEnabled
-                                if (visit.review is MailReviewLink.Batch && enabled == false) {
-                                    LaunchedEffect(visit) {
-                                        dismiss()
-                                        if (visit.awaitBatchSwitch) {
-                                            fixture.externalLinks += visit.url
-                                        }
-                                    }
-                                } else {
-                                    if (
-                                        visit.awaitBatchSwitch &&
-                                            (visit.review !is MailReviewLink.Batch ||
-                                                enabled == true)
-                                    ) {
-                                        LaunchedEffect(visit) {
-                                            open = visit.copy(awaitBatchSwitch = false)
-                                        }
-                                    }
-                                    MailReviewPanel(
-                                        model = fixture.model,
-                                        review = visit.review,
-                                        attachmentHost = TestMailAttachmentHost,
-                                        onUnavailable = {
-                                            fixture.externalLinks += visit.url
-                                            open = null
-                                        },
-                                        dismiss = dismiss,
-                                    )
-                                }
+                                MailReviewPanel(
+                                    model = fixture.model,
+                                    review = visit.review,
+                                    attachmentHost = TestMailAttachmentHost,
+                                    onUnavailable = {
+                                        fixture.externalLinks += visit.url
+                                        open = null
+                                    },
+                                    dismiss = dismiss,
+                                )
                             }
                         }
                     }
@@ -437,7 +407,6 @@ abstract class MailReviewPanelFixture {
         val review: MailReviewLink,
         val focusKey: String,
         val url: String,
-        val awaitBatchSwitch: Boolean,
     )
 
     private object KeyboardInput : InputModeManager {
@@ -447,7 +416,6 @@ abstract class MailReviewPanelFixture {
     }
 
     protected class Fixture(
-        var batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         var readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
@@ -455,7 +423,6 @@ abstract class MailReviewPanelFixture {
         private val precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
         private val singleMemberBatch: Boolean = false,
-        var bounceEnabled: Boolean = true,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
@@ -487,9 +454,6 @@ abstract class MailReviewPanelFixture {
         var partText: String? = null
         var firstDraftReadGate: CompletableDeferred<Unit>? = null
         var batchReadGate: CompletableDeferred<Unit>? = null
-        var switchGate: CompletableDeferred<Unit>? = null
-        var switchFailure: ApiFailure? = null
-        var switchReads = 0
         var includeUnavailable = true
         var showConversation by mutableStateOf(true)
         var showReview by mutableStateOf(true)
@@ -502,23 +466,11 @@ abstract class MailReviewPanelFixture {
         var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
         var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
-        private val featureSwitches =
-            WorkspaceFeatureSwitches({
-                    switchReads++
-                    switchGate?.await()
-                    switchFailure?.let { throw it }
-                    buildSet {
-                        if (batchEnabled) add("mailBatchSend")
-                        if (bounceEnabled) add("mailBounceStatus")
-                    }
-                })
-                .also { owners.put("switches", it) }
         private val owner =
             object : ViewModel() {
                     val mailDrafts =
                         MailDraftModel(
                             this@Fixture,
-                            featureSwitches = featureSwitches,
                             onSessionFailure = { throw AssertionError(it) },
                             scope = viewModelScope,
                         )

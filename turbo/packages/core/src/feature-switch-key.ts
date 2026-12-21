@@ -16,8 +16,6 @@ export enum FeatureSwitchKey {
   ComposerWebsiteCategories = "composerWebsiteCategories",
   ThreadNodes = "threadNodes",
   RemoteBatchApproval = "remoteBatchApproval",
-  MailBatchSend = "mailBatchSend",
-  MailBounceStatus = "mailBounceStatus",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   OnDemandConnectorSkills = "onDemandConnectorSkills",
