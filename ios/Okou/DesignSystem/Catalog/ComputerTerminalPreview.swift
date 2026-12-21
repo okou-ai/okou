@@ -39,10 +39,12 @@
         if !ids.contains(id) { ids.append(id) }
         try send(["type": "snapshot", "id": id, "cols": 60, "rows": 24])
         try output("\u{1B}[36mPreview Mac · 终端\u{1B}[0m\r\nLocal echo only\r\n$ ")
+        // Exercise the last cell of a remote grid before the phone can resize it.
+        if request.type == "attach" { try output("\u{1B}[24;56H60x24\u{1B}[3;3H") }
         try send(["type": "control", "control": request.type == "create"])
       case "take":
         try send(["type": "control", "control": true])
-        try output((1...90).map { "Line \($0)\r\n" }.joined() + "$ ")
+        try output("\u{1B}[2J\u{1B}[H" + (1...90).map { "Line \($0)\r\n" }.joined() + "$ ")
       case "input":
         let text = request.data ?? ""
         let keys = ["\u{3}": "^C\r\n$ ", "\r": "\r\n$ ", "\u{7f}": "\u{08} \u{08}"]

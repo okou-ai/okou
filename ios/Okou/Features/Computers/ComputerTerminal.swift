@@ -1,4 +1,5 @@
 import GhosttyTerminal
+import SwiftUI
 import Synchronization
 import UIKit
 
@@ -155,6 +156,8 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
     terminal.controller = controller
     addSubview(terminal)
     terminal.layoutIfNeeded()
+    // The host grid can end above the bottom of the viewer in portrait.
+    backgroundColor = UIColor(Color(controller.backgroundColor))
     layoutTerminal()
     // Replay at the host's grid before a new controller fits its own keyboard.
     backend.receiveReplay(replay)
@@ -192,17 +195,18 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
   /// Keep the host's exact grid while watching. Reflowing 80 columns into
   /// the phone width would corrupt cursor addressing in full-screen programs.
   private func layoutTerminal() {
-    guard let terminal, !bounds.isEmpty else { return }
-    var size = bounds.size
+    let viewport = bounds.insetBy(dx: OkouSpace.sm, dy: OkouSpace.xs)
+    guard let terminal, viewport.width > 0, viewport.height > 0 else { return }
+    var size = viewport.size
     if let remoteGrid, let metrics, metrics.cellWidthPixels > 0, metrics.cellHeightPixels > 0 {
       let scale = traitCollection.displayScale
       size = CGSize(
         width: (CGFloat(remoteGrid.columns) * CGFloat(metrics.cellWidthPixels) + 0.5) / scale,
         height: (CGFloat(remoteGrid.rows) * CGFloat(metrics.cellHeightPixels) + 0.5) / scale)
     }
-    let ratio = min(1, bounds.width / size.width, bounds.height / size.height)
+    let ratio = min(1, viewport.width / size.width, viewport.height / size.height)
     terminal.bounds = CGRect(origin: .zero, size: size)
-    terminal.center = CGPoint(x: bounds.midX, y: size.height * ratio / 2)
+    terminal.center = CGPoint(x: viewport.midX, y: viewport.minY + size.height * ratio / 2)
     terminal.transform = CGAffineTransform(scaleX: ratio, y: ratio)
     terminal.layoutIfNeeded()
   }
