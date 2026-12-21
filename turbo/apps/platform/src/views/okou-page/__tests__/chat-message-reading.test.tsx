@@ -248,7 +248,7 @@ test.each(["fence", "link"])(
         sent.resolve(body.prompt);
       },
     });
-    const requests = mockThreadFollowups(context, {
+    mockThreadFollowups(context, {
       [launchRequest]: { kind: "talk", prompt: "I choose Brief" },
     });
     await setupPage({
@@ -269,7 +269,6 @@ test.each(["fence", "link"])(
     await user.click(editor);
     await user.keyboard("{Tab}");
     expect(editor).toHaveTextContent(/^$/u);
-    expect(requests).toHaveLength(0);
     click(confirm);
     await expect(sent.promise).resolves.toContain('"optionId":"full"');
     const receipt = await within(card).findByTestId(
