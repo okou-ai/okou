@@ -31,7 +31,6 @@ export async function runTerminal(options: Options) {
   let first = true;
   let pending = Promise.resolve();
   let queued = 0;
-  let waitingForList = false;
   function send(request: Parameters<typeof channel.send>[0]) {
     if (signal.aborted) return;
     const cost = request.type === "input" ? request.data.length : 1;
@@ -48,11 +47,6 @@ export async function runTerminal(options: Options) {
       .catch(disconnected);
   }
 
-  function list() {
-    if (waitingForList) return;
-    waitingForList = true;
-    send({ type: "list" });
-  }
   function publish() {
     show("ready", {
       ids,
@@ -83,12 +77,10 @@ export async function runTerminal(options: Options) {
     if (part) send({ type: "input", id: current, data: part });
   }
   terminal.onData(type);
-  const interval = setInterval(list, 3000);
   window.addEventListener("resize", resize, { signal });
   signal.addEventListener(
     "abort",
     () => {
-      clearInterval(interval);
       terminal.dispose();
     },
     { once: true },
@@ -112,13 +104,12 @@ export async function runTerminal(options: Options) {
       send({ type: action, id: current });
     }
   };
-  list();
+  send({ type: "list" });
   while (!signal.aborted) {
     const message = await channel.receive();
     signal.throwIfAborted();
     switch (message.type) {
       case "list": {
-        waitingForList = false;
         ids = [
           ...ids.filter((id) => message.ids.includes(id)),
           ...message.ids.filter((id) => !ids.includes(id)),
@@ -136,10 +127,10 @@ export async function runTerminal(options: Options) {
       case "snapshot":
         control = false;
         current = message.id;
+        if (!ids.includes(current)) send({ type: "list" });
         terminal.reset();
         terminal.resize(message.cols, message.rows);
         terminal.clear();
-        list();
         break;
       case "control":
         control = message.control;
@@ -158,14 +149,14 @@ export async function runTerminal(options: Options) {
         control = false;
         terminal.reset();
         terminal.clear();
-        list();
+        send({ type: "list" });
         break;
       case "ended":
-        list();
+        if (message.id !== current) send({ type: "list" });
         break;
       case "unavailable":
         show("unavailable");
-        list();
+        send({ type: "list" });
         continue;
     }
     publish();

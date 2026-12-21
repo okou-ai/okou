@@ -48,6 +48,16 @@ class PreviewOverlayStackTest {
     }
 
     @Test
+    fun imageTransitionUsesTheOpenedEntryOnPushAndTheSettledEntryOnBack() = runTest {
+        val stack = newStack()
+        val layer = stack.open("a.pdf" to byteArrayOf(1), "b.png" to byteArrayOf(2))
+        stack.prepareEntry(layer, 1)
+        assertFalse(layer.usesImageTransition(settled = false))
+        assertTrue(layer.usesImageTransition(settled = true))
+        stack.clear()
+    }
+
+    @Test
     fun tableKeepsItsDatabaseAndOldTapCannotOpenAnotherDatabaseWithTheSameTable() = runTest {
         val db = temporary.newFile("notes.db")
         BundledSQLiteDriver().open(db.path).use { it.execSQL("CREATE TABLE notes (body TEXT)") }

@@ -104,6 +104,11 @@
     <string name="artifact_zip_too_large">Arquivos acima de 32 MB não podem ser visualizados</string>
     <string name="artifact_zip_invalid">Não foi possível abrir este arquivo compactado</string>
     <string name="artifact_zip_too_many_entries">Este arquivo compactado tem itens demais para visualização</string>
+    <string name="artifact_zip_entry_encrypted">Este arquivo está criptografado e não pode ser visualizado</string>
+    <string name="artifact_zip_entry_too_large">Este arquivo é grande demais para visualização</string>
+    <string name="artifact_zip_entry_unsafe">Este arquivo não pode ser visualizado com segurança</string>
+    <string name="artifact_zip_entry_load_failed">Não foi possível abrir este arquivo</string>
+    <string name="artifact_zip_back">Voltar ao arquivo compactado</string>
     <string name="artifact_text_truncated_of_total_exportable">Mostrando os primeiros %1$s de %2$s. Salve ou abra o arquivo para ver o conteúdo completo.</string>
     <string name="artifact_text_truncated_of_total">Mostrando os primeiros %1$s de %2$s.</string>
     <string name="artifact_text_truncated_exportable">Mostrando os primeiros %1$s. Salve ou abra o arquivo para ver o conteúdo completo.</string>

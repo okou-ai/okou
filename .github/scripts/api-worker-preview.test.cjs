@@ -560,6 +560,49 @@ test("preview binds native exports without a destination credential in the Worke
   );
 });
 
+test("preview binds only its same-account application storage", async (t) => {
+  const { envFile } = deploymentFixture(t);
+  fs.appendFileSync(
+    envFile,
+    [
+      `R2_ACCOUNT_ID=${"a".repeat(32)}`,
+      "R2_HOSTED_SITES_BUCKET_NAME=sites-dev",
+      "R2_PRIVATE_ARTIFACTS_BUCKET_NAME=private-dev",
+      "R2_USER_ARTIFACTS_BUCKET_NAME=public-dev",
+      "R2_USER_STORAGES_BUCKET_NAME=storage-dev",
+      "R2_PREFILL_BUCKET_NAME=prefill-reader",
+      "R2_STATIC_BUCKET_NAME=release-reader",
+      "",
+    ].join("\n"),
+  );
+  const { config } = await captureDeployment(t, "deploy");
+  assert.deepEqual(config.r2_buckets, [
+    { binding: "USER_STORAGES_BUCKET", bucket_name: "storage-dev" },
+    { binding: "PUBLIC_ARTIFACTS_BUCKET", bucket_name: "public-dev" },
+    { binding: "PRIVATE_ARTIFACTS_BUCKET", bucket_name: "private-dev" },
+    { binding: "HOSTED_SITES_BUCKET", bucket_name: "sites-dev" },
+  ]);
+});
+
+for (const [target, settings] of [
+  ["a different account", `R2_ACCOUNT_ID=${"b".repeat(32)}`],
+  [
+    "a custom endpoint",
+    `R2_ACCOUNT_ID=${"a".repeat(32)}\nS3_ENDPOINT=https://storage.example.test`,
+  ],
+]) {
+  test(`preview preserves the configured S3 client for ${target}`, async (t) => {
+    const { envFile } = deploymentFixture(t);
+    fs.appendFileSync(
+      envFile,
+      `${settings}\nR2_USER_STORAGES_BUCKET_NAME=storage-dev\n`,
+    );
+    const { config, runtime } = await captureDeployment(t, "deploy");
+    assert.deepEqual(config.r2_buckets, []);
+    assert.equal(runtime.R2_USER_STORAGES_BUCKET_NAME, "storage-dev");
+  });
+}
+
 test("staging deploys its private credential and Google certificate identity", async (t) => {
   const provider =
     "projects/123456789/locations/global/workloadIdentityPools/api-staging/providers/x509";
@@ -869,6 +912,21 @@ test("native deployment rejects a non-dev Axiom configuration before changing re
     "deploy",
     mutations,
     /requires an Axiom dev configuration/,
+  );
+});
+
+test("production reserves a binding for APNs alongside mTLS and all four R2 buckets", () => {
+  const runtime = {
+    GCP_MTLS_CERTIFICATE_CHAIN: "test-chain",
+    KEY: "x".repeat(120 * 4096),
+  };
+  assert.equal(
+    packSecrets({ ...runtime, ENV: "preview" }).API_ENV_JSON_PARTS,
+    "121",
+  );
+  assert.throws(
+    () => packSecrets({ ...runtime, ENV: "production" }),
+    /Worker binding budget/,
   );
 });
 

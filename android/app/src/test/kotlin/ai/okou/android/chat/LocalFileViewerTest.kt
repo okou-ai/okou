@@ -16,6 +16,7 @@ import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
+import ai.okou.android.artifacts.normalizeExportMediaType
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc

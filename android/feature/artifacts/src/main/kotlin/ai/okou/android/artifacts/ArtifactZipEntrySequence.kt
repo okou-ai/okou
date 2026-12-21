@@ -2,11 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
-import ai.okou.android.chat.ArtifactMarkdownDocument
-import ai.okou.android.chat.markdownTimeFormat
-import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -40,7 +37,7 @@ private val ZipArchiveEntry.usesFullViewport: Boolean
         !isEncrypted &&
             (kind == ZipEntryKind.Image || kind == ZipEntryKind.Pdf || kind == ZipEntryKind.Video)
 
-internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
+fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
     if (initiallyExpanded) return false
     val indexInList = if (settled) selection.index else initialEntryIndex
     val entry = index.entries.getOrNull(indexInList) ?: return false
@@ -48,11 +45,13 @@ internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
 }
 
 @Composable
-internal fun ZipEntrySequenceScreen(
+fun ZipEntrySequenceScreen(
     overlays: PreviewOverlayStack,
     overlay: ZipEntryOverlay,
     wide: Boolean,
     canExportArchive: () -> Boolean,
+    parseMarkdown: (String) -> ArtifactMarkdownContent,
+    markdownActions: @Composable (Boolean, (CopyFeedbackNotice) -> Unit) -> ArtifactDocumentActions,
 ) {
     val entries = overlay.index.entries
     val context = LocalContext.current
@@ -63,9 +62,7 @@ internal fun ZipEntrySequenceScreen(
     val settlement = rememberPagerSettlement(pager)
     if (isTop) {
         LaunchedEffect(pager, settlement.settledPage) {
-            overlays.prepareEntry(overlay, settlement.settledPage) { text ->
-                ArtifactMarkdownDocument(text, inlineImages = false) { markdownTimeFormat(context) }
-            }
+            overlays.prepareEntry(overlay, settlement.settledPage, parseMarkdown)
         }
     }
 
@@ -82,23 +79,22 @@ internal fun ZipEntrySequenceScreen(
     fun isCurrentEntry(key: String): Boolean =
         overlays.topArchive === overlay && key == overlay.selectedEntry.key
 
-    fun canCommitEntry(key: String): Boolean =
-        isCurrentEntry(key) &&
-            !overlay.previewOnly &&
-            !overlay.selectedEntry.isEncrypted &&
+    // Reading the local header can reveal encryption missing from the directory.
+    fun canExportSelection(): Boolean =
+        !overlay.previewOnly &&
+            overlay.selection.prepared != ZipEntryPrepared.Encrypted &&
             currentCanExportArchive()
 
-    val archiveExportable = !overlay.previewOnly && canExportArchive()
-    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
+    fun canCommitEntry(key: String): Boolean = isCurrentEntry(key) && canExportSelection()
+
+    val canExportSettled = canExportSelection()
     val fileExport =
         rememberPreviewFileExport(
             settledEntry.mimeType,
             settledEntry.filename,
             settledPrepared.inspection,
             archive = settledEntry.kind == ZipEntryKind.Zip,
-            blocked =
-                settledPrepared == ZipEntryPrepared.Unsafe ||
-                    settledPrepared == ZipEntryPrepared.Encrypted,
+            blocked = settledPrepared == ZipEntryPrepared.Unsafe,
         )
     val safeFilename = fileExport.filename
     val exportMediaType = fileExport.mediaType
@@ -305,10 +301,11 @@ internal fun ZipEntrySequenceScreen(
                         shareSnackbar = pageSnackbar,
                         sharing = pageSharing,
                         opening = pageOpening,
-                        canExport = archiveExportable && !entry.isEncrypted,
+                        canExport = active && canExportSettled,
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
+                        markdownActions = markdownActions,
                         onOpenNestedZip = { entryIndex ->
                             if (
                                 overlays.openNestedArchive(
@@ -325,7 +322,7 @@ internal fun ZipEntrySequenceScreen(
                                 overlays.openNestedTable(
                                     selection,
                                     objectKey,
-                                    archiveExportable,
+                                    canExportSettled,
                                     expandedState.value,
                                 )
                             ) {
@@ -359,6 +356,7 @@ private fun ZipEntryReadingPage(
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
+    markdownActions: @Composable (Boolean, (CopyFeedbackNotice) -> Unit) -> ArtifactDocumentActions,
     onOpenNestedZip: (Int) -> Unit,
     onOpenSqliteObject: (String) -> Unit,
     returnFocusKey: String?,
@@ -369,9 +367,9 @@ private fun ZipEntryReadingPage(
     val interactiveActive = active && LocalDestinationInteractive.current
     val showLoading = rememberPreparationSkeleton(active && prepared is ZipEntryPrepared.Loading)
     val scrollState = rememberScrollState()
-    val markdownActions =
+    val documentActions =
         if ((prepared as? ZipEntryPrepared.TextReady)?.document?.markdown != null) {
-            rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
+            markdownActions(active, onFeedback)
         } else null
     val inspection = prepared.inspection
     val supportsFindBranch =
@@ -407,7 +405,7 @@ private fun ZipEntryReadingPage(
                     text = prepared.document.text,
                     markdown = prepared.document.markdown,
                     interactiveActive = interactiveActive,
-                    documentActions = markdownActions,
+                    documentActions = documentActions,
                     modifier = surface,
                     structured = prepared.document.structured,
                     truncation = prepared.document.truncation,

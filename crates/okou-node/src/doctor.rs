@@ -111,6 +111,7 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
             request,
             &node.native_screen,
             node.desktop_version.is_some(),
+            node.screen_check.get(),
         )
         .await;
     }

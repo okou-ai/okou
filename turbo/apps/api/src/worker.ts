@@ -17,11 +17,12 @@ import {
   withRequestRuntime,
   type RequestQuerySpan,
   type RequestRuntime,
+  type StorageBindings,
 } from "./lib/request-runtime";
 import { createProductionApp } from "./production-bootstrap";
 import { settleIncludingAbort } from "./signals/utils";
 
-interface WorkerBindings {
+interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
   readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
@@ -80,6 +81,7 @@ function workerFetch(
       signal: new AbortController().signal,
       apns: bindings.APNS,
       gcpMtls: bindings.GCP_MTLS,
+      storage: bindings,
       database() {
         if (!database) {
           // Hyperdrive cleans up these client connections when the invocation ends.

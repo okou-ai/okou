@@ -279,6 +279,9 @@ async fn serve_session(
     let mut relay_updates = futures_util::stream::iter(send_relay_updates.then_some(endpoint))
         .flat_map(|ep| ep.home_relay_status().stream())
         .fuse();
+    let Some(_activity) = ctx.updates.enter() else {
+        return reject_session(&mut control, "draining", "Node is updating").await;
+    };
     let mut goaway = ctx.goaway_receiver();
     tracing::info!(
         protocol = version,
