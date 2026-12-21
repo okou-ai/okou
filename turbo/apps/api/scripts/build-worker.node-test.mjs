@@ -199,14 +199,16 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
           };
         }),
       bindings: {
-        API_VALIDATED_ENV: JSON.stringify({
+        API_ENV_JSON_PARTS: "1",
+        API_ENV_JSON_0: JSON.stringify({
+          API_VALIDATED_ENV: JSON.stringify({ DB_POOL_MAX: 10 }),
           ENV: "production",
           GIT_COMMIT_SHA: "worker-test",
+          GMAIL_PUBSUB_PUSH_AUDIENCE: gmail,
+          GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
+          GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE: forms,
+          GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
         }),
-        GMAIL_PUBSUB_PUSH_AUDIENCE: gmail,
-        GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
-        GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE: forms,
-        GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
       },
       outboundService(request) {
         assert.equal(request.method, "GET");

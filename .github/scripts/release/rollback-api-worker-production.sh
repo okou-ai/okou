@@ -9,7 +9,7 @@
 set -euo pipefail
 umask 077
 work_dir=$(mktemp -d)
-worker_url=https://okou-api-production.vm0.workers.dev
+worker_url=https://api.okou.ai
 worker_status=failed
 worker_detail='Worker rollback did not complete; inspect the workflow logs.'
 version_id=unavailable

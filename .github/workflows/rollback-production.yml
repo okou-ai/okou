@@ -368,7 +368,7 @@ jobs:
             printf '| Canonical Vercel API | %s |\n' "$VERCEL_OUTCOME"
             printf '| API Worker (non-blocking) | %s |\n' "$WORKER_STATUS"
             printf '| Production domains | %s |\n\n' "$DOMAINS_RESULT"
-            printf '%s\n\nWorker: https://okou-api-production.vm0.workers.dev\n\n' "$WORKER_DETAIL"
+            printf '%s\n\nWorker: https://api.okou.ai\n\n' "$WORKER_DETAIL"
             printf "Worker version: \`%s\`; deployment: \`%s\`; observed SHA: \`%s\`.\n\n" "$WORKER_VERSION" "$WORKER_DEPLOYMENT" "$WORKER_OBSERVED_SHA"
             printf '[Workflow logs](%s)\n' "$RUN_URL"
           } > "$report"

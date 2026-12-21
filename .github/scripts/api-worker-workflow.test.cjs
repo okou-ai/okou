@@ -324,7 +324,7 @@ test("production release requires a verified API Worker before reporting success
   );
   try {
     const sha = "4".repeat(40);
-    const url = "https://okou-api-production.example.workers.dev";
+    const url = "https://api.okou.ai";
     // The external HTTP boundary returns a healthy Worker at the uploaded SHA.
     fs.writeFileSync(
       path.join(directory, "curl"),
