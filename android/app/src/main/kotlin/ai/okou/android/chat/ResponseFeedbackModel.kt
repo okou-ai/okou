@@ -82,8 +82,10 @@ internal class ResponseFeedbackModel(
     private var read: Job? = null
     private var write: Job? = null
     private val changedDuringRead = mutableSetOf<String>()
+    var localInputIds: ((String) -> Set<String>)? = null
+    private val initialInputs = mutableSetOf<String>()
 
-    fun historyChanged(history: ConversationUiState) {
+    fun historyChanged(history: ConversationUiState, rows: List<HistoryEvent> = emptyList()) {
         val thread = history.thread?.id?.takeUnless { history.phase == HistoryPhase.Missing }
         if (mutable.value.threadId != thread) {
             close()
@@ -92,12 +94,31 @@ internal class ResponseFeedbackModel(
         if (thread == null) return
         val transcript = history.transcript ?: return
         runs = transcript.responseRunIds
-        // A cached page may omit older replies. Only the first server catch-up establishes the
-        // baseline.
         val current = mutable.value
-        if (current.initialRuns == null && history.confirmation != null) {
-            mutable.value = current.copy(initialRuns = runs)
+        if (current.initialRuns != null) return
+        // The composer reconciles pending messages and receipts as soon as we publish history,
+        // including cached pages. Only the first server catch-up establishes the baseline.
+        initialInputs.addAll(localInputIds?.invoke(thread).orEmpty())
+        if (history.confirmation == null) return
+        mutable.value = current.copy(initialRuns = historicalRuns(rows))
+        initialInputs.clear()
+    }
+
+    private fun historicalRuns(rows: List<HistoryEvent>): Set<String> {
+        if (initialInputs.isEmpty() || runs.isEmpty()) return runs
+        val answered = mutableSetOf<String>()
+        val local = mutableSetOf<String>()
+        for (row in rows) {
+            val run = row.runId ?: continue
+            // A local steer after a saved reply must not unlock an unknown rating.
+            if (run in answered) continue
+            when (row.type) {
+                "output.message" -> if (!row.content.isNullOrBlank()) answered.add(run)
+                "input.prompt" ->
+                    if (row.id in initialInputs || row.revokesId in initialInputs) local.add(run)
+            }
         }
+        return runs - local
     }
 
     fun load(threadId: String) {
@@ -243,6 +264,7 @@ internal class ResponseFeedbackModel(
         read?.cancel()
         write?.cancel()
         runs = emptySet()
+        initialInputs.clear()
         changedDuringRead.clear()
         mutable.value = ResponseFeedbackState()
     }

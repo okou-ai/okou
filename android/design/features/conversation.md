@@ -375,8 +375,11 @@ them. Keep feedback private and outside shared conversations.
 
 Read ratings together for the open conversation. Keep the controls in place
 and disable them while their history is unknown. New replies can be rated
-without waiting for older ratings. A failed read shows `Couldn’t load feedback.`
-in a Snackbar. Reopening the chat refreshes ratings.
+without waiting for older ratings. This includes a reply to a message sent
+here even when it arrives in the first history sync. Adding an instruction
+after a run has already replied keeps its original rating.
+A failed read shows `Couldn’t load feedback.` in a Snackbar. Reopening the
+chat refreshes ratings.
 
 - `Good response` saves immediately. Selecting the checked rating again
   removes it. Switching to good clears the previous reasons and comment.
