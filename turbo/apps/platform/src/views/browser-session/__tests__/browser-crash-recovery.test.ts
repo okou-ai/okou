@@ -4,6 +4,7 @@ import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   expectStreamingAt,
+  crashReport,
   browserTab,
   arrangeNativePage,
 } from "./browser-native-page-fixture.ts";
@@ -14,15 +15,6 @@ import {
 } from "./scoped-browser-transport-fixtures.ts";
 
 const context = testContext();
-const crashReport = Object.freeze({
-  context: {
-    contexts: {
-      browser_viewer: { kind: "target-crashed" },
-      browser_recovery: { phase: "acquisition", outcome: "terminal" },
-    },
-  },
-});
-
 const reload = () => {
   return screen.getByText("Reload", { selector: "button" });
 };

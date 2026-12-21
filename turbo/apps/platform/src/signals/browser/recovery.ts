@@ -123,7 +123,7 @@ export interface RecoveryView {
   readonly nodes: object | null;
   readonly binding: BrowserConnection | null;
   readonly intent: RecoveryIntent;
-  readonly crashedSelection: object | null;
+  readonly crashAttempt: object | null;
   readonly targetId: string | null;
   readonly authorized: boolean;
   readonly connected: boolean;
@@ -152,7 +152,7 @@ interface Failure {
 }
 type RecoveryFence = Pick<
   RecoveryView,
-  "nodes" | "intent" | "binding" | "crashedSelection"
+  "nodes" | "intent" | "binding" | "crashAttempt" | "targetId"
 >;
 interface RecoveryOperation {
   readonly lifetime: object;
@@ -276,15 +276,18 @@ function sameFailureOwner(
   left: RecoveryFence | null,
   right: RecoveryView,
 ): boolean {
-  // Resume renews retry intent, but only a fresh selection can reacquire a
-  // crashed page. Showing the retained crash again is still the same failure.
-  return (
-    left?.nodes === right.nodes &&
-    (left.intent === right.intent ||
-      (right.crashedSelection !== null &&
-        left.crashedSelection === right.crashedSelection)) &&
-    compatibleBinding(left.binding, right.binding)
-  );
+  if (
+    left?.nodes !== right.nodes ||
+    !compatibleBinding(left.binding, right.binding)
+  ) {
+    return false;
+  }
+  // Only a crash on this tab during the same acquisition can suppress a
+  // crash report. Other failures still share the original retry budget.
+  return right.crashAttempt
+    ? left.crashAttempt === right.crashAttempt &&
+        left.targetId === right.targetId
+    : left.intent === right.intent;
 }
 
 function createRecoveryState() {
@@ -382,7 +385,8 @@ function createRecoveryRelease(ports: RecoveryPorts, graph: RecoveryState) {
           : {
               nodes: operation.nodes,
               intent: operation.intent,
-              crashedSelection: view.crashedSelection,
+              crashAttempt: view.crashAttempt,
+              targetId: view.targetId,
               binding: operation.binding ?? view.binding,
             },
       );

@@ -82,6 +82,15 @@ export function arrangeNativePage(
   };
 }
 
+export const crashReport = Object.freeze({
+  context: {
+    contexts: {
+      browser_viewer: { kind: "target-crashed" },
+      browser_recovery: { phase: "acquisition", outcome: "terminal" },
+    },
+  },
+});
+
 export async function expectStreamingAt(address: string) {
   await waitFor(() => {
     expect(screen.getByLabelText("Remote browser input")).toBeEnabled();

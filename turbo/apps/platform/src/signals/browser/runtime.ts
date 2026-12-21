@@ -191,6 +191,37 @@ function createFrameRateSource(
   });
 }
 
+function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
+  const resetAutomatic$ = resetSignal();
+  const recoveryTarget$ = state<RecoveryTarget | null>(null);
+  // Bootstrap's own selections must not renew a spent recovery episode.
+  const recoveryIntent$ = state<RecoveryIntent>({ retiredFailure: null });
+  const cancelAutomatic$ = command(({ get, set }) => {
+    // Intent replacement and old-fault retirement are one publication.
+    set(recoveryIntent$, {
+      retiredFailure:
+        get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
+    });
+    set(resetAutomatic$);
+    set(recoveryTarget$, null);
+  });
+  // A visibility retry or an endpoint refresh can rebuild the viewer without
+  // a new tab selection, explicit reload or transport change.
+  const acquisition$ = state<object>({});
+  const beginAcquisition$ = command(({ set }) => {
+    set(acquisition$, {});
+    set(cancelAutomatic$);
+  });
+  return {
+    resetAutomatic$,
+    recoveryTarget$,
+    recoveryIntent$,
+    acquisition$,
+    beginAcquisition$,
+    cancelAutomatic$,
+  };
+}
+
 function createRuntimeState(
   connection$: Computed<Promise<BrowserConnection | null>>,
 ) {
@@ -202,10 +233,6 @@ function createRuntimeState(
   const recoveryChanged$ = command(({ get }) => {
     get(recoveryNotification$)?.();
   });
-  const resetAutomatic$ = resetSignal();
-  const recoveryTarget$ = state<RecoveryTarget | null>(null);
-  // Bootstrap's own selections must not renew a spent recovery episode.
-  const recoveryIntent$ = state<RecoveryIntent>({ retiredFailure: null });
   const remoteNavigation$ = computed((get) => {
     const lease = get(installed$);
     return lease ? get(lease.controller.navigation$) : null;
@@ -236,15 +263,6 @@ function createRuntimeState(
     connectedSource$,
     { changed$: recoveryChanged$, toolbarChanged$ },
   );
-  const cancelAutomatic$ = command(({ get, set }) => {
-    // Intent replacement and old-fault retirement are one publication.
-    set(recoveryIntent$, {
-      retiredFailure:
-        get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
-    });
-    set(resetAutomatic$);
-    set(recoveryTarget$, null);
-  });
   const confirmedRequest$ = state<
     Promise<BrowserConnection | null> | undefined
   >(undefined);
@@ -299,10 +317,7 @@ function createRuntimeState(
     recoveryNotification$,
     recoveryChanged$,
     toolbarNotification$,
-    resetAutomatic$,
-    recoveryTarget$,
-    recoveryIntent$,
-    cancelAutomatic$,
+    ...createRecoveryIntent(model),
     installed$,
     addressConnection$,
     presentedFrame$,
@@ -440,7 +455,7 @@ function createControllerGraph(
             {
               authority$,
               nativeHost: native,
-              selectionChanged$: context.cancelAutomatic$,
+              selectionChanged$: context.beginAcquisition$,
               ...createFrameObservations(context, identity),
               preferredTargetId:
                 restoration &&
@@ -1492,7 +1507,7 @@ function createConfigurationActions(
       if (transport === get(model.transport$)) {
         return;
       }
-      set(context.cancelAutomatic$);
+      set(context.beginAcquisition$);
       set(model.setTransport$, transport);
       set(generation$, (value) => {
         return value + 1;
@@ -1731,8 +1746,10 @@ function createRuntimeRecovery(
       nodes: get(graph.nodes$),
       binding: get(context.liveConnection$),
       intent: get(context.recoveryIntent$),
-      crashedSelection:
-        snapshot.error?.kind === "target-crashed" ? intent.selection : null,
+      crashAttempt:
+        snapshot.error?.kind === "target-crashed"
+          ? get(context.acquisition$)
+          : null,
       targetId: intent.targetId,
       authorized,
       connected: lease !== null && get(lease.controller.connected$),

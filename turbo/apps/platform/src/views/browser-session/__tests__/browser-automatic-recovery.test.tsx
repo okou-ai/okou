@@ -2,10 +2,12 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockMonotonicNow } from "../../../lib/time.ts";
 import {
   arrangeNativePage,
+  crashReport,
   expectStreamingAt,
 } from "./browser-native-page-fixture.ts";
 
@@ -403,10 +405,12 @@ test("browser-automatic-recovery-072 Retry live image restores the local stream 
 });
 test("browser-automatic-recovery-076 Releasing Retry live image after a crash leaves Reload waiting for a new click", async () => {
   const live = await online();
-  await exhaust(live);
+  const reported = await exhaust(live);
   const user = userEvent.setup();
   const retry = screen.getByText("Retry live image", { selector: "button" });
   expect(retry).toBeEnabled();
+  const imageError = "The browser frame could not be decoded.";
+  expect(screen.getByRole("alert")).toHaveTextContent(imageError);
   await user.pointer({ target: retry, keys: "[MouseLeft>]" });
   live.cdp.crash(primary.targetId, "session");
   await user.pointer({
@@ -415,8 +419,61 @@ test("browser-automatic-recovery-076 Releasing Retry live image after a crash le
   });
   const reload = screen.getByText("Reload", { selector: "button" });
   expect(reload).toBeEnabled();
+  expect(screen.getByRole("status")).not.toHaveTextContent(imageError);
+  expect(live.errors.reports).toMatchObject([...reported, crashReport]);
   await user.click(reload);
   await expectStreamingAt(primary.url);
+});
+test("browser-automatic-recovery-077 A crash survives a background endpoint change and switching connection mode starts a new attempt", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  const descriptor = refresh(live, "replacement");
+  await descriptor.arrived;
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  const refreshed = live.cdp.holdNext(
+    "Target.attachToTarget",
+    primary.targetId,
+  );
+  visibility.changeTo("visible");
+  await descriptor.release();
+  await refreshed.received;
+  await refreshed.release();
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  click(screen.getByLabelText("Browser settings"));
+  click(await screen.findByText("Connection mode"));
+  const attach = live.cdp.holdNext("Target.attachToTarget", primary.targetId);
+  click(await screen.findByText("Separate image connection"));
+  await attach.received;
+  await attach.release();
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-078 A replacement endpoint that selects a different crashed tab reports each tab once", async () => {
+  const live = await online();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  live.cdp.crash(sibling.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  live.cdp.crash(primary.targetId, "none");
+  const descriptor = refresh(live, "replacement");
+  await descriptor.arrived;
+  await descriptor.release();
+  await waitFor(() => {
+    expect(pageTab(primary.title)).toHaveAttribute("aria-selected", "true");
+  });
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
 });
 test("browser-automatic-recovery-073 An empty reconnected window offers New tab and excludes Foreign", async () => {
   const live = await online();
