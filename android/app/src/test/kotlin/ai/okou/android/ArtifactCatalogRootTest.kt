@@ -3561,7 +3561,11 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun presentationKeepsLoadingAcrossTheGrantAndStopsRetryingAfterTheFirstDocumentIsVisible() {
         val releaseGrant = CountDownLatch(1)
         val fixture =
-            installAndOpen(openHub = true, awaitItem = { it.slides.title }) {
+            installAndOpen(
+                openHub = true,
+                filter = "Presentations",
+                awaitItem = { it.slides.title },
+            ) {
                 beforeSitePreview = { releaseGrant.waitOrFail() }
             }
         val placeholder = tag("artifact_preview_loading")
@@ -3618,7 +3622,12 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun presentationRefreshKeepsItsFrameAndSourceWhileCheckingAccess() {
         val releaseGrant = CountDownLatch(1)
         withInputMode(releaseGrant) {
-            val fixture = installAndOpen(openHub = true, clickItem = { it.slides.title })
+            val fixture =
+                installAndOpen(
+                    openHub = true,
+                    filter = "Presentations",
+                    clickItem = { it.slides.title },
+                )
             val actionsControl = toolbarMore()
             waitExists(actionsControl)
             waitUntilMainIdle {

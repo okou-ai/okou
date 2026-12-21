@@ -275,8 +275,7 @@ open class TestOkouApplication : OkouApplication() {
         }
     var workspaceRole = OrganizationRole.MEMBER
     var workspaceComputerLimit: Long? = null
-    var remoteDeviceDirectoryService:
-        ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
+    var remoteDeviceDirectoryService: ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
         null
     var connectorService: ConnectorService? = null
     var searchService: ai.okou.android.chat.WorkspaceSearchService = EmptyWorkspaceSearchService

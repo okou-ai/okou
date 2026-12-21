@@ -1612,9 +1612,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 } else info
             val effectiveInfo =
                 if (
-                    sameResource &&
-                        promotedInfo.browserUrl == null &&
-                        this.info?.browserUrl != null
+                    sameResource && promotedInfo.browserUrl == null && this.info?.browserUrl != null
                 ) {
                     promotedInfo.copy(browserUrl = this.info.browserUrl)
                 } else promotedInfo
