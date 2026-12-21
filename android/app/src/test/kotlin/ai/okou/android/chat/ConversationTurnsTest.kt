@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.chat.ReplyPhase.*
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -155,6 +156,45 @@ class ConversationTurnsTest {
         assertEquals(listOf(auto.id), current.queue.map { it.message.id })
         val finished = content(*base, steer, claimed, nextReply, done(9, time = "10:02:05"))
         assertEquals(19_000L, finished.messages.last().summary?.elapsedMillis(0))
+    }
+
+    @Test
+    fun lateSteerTakesOnlyTheFinalReplyOnSuccessfulRefresh() = runTest {
+        val start = prompt(1)
+        val pending = prompt(2, run = null, time = "10:00:10")
+        val earlier = row(3, time = "10:00:15")
+        val answer = row(4, time = "10:00:20")
+        val delivered = prompt(5, promptPayload("Prompt 2"), revoke = pending.id, time = "10:00:25")
+        val completed = done(6, time = "10:00:30")
+        val cached =
+            HistoryCheckpoint(
+                CHAT_PERSONAL,
+                listOf(start, pending, earlier, answer),
+                HistoryCursor(answer.id, answer.seqId),
+            )
+        val service =
+            object : TestChatService() {
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(
+                        listOf(delivered, completed),
+                        HistoryCursor(completed.id, completed.seqId),
+                        hasMore = false,
+                    )
+            }
+        val refreshed = ConversationHistorySync(service).synchronize(CHAT_PERSONAL, cached)
+        val history = projectHistory(refreshed)
+        val turns =
+            conversationContent(history, RunOutputState(), CHAT_PERSONAL, emptyList(), emptySet())
+
+        assertEquals(listOf(start.id, earlier.id, delivered.id, answer.id), turns.ids())
+        assertEquals(pending.id, turns.messages[2].key)
+        val reply = turns.messages.last()
+        assertEquals(20_000L, reply.summary?.elapsedMillis(0))
+        assertEquals(delivered.id, reply.turnActions?.reply?.promptId)
+        assertEquals(answer.seqId, reply.turnActions?.reply?.forkMessage?.sourceSeqId)
+        assertCompletionAnchor(turns, answer.id)
+        assertEquals(delivered.id, turns.completion?.followupKey)
+        assertEquals(completed.seqId, history.readBoundary?.seqId)
     }
 
     @Test
