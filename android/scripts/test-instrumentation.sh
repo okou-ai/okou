@@ -73,7 +73,11 @@ cleanup() {
   if [[ "$daemon_started" == true ]]; then
     ./gradlew --stop >/dev/null 2>&1 || true
   fi
-  rm -rf "$work"
+  if ! rm -rf "$work" 2>/dev/null; then
+    # UTP can finish tearing down emulator lock files briefly after Gradle exits.
+    sleep 2
+    rm -rf "$work" || true
+  fi
 }
 
 trap 'cleanup' EXIT

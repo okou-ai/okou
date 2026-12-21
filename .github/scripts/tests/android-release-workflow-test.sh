@@ -980,13 +980,32 @@ echo "phase1:$*" >> "$FIXTURE/gradle-calls.log"
 ''')
             gradlew.chmod(0o755)
             output_file = work / 'github-output'
-            env = dict(os.environ, ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
+            extra_path = os.environ['PATH']
+            if shard == 0 and phase2_exit == 0:
+                stub_bin = work / 'bin'
+                stub_bin.mkdir()
+                real_rm = shutil.which('rm')
+                (stub_bin / 'sleep').symlink_to('/bin/true')
+                rm_stub = stub_bin / 'rm'
+                rm_stub.write_text(f'''#!/usr/bin/env bash
+if [[ "$*" == "-rf $OKOU_AVD_ROOT" && ! -e "$FIXTURE/rm-retried" ]]; then
+  touch "$FIXTURE/rm-retried"
+  echo "rm: cannot remove '$OKOU_AVD_ROOT': Directory not empty" >&2
+  exit 1
+fi
+exec {shlex.quote(real_rm)} "$@"
+''')
+                rm_stub.chmod(0o755)
+                extra_path = f"{stub_bin}{os.pathsep}{extra_path}"
+            env = dict(os.environ, PATH=extra_path, ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
                        FIXTURE=str(work), SHARD_INDEX=str(shard), SHARD_COUNT='3',
                        PHASE2_EXIT=str(phase2_exit),
                        OKOU_AVD_ROOT=str(work / 'okou-gmd'), GITHUB_OUTPUT=str(output_file))
             result = subprocess.run(['bash', '-ec', device_step['run']], cwd=work, env=env,
                                     text=True, capture_output=True)
             assert result.returncode == phase2_exit, result.stderr
+            if shard == 0 and phase2_exit == 0:
+                assert (work / 'rm-retried').exists()
             calls = (work / 'gradle-calls.log').read_text().splitlines()
             expected_phase1 = (
                 ':app:assembleDebug :app:packageDebugAndroidTest --stacktrace --console=plain'
