@@ -6,12 +6,17 @@ import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -68,32 +73,30 @@ internal class ComputerToolsUiTest {
     @Test
     fun monitorReleasesItsReaderOnPauseAndCloseAndStartsFreshOnResume() {
         val visible = mutableStateOf(true)
-        var readers = 0
-        var starts = 0
+        val readers = mutableListOf<Job>()
         compose.setContent {
             OkouTheme(false) {
                 if (visible.value)
                     ComputerUsageSheet(onDismiss = { visible.value = false }) { publish ->
-                        readers++
-                        starts++
-                        try {
-                            publish(ComputerUsage(starts.toDouble(), null, null, null, null))
-                            awaitCancellation()
-                        } finally {
-                            readers--
-                        }
+                        readers += currentCoroutineContext().job
+                        publish(ComputerUsage(readers.size.toDouble(), null, null, null, null))
+                        awaitCancellation()
                     }
             }
         }
         compose.onNodeWithText("1%").assertExists()
+        compose.runOnIdle { assertTrue(readers.single().isActive) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        compose.mainClock.advanceTimeByFrame()
-        compose.runOnUiThread { assertEquals(0, readers) }
+        compose.runOnUiThread { assertTrue(readers.single().isCancelled) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.onNodeWithText("2%").assertExists()
-        compose.runOnIdle { assertEquals(1, readers) }
-        compose.onNodeWithText("Close").performClick()
-        compose.runOnIdle { assertEquals(0, readers) }
+        compose.runOnIdle { assertTrue(readers[1].isActive) }
+        compose.onNodeWithText("Close").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("2%").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(2, readers.size)
+            assertTrue(readers.all { it.isCancelled })
+        }
     }
 
     @Test
