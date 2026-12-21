@@ -199,17 +199,26 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         chatRow().focusAndPress(Key.Menu)
         text("Chat status").performClick()
         val urgent = text("Urgent")
+        val choiceBounds = urgent.bounds()
+        val failure = str(R.string.chat_status_failed)
+        text(failure).assertDoesNotExist()
         releaseLatches(release) {
             urgent.performClick()
             waitFor { writes.get() == 1 }
             urgent.assertIsNotEnabled()
+            assertEquals(choiceBounds, urgent.bounds())
             text("Done").assertIsNotEnabled()
             assertEquals("Personal chat", thread()?.title)
+            events += renamedChatEvent(24, "Updated chat")
+            refreshWorkspaceChats()
+            awaitConfirmedTitle("Updated chat")
+            desc(UiR.string.settings_saving).assertIsDisplayed()
+            urgent.assertIsNotEnabled()
         }
-        val failure = str(R.string.chat_status_failed)
         waitText(failure)
+        assertEquals(choiceBounds, urgent.bounds())
         urgent.assertIsEnabled().performClick()
-        waitOne(hasChatRow() and hasText("🔥 Personal chat") and isFocused())
+        waitOne(hasChatRow() and hasText("🔥 Updated chat") and isFocused())
         assertMissing(urgent, text(failure))
 
         chatRow().performClick()
@@ -220,7 +229,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         node(keyDefined(SemanticsProperties.SelectableGroup))
             .performScrollToNode(hasText("Clear status"))
         text("Clear status").performClick()
-        waitText("Personal chat")
+        waitText("Updated chat")
         text("Clear status").assertDoesNotExist()
         assertEquals(3, writes.get())
     }

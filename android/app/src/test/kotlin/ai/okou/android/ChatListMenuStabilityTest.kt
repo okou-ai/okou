@@ -1065,7 +1065,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     ChatStatusSheet(
                         title = "🚀",
                         enabled = true,
-                        pendingName = null,
+                        pending = null,
                         failed = false,
                         dismiss = {},
                         select = { chosen = it },

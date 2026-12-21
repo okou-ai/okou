@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -22,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -66,7 +68,7 @@ private fun ChatStatusTitle.choices() = buildList {
 internal fun ChatStatusSheet(
     title: String,
     enabled: Boolean,
-    pendingName: String?,
+    pending: ChatStatusSubmission?,
     failed: Boolean,
     dismiss: () -> Unit,
     select: (String?) -> Unit,
@@ -84,7 +86,7 @@ internal fun ChatStatusSheet(
         dismiss = dismiss,
         initialKey = initialKey,
         isAvailable = { key -> options.any { it.key == key } },
-        selectionPending = pendingName != null,
+        selectionPending = pending != null,
     ) { position ->
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LazyColumn(
@@ -93,8 +95,6 @@ internal fun ChatStatusSheet(
             ) {
                 items(options, key = { it.key }) { option ->
                     val selected = option.emoji != null && option.emoji == parts.emoji
-                    val pending =
-                        pendingName != null && pendingName == parts.withStatus(option.emoji)
                     SettingsChoiceRow(
                         label = stringResource(option.label),
                         selected = selected,
@@ -103,7 +103,7 @@ internal fun ChatStatusSheet(
                         modifier = position(option.key),
                         leading = { StatusIcon(option) },
                         selectionIndicator =
-                            if (pending) {
+                            if (pending != null && pending.emoji == option.emoji) {
                                 {
                                     OkouCircularProgressIndicator(
                                         Modifier.size(20.dp).semantics {
@@ -118,16 +118,20 @@ internal fun ChatStatusSheet(
                     )
                 }
             }
-            if (failed) {
-                Text(
-                    stringResource(R.string.chat_status_failed),
-                    Modifier.padding(horizontal = 16.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            OkouFormFooter(
+                statusLabels = emptyList(),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                status = {
+                    // Keep the retry target in place across localized error messages.
+                    Text(
+                        stringResource(R.string.chat_status_failed),
+                        if (failed) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        else Modifier.clearAndSetSemantics {}.alpha(0f),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+            )
         }
     }
 }

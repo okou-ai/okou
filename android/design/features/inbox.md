@@ -156,9 +156,9 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   `Rename chat`.
 - Apply a change immediately using the latest title. Keep the confirmed
   selection and title while saving, show progress on the chosen row and
-  prevent dismissal and repeat actions. Close on confirmation. On failure
-  keep the panel open for retry and show `Couldn’t confirm the change to chat
-  status.` once in the panel.
+  prevent dismissal and repeat actions. Close on confirmation. Reserve the
+  feedback space so the choices stay in place on failure. Keep the panel open
+  for retry and show `Couldn’t confirm the change to chat status.` once.
 
 ## New chat action and list bottom
 

@@ -8,6 +8,7 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
 import ai.okou.android.chat.ChatStatusSheet
+import ai.okou.android.chat.ChatStatusSubmission
 import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
@@ -482,7 +483,7 @@ private fun WorkspaceRenameForm(
                 dismiss()
             }
             if (target.editStatus) {
-                val submitted = editor.submitted
+                val submitted = editor.submittedStatus
                 if (
                     title.isBlank() ||
                         (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
@@ -493,12 +494,12 @@ private fun WorkspaceRenameForm(
                 ChatStatusSheet(
                     title = title,
                     enabled = enabled,
-                    pendingName = submitted?.name?.takeIf { status == RenameStatus.Saving },
+                    pending = submitted?.takeIf { status == RenameStatus.Saving },
                     failed = submitted != null && submitted.eventId == failure?.renameEventId,
                     dismiss = close,
                     select = { emoji ->
                         chats.setChatStatus(id, emoji, target.fromConversation)?.let {
-                            editor.submitted = it
+                            editor.submittedStatus = ChatStatusSubmission(it.eventId, emoji)
                         }
                     },
                 )

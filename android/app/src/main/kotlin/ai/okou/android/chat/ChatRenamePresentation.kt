@@ -22,6 +22,8 @@ internal sealed interface WorkspaceRenameTarget {
         WorkspaceRenameTarget
 }
 
+internal data class ChatStatusSubmission(val eventId: String, val emoji: String?)
+
 internal class ChatRenameEditor(
     val target: WorkspaceRenameTarget,
     initialName: String,
@@ -30,6 +32,7 @@ internal class ChatRenameEditor(
     val field = WorkspaceNameField(initialName)
     private val draft = RenameDraft(initialName, field.input)
     var submitted by mutableStateOf<RenameSubmission?>(null)
+    var submittedStatus by mutableStateOf<ChatStatusSubmission?>(null)
 
     fun form(confirmedName: String, enabled: Boolean) = draft.form(confirmedName, enabled, null)
 
