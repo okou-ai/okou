@@ -28,7 +28,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowPackageInstaller
+
+@Implements(PackageInstaller.SessionInfo::class)
+class UpdateSessionInfoShadow {
+    var submitted = false
+
+    @Implementation fun isSealed() = submitted
+}
 
 @Implements(PackageInstaller.Session::class)
 class FullStorageSession : ShadowPackageInstaller.ShadowSession() {
@@ -109,8 +117,20 @@ class UpdateRecoveryRootTest {
     }
 
     @Test
-    @Config(shadows = [FullStorageSession::class])
-    fun stagingFailureAbandonsTheSessionAndKeepsTheVerifiedPackage() {
+    @Config(shadows = [FullStorageSession::class, UpdateSessionInfoShadow::class])
+    fun retryAfterProcessLossReclaimsUncommittedSessionsEvenWhenStagingFails() {
+        val installer = app.packageManager.packageInstaller
+        fun stage(packageName: String) =
+            installer.createSession(
+                PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                    .apply { setAppPackageName(packageName) },
+            )
+        stage(app.packageName)
+        val submitted = stage(app.packageName)
+        val unrelated = stage("com.example.other")
+        val info = checkNotNull(installer.getSessionInfo(submitted))
+        Shadow.extract<UpdateSessionInfoShadow>(info).submitted = true
+
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canInstall }
@@ -119,7 +139,7 @@ class UpdateRecoveryRootTest {
         compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
         compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
         install.assertIsDisplayed().assertIsEnabled()
-        assertTrue(app.packageManager.packageInstaller.mySessions.isEmpty())
+        assertEquals(setOf(submitted, unrelated), installer.mySessions.map { it.sessionId }.toSet())
         assertTrue(app.cachedFile.isFile)
         assertTrue(app.fixture.downloadedReleases.isEmpty())
     }

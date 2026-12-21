@@ -217,6 +217,8 @@ open class OkouApplication :
         applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
     }
 
+    internal val updateInstaller by lazy { UpdateInstaller(this) }
+
     open val updates by lazy {
         AppUpdates(
             AndroidUpdateClient(

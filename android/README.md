@@ -1167,7 +1167,9 @@ If Android requests confirmation, the resumed Activity opens the system prompt.
 Cancellation or failure leaves the verified package available to retry.
 Activity recreation retains work. OS process termination can interrupt it.
 A later launch checks the installed version, discards partial files and offers
-explicit retry or revalidates a completed APK.
+explicit retry or revalidates a completed APK. Before its first install, the new
+process releases uncommitted self-update sessions left by the previous process.
+Android retains control of submitted sessions.
 
 After validating the release tag against the checked-out source,
 `publish-android-update.py` publishes the verified APK bytes and a conditional,

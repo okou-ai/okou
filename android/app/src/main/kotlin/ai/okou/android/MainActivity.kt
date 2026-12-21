@@ -102,7 +102,10 @@ class MainActivity : AppCompatActivity() {
     private val updateInstall by
         viewModels<UpdateInstallModel> {
             viewModelFactory {
-                initializer { UpdateInstallModel(updates, UpdateInstaller(application)) }
+                initializer {
+                    val app = application as OkouApplication
+                    UpdateInstallModel(app.updates, app.updateInstaller)
+                }
             }
         }
     private val sourceSettings =

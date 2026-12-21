@@ -22,13 +22,24 @@ internal class UpdateInstaller(
     private val app: Application,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    // A process can die while staging or waiting for the foreground. Sweep only before this
+    // process creates its first session. Android may still be installing a sealed session.
+    private val installer by lazy {
+        app.packageManager.packageInstaller.apply {
+            for (session in mySessions) {
+                if (session.appPackageName == app.packageName && !session.isSealed) {
+                    abandonSession(session.sessionId)
+                }
+            }
+        }
+    }
+
     suspend fun install(
         apk: File,
         awaitForeground: suspend () -> Unit,
         confirm: (Intent) -> Unit,
     ): Int =
         withContext(io) {
-            val installer = app.packageManager.packageInstaller
             val size = apk.length()
             val params =
                 SessionParams(SessionParams.MODE_FULL_INSTALL).apply {
