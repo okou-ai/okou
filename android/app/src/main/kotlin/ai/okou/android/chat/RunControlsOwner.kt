@@ -260,7 +260,10 @@ internal class RunControlsOwner {
             connection.history.readBackgroundHistory(intent.threadId, connection.sync)
         val checkpoint = ChatDependencyRetry().read(isCurrent = { current(op) }, fetch = ::read)
         requireCurrent(op)
-        if (canResend && controlEvidence(intent, checkpoint) == RunControlEvidence.Eligible)
+        if (
+            canResend &&
+                RunControlObservation(checkpoint).evidence(intent) == RunControlEvidence.Eligible
+        )
             return true
         reconcile(connection, checkpoint, setOf(intent.id))
         invalidate(intent.threadId)
