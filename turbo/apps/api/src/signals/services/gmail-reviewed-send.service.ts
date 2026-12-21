@@ -110,6 +110,13 @@ function callGmail(
   );
 }
 
+export function gmailLinkConflict(reason: string) {
+  return {
+    kind: "conflict" as const,
+    message: `${reason} Ask the user to review it in Gmail. Do not recreate the draft or retry via REST.`,
+  };
+}
+
 // Linking persists only the draft identity and display metadata. Never treat
 // an approval challenge, another draft or a missing revision as a valid link.
 export async function readGmailLinkMetadata(
@@ -122,15 +129,25 @@ export async function readGmailLinkMetadata(
     result.resultType === "input_required" ||
     result.inputRequests !== undefined
   ) {
-    throw new Error("Gmail requires approval to read this draft");
+    return gmailLinkConflict("Gmail requires approval to read this draft.");
   }
-  return object({
+  if (result.isError === true) {
+    return gmailLinkConflict(
+      "Gmail MCP reported an error while reading this draft.",
+    );
+  }
+  const draft = object({
     id: literal(args.draftId),
     messageId: string().trim().min(1),
     threadId: string().trim().min(1),
     sender: string().optional(),
     subject: string().default(""),
-  }).parse(decodedResult(result));
+  }).safeParse(decodedResult(result));
+  return draft.success
+    ? draft.data
+    : gmailLinkConflict(
+        "Gmail MCP returned incomplete or mismatched draft metadata.",
+      );
 }
 
 function activeReview(args: Send) {

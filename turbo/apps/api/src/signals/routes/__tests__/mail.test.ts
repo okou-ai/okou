@@ -2694,6 +2694,26 @@ describe("Active chat Run Gmail drafts", () => {
           expect(params.arguments.messageFormat).toBe("MINIMAL");
           const draftId = params.arguments.draftId;
           calls.push(draftId);
+          if (draftId === "r-http") {
+            return HttpResponse.json(
+              {
+                jsonrpc: "2.0",
+                id,
+                error: { code: -32_020, message: "private upstream detail" },
+              },
+              { status: 400 },
+            );
+          }
+          if (draftId === "r-error") {
+            return HttpResponse.json({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: "private tool detail" }],
+              },
+            });
+          }
           const draft = {
             id: "r-link",
             messageId: "m-link",
@@ -2715,9 +2735,29 @@ describe("Active chat Run Gmail drafts", () => {
     await expect(linked(actor, thread.id, "r-link")).resolves.toStrictEqual(
       first,
     );
-    expect((await link(actor, thread.id, "r-mismatch")).status).toBe(409);
-    expect((await link(actor, thread.id, "r-prompt")).status).toBe(409);
-    expect(calls).toStrictEqual(["r-link", "r-mismatch", "r-prompt"]);
+    const guidance =
+      "Ask the user to review it in Gmail. Do not recreate the draft or retry via REST.";
+    for (const [draftId, reason] of [
+      [
+        "r-mismatch",
+        "Gmail MCP returned incomplete or mismatched draft metadata.",
+      ],
+      ["r-prompt", "Gmail requires approval to read this draft."],
+      ["r-http", "Gmail MCP returned HTTP 400 while reading this draft."],
+      ["r-error", "Gmail MCP reported an error while reading this draft."],
+    ] as const) {
+      await expect(link(actor, thread.id, draftId)).resolves.toMatchObject({
+        status: 409,
+        body: { error: { code: "CONFLICT", message: `${reason} ${guidance}` } },
+      });
+    }
+    expect(calls).toStrictEqual([
+      "r-link",
+      "r-mismatch",
+      "r-prompt",
+      "r-http",
+      "r-error",
+    ]);
     expect(reads).toBe(0);
   });
 
