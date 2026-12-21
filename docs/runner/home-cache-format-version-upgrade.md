@@ -17,10 +17,9 @@ and [Fallbacks to Avoid](../fallback.md) for the Runner Home cache described in
 ([`crates/runner-lifecycle/src/home_image_cache/metadata.rs`](../../crates/runner-lifecycle/src/home_image_cache/metadata.rs))
 stores seven core cache-mechanism fields (`formatVersion`, `cacheScope`,
 `profileName`, `reuseKey`, `imageGeneration`, `lastCompletedAt`, `currentImage`)
-and one optional `business` object. Keep all business-specific hints inside
-this object. The seven core fields alone determine whether the metadata can
-identify a reusable image. Classify each change before modifying
-`CACHE_FORMAT_VERSION`.
+and one optional [`business` object](#optional-business-data). The seven core
+fields alone determine whether the metadata can identify a reusable image.
+Classify each change before modifying `CACHE_FORMAT_VERSION`.
 
 | Change type                                                             | Bump `formatVersion`? | Required transition pattern                                                                                                                                    |
 | ----------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,10 +29,20 @@ identify a reusable image. Classify each change before modifying
 
 ### Optional business data
 
-Within a valid, size-bounded metadata document, a missing, null or
-unrecognized `business` value means no hints are available. Decode each
-known hint independently and ignore unknown keys. A bad hint must never
-invalidate the Home or discard a valid sibling.
+Store all business-specific Home cache metadata under `business`, including
+any new fields. Reserve other top-level fields for cache identity and
+lifecycle. Each feature defines how to interpret its own hints and what
+to do when they are unavailable.
+
+Within a valid, size-bounded `metadata.json`, both `business` and every
+field inside it are optional. If the object is missing, null or cannot be
+decoded, proceed without business hints. Decode known fields independently
+and ignore unknown keys. If one field is missing or invalid, treat only that
+hint as absent and retain its valid siblings.
+
+Losing business data must never invalidate an otherwise reusable Home or
+prevent physical garbage collection. The usual core metadata and image
+checks still apply.
 
 - `business.storageFingerprints` tracks the last known mount versions.
   Missing, malformed or out-of-scope fingerprints yield an empty set.
@@ -60,13 +69,13 @@ Keep two semantic boundaries in mind when changing `storageFingerprints`
 
 - At `build_storage_plan`
   ([`crates/runner-storage/src/storage_plan.rs`](../../crates/runner-storage/src/storage_plan.rs)),
-  degraded `Some(empty)` cleans and re-downloads every mount present in the
-  current manifest, which preserves correctness for active mounts.
+  `Some(empty)` schedules cleanup and re-sync for all current mounts, even
+  when their versions are unchanged.
 - Because `Some(empty)` carries no record of previously mounted paths,
-  `record_removed_mounts` cannot identify mounts removed from the manifest on
-  that single degraded run. When zero-degradation transitions or removed-mount
-  tracking are required across a mixed fleet, deploy an additive tolerant reader
-  before switching writers.
+  `record_removed_mounts` cannot identify paths removed from the manifest.
+  Files at those paths can remain in the Home after the next publication
+  records the current mounts. When a mixed fleet requires uninterrupted
+  removed-mount tracking, deploy a tolerant reader before switching writers.
 
 ### Metadata-Only Schema Changes
 
@@ -74,8 +83,9 @@ Top-level `RawHomeCacheMetadata` intentionally omits `deny_unknown_fields`, and
 `GcMetadata`
 ([`crates/runner-lifecycle/src/home_image_cache/gc_metadata.rs`](../../crates/runner-lifecycle/src/home_image_cache/gc_metadata.rs))
 reads only `{ imageGeneration, currentImage, lastCompletedAt }`. Metadata-only
-additions or removals therefore do not need a `formatVersion` bump or image
-migration:
+changes do not require a `formatVersion` bump or image migration. The following
+two-release procedure applies to core field changes. Optional fields under
+`business` follow the [business data rules](#optional-business-data) above.
 
 1. **Release 1:** accept the target metadata shape on read while keeping writes
    compatible with still-draining and rollback-eligible Runners.
