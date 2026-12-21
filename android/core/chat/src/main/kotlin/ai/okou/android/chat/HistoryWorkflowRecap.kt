@@ -41,7 +41,7 @@ data class HistoryWorkflowRecap(
     }
 }
 
-internal fun connectorLabel(slug: String): String =
+fun connectorLabel(slug: String): String =
     when (slug) {
         "github" -> "GitHub"
         "linkedin" -> "LinkedIn"

@@ -206,6 +206,10 @@ while indicators continue refreshing. If the batch cannot confirm a target,
 the list returns that target to its latest indicator state.
 
 Conversation history shares this cache and its workspace authorization lease.
+The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints
+and batches, and synchronizes a snapshot with its event pages. Its reader
+only needs the snapshot descriptor, archive and event pages. The app owns
+authenticated requests, cache commits, read receipts and timeline presentation.
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
 can display that timeline before Room or network work. If a background sync
