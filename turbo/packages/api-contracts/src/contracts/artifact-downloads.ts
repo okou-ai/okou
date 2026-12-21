@@ -26,7 +26,6 @@ const errors = {
   402: apiErrorSchema,
   403: apiErrorSchema,
   404: apiErrorSchema,
-  409: apiErrorSchema,
   500: apiErrorSchema,
 };
 
@@ -86,6 +85,7 @@ export const artifactDownloadsContract = c.router({
     query: hostedSiteDownloadQuerySchema,
     responses: {
       200: hostedSiteFilesResponseSchema,
+      409: apiErrorSchema,
       ...errors,
     },
     summary:

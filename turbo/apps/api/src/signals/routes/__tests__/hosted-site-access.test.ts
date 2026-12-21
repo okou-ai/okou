@@ -1138,7 +1138,18 @@ describe("hosted site access", () => {
           expectedManifestHash: "f".repeat(64),
         },
       });
-      expect(changed.status).toBe(409);
+      expect(changed.status).toBe(operation === "download" ? 400 : 409);
+      const changedDeployment = await client[operation]({
+        headers: signIn(owner),
+        params,
+        query: {
+          expectedDeploymentId: randomUUID(),
+          expectedManifestHash: body.manifestHash,
+        },
+      });
+      expect(changedDeployment.status).toBe(
+        operation === "download" ? 400 : 409,
+      );
     },
   );
 

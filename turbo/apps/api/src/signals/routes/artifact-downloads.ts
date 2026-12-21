@@ -2,7 +2,7 @@ import { attachmentRedirect, resumeAttachment } from "./attachment-redirect";
 import { command } from "ccstate";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { matchesHostedSiteDownload } from "@okouai/api-contracts/contracts/host";
-import { conflict, notFound } from "../../lib/error";
+import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
@@ -34,7 +34,7 @@ const download$ = authRoute(
         get(queryOf(artifactDownloadsContract.download)),
       )
     ) {
-      return conflict(
+      return badRequestMessage(
         "Hosted deployment or file manifest changed during download",
       );
     }

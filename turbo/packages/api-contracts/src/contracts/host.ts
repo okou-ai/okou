@@ -284,7 +284,8 @@ export const hostedSiteFilesResponseSchema = object({
   artifactUrl: artifactUrlSchema.optional(),
   aliasUrl: url().optional(),
   downloadExpiresAt: iso.datetime(),
-  // Older API instances omit the fingerprint during the #57759 rollout.
+  // New CLI -> old API: serving and rollback writers can omit this fingerprint.
+  // Remove optionality after both writer sets upgrade and drain; tracked in #57759.
   manifestHash: string()
     .regex(/^[a-f0-9]{64}$/u)
     .optional(),
