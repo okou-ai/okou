@@ -3148,7 +3148,7 @@ describe("Connector tool catalog promotion", () => {
         const fields = new URLSearchParams(await request.text());
         refreshes.push(fields.get("refresh_token") ?? "");
         return HttpResponse.json({
-          access_token: "gmail-access-token",
+          access_token: "renewed-gmail-token",
           token_type: "Bearer",
           scope: "https://www.googleapis.com/auth/gmail.modify",
           expires_in: 3600,
@@ -3171,6 +3171,7 @@ describe("Connector tool catalog promotion", () => {
     expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
     await saveAnswer(local.body.requestId, { duration: "always" });
+    expect(refreshes).toStrictEqual([]);
     const [auth, approved] = await joinAll([
       run.firewallGmail(undefined, [200]),
       accept(grants.get({ headers, query: target }), [200]),
@@ -3178,7 +3179,7 @@ describe("Connector tool catalog promotion", () => {
     ]);
     expect(auth.body).toMatchObject({
       mcpAdmitted: true,
-      headers: { Authorization: "Bearer gmail-access-token" },
+      headers: { Authorization: "Bearer renewed-gmail-token" },
     });
     expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
     expect(approved.body.grants).toStrictEqual([
@@ -3217,10 +3218,15 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
-    await joinAll([
+    const [, reused] = await joinAll([
       checkGmailPolicy(initial),
       run.firewallGmail(undefined, [200]),
     ]);
+    expect(reused.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Bearer renewed-gmail-token" },
+    });
+    expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
     // A matching digest and version need only the pointer, even if the release object is unavailable.
     setup.corruptCandidate();
     expect((await setup.sync()).body.outcome).toBe("unchanged");
