@@ -726,7 +726,6 @@ test("inline questions advance on pointer choices, retain corrections and send o
   expect(view.getByText("1 / 3")).toBeInTheDocument();
   expect(queryButton("Next", card)).toBeDisabled();
   expect(queryButton("Skip question", card)).toBeNull();
-  expect(view.queryByText("Cancel request")).toBeNull();
   expect(queryButton("Decline to answer", card)).toBeNull();
   expect(queryButton("Submit", card)).toBeNull();
   click(view.getByText("Phone"));

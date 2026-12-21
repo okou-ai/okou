@@ -159,11 +159,13 @@ INVOCATION_ID=$(sudo systemctl show "$UNIT" \
   --property=InvocationID --value 2>/dev/null) \
   || fail "failed to read current runner invocation ID"
 [ -n "$INVOCATION_ID" ] || fail "current runner invocation ID is empty"
-STARTUP_LOGS=$(sudo journalctl --no-pager --lines "$STARTUP_LOG_LINES" \
-  "_SYSTEMD_INVOCATION_ID=$INVOCATION_ID" 2>&1) \
-  || fail "failed to read current runner startup logs"
-if ! printf '%s\n' "$STARTUP_LOGS" \
+# Cache startup can push the probe out of the diagnostic tail. Stream only
+# this invocation and drain the journal so pipefail still catches read errors.
+if ! sudo journalctl --no-pager "_SYSTEMD_INVOCATION_ID=$INVOCATION_ID" \
   | grep -F "namespace DNS readiness probe succeeded" >/dev/null; then
+  if (( PIPESTATUS[0] != 0 )); then
+    fail "failed to read current runner startup logs"
+  fi
   report_startup_diagnostics 0 \
     "runner reached running but the current invocation lacks the DNS readiness success marker"
   fail "current runner invocation did not log namespace DNS readiness success"

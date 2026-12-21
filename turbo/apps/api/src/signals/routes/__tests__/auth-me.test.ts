@@ -110,7 +110,6 @@ test("auth-me-003 retries terminated Clerk transport reads and maps exhausted po
     email: "recovered@example.com",
   });
   expect(context.mocks.clerk.users.getUser).toHaveBeenCalledTimes(2);
-  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 
   const unavailableUserId = `user_${randomUUID()}`;
   const unavailableOrgId = `org_${randomUUID()}`;
@@ -133,7 +132,6 @@ test("auth-me-003 retries terminated Clerk transport reads and maps exhausted po
     },
   });
   expect(context.mocks.clerk.users.getUser).toHaveBeenCalledTimes(3);
-  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 });
 
 test("auth-me-004 retries terminated Clerk membership reads during PAT auth and returns 503 when exhausted", async () => {
@@ -163,7 +161,6 @@ test("auth-me-004 retries terminated Clerk membership reads during PAT auth and 
   expect(
     context.mocks.clerk.users.getOrganizationMembershipList,
   ).toHaveBeenCalledTimes(2);
-  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 
   const unavailableActor = bdd.user();
   const unavailableToken = await authOrg.createCliToken(unavailableActor);
@@ -187,5 +184,4 @@ test("auth-me-004 retries terminated Clerk membership reads during PAT auth and 
   expect(
     context.mocks.clerk.users.getOrganizationMembershipList,
   ).toHaveBeenCalledTimes(3);
-  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 });

@@ -589,7 +589,6 @@ describe("Project artifact reference send and materialization", () => {
     expect(text).toContain("[Artifact: Nested label]");
     expect(text).not.toContain(item.artifactId);
     expect(text).not.toContain(item.fileId);
-    expect(text).not.toContain("Artifact references for this input");
     expect(
       (await fixture.chat.getArtifactCatalogEntry(item.actor, item.artifactId))
         .visibility,

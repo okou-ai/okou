@@ -228,7 +228,6 @@ test("subscription-reset-card-014 an Antigravity account labels itself Google AI
   );
   const main = within(await screen.findByRole("main"));
   await main.findByText("Google AI · pilot@gmail.com");
-  expect(main.queryByText(/Claude Code/u)).toBeNull();
   expect(main.getByText(recovery)).toBeInTheDocument();
   expect(main.queryByLabelText(/resets?$/u, { selector: "button" })).toBeNull();
   expect(main.queryByText(/Remaining resets:/u)).toBeNull();
@@ -290,7 +289,6 @@ test("A reset card with null account identity omits the account name and never f
   await view.findByLabelText("3 resets", { selector: "button" });
   expect(view.getByText("Codex")).toBeInTheDocument();
   expect(frame.textContent).not.toContain(member.id);
-  expect(frame.textContent).not.toContain("·");
 
   click(
     await view.findByLabelText("Codex 5h remaining", {

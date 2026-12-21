@@ -44,11 +44,30 @@ export function createAgentActivity(
     const row = await get(saved.activity$);
     return row?.runId === activeId ? row.activity?.panel.tasks : undefined;
   });
+  // A claimed prompt can precede both endpoint registration and Presence.
+  // Wait for evidence from this Run, including streaming previews and saved
+  // activity for agents that start with tools instead of a message.
+  const warmRunId$ = computed(async (get) => {
+    const runId = get(activeRunId$);
+    if (!runId) {
+      return null;
+    }
+    const events = get(chatEvents.chatEvents$);
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]!;
+      if (event.runId === runId && event.eventType === "output.message") {
+        return runId;
+      }
+    }
+    const row = await get(saved.activity$);
+    return row?.runId === runId && !row.completedAt ? runId : null;
+  });
   const stream = createAgentStream(
     threadId,
     liveRunId$,
     activeRunId$,
     visible$,
+    warmRunId$,
   );
   const setup$ = createActivitySetup(
     threadId,
@@ -183,7 +202,7 @@ function createActivitySetup(
           {
             scope: "credential",
             topic: threadActivityChangedEvent(threadId),
-            invalidations: [refresh$],
+            invalidations: [refresh$, syncVisibleRows$],
           },
           signal,
         );

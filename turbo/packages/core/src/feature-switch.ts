@@ -109,8 +109,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
-    description:
-      "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
+    description: "Let agents create inline forms and option cards in chat.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
