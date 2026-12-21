@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalWideDetailExpandHost
 import ai.okou.android.OkouMotion
 import ai.okou.android.WorkspaceMenu
@@ -20,7 +21,6 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
-import android.graphics.BitmapFactory
 import android.graphics.drawable.Animatable
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -81,7 +81,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -102,7 +101,6 @@ import com.github.panpf.zoomimage.subsampling.ImageSource
 import com.github.panpf.zoomimage.subsampling.fromFile
 import com.github.panpf.zoomimage.zoom.GestureType
 import java.io.File
-import java.io.IOException
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -117,19 +115,30 @@ fun artifactPreviewTransition(direction: WorkspacePageDirection, openingImage: B
         if (openingImage) WorkspacePageMotion.ImageViewer else WorkspacePageMotion.Standard,
     )
 
-// Each surface owns its menu, including nested archive viewers. Only the active
-// reader publishes an action and its composition owns the clipboard job.
-private val LocalViewerCopy = compositionLocalOf<MutableState<WorkspaceMenuItem?>?> { null }
+// Only the active reader contributes to this surface's menu, including in nested archives.
+private class ViewerPageAction(val item: WorkspaceMenuItem, val panelOpen: State<Boolean>?)
+
+private val LocalViewerAction = compositionLocalOf<MutableState<ViewerPageAction?>?> { null }
 
 @Composable
 fun ViewerCopyAction(label: String, onCopy: () -> Unit) {
-    val slot = LocalViewerCopy.current ?: return
-    val latestCopy by rememberUpdatedState(onCopy)
-    DisposableEffect(slot, label) {
-        val item = WorkspaceMenuItem(label, UiR.drawable.okou_ic_content_copy) { latestCopy() }
-        slot.value = item
+    ViewerAction(label, UiR.drawable.okou_ic_content_copy, panelOpen = null, onClick = onCopy)
+}
+
+@Composable
+internal fun ViewerAction(
+    label: String,
+    @DrawableRes icon: Int,
+    panelOpen: State<Boolean>?,
+    onClick: () -> Unit,
+) {
+    val slot = LocalViewerAction.current ?: return
+    val latestClick by rememberUpdatedState(onClick)
+    DisposableEffect(slot, label, icon, panelOpen) {
+        val action = ViewerPageAction(WorkspaceMenuItem(label, icon) { latestClick() }, panelOpen)
+        slot.value = action
         onDispose {
-            if (slot.value === item) slot.value = null
+            if (slot.value === action) slot.value = null
         }
     }
 }
@@ -160,8 +169,8 @@ fun ImageViewerSurface(
             .background(MaterialTheme.colorScheme.surface)
             .testTag("artifact_preview"),
     ) {
-        val copy = remember { mutableStateOf<WorkspaceMenuItem?>(null) }
-        CompositionLocalProvider(LocalViewerCopy provides copy) {
+        val action = remember { mutableStateOf<ViewerPageAction?>(null) }
+        CompositionLocalProvider(LocalViewerAction provides action) {
             toolbar(fullWindow) { setExpanded(!fullWindow) }
             content(Modifier.weight(1f))
         }
@@ -307,6 +316,26 @@ fun ImageViewerPage(
                 R.string.artifact_image_load_failed
             else -> null
         }
+    val previewOnlyDetails =
+        image != null && (source.svgPreview || (source.hasCatalog && problem != null))
+    if (
+        !adjacent &&
+            !unavailable &&
+            (data != null || previewOnlyDetails) &&
+            LocalPagerSettled.current &&
+            LocalDestinationInteractive.current
+    ) {
+        val filename = source.originalName ?: description
+        // The staged file and the pinned download belong to the same immutable chat upload.
+        key(localReady ?: sourceFile?.cacheKey, filename) {
+            ImageDetailsAction(
+                filename = filename,
+                file = data,
+                knownSize = source.originalSize,
+                svgPreview = source.svgPreview,
+            )
+        }
+    }
     val emptyPageFocus =
         Modifier.viewportPagingFocus(
             enabled = image == null && pagingFocus.focusForPaging,
@@ -375,28 +404,8 @@ private fun FittedViewerImage(image: Painter, modifier: Modifier) {
 
 private suspend fun viewerImageRatio(data: File): Float? =
     withContext(Dispatchers.IO) {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val orientation =
-            try {
-                BitmapFactory.decodeFile(data.path, bounds)
-                ExifInterface(data.path)
-                    .getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL,
-                    )
-            } catch (_: IOException) {
-                null
-            }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            return@withContext probeImageHeader(data)?.let { it.width.toFloat() / it.height }
-        }
-        if (
-            orientation != null &&
-                orientation in
-                    ExifInterface.ORIENTATION_TRANSPOSE..ExifInterface.ORIENTATION_ROTATE_270
-        )
-            bounds.outHeight.toFloat() / bounds.outWidth
-        else bounds.outWidth.toFloat() / bounds.outHeight
+        val info = ImageFileInfo(data)
+        if (info.width > 0 && info.height > 0) info.width.toFloat() / info.height else null
     }
 
 val ArtifactProblem?.isImageUnavailable: Boolean
@@ -429,10 +438,10 @@ fun ImageViewerToolbar(
 ) {
     val inputMode = LocalInputModeManager.current
     val actionsFocus = remember { FocusRequester() }
-    val copy = LocalViewerCopy.current?.value
+    val pageAction = LocalViewerAction.current?.value
     val hasActions =
         onFind != null ||
-            copy != null ||
+            pageAction != null ||
             onOpenInBrowser != null ||
             onOpenWith != null ||
             onShare != null ||
@@ -505,7 +514,7 @@ fun ImageViewerToolbar(
                             onClick = onFind,
                         ),
                     )
-                if (copy != null) add(copy)
+                if (pageAction != null) add(pageAction.item)
                 if (onOpenInBrowser != null)
                     add(
                         WorkspaceMenuItem(
@@ -558,7 +567,9 @@ fun ImageViewerToolbar(
             }
             ViewerOverflowMenu(
                 if (imageActions) R.string.artifact_image_actions else UiR.string.chat_more_actions,
-                overflowActions = overflowActions,
+                overflowActions =
+                    if (pageAction?.panelOpen?.value == true) overflowActions.copy(panelOpen = true)
+                    else overflowActions,
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,

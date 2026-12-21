@@ -316,7 +316,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun authorizedImageKeepsPagingWhenItsSourceWasTheOnlyAction() {
+    fun authorizedImageKeepsDetailsAndPagingWhenSourceDisappears() {
         val fixture = installGallery()
         val remote = app.fixture.rowEventTail()
         val opened = fixture.galleryImages.last()
@@ -332,12 +332,17 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.runOnIdle { ready.chats.refresh() }
         }
         setSourceHidden(24, true)
+        waitGone(hasContentDescription("Back to artifact preview"))
         val image = hasTestTag("artifact_image_transform") and hasContentDescription(opened.title)
         waitExists(image)
-        node(actions).assertDoesNotExist()
-        node(image).assertIsFocused()
-        setSourceHidden(25, false)
         waitExists(actions)
+        node(image).assertIsFocused()
+        node(actions).performClick()
+        awaitText("Image details")
+        text("View source conversation").assertDoesNotExist()
+        setSourceHidden(25, false)
+        awaitText("View source conversation")
+        closeArtifactActions()
         node(image).assertIsFocused()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }

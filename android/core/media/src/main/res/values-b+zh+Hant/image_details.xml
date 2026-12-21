@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_details_title">圖片詳細資料</string>
+    <string name="image_details_basic">基本資訊</string>
+    <string name="image_details_dimensions">原始解析度</string>
+    <string name="image_details_count">像素數</string>
+    <string name="image_details_format">檔案格式</string>
+    <string name="image_details_size">檔案大小</string>
+    <string name="image_details_type">圖片類型</string>
+    <string name="image_details_static">靜態圖片</string>
+    <string name="image_details_plays">播放次數</string>
+    <string name="image_details_infinite">無限次</string>
+    <string name="image_details_color">色彩空間</string>
+    <string name="image_details_capture">拍攝資訊</string>
+    <string name="image_details_time">拍攝時間</string>
+    <string name="image_details_camera">裝置</string>
+    <string name="image_details_lens">鏡頭</string>
+    <string name="image_details_aperture">光圈</string>
+    <string name="image_details_shutter">快門速度</string>
+    <string name="image_details_focal">焦距</string>
+    <string name="image_details_equivalent">35 mm 等效焦距</string>
+    <string name="image_details_ev">曝光補償</string>
+    <string name="image_details_balance">白平衡</string>
+    <string name="image_details_auto">自動</string>
+    <string name="image_details_manual">手動</string>
+    <string name="image_details_flash">閃光燈</string>
+    <string name="image_details_fired">已閃光</string>
+    <string name="image_details_not_fired">未閃光</string>
+    <string name="image_details_location">位置資訊</string>
+    <string name="image_details_latitude">緯度</string>
+    <string name="image_details_longitude">經度</string>
+    <string name="image_details_altitude">海拔</string>
+    <string name="image_details_other">其他資訊</string>
+    <string name="image_details_software">軟體</string>
+    <string name="image_details_artist">作者</string>
+    <string name="image_details_copyright">著作權</string>
+    <string name="image_details_vector">無固定解析度</string>
+    <string name="image_details_unavailable">無法取得原始圖片資訊。</string>
+    <string name="image_details_pixels">%1$d × %2$d 像素</string>
+    <string name="image_details_mp">%1$.1f MP</string>
+    <string name="image_details_bytes">%1$s 位元組</string>
+</resources>
