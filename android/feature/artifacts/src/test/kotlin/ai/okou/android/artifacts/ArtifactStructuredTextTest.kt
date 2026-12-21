@@ -13,19 +13,29 @@ class ArtifactStructuredTextTest {
     fun unifiedDiffCountsOnlyHunkEditsAndMapsGitHeadersToDisplayOffsets() {
         val patch =
             listOf(
-                    "Subject: [PATCH] Adjust flags",
+                    "From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001",
+                    "Subject: [PATCH 1/2] Adjust flags",
                     "",
                     "diff --git a/src/flags b/src/flags",
                     "--- a/src/flags",
                     "+++ b/src/flags",
                     "@@ -2,2 +2,2 @@ usage",
                     " \tflags:",
-                    "---old",
-                    "+++new",
+                    "--- old",
+                    "+++ new",
                     "@@ -9 +9 @@",
                     "-wait",
                     "\\ No newline at end of file",
                     "+retry",
+                    "-- ",
+                    "2.45.0",
+                    "",
+                    "From 2222222222222222222222222222222222222222 Mon Sep 17 00:00:00 2001",
+                    "Subject: [PATCH 2/2] Rename guide",
+                    "",
+                    "---",
+                    " 1 file changed, 0 insertions(+), 0 deletions(-)",
+                    "",
                     "diff --git a/doc b/guide",
                     "similarity index 100%",
                     "rename from doc",
@@ -53,7 +63,7 @@ class ArtifactStructuredTextTest {
             diff.changes.map { code.displayText.substring(it.offset).substringBefore('\n') },
         )
         assertEquals(
-            listOf("---old", "+++new", "-wait", "+retry"),
+            listOf("--- old", "+++ new", "-wait", "+retry"),
             diff.bands
                 .filter { it.kind == DiffLine.Added || it.kind == DiffLine.Removed }
                 .map { code.displayText.substring(it.start, it.last + 1) },
@@ -75,11 +85,18 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun partialAndUnsupportedPatchesKeepReadableCodeWithoutPartialStatistics() {
+        val withBlankContext = "--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n-old\n+new\n\n"
+        val complete = checkNotNull(prepareCodeForPreview(withBlankContext, "diff")?.diff)
+        val file = complete.changes.single().file
+        assertEquals(1 to 1, file.added to file.removed)
+        assertNull(checkNotNull(prepareCodeForPreview(withBlankContext.dropLast(1), "diff")).diff)
+
         val valid = "--- old\n+++ new\n@@ -1 +1 @@\n-one\n+two"
         for (source in
             listOf(
                 valid + "\n@@ -9,2 +9 @@\n-first\n+changed",
                 valid + "\n+extra",
+                valid + "\ndiff --git a/log b/log\nnew file mode 100644\n--- /dev/null",
                 valid + "\n@@ -8,99999999999 +8 @@",
                 "diff --cc merged\n@@@ -1 -1 +1 @@@\n++merged",
             )) {

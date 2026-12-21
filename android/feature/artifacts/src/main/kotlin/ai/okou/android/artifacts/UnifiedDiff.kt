@@ -17,6 +17,7 @@ internal enum class DiffLine {
 internal class DiffBand(val start: Int, val last: Int, val kind: DiffLine)
 
 private val hunkHeader = Regex("""@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?""")
+private val patchEnvelope = Regex("""From [0-9a-f]+ Mon Sep 17 00:00:00 2001""")
 
 private class FileSection(val start: Int) {
     var path = ""
@@ -73,7 +74,11 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
                         file.added++
                         mark(DiffLine.Added)
                     }
-                    ' ' -> {
+                    ' ',
+                    null -> {
+                        // Git can omit the space on empty context lines (diff.suppressBlankEmpty).
+                        // The empty suffix after the final newline is not another line.
+                        if (line.isEmpty() && i == lines.lastIndex) return null
                         oldLeft--
                         newLeft--
                     }
@@ -120,6 +125,13 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
                 mark(DiffLine.Hunk)
             }
             file == null -> continue
+            patchEnvelope.matches(line) -> {
+                // Each message in git format-patch --stdout has its own preamble and diffstat.
+                if (!file.appendTo(changes)) return null
+                section = null
+            }
+            line == "-- " -> continue
+            line.startsWith('+') || line.startsWith('-') -> return null
             !file.paired -> {
                 when {
                     line.startsWith("rename to ") || line.startsWith("copy to ") -> {
@@ -133,8 +145,7 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
                     line == "GIT binary patch" -> return null
                 }
             }
-            line == "-- " -> continue
-            line.startsWith('+') || line.startsWith('-') || line.startsWith(' ') -> return null
+            line.startsWith(' ') -> return null
         }
     }
     if (oldLeft != 0 || newLeft != 0 || section?.appendTo(changes) != true) return null
