@@ -20,8 +20,12 @@ fun updateRelease(version: String = "0.13.0") =
 
 class MemoryUpdateStore(var record: UpdateRecord? = null) : UpdateStore {
     var fail = false
+    var heldLoad: CompletableDeferred<Unit>? = null
 
-    override suspend fun load() = record
+    override suspend fun load(): UpdateRecord? {
+        heldLoad?.await()
+        return record
+    }
 
     override suspend fun save(record: UpdateRecord) {
         if (fail) throw IOException("disk")

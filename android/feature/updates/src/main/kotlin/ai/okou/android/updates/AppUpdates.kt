@@ -153,6 +153,14 @@ data class UpdateUiState(
 private val UpdateUiState.needsRequiredRelease: Boolean
     get() = required && displayedRelease?.let(::isEligible) != true
 
+private fun UpdateUiState.withRequirement(blocked: Boolean, floor: String?): UpdateUiState {
+    val updated = copy(required = required || blocked, minimum = higherMinimum(minimum, floor))
+    val target = (transfer as? UpdateTransfer.Recovering)?.release ?: return updated
+    // Keep downloads disabled until startup has finished working in the APK directory.
+    return if (updated.isEligible(target)) updated
+    else updated.copy(transfer = UpdateTransfer.Recovering(null))
+}
+
 private fun UpdateUiState.canRetryPackage(release: AndroidUpdatesRelease?): Boolean {
     val current = candidate ?: return false
     return release != null &&
@@ -218,7 +226,8 @@ class AppUpdates(
     val state = mutable.asStateFlow()
     val required = state.map { it.required }.stateIn(scope, SharingStarted.Eagerly, false)
     private val initialized = CompletableDeferred<Unit>()
-    private val persistence = Mutex()
+    // A live rejection can update state immediately, but saves must wait for restoreRecord.
+    private val persistence = Mutex(locked = true)
     private var checkedAt = 0L
     private var nextVisibleCheck: TimeMark? = null
     private var serverRetryAfter: TimeMark? = null
@@ -232,27 +241,16 @@ class AppUpdates(
 
     init {
         scope.launch {
+            var target: AndroidUpdatesRelease? = null
             try {
-                val saved = store.load()?.takeIf { it.installedVersion == version }
-                if (saved != null) {
-                    checkedAt = saved.checkedAt
-                    mutable.value =
-                        mutable.value.copy(
-                            info = saved.info,
-                            required = saved.blocked,
-                            minimum = saved.minimum,
-                            check =
-                                if (saved.info != null) UpdateCheck.Checked
-                                else UpdateCheck.Unknown,
-                            transfer = UpdateTransfer.Recovering(saved.target),
-                        )
-                }
-                val target = saved?.target?.takeIf(mutable.value::isEligible)
-                service.initialize(target)
+                restoreRecord()
+                service.initialize(mutable.value.selectedRelease)
+                target = mutable.value.selectedRelease
                 val file = target?.let { service.recover(it) }
                 mutable.update {
                     when {
-                        target == null -> it.copy(transfer = UpdateTransfer.Idle)
+                        target == null || it.selectedRelease != target ->
+                            it.copy(transfer = UpdateTransfer.Idle)
                         file != null -> it.copy(transfer = UpdateTransfer.Ready(target))
                         else ->
                             it.withDownloadFailure(
@@ -267,9 +265,13 @@ class AppUpdates(
                 val failure = classify(error, UpdateProblem.Storage)
                 mutable.update {
                     val selected = it.selectedRelease
-                    if (selected == null || failure == UpdateProblem.Storage)
-                        it.copy(transfer = UpdateTransfer.Failed, problem = failure)
-                    else it.withDownloadFailure(selected, failure)
+                    when {
+                        target != null && selected != target ->
+                            it.copy(transfer = UpdateTransfer.Idle)
+                        selected == null || failure == UpdateProblem.Storage ->
+                            it.copy(transfer = UpdateTransfer.Failed, problem = failure)
+                        else -> it.withDownloadFailure(selected, failure)
+                    }
                 }
             } finally {
                 val elapsed = now() - checkedAt
@@ -285,6 +287,24 @@ class AppUpdates(
                 }
                 initialized.complete(Unit)
             }
+        }
+    }
+
+    private suspend fun restoreRecord() {
+        try {
+            val saved = store.load()?.takeIf { it.installedVersion == version } ?: return
+            checkedAt = saved.checkedAt
+            mutable.update {
+                it.copy(
+                        info = saved.info,
+                        check =
+                            if (saved.info != null) UpdateCheck.Checked else UpdateCheck.Unknown,
+                        transfer = UpdateTransfer.Recovering(saved.target),
+                    )
+                    .withRequirement(saved.blocked, saved.minimum)
+            }
+        } finally {
+            persistence.unlock()
         }
     }
 
@@ -407,12 +427,8 @@ class AppUpdates(
 
     fun requireUpdate(requirement: RequiredUpdate) {
         scope.launch {
-            initialized.await()
             mutable.update {
-                it.copy(
-                        required = true,
-                        minimum = higherMinimum(it.minimum, requirement.minimumSupportedVersion),
-                    )
+                it.withRequirement(blocked = true, floor = requirement.minimumSupportedVersion)
                     .withoutObsoleteFailure(it.candidate)
             }
             retireUnsuitableTransfer()
@@ -421,6 +437,7 @@ class AppUpdates(
             } catch (error: Exception) {
                 reportStorageFailure(error)
             }
+            initialized.await()
             if (
                 mutable.value.needsRequiredRelease &&
                     checkJob == null &&

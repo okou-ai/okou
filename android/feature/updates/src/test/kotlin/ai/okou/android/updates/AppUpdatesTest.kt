@@ -97,6 +97,140 @@ class AppUpdatesTest {
     }
 
     @Test
+    fun strongerRejectionSurvivesRestartBeforeApkVerificationFinishes() = runTest {
+        val selected = updateRelease()
+        val latest = updateRelease("0.14.0")
+        val saved = UpdateRecord("0.12.0", AndroidUpdates(null, selected), target = selected)
+        val store = MemoryUpdateStore(saved)
+        val verification = CompletableDeferred<Unit>()
+        val service =
+            ControlledUpdates().apply {
+                heldRecovery = verification
+                downloaded = File("verified.apk")
+                response = AndroidUpdates(null, latest)
+            }
+        withUpdates(service, store) { owner ->
+            runCurrent()
+            assertEquals(listOf(selected), service.recoveredReleases)
+            owner.requireUpdate(RequiredUpdate(latest.version))
+            runCurrent()
+            assertTrue(owner.required.value)
+            assertEquals(latest.version, owner.ui.minimum)
+            assertNull(owner.ui.selectedRelease)
+            assertFalse(owner.ui.canInstall)
+            assertEquals(0, service.checks)
+            assertEquals(
+                saved.copy(blocked = true, minimum = latest.version, target = null),
+                store.record,
+            )
+
+            withUpdates(store = MemoryUpdateStore(store.record)) { restarted ->
+                runCurrent()
+                assertTrue(restarted.ui.required)
+                assertEquals(latest.version, restarted.ui.minimum)
+                assertNull(restarted.ui.selectedRelease)
+            }
+
+            verification.complete(Unit)
+            runCurrent()
+            assertNull(owner.installationFile(selected))
+            assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
+            assertEquals(latest, owner.ui.candidate)
+            assertTrue(owner.ui.canDownload)
+            assertEquals(1, service.checks)
+            assertTrue(store.record!!.blocked)
+            assertEquals(latest.version, store.record!!.minimum)
+            assertNull(store.record!!.target)
+        }
+    }
+
+    @Test
+    fun retiredVerificationCannotFailTheEligibleCandidate() = runTest {
+        val selected = updateRelease()
+        val latest = updateRelease("0.14.0")
+        val store =
+            MemoryUpdateStore(
+                UpdateRecord("0.12.0", AndroidUpdates(null, latest), target = selected),
+            )
+        val verification = CompletableDeferred<Unit>()
+        val service =
+            ControlledUpdates().apply {
+                heldRecovery = verification
+                recoverFailure = UpdateProblem.Integrity
+            }
+        withUpdates(service, store) { owner ->
+            runCurrent()
+            owner.requireUpdate(RequiredUpdate(latest.version))
+            runCurrent()
+            assertEquals(latest, owner.ui.displayedRelease)
+            assertFalse(owner.download(latest))
+            verification.complete(Unit)
+            runCurrent()
+            assertNull(owner.ui.problem)
+            assertTrue(owner.ui.canDownload)
+            assertEquals(0, service.checks)
+        }
+    }
+
+    @Test
+    fun rejectionDuringLoadMergesTheStrongerFloorAndKeepsAnEligiblePackage() = runTest {
+        val selected = updateRelease("0.14.0")
+        val optional =
+            UpdateRecord(
+                "0.12.0",
+                AndroidUpdates(null, selected),
+                checkedAt = 123,
+                target = selected,
+            )
+        for (saved in listOf(optional, optional.copy(blocked = true, minimum = selected.version))) {
+            val load = CompletableDeferred<Unit>()
+            val store = MemoryUpdateStore(saved).apply { heldLoad = load }
+            val verification = CompletableDeferred<Unit>()
+            val service =
+                ControlledUpdates().apply {
+                    heldRecovery = verification
+                    downloaded = File("verified.apk")
+                }
+            withUpdates(service, store) { owner ->
+                runCurrent()
+                owner.requireUpdate(RequiredUpdate("0.13.0"))
+                runCurrent()
+                assertTrue(owner.ui.required)
+                assertEquals("0.13.0", owner.ui.minimum)
+                assertEquals(saved, store.record)
+
+                load.complete(Unit)
+                runCurrent()
+                val minimum = saved.minimum ?: "0.13.0"
+                assertEquals(saved.copy(blocked = true, minimum = minimum), store.record)
+                assertEquals(minimum, owner.ui.minimum)
+                assertEquals(selected, owner.ui.selectedRelease)
+                assertFalse(owner.ui.canInstall)
+                verification.complete(Unit)
+                runCurrent()
+                assertEquals(File("verified.apk"), owner.installationFile(selected))
+                assertEquals(0, service.checks)
+            }
+        }
+    }
+
+    @Test
+    fun failedLoadReleasesThePendingRequirementWrite() = runTest {
+        val load = CompletableDeferred<Unit>()
+        val store = MemoryUpdateStore().apply { heldLoad = load }
+        val service = ControlledUpdates().apply { failCheck = true }
+        withUpdates(service, store) { owner ->
+            owner.requireUpdate(RequiredUpdate("0.13.0"))
+            runCurrent()
+            load.completeExceptionally(IOException("disk"))
+            runCurrent()
+            assertTrue(owner.ui.required)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+            assertEquals(UpdateRecord("0.12.0", blocked = true, minimum = "0.13.0"), store.record)
+        }
+    }
+
+    @Test
     fun automaticCheckAndDownloadRetriesUseTheServerDelay() = runTest {
         val service = ControlledUpdates().apply { checkRejection = rateLimit(1) }
         val release = updateRelease()
