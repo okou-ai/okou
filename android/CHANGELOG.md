@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.189.0](https://github.com/okou-ai/okou/compare/android-v0.188.0...android-v0.189.0) (2026-12-21)
+
+
+### Features
+
+* **android:** center workspace search directory card contents ([#58242](https://github.com/okou-ai/okou/issues/58242)) ([4a5d13a](https://github.com/okou-ai/okou/commit/4a5d13a4ba5f21441aa8a759814ebe3de5e984ef))
+* **android:** connect computers and add desktop tools, system usage and device chats ([#58207](https://github.com/okou-ai/okou/issues/58207)) ([73f76da](https://github.com/okou-ai/okou/commit/73f76dab9f328544044e953567886dca89baf1ee))
+* **android:** set and clear chat status emoji ([#58206](https://github.com/okou-ai/okou/issues/58206)) ([58a3bf9](https://github.com/okou-ai/okou/commit/58a3bf941f03ad4d9145fc9d0db5f36b004dafae))
+* **android:** show original image details and embedded photo metadata ([#58239](https://github.com/okou-ai/okou/issues/58239)) ([a30cd06](https://github.com/okou-ai/okou/commit/a30cd061dfbae1073fd4779504ccd706905a0ca1))
+
+
+### Bug Fixes
+
+* **android:** apply required updates while verifying a cached apk ([#58256](https://github.com/okou-ai/okou/issues/58256)) ([9cfd441](https://github.com/okou-ai/okou/commit/9cfd441e4ed3729df57b87728221bb695318d9d5))
+* **android:** preserve options selections and readable confirmations across clients ([#58250](https://github.com/okou-ai/okou/issues/58250)) ([618e0e5](https://github.com/okou-ai/okou/commit/618e0e536d0c87c0a2f4eac2eab8ee758664555e))
+* simplify mobile batch email cards and show provider logos ([#58150](https://github.com/okou-ai/okou/issues/58150)) ([b1c414a](https://github.com/okou-ai/okou/commit/b1c414a63ba20b42a93a93482d4b3b09de0e56cf))
+
+
+### Refactoring
+
+* **android:** move archive entry previews into the artifacts feature ([#58237](https://github.com/okou-ai/okou/issues/58237)) ([03e761f](https://github.com/okou-ai/okou/commit/03e761f7b1d10111b347817c79c27ddacd7726e0))
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Performance Improvements
+
+* **android:** enable gradle parallel execution and 4 workers in ci ([#58215](https://github.com/okou-ai/okou/issues/58215)) ([6ba221b](https://github.com/okou-ai/okou/commit/6ba221ba53f0842ad5b6093d3a662e17b6564175))
+
 ## [0.188.0](https://github.com/okou-ai/okou/compare/android-v0.187.1...android-v0.188.0) (2026-12-21)
 
 

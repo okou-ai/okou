@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.117.0](https://github.com/okou-ai/okou/compare/ios-v0.116.0...ios-v0.117.0) (2026-12-21)
+
+
+### Features
+
+* **ios:** use a native tunnel and video renderer for remote desktops ([#58253](https://github.com/okou-ai/okou/issues/58253)) ([5c47296](https://github.com/okou-ai/okou/commit/5c472964233dc84bd440d5855c2e6aa8c60a48e1))
+
+
+### Bug Fixes
+
+* simplify mobile batch email cards and show provider logos ([#58150](https://github.com/okou-ai/okou/issues/58150)) ([b1c414a](https://github.com/okou-ai/okou/commit/b1c414a63ba20b42a93a93482d4b3b09de0e56cf))
+
+
+### Refactoring
+
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Performance Improvements
+
+* **ios:** batch local cursor reads for chat history warming ([#58153](https://github.com/okou-ai/okou/issues/58153)) ([d56260d](https://github.com/okou-ai/okou/commit/d56260d5354b66819b411ce6893a2f6902d18fce)) [#58148](https://github.com/okou-ai/okou/issues/58148)
+* **ios:** keep the synced sidebar order when there are no pending edits ([#58298](https://github.com/okou-ai/okou/issues/58298)) ([0d86ff3](https://github.com/okou-ai/okou/commit/0d86ff38b1884a14297cd8328c28061e859f1c7e))
+* **ios:** skip the thread list read when refreshing indicators ([#58305](https://github.com/okou-ai/okou/issues/58305)) ([2bfc127](https://github.com/okou-ai/okou/commit/2bfc1270875bb0c3a9b6c27cc8a320415559b184))
+
 ## [0.116.0](https://github.com/okou-ai/okou/compare/ios-v0.115.3...ios-v0.116.0) (2026-12-21)
 
 

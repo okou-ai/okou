@@ -17,6 +17,32 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1016.0](https://github.com/okou-ai/okou/compare/core-v8.1015.2...core-v8.1016.0) (2026-12-21)
+
+
+### Features
+
+* **app:** enable markdown footnotes for everyone and remove the switch ([#58267](https://github.com/okou-ai/okou/issues/58267)) ([fcd7296](https://github.com/okou-ai/okou/commit/fcd7296a04f79cf85ef30efec389b8a439e9accd))
+* **presentation:** register ambient and cmf native pptx archives for release ([#58279](https://github.com/okou-ai/okou/issues/58279)) ([835a997](https://github.com/okou-ai/okou/commit/835a9973d7a9253924f174b38a5ca78fff5c7644))
+
+
+### Bug Fixes
+
+* **api:** keep native codex questions in chat as text ([#58268](https://github.com/okou-ai/okou/issues/58268)) ([4821f7a](https://github.com/okou-ai/okou/commit/4821f7af76e42af236d5cbfcf732957ffb71fbc4))
+
+
+### Refactoring
+
+* **app:** unify website categories and video previews under one switch ([#58266](https://github.com/okou-ai/okou/issues/58266)) ([f288c73](https://github.com/okou-ai/okou/commit/f288c7370b46d12f63941c7f5245169fd06c5027))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.0
+
 ## [8.1015.2](https://github.com/okou-ai/okou/compare/core-v8.1015.1...core-v8.1015.2) (2026-12-21)
 
 
