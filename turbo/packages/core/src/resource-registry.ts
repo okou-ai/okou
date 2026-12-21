@@ -3762,7 +3762,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-fluted-glass",
     slug: "cmf-fluted-glass",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-fluted-glass",
     fixedColorSystem: true,
     name: "Fluted Glass Presentation",
@@ -3772,7 +3771,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-cnc-chamfer",
     slug: "cmf-cnc-chamfer",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-cnc-chamfer",
     fixedColorSystem: true,
     name: "CNC Chamfer Presentation",
@@ -3782,7 +3780,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-celadon-glaze",
     slug: "cmf-celadon-glaze",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-celadon-glaze",
     fixedColorSystem: true,
     name: "Celadon Glaze Presentation",
@@ -3792,7 +3789,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-liquid-metal",
     slug: "cmf-liquid-metal",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-liquid-metal",
     fixedColorSystem: true,
     name: "Liquid Metal Presentation",
@@ -3802,7 +3798,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-anodized-aluminium",
     slug: "cmf-anodized-aluminium",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-anodized-aluminium",
     fixedColorSystem: true,
     name: "Anodized Aluminium Presentation",
@@ -3812,7 +3807,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-smoked-titanium",
     slug: "cmf-smoked-titanium",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-smoked-titanium",
     fixedColorSystem: true,
     name: "Smoked Titanium Presentation",
@@ -3822,7 +3816,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-cmf-brushed-steel",
     slug: "cmf-brushed-steel",
-    supportedFormats: ["html"],
     defaultColorSystem: "cmf-brushed-steel",
     fixedColorSystem: true,
     name: "Brushed Steel Presentation",
@@ -3873,7 +3866,6 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
       templateId: `template:html-ppt-${scene.slug}`,
       slug: "ambient",
       htmlResourceId: "template:html-ppt-ambient-runbook",
-      supportedFormats: ["html"],
       defaultColorSystem: scene.token,
       fixedColorSystem: true,
       name: `${scene.title} Presentation`,
@@ -4052,33 +4044,6 @@ export function findPresentationRunbookPackage(
   });
 }
 
-// Deploy the API and CLI readers before the first archive publication.
-// Drop this list when the normal PPTX catalog takes over these downloads.
-const PREPARED_NATIVE_RUNBOOK_SLUGS = new Set([
-  "ambient",
-  "cmf-fluted-glass",
-  "cmf-cnc-chamfer",
-  "cmf-celadon-glaze",
-  "cmf-liquid-metal",
-  "cmf-anodized-aluminium",
-  "cmf-smoked-titanium",
-  "cmf-brushed-steel",
-]);
-
-const PULLABLE_PRESENTATION_RUNBOOKS = [
-  ...PRESENTATION_OUTPUT_FORMATS.flatMap(listPresentationRunbookPackages),
-  ...PRESENTATION_RUNBOOK_PACKAGE_DEFS.flatMap((style) => {
-    if (!PREPARED_NATIVE_RUNBOOK_SLUGS.has(style.slug)) {
-      return [];
-    }
-    const pkg = resolvePresentationRunbookPackage(
-      { ...style, supportedFormats: PRESENTATION_OUTPUT_FORMATS },
-      "pptx",
-    );
-    return pkg ? [pkg] : [];
-  }),
-];
-
 /**
  * Resolve a runbook package archive by its pull resource id, shaped as a
  * RegistryEntry so the download route and `okou resource pull` can treat it like
@@ -4087,7 +4052,9 @@ const PULLABLE_PRESENTATION_RUNBOOKS = [
 export function findPresentationRunbookResource(
   resourceId: string,
 ): RegistryEntry | undefined {
-  const pkg = PULLABLE_PRESENTATION_RUNBOOKS.find((entry) => {
+  const pkg = PRESENTATION_OUTPUT_FORMATS.flatMap(
+    listPresentationRunbookPackages,
+  ).find((entry) => {
     return entry.resourceId === resourceId;
   });
   if (!pkg) {
@@ -4385,6 +4352,11 @@ export function buildPresentationRunbookInstructionLines(args: {
     ...(pkg.slug === "ambient"
       ? [
           `Keep the selected Ambient scene "${colorSystemToken}" on every slide. Set data-color-system and inline color-systems/${colorSystemToken}.css in the shared shell.`,
+        ]
+      : []),
+    ...(pkg.slug === "ambient-native"
+      ? [
+          `Keep the selected Ambient scene on every slide. Initialize the native brief with \`--init --color-system ${colorSystemToken}\`.`,
         ]
       : []),
     `Color system token: ${colorSystemToken}`,
