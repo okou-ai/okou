@@ -27,16 +27,14 @@ final class DesktopUpgradeTests: XCTestCase {
     XCTAssertTrue(policy.permitsUpdate("0.51.0"))
     XCTAssertTrue(policy.permitsUpdate("0.100.0"))
   }
-  func testFailureAndOlderAPIKeepConfirmedRejectionUntilExplicitRollback() throws {
+  func testPolicyFailuresKeepConfirmedRejectionUntilExplicitRollback() throws {
     var policy = DesktopCompatibility(version: "0.51.0")
     policy.reject(minimum: "0.52.0")
-    for status in [503, 401, 200] {
+    for status in [503, 401, 404, 200] {
       XCTAssertThrowsError(
         try policy.apply(APIResponse(status: status, body: .object([:]), retryAfter: nil)))
       XCTAssertTrue(policy.required)
     }
-    try policy.apply(APIResponse(status: 404, body: .null, retryAfter: nil))
-    XCTAssertTrue(policy.required)
     try policy.apply(
       APIResponse(status: 200, body: .object(["minimumSupportedVersion": .null]), retryAfter: nil))
     XCTAssertFalse(policy.required)

@@ -5,7 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -13,8 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-internal val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
@@ -53,7 +50,6 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             is ConversationHandoff.Consent -> R.string.handoff_wallet_connect_title
             is ConversationHandoff.Spend -> R.string.handoff_wallet_spend_title
             is ConversationHandoff.Hosted -> R.string.handoff_wallet_hosted_title
-            is ConversationHandoff.MemberConfirmation -> R.string.elicitation_title
         }
     val notice =
         when {
@@ -65,7 +61,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 ActionStatusNote(R.string.handoff_wallet_check_failed)
             settledFollowup != null -> followupStatusCopy(settledFollowup)
             showFollowupFailed ->
-                ActionStatusNote(R.string.chat_connector_followup_failed, error = true)
+                ActionStatusNote(UiR.string.chat_connector_followup_failed, error = true)
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 ActionStatusNote(R.string.handoff_wallet_spend_pending)
             status == HandoffStatus.Pending ->
@@ -97,7 +93,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 stringResource(R.string.handoff_plan_current, stringResource(planLabel)),
             )
         }
-        if (entry.busy && entry.result == null) {
+        if (entry.busy && entry.result == null && !entry.failed) {
             ConversationActionSkeleton(request, "conversation_handoff_skeleton")
         } else if (notice != null) {
             ConversationActionNote(notice)
@@ -111,7 +107,6 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
                 request is ConversationHandoff.Consent -> R.string.handoff_wallet_authorize
                 request is ConversationHandoff.Spend -> R.string.handoff_wallet_review
-                request is ConversationHandoff.MemberConfirmation -> R.string.chat_connector_review
                 else -> R.string.handoff_wallet_open_link
             }
         if (buttonLabel != null) {
@@ -135,7 +130,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                     enabled = !entry.busy,
                     layoutLabels =
                         if (isContinueAction) listOf(idleLabel, sendingLabel) else emptyList(),
-                    retainDisabledFocus = isContinueAction && sending,
+                    pending = isContinueAction && sending,
                 )
             }
         }

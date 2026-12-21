@@ -1,9 +1,19 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
+import { integrationsTelegramContract } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  mockSlack,
+  mockTeams,
+} from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  authorizationService,
+  browserPeer,
+  harbor,
+} from "../../okou-page/__tests__/discord-consent-fixtures.ts";
 import {
   onboardingOAuth,
   connectedGmailSource,
@@ -134,4 +144,71 @@ test("onboarding-sources-first-telemetry-003 opening Notion authorization from t
       }),
     );
   }
+});
+test("onboarding-sources-first-telemetry-006 clicking Telegram and Discord records channel clicks before authorization", async () => {
+  const events = context.mocks.posthog().events;
+  context.mocks.data.onboardingStatus({
+    isAdmin: true,
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  mockSlack(context);
+  mockTeams(context);
+  const service = authorizationService(context, {}, { isAdmin: true });
+  context.mocks.api(
+    integrationsTelegramContract.getLinkStatus,
+    ({ respond }) => {
+      return respond(200, {
+        linked: false,
+        readinessError: "bot_not_configured",
+      });
+    },
+  );
+  context.mocks.browser.open(browserPeer(context));
+  await setupPage({ context, path: "/onboarding/slack", auth: harbor.auth });
+  const discordButton = await findAction("button", "Discord");
+  await waitFor(() => {
+    return expect(discordButton).toBeEnabled();
+  });
+  click(discordButton);
+  await service.checking.promise;
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: ChannelClicked",
+      properties: expect.objectContaining({
+        channel: "discord",
+        added: true,
+        step_key: "slack",
+        is_owner: true,
+      }),
+    }),
+  );
+  service.approve();
+  service.release.resolve();
+  await waitFor(() => {
+    expect(screen.getByText("Discord").closest("button")).toHaveTextContent(
+      "Added",
+    );
+  });
+  const telegramButton = await findAction("button", "Telegram");
+  expect(telegramButton).toBeEnabled();
+  click(telegramButton);
+  await screen.findByText(
+    "Telegram connection is not configured yet. Please contact support.",
+  );
+  await screen.findByText(
+    "This attempt did not confirm a connection. Check your current status before trying again.",
+  );
+  expect(telegramButton).toBeEnabled();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: ChannelClicked",
+      properties: expect.objectContaining({
+        channel: "telegram",
+        added: true,
+        step_key: "slack",
+        is_owner: true,
+      }),
+    }),
+  );
 });

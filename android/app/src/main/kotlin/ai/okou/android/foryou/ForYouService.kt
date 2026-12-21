@@ -25,7 +25,10 @@ interface ForYouService {
     suspend fun enableAutomation(id: String)
 }
 
-internal class CanonicalForYouService(private val api: ApiClient) : ForYouService {
+internal class CanonicalForYouService(
+    private val api: ApiClient,
+    private val enableAutomationAction: suspend (String) -> Unit,
+) : ForYouService {
     override suspend fun unreadCount() = api.forYouUnreadCount()
 
     override suspend fun cards() = api.forYouCards()
@@ -56,6 +59,6 @@ internal class CanonicalForYouService(private val api: ApiClient) : ForYouServic
     }
 
     override suspend fun enableAutomation(id: String) {
-        if (!api.workflowAutomation(id).enabled) api.setWorkflowAutomationEnabled(id, true)
+        enableAutomationAction(id)
     }
 }

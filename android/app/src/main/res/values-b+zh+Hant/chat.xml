@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">未讀</string>
     <string name="chat_swipe_archive">歸檔</string>
     <string name="chat_swipe_restore">恢復</string>
-    <string name="chat_swipe_new_chat">新對話</string>
     <string name="chat_row_action_pending">正在更新聊天…</string>
     <string name="chat_row_action_rejected">未能完成聊天變更。</string>
     <string name="chat_rename">重新命名聊天</string>
@@ -49,7 +48,6 @@
     <string name="chat_move_pin_down">下移</string>
     <string name="chat_title_field">新名稱</string>
     <string name="chat_rename_confirm">重新命名</string>
-    <string name="chat_rename_cancel">取消</string>
     <string name="chat_delete">刪除聊天</string>
     <string name="chat_delete_rejected">未能刪除聊天</string>
     <string name="chat_delete_title">刪除聊天？</string>
@@ -57,14 +55,10 @@
     <string name="chat_rename_project">重新命名專案</string>
     <string name="chat_project_name">專案名稱</string>
     <string name="chat_project_create">新增專案</string>
-    <string name="chat_project_create_confirm">建立</string>
     <string name="chat_project_create_and_move">建立並移動</string>
-    <string name="chat_project_creating">正在建立…</string>
-    <string name="chat_project_checking">正在核對…</string>
     <string name="chat_project_create_checking_status">正在核對建立結果</string>
     <string name="chat_project_create_failed">無法建立專案，名稱已保留</string>
     <string name="chat_project_name_too_long">專案名稱不得超過 %1$d 個字元</string>
-    <string name="chat_project_rename_save">儲存</string>
     <string name="chat_project_rename_pending">正在重新命名專案…</string>
     <string name="chat_move_project">移動聊天</string>
     <string name="chat_project_outside">專案外</string>
@@ -84,11 +78,10 @@
     <string name="inline_image_no_thumbnail">無縮圖</string>
     <string name="inline_image_view_original">查看原圖</string>
     <string name="inline_image_open_link">開啟連結</string>
-    <string name="chat_list_sync_failed">暫時無法同步聊天列表。</string>
     <string name="chat_options_title">聊天選項</string>
-    <string name="chat_options_settings">對話設定</string>
+    <string name="chat_options_settings">聊天設定</string>
     <string name="chat_options_model">模型</string>
-    <string name="workflow_creation_prompt">幫我建立私人工作流。請使用 workflow-setup 技能，先問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>
+    <string name="workflow_creation_prompt">幫我建立私人工作流。先執行 okou workflow guide 閱讀指南，再問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>
     <string name="workflow_draft_unavailable">無法開啟新聊天草稿。已保留現有草稿。</string>
     <string name="workflow_search">搜尋工作流</string>
     <string name="workflow_history_scheduled">排程觸發</string>

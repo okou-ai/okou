@@ -2,15 +2,16 @@ import { Command } from "commander";
 import chalk from "chalk";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
+  searchConnectors,
+  onDemandConnectorSkillsEnabled,
   listConnectorCatalog,
-  listConnectedConnectors,
   listCustomConnectors,
+  listConnectedConnectors,
 } from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
 import {
-  connectorDiscoveryDefinitions,
   connectorHasSavedAccounts,
   connectorDiscoveryItems,
   connectorDiscoveryJson,
@@ -18,6 +19,7 @@ import {
   renderConnectorDiscoveryConnectedAsCell,
   type ConnectorDiscoveryDefinition,
 } from "./discovery";
+import { CONNECTOR_SEARCH_LIMIT } from "@okouai/api-contracts/contracts/connectors";
 import { searchConnectorCatalog } from "./public-catalog";
 import { customConnectorIdFromSelector } from "./custom-connector-guidance";
 import {
@@ -77,42 +79,98 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
   }
 }
 
-function searchDefinitions<T extends ConnectorDiscoveryDefinition>(
-  connectors: readonly T[],
-  keyword: string,
-  limit: number | undefined,
-) {
-  const customId = customConnectorIdFromSelector(keyword);
-  if (customId !== undefined) {
-    const connector = connectors.find((item) => {
-      return (
-        item.kind === "custom" &&
-        item.customConnector.id.toLowerCase() === customId.toLowerCase()
-      );
-    });
-    return {
-      results: connector ? [{ connector, score: 100, matchedField: "id" }] : [],
-      total: connector ? 1 : 0,
-    };
-  }
-  return searchConnectorCatalog(
-    connectors,
-    keyword,
-    limit ?? connectors.length,
-  );
+interface SearchMatches {
+  readonly total: number;
+  readonly results: readonly {
+    readonly connector: ConnectorDiscoveryDefinition;
+    readonly score: number;
+    readonly skillCommand?: string;
+  }[];
 }
 
-function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
-  readonly matches: ReturnType<typeof searchConnectorCatalog<T>>;
+async function searchDefinitions(
+  keyword: string,
+  limit: number | undefined,
+): Promise<SearchMatches> {
+  const customId = customConnectorIdFromSelector(keyword);
+  if (!(await onDemandConnectorSkillsEnabled())) {
+    const [{ connectors }, custom] = await Promise.all([
+      listConnectorCatalog(),
+      listCustomConnectors(),
+    ]);
+    const items = connectorDiscoveryItems(connectors, custom);
+    if (customId !== undefined) {
+      const connector = items.find((item) => {
+        return (
+          item.kind === "custom" &&
+          item.customConnector.id.toLowerCase() === customId.toLowerCase()
+        );
+      });
+      return {
+        results: connector ? [{ connector, score: 100 }] : [],
+        total: connector ? 1 : 0,
+      };
+    }
+    const definitions = items.map((item) => {
+      return item.kind === "catalog"
+        ? { ...item.catalogConnector, ...item }
+        : {
+            ...item,
+            description: "",
+            category: "custom",
+            tags: [],
+            generation: [],
+            authMethods: [],
+          };
+    });
+    return searchConnectorCatalog(
+      definitions,
+      keyword,
+      limit ?? definitions.length,
+    );
+  }
+  if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
+    throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
+  }
+  const { connectors, total } = await searchConnectors(keyword, limit);
+  const results = connectors.map(
+    ({ slug, label, custom, score, skillAvailable }) => {
+      const connector: ConnectorDiscoveryDefinition = custom
+        ? {
+            kind: "custom",
+            slug,
+            label,
+            customConnector: custom,
+            integrationManaged: custom.integrationManaged,
+          }
+        : { kind: "catalog", slug, label };
+      return {
+        connector,
+        score,
+        skillCommand: skillAvailable
+          ? `okou connector skill ${slug}`
+          : undefined,
+      };
+    },
+  );
+  return { results, total };
+}
+
+function printSearchResults(args: {
+  readonly matches: SearchMatches;
   readonly keyword: string;
   readonly limit: number | undefined;
   readonly json: boolean | undefined;
-  readonly jsonConnector: (connector: T) => object;
+  readonly jsonConnector: (connector: ConnectorDiscoveryDefinition) => object;
   readonly availabilityHeader: string;
-  readonly renderAvailability: (connector: T) => string;
+  readonly renderAvailability: (
+    connector: ConnectorDiscoveryDefinition,
+  ) => string;
   readonly accountHeader: string;
-  readonly renderAccount: (connector: T) => string;
-  readonly connectionAction: (connector: T) => ConnectorSearchAction | null;
+  readonly renderAccount: (connector: ConnectorDiscoveryDefinition) => string;
+  readonly connectionAction: (
+    connector: ConnectorDiscoveryDefinition,
+  ) => ConnectorSearchAction | null;
   readonly origin: string;
   readonly runBound: boolean;
   readonly callbackPrompt: string | undefined;
@@ -142,6 +200,7 @@ function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
             return {
               ...args.jsonConnector(result.connector),
               score: result.score,
+              skillCommand: result.skillCommand,
             };
           }),
           actions: connectorSearchActionLinks({
@@ -167,8 +226,8 @@ function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
     console.log("No exact match. Showing closest:");
   }
   console.log(
-    args.limit !== undefined && total > args.limit
-      ? `Supported connector matches: ${total}. Showing top ${args.limit}:`
+    total > results.length
+      ? `Supported connector matches: ${total}. Showing top ${results.length}:`
       : `Supported connector matches: ${total}.`,
   );
 
@@ -215,6 +274,16 @@ function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
     console.log(parts.join("  "));
   }
 
+  const skills = results.flatMap(({ skillCommand }) => {
+    return skillCommand ? [skillCommand] : [];
+  });
+  if (skills.length > 0) {
+    console.log(
+      "Before using a connector, run its command and read the returned SKILL.md:",
+    );
+    for (const command of skills) console.log(`  ${command}`);
+  }
+
   printConnectorSearchGuidance({
     actions: results.flatMap((result) => {
       const action = args.connectionAction(result.connector);
@@ -229,7 +298,7 @@ function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
 export const searchCommand = new Command()
   .name("search")
   .description(
-    "Search supported connectors by slug, label, category, generation type, or tag and show availability and connection links",
+    "Search supported connectors by slug, label, description, category, generation type, or tag and show availability and connection links",
   )
   .argument("<keyword>", "Search keyword (case-insensitive)")
   .option("--json", "Output connector matches and actions as JSON")
@@ -237,11 +306,7 @@ export const searchCommand = new Command()
     "--callback-prompt <prompt>",
     `Required for a Web Chat connection link (use --limit 1; max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
   )
-  .option(
-    "--limit <n>",
-    "Maximum number of results to display (default: all matches)",
-    parseLimit,
-  )
+  .option("--limit <n>", "Maximum number of results to display", parseLimit)
   .addHelpText(
     "after",
     `
@@ -274,21 +339,13 @@ Examples
           throw new Error("Keyword cannot be empty.");
         }
 
-        if (isRunBoundConnectorContext()) {
-          const [{ connectors }, customConnectors, origin] = await Promise.all([
-            listConnectorCatalog(),
-            listCustomConnectors(),
-            getPlatformOrigin(),
-          ]);
-          const definitions = connectorDiscoveryDefinitions(
-            connectors,
-            customConnectors,
-          );
-          const matches = searchDefinitions(
-            definitions,
-            trimmed,
-            options.limit,
-          );
+        const runBound = isRunBoundConnectorContext();
+        const [matches, origin, directory] = await Promise.all([
+          searchDefinitions(trimmed, options.limit),
+          getPlatformOrigin(),
+          runBound ? null : listConnectedConnectors(),
+        ]);
+        if (!directory) {
           const targets = matches.results.map(({ connector }) => {
             return connectorDiscoveryTarget(connector);
           });
@@ -361,23 +418,8 @@ Examples
           return;
         }
 
-        const [{ connectors }, customConnectors, origin, directory] =
-          await Promise.all([
-            listConnectorCatalog(),
-            listCustomConnectors(),
-            getPlatformOrigin(),
-            listConnectedConnectors(),
-          ]);
-        const discoveredConnectors = connectorDiscoveryItems(
-          connectors,
-          customConnectors,
-        );
         printSearchResults({
-          matches: searchDefinitions(
-            discoveredConnectors,
-            trimmed,
-            options.limit,
-          ),
+          matches,
           keyword: trimmed,
           limit: options.limit,
           json: options.json,

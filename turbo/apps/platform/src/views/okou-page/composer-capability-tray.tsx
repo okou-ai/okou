@@ -1,3 +1,8 @@
+import {
+  CreateTemplatePage,
+  isCreateTask,
+  useTemplatePages,
+} from "./create-template-page.tsx";
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
@@ -675,17 +680,29 @@ export function ComposerCapabilityTray({
   readonly signals: ComposerSignals;
 }) {
   const selected = useGet(signals.taskChips.home.menuTask$);
+  const pages = useTemplatePages();
   if (selected === null) {
     return null;
   }
   return (
-    <div className="@container -mb-6 max-h-[min(50dvh,32rem)] overflow-y-auto [scrollbar-width:none]">
-      <CapabilityTray
-        signals={signals}
-        selected={selected}
-        closeButton={<CapabilityCloseButton signals={signals} />}
-        className=""
-      />
+    <div
+      data-template-scroller=""
+      className="@container -mb-6 max-h-[min(50dvh,32rem)] overflow-y-auto [scrollbar-width:none]"
+    >
+      {pages && isCreateTask(selected) ? (
+        <CreateTemplatePage
+          signals={signals}
+          selected={selected}
+          closeButton={<CapabilityCloseButton signals={signals} />}
+        />
+      ) : (
+        <CapabilityTray
+          signals={signals}
+          selected={selected}
+          closeButton={<CapabilityCloseButton signals={signals} />}
+          className=""
+        />
+      )}
     </div>
   );
 }

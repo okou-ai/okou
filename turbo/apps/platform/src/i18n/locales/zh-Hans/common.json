@@ -32,9 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "本轮期间更新的产物",
-      "computers": "正在访问的电脑",
-      "connectors": "已用连接器",
+      "computers": "设备",
+      "connectors": "连接器",
+      "subagents": "子 Agent",
       "tasks": "任务",
       "title": "任务动态"
     },
@@ -45,7 +45,6 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "partial": "仅显示部分计划",
       "pending": "待执行",
       "title": "执行计划"
     },
@@ -777,8 +776,8 @@
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小时",
-        "sevenDays": "7 天",
-        "twentyFourHours": "24 小时"
+        "twentyFourHours": "24 小时",
+        "twoHours": "2 小时"
       },
       "errors": {
         "loadGrants": "加载权限授予失败",
@@ -1510,8 +1509,6 @@
       "institutionFallback": "银行机构",
       "loadFailed": "无法加载银行访问权限",
       "noAccounts": "暂时没有状态正常的账户。请先重新连接或修复该银行机构。",
-      "oneDay": "24 小时",
-      "oneHour": "1 小时",
       "popupBlocked": "请允许 {{assistantName}} 打开弹出窗口，然后重试。",
       "readOnly": "账户、余额和交易记录 · 只读",
       "repair": "修复",
@@ -1519,8 +1516,6 @@
       "revoke": "撤销",
       "revokeConfirm": "撤销此工作区的银行访问权限？",
       "selectAccounts": "选择账户",
-      "sevenDays": "7 天",
-      "thirtyDays": "30 天",
       "title": "银行访问请求",
       "waiting": "正在等待 Mastercard Data Connect。在那边完成后，回到聊天继续。"
     },
@@ -1797,7 +1792,6 @@
       "accountFallback": "连接器账户",
       "actionFailed": "无法确认账号权限。",
       "allowed": "已允许使用 {{account}}",
-      "allowForHour": "允许 1 小时",
       "continuationSent": "已发送继续请求",
       "continue": "继续",
       "continuing": "正在继续…",
@@ -1849,6 +1843,7 @@
       "defaultTitle": "需要操作",
       "loadFailed": "无法加载此请求。",
       "nextQuestion": "下一题",
+      "no": "否",
       "notifyApproval": "将已保存的同意决定发送到对话",
       "notifyRefusal": "将已保存的拒绝决定发送到对话",
       "openConversation": "打开对话",
@@ -1856,6 +1851,7 @@
       "selectPlaceholder": "请选择一项",
       "skip": "跳过",
       "skipForm": "跳过整份表单",
+      "skipped": "已跳过",
       "submit": "提交",
       "submitFailed": "无法提交你的回复，请重试。",
       "submitted": "已提交回复",
@@ -1877,7 +1873,8 @@
         "minNumber": "不能小于 {{min}}",
         "required": "此项为必填",
         "selectAtLeastOne": "请至少选择一项"
-      }
+      },
+      "yes": "是"
     },
     "errors": {
       "genericTitle": "这次运行没能完成",
@@ -2650,20 +2647,82 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "酒店 · 山间旅舍",
+        "axiom": "建筑 · 建筑坐标",
+        "bytebloom": "花艺 · 栅格花园",
+        "cairn": "出版 · 棉纸书局",
+        "coda": "演艺 · 墨戏剧场",
+        "deka": "工业 · 悬浮模块",
+        "fallow": "酒饮 · 山野酒铺",
+        "folio": "软件 · AI 写作",
+        "iriel": "珠宝 · 铝银首饰",
+        "kiln": "陶艺 · 冷釉香器",
+        "kumo": "零售 · 柿子杂货",
+        "limone": "餐饮 · 海边手札",
+        "mingle": "软件 · 协作白板",
+        "noctelle": "演艺 · 夜莺剧院",
+        "onda": "玻璃 · 琥珀光学",
+        "orika": "花艺 · 折纸花房",
+        "pace": "软件 · 户外跑步",
+        "parall": "光学 · 折光光学",
+        "phase": "软件 · 音频剪辑",
+        "pomp": "文创 · 纸上游乐园",
+        "puffin": "家居 · 气囊家居",
+        "relai": "运动 · 长曝光赛车",
+        "revia": "演艺 · 环形舞团",
+        "selo": "家纺 · 梭织工坊",
+        "sovra": "音乐 · 声场唱片",
+        "tally": "软件 · 个人财务",
+        "twice": "会展 · 反转迷宫",
+        "velin": "香氛 · 雾面实验室"
+      },
       "categories": {
+        "brandGuides": "品牌指南",
         "illustration": "插画",
         "poster": "海报",
         "presentation": "演示文稿",
         "productMaterial": "产品与材质",
+        "social": "社媒",
         "technical": "3D 与技术",
         "video": "视频",
         "website": "网站",
         "workflow": "工作流"
       },
+      "noMatches": "没有匹配的模板",
       "previewTemplate": "预览模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除网站模板 {{title}}",
       "removeWorkflow": "移除工作流模板 {{title}}",
+      "search": "搜索模板",
+      "searchCharts": "搜索图表",
+      "socialFormats": {
+        "articleCover": "文章封面",
+        "cover": "主页封面",
+        "eventCover": "活动封面",
+        "hdThumbnail": "高清缩略图",
+        "header": "主页横幅",
+        "landscapeCarousel": "横版图集",
+        "landscapePhoto": "横版照片",
+        "landscapePost": "横版动态",
+        "linkPreview": "链接预览",
+        "pin": "标准 Pin",
+        "podcastCover": "播客封面",
+        "portraitAd": "竖版广告",
+        "portraitCarousel": "竖版图集",
+        "portraitPhoto": "竖版照片",
+        "portraitPost": "竖版动态",
+        "profileCover": "个人主页封面",
+        "singleAd": "单图广告",
+        "squareAd": "方形广告",
+        "squareCarousel": "方形图集",
+        "squarePin": "方形 Pin",
+        "squarePost": "方形动态",
+        "story": "Story",
+        "storyReel": "Story / Reel 封面",
+        "tallAd": "长竖版广告",
+        "thumbnail": "视频缩略图"
+      },
       "use": "使用",
       "useTemplate": "使用模板 {{title}}"
     },
@@ -2878,7 +2937,6 @@
     "workspace": {
       "back": "返回",
       "browseFailed": "无法加载文件夹。",
-      "browseTimeout": "读取文件夹超时。",
       "chooseComputer": "选择电脑",
       "computerOffline": "电脑当前离线。",
       "enterPath": "输入路径",
@@ -2897,46 +2955,43 @@
   },
   "computers": {
     "active": "我的活跃对话",
-    "busy": "所有 Okou 电脑都在忙",
+    "busy": "所有 Okou 云电脑都在忙",
     "buy": "提高活跃上限 · {{price}}/月",
-    "capacityDescription": "Okou 电脑可以在云端浏览网页、运行代码。只有运行中的任务才占用电脑，任务完成后自动释放。",
-    "cloud": "Okou 云端电脑",
-    "connect": "连接电脑",
-    "description": "Okou 可以在云端工作，也可以使用你连接的电脑上的应用和文件。",
+    "capacityDescription": "Okou 云电脑可以浏览网页、运行代码。每项任务占用一台，完成后自动释放。",
+    "cloud": "Okou 云电脑",
+    "connect": "连接设备",
+    "description": "Okou 可以在云端工作，也可以使用你连接的设备上的应用和文件。",
     "empty": "暂无活跃对话。新建对话，交给 Okou 一项任务。",
     "fullAdmin": "请联系工作区管理员升级。",
-    "fullRemove": "每人最多连接 {{limit}} 台电脑。请先移除一台，再连接新电脑。",
-    "fullTitle": "已达到电脑连接上限",
-    "fullUpgrade": "当前套餐每人最多连接 {{limit}} 台电脑。升级到 {{plan}} 后，每人可连接 {{next}} 台。",
+    "fullRemove": "每人最多连接 {{limit}} 台设备。请先移除一台，再连接新设备。",
+    "fullTitle": "已达到设备连接上限",
+    "fullUpgrade": "当前套餐每人最多连接 {{limit}} 台设备。升级到 {{plan}} 后，每人可连接 {{next}} 台。",
     "increase": "提高活跃上限",
-    "limit": "Okou 电脑活跃上限",
+    "limit": "Okou 云电脑活跃上限",
     "manage": "管理活跃上限",
     "members": "查看用量",
-    "mine": "我的电脑",
-    "myHint": "在已连接的电脑上发起对话，让 Okou 使用本地应用和文件。",
-    "myTitle": "我的电脑",
-    "noChats": "没有匹配的对话",
-    "noneShared": "还没有人向你共享电脑",
-    "okou": "Okou 电脑",
-    "one": "每个运行中的任务需要一台 Okou 电脑。已结束的任务不计入上限。",
+    "mine": "我的设备",
+    "myHint": "在已连接的设备上发起对话，让 Okou 使用本地应用和文件。",
+    "noneShared": "还没有人分享设备给你",
+    "okou": "Okou 云电脑",
+    "one": "每个运行中的任务需要一台 Okou 云电脑。已结束的任务不计入上限。",
     "others": "其他成员",
-    "plan": "最多可同时使用 {{slots}} 台 Okou 电脑",
+    "plan": "最多可同时使用 {{slots}} 台 Okou 云电脑",
+    "privacy": "同一个组织内的所有用户共用 Okou 云电脑，但不同用户之间的数据是完全隔离的。共用 Okou 云电脑不会让其他成员看到你的数据或者聊天内容。",
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
-    "quantity_other": "{{count}} 台 Okou 电脑",
-    "queued": "任务已排队，有空闲电脑时会自动开始。",
-    "reconnect": "请确认电脑已唤醒、已联网，并且 Okou 正在运行。",
+    "quantity_other": "{{count}} 台 Okou 云电脑",
+    "queued": "任务已排队，Okou 云电脑空闲后会自动开始。",
+    "reconnect": "请确认设备已唤醒、已联网，并且 Okou 正在运行。",
     "registered": "已注册 {{used}} / {{limit}} 台",
-    "rule": "每项任务占用一台云端电脑，完成后自动释放。",
-    "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用电脑。",
-    "search": "搜索对话和电脑",
-    "team": "团队电脑",
-    "teamHint": "在所有者授权的范围内使用共享给你的电脑。",
-    "teamTitle": "团队电脑",
+    "rule": "每项任务占用一台 Okou 云电脑，完成后自动释放。",
+    "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
+    "team": "分享给我的设备",
+    "teamHint": "在所有者授权的范围内使用分享给你的设备。",
     "title": "电脑",
     "usage": "工作区已用 {{active}} / {{limit}} 台",
-    "view": "查看电脑",
-    "waitHint": "所有云端电脑都在忙。有电脑空闲时，新任务会自动开始。",
-    "waiting": "正在等待可用的 Okou 电脑",
+    "view": "查看 Okou 云电脑",
+    "waitHint": "所有 Okou 云电脑都在忙。空闲后，新任务会自动开始。",
+    "waiting": "正在等待可用的 Okou 云电脑",
     "working": "正在为你工作"
   },
   "connectorChatAccess": {
@@ -2946,7 +3001,6 @@
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
-    "sidebarAccounts_other": "{{count}} 个账号",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {
@@ -3364,10 +3418,7 @@
         "mixed": "部分允许"
       },
       "allowDuration": {
-        "always": "始终允许",
-        "oneHour": "允许 1 小时",
-        "sevenDays": "允许 7 天",
-        "twentyFourHours": "允许 24 小时"
+        "always": "始终允许"
       },
       "allowOptions": "{{permission}}的允许选项",
       "always": "始终",
@@ -5054,7 +5105,6 @@
     "description": "将相关聊天归入同一项目。",
     "empty": "暂无聊天",
     "expand": "展开",
-    "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
     "localFolder": "本地文件夹（可选）",
@@ -5069,7 +5119,6 @@
     "new": "新建项目",
     "noMatches": "未找到匹配的项目",
     "noProject": "不关联项目",
-    "openExistingProject": "打开项目",
     "openHome": "在 {{name}} 中新建聊天",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5093,36 +5142,36 @@
     "untitledThread": "未命名对话"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 台云电脑",
-    "concurrentRuns_other": "{{count}} 台云电脑",
-    "description": "你的任务已排队，云电脑空闲后将自动开始。",
+    "concurrentRuns_one": "{{count}} 台 Okou 云电脑",
+    "concurrentRuns_other": "{{count}} 台 Okou 云电脑",
+    "description": "你的任务已排队，Okou 云电脑空闲后将自动开始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在当前上限基础上叠加",
       "appliedAfterCheckout": "支付完成后生效",
-      "buy": "增加云电脑 · {{price}}/月",
-      "decreaseQuantity": "减少云电脑数量",
-      "description": "为工作区增加云电脑，按月计费。",
-      "increaseQuantity": "增加云电脑数量",
+      "buy": "增加 Okou 云电脑 · {{price}}/月",
+      "decreaseQuantity": "减少 Okou 云电脑数量",
+      "description": "为工作区增加 Okou 云电脑，按月计费。",
+      "increaseQuantity": "增加 Okou 云电脑数量",
       "quantity": "数量",
-      "subscription_one": "{{count}} 台云电脑，按月计费",
-      "subscription_other": "{{count}} 台云电脑，按月计费",
-      "title": "增加云电脑"
+      "subscription_one": "{{count}} 台 Okou 云电脑，按月计费",
+      "subscription_other": "{{count}} 台 Okou 云电脑，按月计费",
+      "title": "增加 Okou 云电脑"
     },
     "redirecting": "正在跳转…",
     "status": {
       "availableNow": "当前可用",
-      "inUse_one": "共 {{limit}} 台云电脑，{{active}} 台使用中",
-      "inUse_other": "共 {{limit}} 台云电脑，{{active}} 台使用中"
+      "inUse_one": "共 {{limit}} 台 Okou 云电脑，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台 Okou 云电脑，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免费",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "所有云电脑都在忙",
+    "title": "所有 Okou 云电脑都在忙",
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -5135,8 +5184,8 @@
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
     },
-    "usageDescription": "每台云电脑一次可以处理一个任务。",
-    "usageTitle": "云电脑使用情况"
+    "usageDescription": "每台 Okou 云电脑一次可以处理一个任务。",
+    "usageTitle": "Okou 云电脑使用情况"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"
@@ -5150,7 +5199,7 @@
   },
   "remoteDesktop": {
     "automatic": "自动",
-    "buffer": "抖动缓冲",
+    "browserRelay": "浏览器主中继",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
     "clipFailed": "剪贴板传输失败",
@@ -5159,11 +5208,11 @@
     "clipTooLarge": "剪贴板内容过大",
     "clipTransfer": "传输中",
     "clipTryAgain": "请重新复制内容，再试一次。",
+    "computerRelay": "电脑主中继",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
     "controlling": "控制中",
-    "decode": "解码",
     "denied": "请在远程设备中允许访问后重试。",
     "disconnect": "断开连接",
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
@@ -5177,9 +5226,9 @@
     "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
     "options": "桌面选项",
+    "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
     "received": "已接收",
-    "relay": "中继",
     "release": "停止控制",
     "resolution": "采集分辨率",
     "resolutionFailed": "无法以所选分辨率连接桌面。",
@@ -5197,15 +5246,14 @@
     "watching": "只读"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessOff": "访问已关闭",
-    "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessScope": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
     "addNode": "添加节点",
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
-    "allowOneHour": "允许 1 小时",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
@@ -5213,6 +5261,8 @@
     "approved": "已授权",
     "ask": "每次先问我",
     "authorizedCount": "{{value}} 台已授权",
+    "batchDevices_other": "{{count}} 台设备",
+    "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",
     "cancel": "取消",
@@ -5234,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
     "mac": "Mac",
-    "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
@@ -5265,26 +5314,26 @@
       "resources": "资源"
     },
     "shared": "已分享",
-    "shareDevice": "分享电脑",
+    "shareDevice": "分享设备",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
+    "sharingScope": "分享范围",
     "specificMembers": "指定成员",
     "stopAndAsk": "停止访问，以后每次先问我",
     "stopNetworkAccess": "停止网络访问",
-    "taskHint": "想在这台电脑上做什么？",
+    "taskHint": "想在这台设备上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",
     "updateDesktopManually": "请在这台 Mac 上打开 Okou，点击菜单栏的 Okou → Check for Updates… 手动升级。",
-    "updateNodeManually": "请在这台电脑上运行 okou-node update 手动升级。如果没有此命令，请重新安装最新版。",
-    "updateOffline": "请等这台电脑上线后再升级。",
+    "updateNodeManually": "请在这台设备上运行 okou-node update 手动升级。如果没有此命令，请重新安装最新版。",
+    "updateOffline": "请等这台设备上线后再升级。",
     "updateTitle": "要升级「{{name}}」吗？",
-    "updateUnconfirmed": "暂未确认升级结果，请在电脑上查看版本。",
+    "updateUnconfirmed": "暂未确认升级结果，请在设备上查看版本。",
     "updateWarning": "升级会重启应用，远程连接可能会短暂中断。",
     "updating": "正在升级…",
     "usage": {
       "browser": "浏览器",
       "computer": "Computer",
-      "computerEgress": "Computer 公网出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直连",
@@ -5295,9 +5344,18 @@
       "memoryUsed": "已用内存",
       "network": "网络",
       "relay": "中继",
-      "relayNode": "中继节点",
+      "relayRegions": {
+        "ap-cn2": "亚太 CN2",
+        "apac": "亚太",
+        "cn-beijing": "北京",
+        "eeur": "东欧",
+        "enam": "北美东部",
+        "sam": "南美",
+        "us-cn2": "美国 CN2",
+        "weur": "西欧",
+        "wnam": "北美西部"
+      },
       "unavailable": "暂时无法获取资源信息",
-      "unknownLocation": "未知",
       "upload": "↑ 上行"
     },
     "wholeOrganization": "整个组织"
@@ -5343,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "账号设置",
       "addAccount": "添加账号",
       "creditBalance_one": "{{value}} 积分",
       "creditBalance_other": "{{value}} 积分",
@@ -5667,7 +5726,6 @@
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
       "imageModel": {
-        "description": "内置图片生成会在你的任务中使用这个模型。",
         "label": "模型",
         "saveError": "图片模型没有保存成功。"
       },
@@ -5676,8 +5734,6 @@
       "openSettings": "打开内置工具设置",
       "saveError": "修改没有保存成功。",
       "saving": "正在保存…",
-      "scope": "这些设置只对你在{{workspace}}中的使用生效。",
-      "timing": "修改对之后的运行生效。正在运行和已准备好的任务可能仍沿用原来的设置。",
       "title": "内置工具",
       "tools": {
         "image-generation": {
@@ -5692,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
-        "sectionTitle": "账号与安全"
+        "manage": "管理"
       },
       "appearance": {
         "colorTheme": {
@@ -5761,6 +5816,12 @@
           "title": "OpenRouter 预设",
           "unavailable": "不可用"
         },
+        "runLogs": {
+          "deadline": "截止时间为 {{time}}",
+          "description": "在所选时段内启动的任务会上传调试日志。每次点击都会重新计时。",
+          "title": "运行调试日志",
+          "warning": "仅限 Okou 内部研发人员使用。非 Okou 团队成员切勿开启。开启即表示你在截止时间前放弃零数据留存（ZDR）保障。期间启动的所有任务内容都会写入日志。"
+        },
         "welcomeThread": {
           "create": "创建欢迎对话",
           "creating": "创建中…",
@@ -5775,7 +5836,7 @@
         "sectionTitle": "邮件订阅",
         "title": "邮件更新",
         "unavailable": "邮件不可用",
-        "unavailableDescription": "请在「账号与安全」中检查你的邮箱；如果邮件被拦截，请联系客服。"
+        "unavailableDescription": "请在「账号设置」中检查邮箱地址。如果邮件被拦截，请联系客服。"
       },
       "language": {
         "description": "选择 {{brandName}} 界面的显示语言",

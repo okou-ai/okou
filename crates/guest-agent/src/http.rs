@@ -20,7 +20,7 @@ use serde_json::Value;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncRead, ReadBuf};
@@ -31,6 +31,8 @@ const LOG_TAG: &str = "sandbox:guest-agent";
 const HTTP_TOO_MANY_REQUESTS: u16 = 429;
 const DEFAULT_RETRY_DELAY: Duration = Duration::from_secs(1);
 const SESSION_OUTPUT_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
+const HTTP2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const HTTP2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(debug_assertions)]
 const TEST_DISABLE_HTTP_RETRY_DELAY_ENV: &str = "OKOU_TEST_DISABLE_HTTP_RETRY_DELAY";
 const GUEST_AGENT_CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -168,6 +170,96 @@ fn format_reqwest_error(error: reqwest::Error) -> String {
     error.without_url().to_string()
 }
 
+fn is_pool_retirement_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
+fn build_reqwest_client(
+    connect_timeout: Duration,
+    #[cfg(test)] extra_root_certs: &[reqwest::Certificate],
+) -> Result<Client, AgentError> {
+    let builder = Client::builder()
+        .connect_timeout(connect_timeout)
+        .timeout(Duration::from_secs(constants::HTTP_TIMEOUT_SECS))
+        .http2_keep_alive_interval(HTTP2_KEEP_ALIVE_INTERVAL)
+        .http2_keep_alive_timeout(HTTP2_KEEP_ALIVE_TIMEOUT)
+        .http2_keep_alive_while_idle(true);
+    #[cfg(test)]
+    let builder = extra_root_certs
+        .iter()
+        .fold(builder, |b, cert| b.add_root_certificate(cert.clone()));
+    builder
+        .build()
+        .map_err(|e| AgentError::Http(format!("failed to build guest-agent HTTP client: {e}")))
+}
+
+/// Replace failed HTTP client pools without cancelling active requests.
+struct ClientPool {
+    current: Mutex<Arc<Client>>,
+    connect_timeout: Duration,
+    #[cfg(test)]
+    extra_root_certs: Vec<reqwest::Certificate>,
+}
+
+impl ClientPool {
+    fn new(
+        connect_timeout: Duration,
+        #[cfg(test)] extra_root_certs: Vec<reqwest::Certificate>,
+    ) -> Result<Self, AgentError> {
+        let initial = build_reqwest_client(
+            connect_timeout,
+            #[cfg(test)]
+            &extra_root_certs,
+        )?;
+        Ok(Self {
+            current: Mutex::new(Arc::new(initial)),
+            connect_timeout,
+            #[cfg(test)]
+            extra_root_certs,
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Arc<Client>> {
+        self.current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn current(&self) -> Arc<Client> {
+        Arc::clone(&self.lock())
+    }
+
+    fn retire(&self, failed: &Arc<Client>) {
+        if !Arc::ptr_eq(&self.current(), failed) {
+            return;
+        }
+        // Build replacement outside the pool lock so concurrent requests never
+        // stall on TLS/proxy setup and late failures never overwrite a newer pool.
+        let replacement = match build_reqwest_client(
+            self.connect_timeout,
+            #[cfg(test)]
+            &self.extra_root_certs,
+        ) {
+            Ok(client) => Arc::new(client),
+            Err(error) => {
+                log_warn!(
+                    LOG_TAG,
+                    "HTTP client pool replacement failed; retaining current pool: {error}",
+                );
+                return;
+            }
+        };
+        let mut current = self.lock();
+        if Arc::ptr_eq(&current, failed) {
+            *current = replacement;
+        }
+        // Active requests retain their own Arc<Client> clones until finished.
+    }
+}
+
 /// Shared guest-agent HTTP client.
 ///
 /// API-enabled runs build this during initialization and pass cheap clones to
@@ -177,7 +269,7 @@ fn format_reqwest_error(error: reqwest::Error) -> String {
 /// they do not fail on HTTP stack setup they will never use.
 #[derive(Clone)]
 pub struct HttpClient {
-    inner: Option<Client>,
+    inner: Option<Arc<ClientPool>>,
     retry_delay: Duration,
     api: Option<Arc<ApiHttpConfig>>,
 }
@@ -195,7 +287,6 @@ struct ApiUrls {
     session_output: String,
     complete: String,
     heartbeat: String,
-    telemetry: String,
     storage_prepare: String,
     storage_commit: String,
 }
@@ -272,18 +363,39 @@ impl HttpClient {
         retry_delay: Duration,
         connect_timeout: Duration,
     ) -> Result<Self, AgentError> {
-        let inner = Client::builder()
-            .connect_timeout(connect_timeout)
-            .timeout(Duration::from_secs(constants::HTTP_TIMEOUT_SECS))
-            .build()
-            .map_err(|e| {
-                AgentError::Http(format!("failed to build guest-agent HTTP client: {e}"))
-            })?;
+        let pool = ClientPool::new(
+            connect_timeout,
+            #[cfg(test)]
+            Vec::new(),
+        )?;
 
         Ok(Self {
-            inner: Some(inner),
+            inner: Some(Arc::new(pool)),
             retry_delay,
             api: api.map(Arc::new),
+        })
+    }
+
+    #[cfg(test)]
+    fn with_api_config_and_root_cert(
+        base_url: impl Into<String>,
+        token: impl Into<String>,
+        client_session_id: impl Into<String>,
+        retry_delay: Duration,
+        root_cert: reqwest::Certificate,
+    ) -> Result<Self, AgentError> {
+        let pool = ClientPool::new(
+            Duration::from_secs(constants::HTTP_CONNECT_TIMEOUT_SECS),
+            vec![root_cert],
+        )?;
+        Ok(Self {
+            inner: Some(Arc::new(pool)),
+            retry_delay,
+            api: Some(Arc::new(ApiHttpConfig::new(
+                base_url.into(),
+                token.into(),
+                client_session_id.into(),
+            )?)),
         })
     }
 
@@ -335,7 +447,7 @@ impl HttpClient {
         self.retry_delay
     }
 
-    fn inner(&self) -> Result<&Client, AgentError> {
+    fn pool(&self) -> Result<&Arc<ClientPool>, AgentError> {
         self.inner.as_ref().ok_or_else(|| {
             AgentError::Http(
                 "guest-agent HTTP client is disabled because OKOU_API_TOKEN is unset".into(),
@@ -382,6 +494,10 @@ impl HttpClient {
         Ok(&self.api_config()?.urls.complete)
     }
 
+    pub(crate) fn activity_url(&self) -> Result<String, AgentError> {
+        Ok(urls::activity_url(&self.api_config()?.base_url))
+    }
+
     pub(crate) fn heartbeat_url(&self) -> Result<&str, AgentError> {
         Ok(&self.api_config()?.urls.heartbeat)
     }
@@ -400,10 +516,6 @@ impl HttpClient {
             &self.api_config()?.base_url,
             segment,
         ))
-    }
-
-    pub(crate) fn telemetry_url(&self) -> Result<&str, AgentError> {
-        Ok(&self.api_config()?.urls.telemetry)
     }
 
     pub(crate) fn storage_prepare_url(&self) -> Result<&str, AgentError> {
@@ -453,7 +565,6 @@ impl ApiUrls {
             session_output: urls::session_output_url(base_url),
             complete: urls::complete_url(base_url),
             heartbeat: urls::heartbeat_url(base_url),
-            telemetry: urls::telemetry_url(base_url),
             storage_prepare: urls::storage_prepare_url(base_url),
             storage_commit: urls::storage_commit_url(base_url),
         }
@@ -461,17 +572,29 @@ impl ApiUrls {
 }
 
 struct RetryRequest {
+    active_client: Arc<Client>,
     builder: RequestBuilder,
     client_request_id: Option<String>,
 }
 
 impl RetryRequest {
-    fn observed(builder: RequestBuilder, client_request_id: String) -> Self {
+    fn observed(
+        active_client: Arc<Client>,
+        builder: RequestBuilder,
+        client_request_id: String,
+    ) -> Self {
         Self {
+            active_client,
             builder,
             client_request_id: Some(client_request_id),
         }
     }
+}
+
+struct RetryPolicy<'a> {
+    label: &'a str,
+    max_attempts: u32,
+    retry_delay: Duration,
 }
 
 async fn send_with_retry<
@@ -481,14 +604,13 @@ async fn send_with_retry<
     ClientErrorFuture,
     BuildFinalError,
 >(
-    label: &str,
-    max_attempts: u32,
-    retry_delay: Duration,
+    policy: RetryPolicy<'_>,
+    pool: &ClientPool,
     build_final_error: BuildFinalError,
     mut build_request: BuildRequest,
     mut build_client_error: BuildClientError,
     observer: Option<&dyn HttpAttemptObserver>,
-) -> Result<Response, AgentError>
+) -> Result<(Response, Arc<Client>), AgentError>
 where
     BuildRequest: FnMut() -> BuildRequestFuture,
     BuildRequestFuture: Future<Output = Result<RetryRequest, AgentError>>,
@@ -496,6 +618,11 @@ where
     ClientErrorFuture: Future<Output = AgentError>,
     BuildFinalError: FnOnce(Option<RetryableFailure>) -> AgentError,
 {
+    let RetryPolicy {
+        label,
+        max_attempts,
+        retry_delay,
+    } = policy;
     let mut last_retryable_failure = None;
     for attempt in 1..=max_attempts {
         if attempt > 1
@@ -504,6 +631,7 @@ where
             observer.before_retry()?;
         }
         let request = build_request().await?;
+        let active_client = request.active_client;
         let active_attempt =
             request
                 .client_request_id
@@ -523,12 +651,17 @@ where
         match request.builder.send().await {
             Ok(resp) if resp.status().is_success() => {
                 observe_attempt_finished(observer, active_attempt, HttpAttemptOutcome::Success)?;
-                return Ok(resp);
+                return Ok((resp, active_client));
             }
             Ok(resp) => {
                 let status = resp.status();
                 let failure = RetryableFailure::from_status(status);
-                observe_attempt_finished(observer, active_attempt, failure.attempt_outcome())?;
+                let observed =
+                    observe_attempt_finished(observer, active_attempt, failure.attempt_outcome());
+                if is_pool_retirement_status(status) {
+                    pool.retire(&active_client);
+                }
+                observed?;
                 // 4xx errors are deterministic except for rate limits.
                 if status.is_client_error() && status.as_u16() != HTTP_TOO_MANY_REQUESTS {
                     return Err(build_client_error(resp, attempt, max_attempts).await);
@@ -541,7 +674,10 @@ where
             }
             Err(error) => {
                 let failure = RetryableFailure::from_transport(&error);
-                observe_attempt_finished(observer, active_attempt, failure.attempt_outcome())?;
+                let observed =
+                    observe_attempt_finished(observer, active_attempt, failure.attempt_outcome());
+                pool.retire(&active_client);
+                observed?;
                 last_retryable_failure = Some(failure);
                 let error = format_reqwest_error(error);
                 log_warn!(
@@ -611,7 +747,11 @@ async fn collect_response_body(
     Ok(body.freeze())
 }
 
-async fn collect_api_success_json(response: Response) -> Result<Option<Value>, AgentError> {
+async fn collect_api_success_json(
+    pool: &ClientPool,
+    active_client: &Arc<Client>,
+    response: Response,
+) -> Result<Option<Value>, AgentError> {
     let body = collect_response_body(response, constants::API_SUCCESS_RESPONSE_BODY_MAX_BYTES)
         .await
         .map_err(|error| match error {
@@ -619,6 +759,7 @@ async fn collect_api_success_json(response: Response) -> Result<Option<Value>, A
                 AgentError::Http(API_RESPONSE_BODY_TOO_LARGE_DIAGNOSTIC.to_string())
             }
             ResponseBodyCollectionError::Transport(error) => {
+                pool.retire(active_client);
                 AgentError::Http(format_reqwest_error(error))
             }
         })?;
@@ -654,11 +795,12 @@ impl HttpClient {
         max_attempts: u32,
         observer: &dyn HttpAttemptObserver,
     ) -> Result<Option<Value>, AgentError> {
+        let pool = self.pool()?;
         let body = Bytes::from(serde_json::to_vec(body)?);
-        let resp = self
+        let (resp, active_client) = self
             .post_json_response(url, body, max_attempts, Some(observer), None)
             .await?;
-        collect_api_success_json(resp).await
+        collect_api_success_json(pool, &active_client, resp).await
     }
 
     pub(crate) async fn post_json_bytes(
@@ -671,23 +813,6 @@ impl HttpClient {
             .await
     }
 
-    /// Send one best-effort ordinary telemetry request under its dedicated
-    /// ingest-derived budget, including connection and response-body reads.
-    pub(crate) async fn post_telemetry(
-        &self,
-        body: &impl Serialize,
-    ) -> Result<Option<Value>, AgentError> {
-        self.post_json_bytes_with_timeout(
-            self.telemetry_url()?,
-            Bytes::from(serde_json::to_vec(body)?),
-            1,
-            Some(Duration::from_millis(
-                api_contracts::generated::constants::runners::AGENT_TELEMETRY_HTTP_TIMEOUT_MS,
-            )),
-        )
-        .await
-    }
-
     async fn post_json_bytes_with_timeout(
         &self,
         url: &str,
@@ -695,11 +820,12 @@ impl HttpClient {
         max_attempts: u32,
         request_timeout: Option<Duration>,
     ) -> Result<Option<Value>, AgentError> {
-        let resp = self
+        let pool = self.pool()?;
+        let (resp, active_client) = self
             .post_json_response(url, body, max_attempts, None, request_timeout)
             .await?;
 
-        collect_api_success_json(resp).await
+        collect_api_success_json(pool, &active_client, resp).await
     }
 
     pub(crate) async fn post_event_bytes(
@@ -730,6 +856,33 @@ impl HttpClient {
         Ok(())
     }
 
+    /// Passive discovery is best effort and cannot delay or fail a Run.
+    pub(crate) async fn passive_whisper(self, route: api_contracts::Route) -> Option<String> {
+        self.fetch_passive_whisper(route).await.ok().flatten()
+    }
+
+    /// One bounded request to the Okou API. Only the API contacts the selector.
+    async fn fetch_passive_whisper(
+        &self,
+        route: api_contracts::Route,
+    ) -> Result<Option<String>, AgentError> {
+        let url = route.url(&self.api_config()?.base_url);
+        let response = self
+            .post_json_bytes_with_timeout(
+                &url,
+                Bytes::from_static(b"{}"),
+                1,
+                Some(Duration::from_secs(7)),
+            )
+            .await?;
+        Ok(response
+            .as_ref()
+            .and_then(|body| body.get("prompt")?.as_str())
+            .map(str::trim)
+            .filter(|text| !text.is_empty() && text.len() <= 1024)
+            .map(str::to_owned))
+    }
+
     /// Declare one backend-accepted active input steered into the run.
     ///
     /// The API operation is idempotent for this run. The steered declaration
@@ -757,20 +910,24 @@ impl HttpClient {
         max_attempts: u32,
         observer: Option<&dyn HttpAttemptObserver>,
         request_timeout: Option<Duration>,
-    ) -> Result<Response, AgentError> {
-        let client = self.inner()?;
+    ) -> Result<(Response, Arc<Client>), AgentError> {
+        let pool = self.pool()?;
         let api = self.api_config()?;
         send_with_retry(
-            "POST",
-            max_attempts,
-            self.retry_delay,
+            RetryPolicy {
+                label: "POST",
+                max_attempts,
+                retry_delay: self.retry_delay,
+            },
+            pool,
             {
                 let final_error = format!("POST failed after {max_attempts} attempts to {url}");
                 move |_| AgentError::Http(final_error)
             },
             || {
+                let active_client = pool.current();
                 let request_id = Uuid::new_v4().to_string();
-                let mut req = client
+                let mut req = active_client
                     .post(url)
                     .header("Authorization", format!("Bearer {}", api.token))
                     .header(CONTENT_TYPE, "application/json")
@@ -786,7 +943,7 @@ impl HttpClient {
                     .header(CLIENT_SESSION_ID_HEADER, api.client_session_id.as_str())
                     .header(CLIENT_REQUEST_ID_HEADER, &request_id);
 
-                std::future::ready(Ok(RetryRequest::observed(req, request_id)))
+                std::future::ready(Ok(RetryRequest::observed(active_client, req, request_id)))
             },
             |resp, attempt, max_attempts| {
                 let url = url.to_owned();
@@ -856,18 +1013,19 @@ impl HttpClient {
         data: Bytes,
         content_type: &str,
     ) -> Result<(), AgentError> {
-        let client = self.inner()?;
-        let status = Self::send_presigned_put(client, url, data.into(), content_type).await?;
+        let pool = self.pool()?;
+        let status = Self::send_presigned_put(pool, url, data.into(), content_type).await?;
         Self::check_presigned_put_status(status)
     }
 
     async fn send_presigned_put(
-        client: &Client,
+        pool: &ClientPool,
         url: &str,
         body: reqwest::Body,
         content_type: &str,
     ) -> Result<reqwest::StatusCode, AgentError> {
-        let response = client
+        let active_client = pool.current();
+        let response = active_client
             .put(url)
             .timeout(Duration::from_secs(constants::HTTP_UPLOAD_TIMEOUT_SECS))
             .header("Content-Type", content_type)
@@ -875,9 +1033,14 @@ impl HttpClient {
             .send()
             .await
             .map_err(|error| {
+                pool.retire(&active_client);
                 AgentError::Http(format!("PUT presigned: {}", format_reqwest_error(error)))
             })?;
-        Ok(response.status())
+        let status = response.status();
+        if is_pool_retirement_status(status) {
+            pool.retire(&active_client);
+        }
+        Ok(status)
     }
 
     fn check_presigned_put_status(status: reqwest::StatusCode) -> Result<(), AgentError> {
@@ -997,14 +1160,21 @@ impl HttpClient {
     ) -> Result<(), AgentError> {
         use tokio::io::AsyncWriteExt;
 
-        let mut response = self
-            .inner()?
+        let pool = self.pool()?;
+        let active_client = pool.current();
+        let mut response = active_client
             .get(url)
             .timeout(Duration::from_secs(constants::HTTP_UPLOAD_TIMEOUT_SECS))
             .send()
             .await
-            .map_err(|error| AgentError::Http(format_reqwest_error(error)))?;
+            .map_err(|error| {
+                pool.retire(&active_client);
+                AgentError::Http(format_reqwest_error(error))
+            })?;
         if !response.status().is_success() {
+            if is_pool_retirement_status(response.status()) {
+                pool.retire(&active_client);
+            }
             return Err(AgentError::Http(format!(
                 "GET presigned: HTTP {}",
                 response.status()
@@ -1020,11 +1190,10 @@ impl HttpClient {
         }
         let mut file = tokio::fs::File::create(path).await?;
         let mut received = 0_u64;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| AgentError::Http(format_reqwest_error(error)))?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(|error| {
+            pool.retire(&active_client);
+            AgentError::Http(format_reqwest_error(error))
+        })? {
             received = received.saturating_add(chunk.len() as u64);
             if received > max_bytes {
                 return Err(AgentError::Http(
@@ -1119,11 +1288,11 @@ impl HttpClient {
         path: &Path,
         content_type: &str,
     ) -> Result<reqwest::StatusCode, AgentError> {
-        let client = self.inner()?;
+        let pool = self.pool()?;
         let file = tokio::fs::File::open(path).await?;
         let file_len = file.metadata().await?.len();
         let body = reqwest::Body::wrap(SizedBody::new(file, file_len));
-        Self::send_presigned_put(client, url, body, content_type).await
+        Self::send_presigned_put(pool, url, body, content_type).await
     }
 }
 

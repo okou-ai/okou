@@ -19,7 +19,9 @@ struct WorkspaceSkillScannerTests {
     try """
     ---
     name: add-card-type
-    description: Add a new card type from PRD
+    description: >-
+      Add a card:
+      keep the # in the description
     argument-hint: "[Feishu PRD URL]"
     ---
     # Instructions
@@ -51,7 +53,7 @@ struct WorkspaceSkillScannerTests {
     try """
     ---
     name: internal-only
-    user-invocable: false
+    user-invocable: false # internal helper
     ---
     """.write(to: hiddenSkillDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
 
@@ -60,6 +62,7 @@ struct WorkspaceSkillScannerTests {
 
     #expect(result.skills.map(\.name) == ["add-card-type", "db-check", "deploy"])
     let cardSkill = result.skills.first { $0.name == "add-card-type" }
+    #expect(cardSkill?.description == "Add a card: keep the # in the description")
     #expect(cardSkill?.argumentHint == "[Feishu PRD URL]")
     #expect(cardSkill?.path == ".claude/skills/add-card-type/SKILL.md")
     #expect(!result.hash.isEmpty)

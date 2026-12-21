@@ -1,4 +1,8 @@
-import { connectorCallbackResultUrl } from "../services/connector-native-return";
+import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
+import {
+  connectorCallbackResultUrl,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
@@ -29,7 +33,7 @@ import { oauthFailureDiagnostics } from "@okouai/connectors/auth-providers/oauth
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import {
@@ -71,12 +75,18 @@ import {
 } from "../../lib/connector-oauth-state";
 import { openIdRealmForOrigin } from "./connector-openid-auth-start";
 import {
-  isStravaIosAuthorization,
+  isAndroidGoogleAuthorization,
+  isStravaMobileAuthorization,
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
 
 const L = logger("connectors:oauth-callback");
+const GOOGLE_OIDC_SCOPE_ALIASES: Readonly<Record<string, string>> =
+  Object.freeze({
+    email: "https://www.googleapis.com/auth/userinfo.email",
+    profile: "https://www.googleapis.com/auth/userinfo.profile",
+  });
 type CallbackIdentity = {
   readonly userId: string;
   readonly orgId: string;
@@ -128,6 +138,32 @@ function invalidStateRedirectResponse(
     connectorSlug,
     "Invalid state - please try again",
     true,
+  );
+}
+
+function canonicalGoogleScope(scope: string): string {
+  return GOOGLE_OIDC_SCOPE_ALIASES[scope] ?? scope;
+}
+
+function hasAllRequestedGoogleScopes(
+  requestedScopes: readonly string[],
+  grantedScopes: readonly string[],
+): boolean {
+  const granted = new Set(grantedScopes.map(canonicalGoogleScope));
+  return requestedScopes.every((scope) => {
+    return granted.has(canonicalGoogleScope(scope));
+  });
+}
+
+function hasRequiredAndroidGoogleGrant(
+  requestedScopes: readonly string[],
+  grantedScopes: readonly string[],
+  token: ConnectorAuthProviderGrantResult,
+): boolean {
+  return (
+    hasAllRequestedGoogleScopes(requestedScopes, grantedScopes) &&
+    Boolean(token.outputs.refreshToken) &&
+    Boolean(token.userInfo?.id)
   );
 }
 
@@ -321,7 +357,7 @@ const linkGithubIntegrationAfterConnectorConnect$ = command(
     signal.throwIfAborted();
 
     if (githubUserId) {
-      await publishUserSignal([args.identity.userId], "github:changed");
+      await publishMemberSignal(args.identity, "github:changed");
       signal.throwIfAborted();
     }
   },
@@ -465,6 +501,7 @@ const persistAndFinishBuiltinCallback$ = command(
     }
     await publishBuiltinConnectorInvalidationAfterCommit(
       {
+        orgId: args.identity.orgId,
         userId: args.identity.userId,
         connectorSlug: args.connectorSlug,
       },
@@ -569,7 +606,7 @@ async function exchangeAndValidateCallbackGrant(
         });
   signal.throwIfAborted();
   const nativeGrantedScopes =
-    args.grantKind === "auth-code" && isStravaIosAuthorization(stored)
+    args.grantKind === "auth-code" && isStravaMobileAuthorization(stored)
       ? (args.query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
       : undefined;
   const tokenScopes = new Set(token.scopes);
@@ -599,6 +636,25 @@ async function exchangeAndValidateCallbackGrant(
         ),
       };
     }
+  }
+  if (
+    args.grantKind === "auth-code" &&
+    isAndroidGoogleAuthorization(stored) &&
+    !hasRequiredAndroidGoogleGrant(
+      resolvedState.oauthRequestedScopes,
+      grantedScopes,
+      token,
+    )
+  ) {
+    return {
+      ok: false,
+      response: redirectWithError(
+        args.origin,
+        args.connectorSlug,
+        "Authorize all requested access to connect this account for background use.",
+        true,
+      ),
+    };
   }
   return { ok: true, token, grantedScopes };
 }
@@ -844,10 +900,10 @@ const callbackBuiltinConnectorInner$ = command(
     signal.throwIfAborted();
 
     if (query.responseMode !== "json") {
-      const resultUrl = connectorCallbackResultUrl(
-        connectorSlug,
-        callbackResultFromRedirect(response),
-      );
+      const callbackResult = callbackResultFromRedirect(response);
+      const resultUrl =
+        connectorNativeDirectCallbackUrl(callbackResult) ??
+        connectorCallbackResultUrl(connectorSlug, callbackResult);
       if (nativeConnectorReturn(response)) {
         const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
         nativeResponse.headers.set("Cache-Control", "no-store");
@@ -873,5 +929,6 @@ export const builtinConnectorsSlugCallbackRoutes: readonly RouteEntry[] = [
   {
     route: builtinConnectorsSlugCallbackContract.callback,
     handler: callbackBuiltinConnectorInner$,
+    responseTransforms: connectorSlugCallbackIosTransforms,
   },
 ];

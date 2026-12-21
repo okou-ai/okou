@@ -22,10 +22,16 @@ import {
 } from "zod";
 
 import { nowDate } from "../../lib/time";
-import { safeJsonParse, safeSync, settle } from "../utils";
+import {
+  safeJsonParse,
+  safeSync,
+  settle,
+  settleIncludingAbort,
+} from "../utils";
 import { mcpOAuthSafeFetch } from "./mcp-oauth-safe-fetch.service";
 
 const ID_TOKEN_FUTURE_IAT_TOLERANCE_SECONDS = 60;
+const REFRESH_IDENTITY_DISCOVERY_TIMEOUT_MS = 2000;
 
 const oidcDiscoveryIdentitySchema = object({
   issuer: zUrl({ protocol: /^https$/u }),
@@ -353,9 +359,23 @@ export async function discoverMcpAutomaticOAuthUserInfo(
     readonly accessToken: string;
     readonly idToken: string | undefined;
     readonly fetchFn?: FetchLike;
+    readonly boundedForRefresh?: boolean;
   },
   signal: AbortSignal,
 ): Promise<McpAutomaticOAuthUserInfo | null> {
+  if (args.boundedForRefresh) {
+    if (signal.aborted) {
+      return null;
+    }
+    const discoverySignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(REFRESH_IDENTITY_DISCOVERY_TIMEOUT_MS),
+    ]);
+    const result = await settleIncludingAbort(
+      discoverMcpAutomaticOAuthUserInfoResponse(args, discoverySignal),
+    );
+    return result.ok ? result.value : null;
+  }
   const result = await settle(
     discoverMcpAutomaticOAuthUserInfoResponse(args, signal),
     signal,
@@ -372,6 +392,7 @@ export async function discoverStaticCustomOAuthUserInfo(
     readonly accessToken: string;
     readonly idToken: string | null;
     readonly fetchFn: FetchLike;
+    readonly boundedForRefresh?: boolean;
   },
   signal: AbortSignal,
 ): Promise<McpAutomaticOAuthUserInfo | null> {
@@ -399,6 +420,7 @@ export async function discoverStaticCustomOAuthUserInfo(
       accessToken: args.accessToken,
       idToken,
       fetchFn: args.fetchFn,
+      boundedForRefresh: args.boundedForRefresh,
     },
     signal,
   );

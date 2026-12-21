@@ -3,7 +3,7 @@ import { activeAgentRuns } from "../schema/active-agent-run";
 import { lastThreadRunMeta } from "../schema/last-thread-run-meta";
 
 /**
- * Record the latest terminal Run's Runner placement metadata for each affected
+ * Record the latest terminal Run's activity and Runner placement for each affected
  * Chat Thread inside the owning terminal transition statement.
  *
  * `condition` selects `active_agent_runs` rows. This runs as a sibling
@@ -16,6 +16,7 @@ export function upsertLastThreadRunMetaSql(args: {
   readonly condition: SQL;
   readonly completedAt: Date;
 }): SQL {
+  // A dropped final submission must leave no provisional activity.
   const completedAtParam = sql.param(
     args.completedAt,
     lastThreadRunMeta.completedAt,
@@ -26,7 +27,7 @@ export function upsertLastThreadRunMetaSql(args: {
   );
   return sql`INSERT INTO ${lastThreadRunMeta} (
     chat_thread_id,
-    last_run_id,
+    last_run_id, user_id, org_id, activity,
     runner_group,
     runner_profile,
     runner_id,
@@ -38,6 +39,9 @@ export function upsertLastThreadRunMetaSql(args: {
   SELECT DISTINCT ON (${activeAgentRuns.chatThreadId})
     ${activeAgentRuns.chatThreadId},
     ${activeAgentRuns.runId},
+    ${activeAgentRuns.userId},
+    ${activeAgentRuns.orgId},
+    NULL,
     ${activeAgentRuns.runnerGroup},
     ${activeAgentRuns.launchSnapshot}->>'runnerProfile',
     ${activeAgentRuns.runnerId},
@@ -51,6 +55,9 @@ export function upsertLastThreadRunMetaSql(args: {
   ORDER BY ${activeAgentRuns.chatThreadId}, ${activeAgentRuns.createdAt} DESC, ${activeAgentRuns.runId} DESC
   ON CONFLICT (chat_thread_id) DO UPDATE SET
     last_run_id = EXCLUDED.last_run_id,
+    user_id = EXCLUDED.user_id,
+    org_id = EXCLUDED.org_id,
+    activity = EXCLUDED.activity,
     runner_group = EXCLUDED.runner_group,
     runner_profile = EXCLUDED.runner_profile,
     runner_id = EXCLUDED.runner_id,

@@ -9,16 +9,9 @@ import {
 import { agentInstructions } from "../src/signals/services/thread-run-prompt/agent.ts";
 import { runtimeInstructions } from "../src/signals/services/thread-run-prompt/runtime.ts";
 import { userIdentity } from "../src/signals/services/thread-run-prompt/user.ts";
-import { renderThreadWorkspaceContext } from "../src/signals/services/thread-run-prompt/thread-workspace.ts";
 import { MCP_INSTRUCTION } from "../src/signals/services/connectors-context.service.ts";
 import { COMPUTER_USE_INSTRUCTION } from "../src/signals/services/thread-run-prompt/computer-use.ts";
 
-const workspace = renderThreadWorkspaceContext({
-  computerName: "MacBook Pro",
-  path: "/Users/alex/Projects/demo",
-  connectionId: "a6da56f5-2d65-43c1-aeb1-82fa2372e679",
-  deviceId: "e4300865-13b0-4a96-87d6-97e4eadaa782",
-});
 const surfaces = [
   "web",
   "agent_run",
@@ -38,20 +31,21 @@ const surfaces = [
   "proactive",
 ];
 const frameworks = ["claude-code", "codex", "pi", "antigravity"];
-function measure(surface, framework, limited, folder) {
+function measure(surface, framework, limited, onDemandConnectorSkills) {
   const channel = ["imessage", "whatsapp", "sms", "mms"].includes(surface)
     ? "agentphone"
     : surface === "lark"
       ? "feishu"
       : surface;
   const interactive = channel !== "automation" && channel !== "proactive";
-  // These switches only add text. Use the maximal enabled set on every path.
+  // The MCP section and on-demand discovery instructions are mutually exclusive.
   const variables = {
     ...agentInstructions(
       {
         disabledPaidTools: [],
         dataRouterEnabled: channel !== "proactive",
         bankingEnabled: true,
+        onDemandConnectorSkills,
         larkEnabled: true,
         larkOfficialEnabled: true,
         wechatEnabled: true,
@@ -67,8 +61,7 @@ function measure(surface, framework, limited, folder) {
       "Asia/Shanghai",
     ),
     computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
-    threadWorkspaceContext: interactive && folder ? workspace : "",
-    connectors: MCP_INSTRUCTION,
+    connectors: onDemandConnectorSkills ? "" : MCP_INSTRUCTION,
     codexImageUpload:
       (framework === "codex" || framework === "pi") &&
       (channel === "web" || channel === "agent_run")
@@ -114,7 +107,7 @@ function measure(surface, framework, limited, folder) {
     surface,
     framework,
     limited,
-    folder,
+    onDemandConnectorSkills,
     variables: {
       ...variables,
       surfaceInstructions: surfaceInstructions(channel, surface),
@@ -123,8 +116,8 @@ function measure(surface, framework, limited, folder) {
 }
 function deviceCases(surface, framework, limited) {
   const cases = [];
-  for (const folder of [false, true]) {
-    cases.push(measure(surface, framework, limited, folder));
+  for (const onDemand of [false, true]) {
+    cases.push(measure(surface, framework, limited, onDemand));
   }
   return cases;
 }

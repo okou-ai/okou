@@ -298,7 +298,17 @@ test(
       accept(
         nodes.offerSandbox({
           headers: bearer(okouToken),
-          body: { nodeId: randomUUID(), targets: ["svc:agent:context"] },
+          body: {
+            nodeId: randomUUID(),
+            irohTransport: {
+              endpointId: "a".repeat(64),
+              proofTimestamp: 1,
+              endpointProof: "a".repeat(86),
+              directAddrs: ["127.0.0.1:8000"],
+              relayUrls: [],
+            },
+            targets: ["svc:agent:context"],
+          },
         }),
         [403],
       ),
@@ -349,7 +359,17 @@ test(
       accept(
         nodes.offerSandbox({
           headers: bearer(childToken),
-          body: { nodeId: randomUUID(), targets: ["tcp://127.0.0.1:8080"] },
+          body: {
+            nodeId: randomUUID(),
+            irohTransport: {
+              endpointId: "a".repeat(64),
+              proofTimestamp: 1,
+              endpointProof: "a".repeat(86),
+              directAddrs: ["127.0.0.1:8000"],
+              relayUrls: [],
+            },
+            targets: ["tcp://127.0.0.1:8080"],
+          },
         }),
         [403],
       ),

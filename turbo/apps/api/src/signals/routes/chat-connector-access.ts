@@ -58,11 +58,12 @@ const approveAccountHandler$ = command(
       grantMemberConnectorAccount$,
       { ...owner, target: body.data.target },
       get(pathParamsOf(route)).connectionId,
+      body.data.expiresIn ?? "1h",
       signal,
     );
     signal.throwIfAborted();
     if (result) {
-      await publishConnectorAccountAccessChangedSafely(owner.userId);
+      await publishConnectorAccountAccessChangedSafely(owner);
       signal.throwIfAborted();
     }
     return result ? { status: 200 as const, body: result } : missing;
@@ -99,7 +100,7 @@ const updatePolicyHandler$ = command(
     );
     signal.throwIfAborted();
     if (result) {
-      await publishConnectorAccountAccessChangedSafely(owner.userId);
+      await publishConnectorAccountAccessChangedSafely(owner);
       signal.throwIfAborted();
     }
     return result ? { status: 200 as const, body: result } : missing;

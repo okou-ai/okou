@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
@@ -15,6 +14,7 @@ import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.DraftModelSelection
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
 import androidx.activity.ComponentActivity
@@ -103,8 +103,7 @@ internal class ChatTitleMotionTest {
         assertEquals(64.dp, start)
         val initial = pixels("bar")
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.runOnIdle { title.value = "Release notes" }
             advanceUntil("top bar switches to Release notes") {
                 compose.onAllNodesWithText("Release notes").fetchSemanticsNodes().isNotEmpty()
@@ -115,12 +114,7 @@ internal class ChatTitleMotionTest {
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
-            val frames = buildList {
-                repeat(14) {
-                    compose.mainClock.advanceTimeByFrame()
-                    add(pixels("bar"))
-                }
-            }
+            val frames = sampleFrames("bar")
             compose.mainClock.advanceTimeBy(300)
             val settled = pixels("bar")
             assertFalse(initial.samePixelsAs(settled))
@@ -165,8 +159,6 @@ internal class ChatTitleMotionTest {
             val reducedSettled = pixels("bar")
             assertFalse(settled.samePixelsAs(reducedSettled))
             assertTrue(immediate.samePixelsAs(reducedSettled))
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -187,8 +179,7 @@ internal class ChatTitleMotionTest {
         }
         val initial = pixels("bar")
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.runOnIdle {
                 slot.value = "slot-2"
                 title.value = "Second chat"
@@ -201,8 +192,6 @@ internal class ChatTitleMotionTest {
             val settled = pixels("bar")
             assertFalse(initial.samePixelsAs(settled))
             assertTrue(immediate.samePixelsAs(settled))
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -252,8 +241,7 @@ internal class ChatTitleMotionTest {
         compose.onNodeWithTag(rowTag).assertIsDisplayed().assertTextContains("New chat")
         val initial = pixels(rowTag)
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             val updated = hasTestTag(rowTag) and hasText("Build status")
             compose.runOnIdle { uiState.value = listState(title = "Build status") }
             advanceUntil("chat row switches to Build status") {
@@ -262,12 +250,7 @@ internal class ChatTitleMotionTest {
             compose.onNodeWithTag(rowTag).assertIsDisplayed().assertTextContains("Build status")
             compose.onNode(hasTestTag(rowTag) and hasText("New chat")).assertDoesNotExist()
 
-            val frames = buildList {
-                repeat(14) {
-                    compose.mainClock.advanceTimeByFrame()
-                    add(pixels(rowTag))
-                }
-            }
+            val frames = sampleFrames(rowTag)
             compose.mainClock.advanceTimeBy(300)
             val settled = pixels(rowTag)
             assertFalse(initial.samePixelsAs(settled))
@@ -289,8 +272,6 @@ internal class ChatTitleMotionTest {
             val reducedSettled = pixels(rowTag)
             assertFalse(settled.samePixelsAs(reducedSettled))
             assertTrue(immediate.samePixelsAs(reducedSettled))
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -325,8 +306,7 @@ internal class ChatTitleMotionTest {
         val afterPromotion = checkNotNull(compose.runOnIdle { activeToken })
         assertSame(beforePromotion, afterPromotion)
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.runOnIdle { sharing.value = true }
             val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()
             assertTrue("Expected blended share frame, saw $blended", blended.red > blended.green)
@@ -340,105 +320,14 @@ internal class ChatTitleMotionTest {
                 compose.onAllNodesWithTag("chat actions").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(Color.Red, pixels("chrome").center())
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
-    @Test
-    fun acceptedChatRetainsSubmittedModelDisabledUntilListArrives() {
-        val target = ComposerTarget()
-        val options =
-            DefaultModelOptions(
-                listOf(
-                    DefaultModelChoice(
-                        id = "gpt-test",
-                        label = "GPT 5.6 Sol",
-                        canSelect = true,
-                        efforts = emptyList(),
-                        defaultEffort = null,
-                        fastMultiplier = null,
-                    ),
-                ),
-            )
-        val knownDefaults =
-            DefaultModelState(
-                record =
-                    DefaultModelRecord(
-                        confirmed = DefaultModelPreference("gpt-test", null, emptyMap()),
-                        lastRefreshMillis = 1L,
-                        confirmedLabel = "GPT 5.6 Sol",
-                    ),
-                options = options,
-            )
-
-        val overrideState =
-            ComposerState(
-                journal =
-                    ComposerJournal(
-                        format = 5,
-                        entries =
-                            mapOf(
-                                target.key to
-                                    ComposerEntry(
-                                        createdThreadId = TITLE_CHAT_A,
-                                        createdModel = DraftModelSelection(null),
-                                    ),
-                            ),
-                        newChatModel = null,
-                    ),
-            )
-        assertFalse(overrideState.usesDraftModel(target))
-        assertFalse(overrideState.canEditDraftModel(target))
-        assertTrue(overrideState.displaysDraftModel(target))
-        assertEquals(DraftModelSelection(null), overrideState.draftModel(target))
-        val overridePicker =
-            ChatModelPickerState(
-                defaults = knownDefaults,
-                conversation = null,
-                draft = overrideState.draftModel(target),
-                draftReady = overrideState.displaysDraftModel(target),
-                draftEditable = overrideState.canEditDraftModel(target),
-            )
-        assertTrue(overridePicker.selectionKnown)
-        assertNull(overridePicker.selectedId)
-        assertFalse(overridePicker.enabled)
-
-        val inheritedState =
-            ComposerState(
-                journal =
-                    ComposerJournal(
-                        format = 5,
-                        entries =
-                            mapOf(target.key to ComposerEntry(createdThreadId = TITLE_CHAT_A)),
-                        newChatModel = null,
-                    ),
-            )
-        assertTrue(inheritedState.displaysDraftModel(target))
-        assertNull(inheritedState.draftModel(target))
-        val inheritedPicker =
-            ChatModelPickerState(
-                defaults = knownDefaults,
-                conversation = null,
-                draft = inheritedState.draftModel(target),
-                draftReady = inheritedState.displaysDraftModel(target),
-                draftEditable = inheritedState.canEditDraftModel(target),
-            )
-        assertTrue(inheritedPicker.selectionKnown)
-        assertEquals("gpt-test", inheritedPicker.selectedId)
-        assertEquals("GPT 5.6 Sol", inheritedPicker.choice?.label)
-        assertFalse(inheritedPicker.enabled)
-
-        val unknownPicker =
-            ChatModelPickerState(
-                defaults = DefaultModelState(record = null, options = options),
-                conversation = null,
-                draft = inheritedState.draftModel(target),
-                draftReady = inheritedState.displaysDraftModel(target),
-                draftEditable = inheritedState.canEditDraftModel(target),
-            )
-        assertFalse(unknownPicker.selectionKnown)
-        assertFalse(unknownPicker.enabled)
+    private fun sampleFrames(tag: String) = buildList {
+        repeat(14) {
+            compose.mainClock.advanceTimeByFrame()
+            add(pixels(tag))
+        }
     }
 
     private fun listState(title: String?) =
@@ -516,5 +405,82 @@ internal class ChatTitleMotionTest {
             }
         }
         return "Expected identical pixels, found $diffs differences.$first"
+    }
+}
+
+internal class ChatTitleModelStateTest {
+    @Test
+    fun acceptedChatRetainsSubmittedModelDisabledUntilListArrives() {
+        val target = ComposerTarget()
+        val options =
+            DefaultModelOptions(
+                listOf(
+                    DefaultModelChoice(
+                        id = "gpt-test",
+                        label = "GPT 5.6 Sol",
+                        canSelect = true,
+                        efforts = emptyList(),
+                        defaultEffort = null,
+                        fastMultiplier = null,
+                    ),
+                ),
+            )
+        val knownDefaults =
+            DefaultModelState(
+                record =
+                    DefaultModelRecord(
+                        confirmed = DefaultModelPreference("gpt-test", null, emptyMap()),
+                        lastRefreshMillis = 1L,
+                        confirmedLabel = "GPT 5.6 Sol",
+                    ),
+                options = options,
+            )
+        fun stateWith(entry: ComposerEntry) =
+            ComposerState(
+                journal =
+                    ComposerJournal(
+                        format = 5,
+                        entries = mapOf(target.key to entry),
+                        newChatModel = null,
+                    ),
+            )
+        fun picker(defaults: DefaultModelState, state: ComposerState) =
+            ChatModelPickerState(
+                defaults = defaults,
+                conversation = null,
+                draft = state.draftModel(target),
+                draftReady = state.displaysDraftModel(target),
+                draftEditable = state.canEditDraftModel(target),
+            )
+
+        val overrideState =
+            stateWith(
+                ComposerEntry(
+                    createdThreadId = TITLE_CHAT_A,
+                    createdModel = DraftModelSelection(null),
+                ),
+            )
+        assertFalse(overrideState.usesDraftModel(target))
+        assertFalse(overrideState.canEditDraftModel(target))
+        assertTrue(overrideState.displaysDraftModel(target))
+        assertEquals(DraftModelSelection(null), overrideState.draftModel(target))
+        val overridePicker = picker(knownDefaults, overrideState)
+        assertTrue(overridePicker.selectionKnown)
+        assertNull(overridePicker.selectedId)
+        assertFalse(overridePicker.enabled)
+
+        val inheritedState = stateWith(ComposerEntry(createdThreadId = TITLE_CHAT_A))
+        assertTrue(inheritedState.displaysDraftModel(target))
+        assertNull(inheritedState.draftModel(target))
+        val inheritedPicker = picker(knownDefaults, inheritedState)
+        assertTrue(inheritedPicker.selectionKnown)
+        assertEquals("gpt-test", inheritedPicker.selectedId)
+        assertEquals("GPT 5.6 Sol", inheritedPicker.choice?.label)
+        assertFalse(inheritedPicker.enabled)
+
+        val unknownPicker =
+            picker(DefaultModelState(record = null, options = options), inheritedState)
+        assertFalse(unknownPicker.selectionKnown)
+        assertFalse(unknownPicker.enabled)
     }
 }

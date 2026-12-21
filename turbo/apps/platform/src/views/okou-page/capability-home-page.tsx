@@ -4,7 +4,7 @@ import {
   ChatPageHeader,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Compass } from "lucide-react";
 import {
@@ -20,8 +20,6 @@ import type {
   HomeExploreKind,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
@@ -34,7 +32,11 @@ import {
   CapabilityTray,
   CapabilityCloseButton,
 } from "./composer-capability-tray.tsx";
-import { PresentationTemplatePage } from "./presentation-template-page.tsx";
+import {
+  CreateTemplatePage,
+  isCreateTask,
+  useTemplatePages,
+} from "./create-template-page.tsx";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -255,10 +257,10 @@ function WorkflowCapabilityCard({
 
 function CapabilityCards({
   signals,
-  presentationPage,
+  templatePages,
 }: {
   readonly signals: ComposerSignals;
-  readonly presentationPage: boolean;
+  readonly templatePages: boolean;
 }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
@@ -290,7 +292,12 @@ function CapabilityCards({
       >
         <CapabilityCardCover
           onClick={() => {
-            swap({ kind: "task", task: CREATE_TASKS[0].task, kinds: true });
+            swap({
+              kind: "task",
+              task: CREATE_TASKS[0].task,
+              kinds: true,
+              transition: !templatePages,
+            });
           }}
         />
         <CapabilityArt card="create" />
@@ -312,7 +319,7 @@ function CapabilityCards({
                   swap({
                     kind: "task",
                     task,
-                    transition: !(presentationPage && task === "presentation"),
+                    transition: !templatePages,
                   });
                 }}
               >
@@ -353,19 +360,8 @@ export function CapabilityHomeContent({
   const selected = useGet(signals.taskChips.home.task$);
   const swap = useHomeSwap(signals);
   const open = selected !== null;
-  const kindTabs = useGet(signals.taskChips.home.kindTabs$);
-  const pageSwitch =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.PresentationTemplatePage
-    ] === true;
-  // On the home, Presentation opened on its own can open as a page in place of
-  // the greeting and the tray; opened under Create's tabs it stays the tray's
-  // Presentation tab. The page's line sticks to the scroller's top edge, so
-  // the scroller drops its top padding: a sticky line stops at the padding,
-  // and covers would show above it. Scroll padding keeps a focused cover clear
-  // of the line.
-  const presentationPage = pageSwitch && heading !== undefined;
-  const page = presentationPage && !kindTabs && selected === "presentation";
+  const templatePages = useTemplatePages();
+  const page = templatePages && isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
@@ -376,12 +372,14 @@ export function CapabilityHomeContent({
   );
   return (
     <main
+      key={page ? "templates" : "home"}
+      data-template-scroller={page ? "" : undefined}
       className={cn(
         "isolate flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] px-4 sm:px-6",
         // Reserve greeting space in empty chats, whose desktop thread header
         // already occupies 56px.
         page
-          ? "scroll-pt-20 pt-0"
+          ? "scroll-pt-32 pt-0"
           : heading === undefined
             ? "pt-24 md:pt-14"
             : "pt-6",
@@ -408,7 +406,8 @@ export function CapabilityHomeContent({
         )}
       >
         {page ? (
-          <PresentationTemplatePage
+          <CreateTemplatePage
+            selected={selected}
             signals={signals}
             closeButton={closeButton}
           />
@@ -424,10 +423,7 @@ export function CapabilityHomeContent({
               // showing it never pushes the cards or the composer down.
               <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
             )}
-            <CapabilityCards
-              signals={signals}
-              presentationPage={presentationPage}
-            />
+            <CapabilityCards signals={signals} templatePages={templatePages} />
             <CapabilityHomeCompliance />
           </div>
         ) : (

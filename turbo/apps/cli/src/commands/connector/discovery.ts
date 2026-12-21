@@ -10,88 +10,49 @@ interface CatalogConnectorDiscoveryDefinition {
   readonly kind: "catalog";
   readonly slug: string;
   readonly label: string;
-  readonly description: string;
-  readonly category: string;
-  readonly tags: readonly string[];
-  readonly generation: readonly string[];
-  readonly authMethods: ConnectorCatalogItem["authMethods"];
 }
 
-interface CatalogConnectorDiscoveryItem extends CatalogConnectorDiscoveryDefinition {
-  readonly catalogConnector: ConnectorCatalogItem;
-}
-
-interface CustomConnectorDiscoveryItem {
+interface CustomConnectorDiscoveryDefinition {
   readonly kind: "custom";
   readonly slug: string;
   readonly label: string;
-  readonly description: string;
-  readonly category: string;
-  readonly tags: readonly string[];
-  readonly generation: readonly string[];
-  readonly authMethods: readonly [];
-  readonly customConnector: CustomConnectorResponse;
+  readonly customConnector: Pick<CustomConnectorResponse, "id" | "kind">;
+  readonly integrationManaged: boolean;
 }
-
-export type ConnectorDiscoveryItem =
-  CatalogConnectorDiscoveryItem | CustomConnectorDiscoveryItem;
 
 export type ConnectorDiscoveryDefinition =
-  CatalogConnectorDiscoveryDefinition | CustomConnectorDiscoveryItem;
+  CatalogConnectorDiscoveryDefinition | CustomConnectorDiscoveryDefinition;
 
-function catalogDiscoveryDefinition(
-  connector: ConnectorCatalogItem,
-): CatalogConnectorDiscoveryDefinition {
-  return {
-    kind: "catalog",
-    slug: connector.slug,
-    label: connector.label,
-    description: connector.description,
-    category: connector.category,
-    tags: connector.tags,
-    generation: connector.generation,
-    authMethods: connector.authMethods,
-  };
-}
-
-function customDiscoveryItem(
-  connector: CustomConnectorResponse,
-): CustomConnectorDiscoveryItem {
-  return {
-    kind: "custom",
-    slug: connector.slug,
-    label: connector.displayName,
-    description: "",
-    category: "custom",
-    tags: [],
-    generation: [],
-    authMethods: [],
-    customConnector: connector,
-  };
-}
+export type ConnectorDiscoveryItem =
+  | (CatalogConnectorDiscoveryDefinition & {
+      readonly catalogConnector: ConnectorCatalogItem;
+    })
+  | (CustomConnectorDiscoveryDefinition & {
+      readonly customConnector: CustomConnectorResponse;
+    });
 
 export function connectorDiscoveryItems(
   catalogConnectors: readonly ConnectorCatalogItem[],
   customConnectors: readonly CustomConnectorResponse[],
 ): readonly ConnectorDiscoveryItem[] {
   return [
-    ...catalogConnectors.map((connector): CatalogConnectorDiscoveryItem => {
+    ...catalogConnectors.map((connector): ConnectorDiscoveryItem => {
       return {
-        ...catalogDiscoveryDefinition(connector),
+        kind: "catalog",
+        slug: connector.slug,
+        label: connector.label,
         catalogConnector: connector,
       };
     }),
-    ...customConnectors.map(customDiscoveryItem),
-  ];
-}
-
-export function connectorDiscoveryDefinitions(
-  catalogConnectors: readonly ConnectorCatalogItem[],
-  customConnectors: readonly CustomConnectorResponse[],
-): readonly ConnectorDiscoveryDefinition[] {
-  return [
-    ...catalogConnectors.map(catalogDiscoveryDefinition),
-    ...customConnectors.map(customDiscoveryItem),
+    ...customConnectors.map((connector): ConnectorDiscoveryItem => {
+      return {
+        kind: "custom",
+        slug: connector.slug,
+        label: connector.displayName,
+        customConnector: connector,
+        integrationManaged: isIntegrationManagedCustomConnector(connector),
+      };
+    }),
   ];
 }
 
@@ -117,7 +78,7 @@ export function connectorHasSavedAccounts(
 }
 
 export function renderConnectorDiscoveryConnectedAsCell(
-  connector: ConnectorDiscoveryItem,
+  connector: ConnectorDiscoveryDefinition,
   directory: ConnectedConnectors,
 ): string {
   return connectorHasSavedAccounts(connector, directory)
@@ -126,7 +87,7 @@ export function renderConnectorDiscoveryConnectedAsCell(
 }
 
 export function connectorDiscoveryJson(
-  connector: ConnectorDiscoveryItem,
+  connector: ConnectorDiscoveryDefinition,
   directory: ConnectedConnectors,
 ) {
   const target = connectorDiscoveryTarget(connector);
@@ -143,8 +104,7 @@ export function connectorDiscoveryJson(
       ? { id: connector.customConnector.id }
       : {}),
     integrationManaged:
-      connector.kind === "custom" &&
-      isIntegrationManagedCustomConnector(connector.customConnector),
+      connector.kind === "custom" && connector.integrationManaged,
     hasSavedAccounts: connectorHasSavedAccounts(connector, directory),
   };
 }

@@ -4,7 +4,7 @@
         android:shortcutId="new_chat"
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_new_chat"
-        android:shortcutShortLabel="@string/shortcut_new_chat_short"
+        android:shortcutShortLabel="@string/composer_new"
         android:shortcutLongLabel="@string/shortcut_new_chat_long"
         android:shortcutDisabledMessage="@string/shortcut_disabled_message">
         <intent

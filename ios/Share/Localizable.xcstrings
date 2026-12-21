@@ -1,0 +1,236 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Abbrechen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cancelar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Annuler" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "रद्द करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Batal" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Annulla" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "キャンセル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "취소" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Cancelar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "取消" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "取消" }
+        }
+      }
+    },
+    "Close": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Schließen" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Close" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cerrar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Fermer" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "बंद करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tutup" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Chiudi" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "閉じる" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "닫기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Fechar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "关闭" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "關閉" }
+        }
+      }
+    },
+    "Done": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Fertig" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Done" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Listo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Terminé" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "हो गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Selesai" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Fatto" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "完了" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "완료" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Concluído" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "完成" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "完成" }
+        }
+      }
+    },
+    "Saving to Okou…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "In Okou sichern…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Guardando en Okou…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Enregistrement dans Okou…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou में सेव हो रहा है…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Menyimpan ke Okou…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Salvataggio in Okou…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okouに保存中…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou에 저장 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Salvando no Okou…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在保存到 Okou…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在儲存到 Okou…" }
+        }
+      }
+    },
+    "Saved on this device. Open a chat in Okou within 24 hours and tap Add.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Auf diesem Gerät gesichert. Öffne innerhalb von 24 Stunden einen Chat in Okou und tippe auf „Hinzufügen“." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Guardado en este dispositivo. Abre un chat en Okou en las próximas 24 horas y toca Añadir." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Enregistré sur cet appareil. Ouvrez une discussion dans Okou sous 24 heures et touchez Ajouter." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस डिवाइस पर सेव हो गया। 24 घंटे के भीतर Okou में चैट खोलें और जोड़ें पर टैप करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Disimpan di perangkat ini. Buka obrolan di Okou dalam 24 jam dan ketuk Tambahkan." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Salvato su questo dispositivo. Apri una chat in Okou entro 24 ore e tocca Aggiungi." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このデバイスに保存しました。24時間以内にOkouでチャットを開き、「追加」をタップしてください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 기기에 저장했습니다. 24시간 안에 Okou에서 채팅을 열고 추가를 탭하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Salvo neste dispositivo. Abra uma conversa no Okou em até 24 horas e toque em Adicionar." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已保存到此设备。请在 24 小时内打开 Okou 聊天，轻点“添加”。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已儲存到此裝置。請在 24 小時內開啟 Okou 聊天，點一下「加入」。" }
+        }
+      }
+    },
+    "Could not save to Okou. Choose up to 10 files of 512 MB or less each.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Sichern in Okou fehlgeschlagen. Wähle bis zu 10 Dateien mit je maximal 512 MB." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No se pudo guardar en Okou. Elige hasta 10 archivos de 512 MB como máximo cada uno." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Échec de l’enregistrement dans Okou. Choisissez jusqu’à 10 fichiers de 512 Mo maximum chacun." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou में सेव नहीं हो सका। अधिकतम 10 फ़ाइलें चुनें, हर फ़ाइल 512 MB या कम हो।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Gagal menyimpan ke Okou. Pilih hingga 10 file, masing-masing maksimal 512 MB." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Salvataggio in Okou non riuscito. Scegli fino a 10 file di massimo 512 MB ciascuno." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okouに保存できませんでした。各512 MB以下のファイルを10個まで選択してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou에 저장할 수 없습니다. 각각 512MB 이하인 파일을 최대 10개까지 선택하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Não foi possível salvar no Okou. Escolha até 10 arquivos de até 512 MB cada." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "无法保存到 Okou。最多选择 10 个文件，每个文件不超过 512 MB。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法儲存到 Okou。最多選取 10 個檔案，每個檔案不得超過 512 MB。" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

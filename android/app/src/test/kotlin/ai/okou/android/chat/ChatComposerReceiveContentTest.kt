@@ -45,35 +45,13 @@ internal class ChatComposerReceiveContentTest {
 
         for ((name, mime) in types) {
             val uri = Uri.parse("content://$authority/$name")
-            val clip = ClipData(ClipDescription("file", arrayOf(mime)), ClipData.Item(uri))
-            val partition = partitionReceivedClipData(app, clip, permissionRetainer = retainer)
+            val partition = partitionReceivedClipData(app, clip(mime, ClipData.Item(uri)), retainer)
             assertEquals(1, partition.attachments.size)
             assertEquals(uri, partition.attachments.single().uri)
             assertEquals(mime, partition.attachments.single().clipMimeHint)
             assertSame(retainer, partition.attachments.single().permissionRetainer)
             assertEquals(setOf(0), partition.consumedItemIndices)
         }
-    }
-
-    @Test
-    fun multipleFileUrisAreConsumedInOrder() {
-        val authority = "com.external.receive.multi"
-        val first = Uri.parse("content://$authority/1.png")
-        val second = Uri.parse("content://$authority/2.pdf")
-        val third = Uri.parse("content://$authority/3.mp3")
-        registerTypedProvider(
-            authority,
-            mapOf("1.png" to "image/png", "2.pdf" to "application/pdf", "3.mp3" to "audio/mpeg"),
-        )
-        val clip =
-            ClipData(ClipDescription("files", arrayOf("*/*")), ClipData.Item(first)).apply {
-                addItem(ClipData.Item(second))
-                addItem(ClipData.Item(third))
-            }
-
-        val partition = partitionReceivedClipData(app, clip)
-        assertEquals(listOf(first, second, third), partition.attachments.map { it.uri })
-        assertEquals(setOf(0, 1, 2), partition.consumedItemIndices)
     }
 
     @Test
@@ -86,14 +64,13 @@ internal class ChatComposerReceiveContentTest {
             mapOf("chart.png" to "image/png", "notes.pdf" to "application/pdf"),
         )
         val clip =
-            ClipData(
-                    ClipDescription("mixed", arrayOf("text/plain", "image/png", "application/pdf")),
-                    ClipData.Item("Review these files"),
-                )
-                .apply {
-                    addItem(ClipData.Item(image))
-                    addItem(ClipData.Item(pdf))
-                }
+            clip(
+                "mixed",
+                arrayOf("text/plain", "image/png", "application/pdf"),
+                ClipData.Item("Review these files"),
+                ClipData.Item(image),
+                ClipData.Item(pdf),
+            )
 
         val partition = partitionReceivedClipData(app, clip)
         assertEquals(listOf(image, pdf), partition.attachments.map { it.uri })
@@ -102,43 +79,20 @@ internal class ChatComposerReceiveContentTest {
     }
 
     @Test
-    fun singleItemWithDistinctTextAndUriAttachesFileAndLeavesItemForTextInsertion() {
-        val authority = "com.external.receive.singlemixed"
-        val image = Uri.parse("content://$authority/photo.png")
-        registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
-        val clip =
-            ClipData(
-                ClipDescription("mixed", arrayOf("text/plain", "image/png")),
-                ClipData.Item("Photo caption", null, image),
-            )
-
-        val partition = partitionReceivedClipData(app, clip)
-        assertEquals(listOf(image), partition.attachments.map { it.uri })
-        assertEquals("image/png", partition.attachments.single().clipMimeHint)
-        assertTrue(partition.consumedItemIndices.isEmpty())
-    }
-
-    @Test
     fun singleItemWhoseTextMatchesUriStringIsFullyConsumedWithoutLeakingUriText() {
         val authority = "com.external.receive.uritext"
         val image = Uri.parse("content://$authority/photo.png")
         registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
-        val clip =
-            ClipData(
-                ClipDescription("image", arrayOf("image/png")),
-                ClipData.Item(image.toString(), null, image),
+        val partition =
+            partitionReceivedClipData(
+                app,
+                clip("image/png", ClipData.Item(image.toString(), null, image)),
             )
-
-        val partition = partitionReceivedClipData(app, clip)
         assertEquals(listOf(image), partition.attachments.map { it.uri })
         assertEquals(setOf(0), partition.consumedItemIndices)
 
-        val emptyTextClip =
-            ClipData(
-                ClipDescription("image", arrayOf("image/png")),
-                ClipData.Item("", null, image),
-            )
-        val emptyTextPartition = partitionReceivedClipData(app, emptyTextClip)
+        val emptyTextPartition =
+            partitionReceivedClipData(app, clip("image/png", ClipData.Item("", null, image)))
         assertEquals(listOf(image), emptyTextPartition.attachments.map { it.uri })
         assertEquals(setOf(0), emptyTextPartition.consumedItemIndices)
     }
@@ -147,21 +101,17 @@ internal class ChatComposerReceiveContentTest {
     fun plainTextAndWebUrlsAreLeftUntouched() {
         val plain = ClipData.newPlainText("text", "Just plain text")
         val httpsUri =
-            ClipData(
-                ClipDescription("url", arrayOf(ClipDescription.MIMETYPE_TEXT_URILIST)),
+            clip(
+                ClipDescription.MIMETYPE_TEXT_URILIST,
                 ClipData.Item(Uri.parse("https://example.com/report.pdf")),
             )
         val httpUri =
-            ClipData(
-                ClipDescription("url", arrayOf(ClipDescription.MIMETYPE_TEXT_URILIST)),
+            clip(
+                ClipDescription.MIMETYPE_TEXT_URILIST,
                 ClipData.Item(Uri.parse("http://example.com/image.png")),
             )
 
-        for (clip in listOf(plain, httpsUri, httpUri)) {
-            val partition = partitionReceivedClipData(app, clip)
-            assertTrue(partition.attachments.isEmpty())
-            assertTrue(partition.consumedItemIndices.isEmpty())
-        }
+        for (clip in listOf(plain, httpsUri, httpUri)) assertRejected(clip)
     }
 
     @Test
@@ -188,12 +138,7 @@ internal class ChatComposerReceiveContentTest {
                 ClipData.Item(Uri.parse("content://$customSelfAuthority/private")),
                 ClipData.Item(null, Intent(Intent.ACTION_VIEW), external),
             )
-        for (item in rejectedItems) {
-            val clip = ClipData(ClipDescription("rejected", arrayOf("*/*")), item)
-            val partition = partitionReceivedClipData(app, clip)
-            assertTrue(partition.attachments.isEmpty())
-            assertTrue(partition.consumedItemIndices.isEmpty())
-        }
+        for (item in rejectedItems) assertRejected(clip("*/*", item))
     }
 
     @Test
@@ -211,11 +156,7 @@ internal class ChatComposerReceiveContentTest {
             },
         )
         for (path in listOf("denied", "invalid")) {
-            val uri = Uri.parse("content://$authority/$path")
-            val clip = ClipData(ClipDescription("file", arrayOf("*/*")), ClipData.Item(uri))
-            val partition = partitionReceivedClipData(app, clip)
-            assertTrue(partition.attachments.isEmpty())
-            assertTrue(partition.consumedItemIndices.isEmpty())
+            assertRejected(clip("*/*", ClipData.Item(Uri.parse("content://$authority/$path"))))
         }
     }
 
@@ -244,16 +185,11 @@ internal class ChatComposerReceiveContentTest {
         )
 
         for (rejected in listOf("contact", "wildcard")) {
-            val uri = Uri.parse("content://$authority/$rejected")
-            val clip = ClipData(ClipDescription("cursor", arrayOf("*/*")), ClipData.Item(uri))
-            val partition = partitionReceivedClipData(app, clip)
-            assertTrue(partition.attachments.isEmpty())
-            assertTrue(partition.consumedItemIndices.isEmpty())
+            assertRejected(clip("*/*", ClipData.Item(Uri.parse("content://$authority/$rejected"))))
         }
 
         val streamable = Uri.parse("content://$authority/streamable")
-        val clip = ClipData(ClipDescription("cursor", arrayOf("*/*")), ClipData.Item(streamable))
-        val partition = partitionReceivedClipData(app, clip)
+        val partition = partitionReceivedClipData(app, clip("*/*", ClipData.Item(streamable)))
         assertEquals(listOf(streamable), partition.attachments.map { it.uri })
         assertEquals(setOf(0), partition.consumedItemIndices)
     }
@@ -264,32 +200,24 @@ internal class ChatComposerReceiveContentTest {
         val uri = Uri.parse("content://$authority/payload")
         registerTypedProvider(authority, mapOf("payload" to "image/*"))
 
-        val concrete = ClipData(ClipDescription("img", arrayOf("image/webp")), ClipData.Item(uri))
-        assertEquals(
-            "image/webp",
-            partitionReceivedClipData(app, concrete).attachments.single().clipMimeHint,
-        )
-
-        val mixedWithText =
-            ClipData(
-                    ClipDescription("mixed", arrayOf("text/plain", "image/png")),
-                    ClipData.Item("Caption"),
-                )
-                .apply { addItem(ClipData.Item(uri)) }
+        assertEquals("image/webp", singleHint(clip("image/webp", ClipData.Item(uri))))
         assertEquals(
             "image/png",
-            partitionReceivedClipData(app, mixedWithText).attachments.single().clipMimeHint,
+            singleHint(
+                clip(
+                    "mixed",
+                    arrayOf("text/plain", "image/png"),
+                    ClipData.Item("Caption"),
+                    ClipData.Item(uri),
+                ),
+            ),
         )
-
-        val conflicting =
-            ClipData(
-                ClipDescription("conflict", arrayOf("image/png", "application/pdf")),
-                ClipData.Item(uri),
-            )
-        assertNull(partitionReceivedClipData(app, conflicting).attachments.single().clipMimeHint)
-
-        val wildcard = ClipData(ClipDescription("any", arrayOf("image/*")), ClipData.Item(uri))
-        assertNull(partitionReceivedClipData(app, wildcard).attachments.single().clipMimeHint)
+        assertNull(
+            singleHint(
+                clip("conflict", arrayOf("image/png", "application/pdf"), ClipData.Item(uri)),
+            ),
+        )
+        assertNull(singleHint(clip("image/*", ClipData.Item(uri))))
     }
 
     @Test
@@ -300,11 +228,7 @@ internal class ChatComposerReceiveContentTest {
         val fileUri = Uri.parse("file:///tmp/nope.txt")
         val ownUri = Uri.parse("content://${app.packageName}.chat-attachments/private")
 
-        val clip =
-            ClipData(ClipDescription("partial", arrayOf("*/*")), ClipData.Item(fileUri)).apply {
-                addItem(ClipData.Item(valid))
-                addItem(ClipData.Item(ownUri))
-            }
+        val clip = clip("*/*", ClipData.Item(fileUri), ClipData.Item(valid), ClipData.Item(ownUri))
         val partition = partitionReceivedClipData(app, clip)
         assertEquals(listOf(valid), partition.attachments.map { it.uri })
         assertEquals(setOf(1), partition.consumedItemIndices)
@@ -317,21 +241,24 @@ internal class ChatComposerReceiveContentTest {
         val second = Uri.parse("content://$authority/report.pdf")
         registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
 
-        val multiUriClip =
-            ClipData(ClipDescription("files", arrayOf("image/png")), ClipData.Item(first)).apply {
-                addItem(ClipData.Item(second))
-            }
-        val multiPartition = partitionReceivedClipData(app, multiUriClip)
+        val multiPartition =
+            partitionReceivedClipData(
+                app,
+                clip("image/png", ClipData.Item(first), ClipData.Item(second)),
+            )
         assertEquals(listOf(first, second), multiPartition.attachments.map { it.uri })
+        assertEquals(setOf(0, 1), multiPartition.consumedItemIndices)
         assertTrue(multiPartition.attachments.all { it.clipMimeHint == null })
 
-        val mixedRejectedUriClip =
-            ClipData(
-                    ClipDescription("mixed", arrayOf("image/png")),
+        val rejectedPartition =
+            partitionReceivedClipData(
+                app,
+                clip(
+                    "image/png",
                     ClipData.Item(Uri.parse("file:///tmp/photo.png")),
-                )
-                .apply { addItem(ClipData.Item(second)) }
-        val rejectedPartition = partitionReceivedClipData(app, mixedRejectedUriClip)
+                    ClipData.Item(second),
+                ),
+            )
         assertEquals(listOf(second), rejectedPartition.attachments.map { it.uri })
         assertNull(rejectedPartition.attachments.single().clipMimeHint)
     }
@@ -343,8 +270,9 @@ internal class ChatComposerReceiveContentTest {
         registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
 
         val withPlainText =
-            ClipData(
-                ClipDescription("html-image", arrayOf("text/html", "text/plain", "image/png")),
+            clip(
+                "html-image",
+                arrayOf("text/html", "text/plain", "image/png"),
                 ClipData.Item("Photo caption", "<b>Photo caption</b>", null, image),
             )
         val plainPartition = partitionReceivedClipData(app, withPlainText)
@@ -353,8 +281,9 @@ internal class ChatComposerReceiveContentTest {
         assertTrue(plainPartition.consumedItemIndices.isEmpty())
 
         val emptyPlainText =
-            ClipData(
-                ClipDescription("html-only-image", arrayOf("text/html", "image/png")),
+            clip(
+                "html-only-image",
+                arrayOf("text/html", "image/png"),
                 ClipData.Item("", "<b>Photo caption</b>", null, image),
             )
         val emptyPartition = partitionReceivedClipData(app, emptyPlainText)
@@ -369,57 +298,58 @@ internal class ChatComposerReceiveContentTest {
         val uri = Uri.parse("content://$authority/payload")
         registerTypedProvider(authority, mapOf("payload" to "image/*"))
 
-        val rawUriClip = ClipData.newRawUri("photo", uri)
-        assertNull(partitionReceivedClipData(app, rawUriClip).attachments.single().clipMimeHint)
-
-        val uriListWithConcrete =
-            ClipData(
-                ClipDescription(
-                    "photo",
-                    arrayOf("image/png", ClipDescription.MIMETYPE_TEXT_URILIST),
-                ),
-                ClipData.Item(uri),
-            )
+        assertNull(singleHint(ClipData.newRawUri("photo", uri)))
         assertEquals(
             "image/png",
-            partitionReceivedClipData(app, uriListWithConcrete).attachments.single().clipMimeHint,
-        )
-
-        val intentMimeWithConcrete =
-            ClipData(
-                ClipDescription(
-                    "doc",
-                    arrayOf(ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf"),
+            singleHint(
+                clip(
+                    "photo",
+                    arrayOf("image/png", ClipDescription.MIMETYPE_TEXT_URILIST),
+                    ClipData.Item(uri),
                 ),
-                ClipData.Item(uri),
-            )
+            ),
+        )
         assertEquals(
             "application/pdf",
-            partitionReceivedClipData(app, intentMimeWithConcrete)
-                .attachments
-                .single()
-                .clipMimeHint,
+            singleHint(
+                clip(
+                    "doc",
+                    arrayOf(ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf"),
+                    ClipData.Item(uri),
+                ),
+            ),
         )
-
-        val uriWithSelfText =
-            ClipData(
-                ClipDescription("uri-text", arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN)),
-                ClipData.Item(uri.toString(), null, uri),
-            )
         assertNull(
-            partitionReceivedClipData(app, uriWithSelfText).attachments.single().clipMimeHint,
+            singleHint(
+                clip(ClipDescription.MIMETYPE_TEXT_PLAIN, ClipData.Item(uri.toString(), null, uri)),
+            ),
         )
-
-        val plainTextFileUri =
-            ClipData(
-                ClipDescription("text-file", arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN)),
-                ClipData.Item(uri),
-            )
         assertEquals(
             "text/plain",
-            partitionReceivedClipData(app, plainTextFileUri).attachments.single().clipMimeHint,
+            singleHint(clip(ClipDescription.MIMETYPE_TEXT_PLAIN, ClipData.Item(uri))),
         )
     }
+
+    private fun clip(
+        label: String,
+        mimeTypes: Array<String>,
+        vararg items: ClipData.Item,
+    ): ClipData =
+        ClipData(ClipDescription(label, mimeTypes), items.first()).apply {
+            for (index in 1 until items.size) addItem(items[index])
+        }
+
+    private fun clip(mime: String, vararg items: ClipData.Item): ClipData =
+        clip("clip", arrayOf(mime), *items)
+
+    private fun assertRejected(clip: ClipData) {
+        val partition = partitionReceivedClipData(app, clip)
+        assertTrue(partition.attachments.isEmpty())
+        assertTrue(partition.consumedItemIndices.isEmpty())
+    }
+
+    private fun singleHint(clip: ClipData): String? =
+        partitionReceivedClipData(app, clip).attachments.single().clipMimeHint
 
     private fun registerTypedProvider(authority: String, types: Map<String, String>) {
         registerProvider(
@@ -434,29 +364,29 @@ internal class ChatComposerReceiveContentTest {
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
         ShadowContentResolver.registerProviderInternal(authority, provider)
     }
+}
 
-    private open class StubContentProvider : ContentProvider() {
-        override fun onCreate() = true
+internal open class StubContentProvider : ContentProvider() {
+    override fun onCreate() = true
 
-        override fun query(
-            uri: Uri,
-            projection: Array<out String>?,
-            selection: String?,
-            selectionArgs: Array<out String>?,
-            sortOrder: String?,
-        ): Cursor? = null
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
 
-        override fun getType(uri: Uri): String? = null
+    override fun getType(uri: Uri): String? = null
 
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
-        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
 
-        override fun update(
-            uri: Uri,
-            values: ContentValues?,
-            selection: String?,
-            selectionArgs: Array<out String>?,
-        ) = 0
-    }
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ) = 0
 }

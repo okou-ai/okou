@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_resources_empty">아직 채팅 자료가 없습니다</string>
-    <string name="chat_resources">대화 자료</string>
-    <string name="chat_resources_back">대화 자료로 돌아가기</string>
-    <string name="artifact_title">결과물</string>
     <string name="artifact_scope_reply_content">답변 내용</string>
     <string name="artifact_scope_message_attachments">메시지 첨부파일</string>
     <string name="artifact_scope_unsent_images">전송 전 이미지</string>
@@ -12,11 +8,6 @@
     <string name="artifact_return_preview">결과물 미리보기로 돌아가기</string>
     <string name="artifact_select_prompt">미리 볼 결과물을 선택하세요</string>
     <string name="artifact_preview_loading_more">다음 결과 로드 중…</string>
-    <string name="chat_resources_syncing">대화 자료 동기화 중</string>
-    <string name="chat_resources_related">관련 채팅</string>
-    <string name="chat_resources_related_access_lost">관련 채팅을 더 이상 사용할 수 없습니다</string>
-    <string name="chat_resources_origin">출처</string>
-    <string name="chat_resources_workflows">워크플로 및 자동화</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">메시지</string>

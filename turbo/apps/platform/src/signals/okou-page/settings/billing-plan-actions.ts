@@ -3,10 +3,27 @@ import {
   closeDowngradeDialog$,
   confirmDowngrade$,
   confirmUsagePackMigration$,
+  openDowngradeDialog$,
   type UsagePackMigrationConfirmArgs,
 } from "../billing.ts";
 import { dismissBillingPlans$ } from "./settings-dialog.ts";
-import { setLockedTarget$ } from "./workspace-settings-state.ts";
+import {
+  setBillingSubPage$,
+  setLockedTarget$,
+  type BillingDowngradeTargetTier,
+} from "./workspace-settings-state.ts";
+
+export const openPlanDowngrade$ = command(
+  ({ set }, lockedTarget: BillingDowngradeTargetTier | null) => {
+    set(setLockedTarget$, lockedTarget);
+    set(openDowngradeDialog$);
+  },
+);
+
+export const replaceBillingCancellationWithPro$ = command(({ set }) => {
+  set(setBillingSubPage$, false);
+  set(openPlanDowngrade$, "pro");
+});
 
 export const dismissPlanDowngrade$ = command(({ set }) => {
   set(closeDowngradeDialog$);

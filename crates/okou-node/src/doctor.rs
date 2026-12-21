@@ -2,7 +2,7 @@
 //! under the terminal's privacy grants or display environment.
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -14,7 +14,9 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::process::Command;
 use tokio::time::timeout;
 
-use crate::config::{NODE_VERSION, NodeConfig, config_path, home_dir};
+use crate::config::{
+    NODE_VERSION, NodeConfig, config_path, home_dir, migrate_config_path, open_private_config,
+};
 use crate::instance::{self, Identity, Instance};
 use crate::node::context::NodeContext;
 use crate::service::{ServiceFile, service_file};
@@ -86,14 +88,6 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
     };
     let mut report = Report::default();
     report.line("OK", "Runtime", NODE_VERSION);
-    let worker = node.node_version();
-    if worker != NODE_VERSION {
-        report.line(
-            "INFO",
-            "Live worker",
-            &format!("{worker}. Restart the service when idle to update the resident host."),
-        );
-    }
     report.line(
         "INFO",
         "Host",
@@ -301,27 +295,14 @@ pub async fn run(fix: bool) -> io::Result<bool> {
 }
 
 async fn standalone(fix: bool) -> io::Result<bool> {
-    let path = config_path()?;
+    let path = if fix {
+        migrate_config_path()?
+    } else {
+        config_path()?
+    };
     let mut report = Report::default();
     println!("Okou Node {NODE_VERSION}");
-    let file = match File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)
-    {
-        Ok(file) => Some(file),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    let config = if let Some(file) = file {
-        let meta = file.metadata()?;
-        if !meta.is_file() || meta.uid() != uid() || meta.nlink() != 1 {
-            return Err(io::Error::other(
-                "Expected a private, user-owned configuration file without links",
-            ));
-        }
-        let config: NodeConfig = serde_json::from_reader(&file)
-            .map_err(|_| io::Error::other("Invalid Node configuration. Check the JSON file."))?;
+    let config = if let Some((file, config)) = open_private_config(&path)? {
         check_mode(&file, fix, &mut report)?;
         config
     } else {
@@ -337,7 +318,7 @@ async fn standalone(fix: bool) -> io::Result<bool> {
     } else {
         report.line("OK", "Enrollment", "Credential present");
     }
-    let standard = path == home.join(".config/okou/node.json");
+    let standard = crate::service::default_config(&home, &path);
     if fix
         && installed
         && standard

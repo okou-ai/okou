@@ -16,6 +16,7 @@ export const runConnectorAccountsContract: ClientDescriptor<
       401: true,
       403: true,
       404: true,
+      503: true,
     },
   },
   select: {

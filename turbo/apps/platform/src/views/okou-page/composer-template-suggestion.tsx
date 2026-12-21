@@ -1,3 +1,4 @@
+import { TemplateCard, type TemplatePreviewEvents } from "./template-card.tsx";
 import type { ReactNode } from "react";
 import { Eye } from "lucide-react";
 import { Button, cn, IconButton } from "@okouai/ui";
@@ -42,7 +43,7 @@ function labelHoverInk(previewTone: "light" | "dark" | undefined) {
  * targets. On a shelf the card selects and the corner previews; where the card
  * itself opens the preview, the corner is the Use action instead.
  */
-export function ComposerTemplateSuggestion({
+function ComposerTemplateSuggestion({
   title,
   onPreview,
   onUse,
@@ -97,5 +98,56 @@ export function ComposerTemplateSuggestion({
         </IconButton>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * On the shelf a card selects its template and its corner previews it. On the
+ * template page a card opens its preview, and its corner offers Use instead.
+ */
+export function TemplateSuggestionCard({
+  title,
+  ratio = "aspect-video",
+  label,
+  description,
+  previewTitle,
+  previewEvents,
+  previewTone,
+  children,
+  onSelect,
+  onPreview,
+  page,
+}: {
+  readonly previewTone?: "light" | "dark";
+  readonly title: string;
+  readonly label?: string;
+  readonly previewTitle?: string;
+  readonly previewEvents?: TemplatePreviewEvents | undefined;
+  readonly description?: string;
+  readonly ratio?: string;
+  readonly children: ReactNode;
+  readonly onSelect: () => void;
+  readonly onPreview?: () => void;
+  readonly page: boolean;
+}) {
+  return (
+    <ComposerTemplateSuggestion
+      title={previewTitle ?? title}
+      onPreview={page ? undefined : onPreview}
+      onUse={page ? onSelect : undefined}
+      previewTone={previewTone}
+    >
+      <TemplateCard
+        title={title}
+        label={page ? title : (label ?? title)}
+        description={description}
+        ratio={ratio}
+        opensDialog={page}
+        previewEvents={previewEvents}
+        onSelect={page && onPreview ? onPreview : onSelect}
+      >
+        {children}
+      </TemplateCard>
+    </ComposerTemplateSuggestion>
   );
 }

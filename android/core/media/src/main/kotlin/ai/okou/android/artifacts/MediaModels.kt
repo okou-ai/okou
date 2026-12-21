@@ -51,7 +51,10 @@ const val PdfSkeletonAspectRatio = 3f / 4f
 enum class ArtifactKind {
     File,
     Pdf,
+    /** On-device inspectable archive (ZIP, TAR, TAR.GZ / TGZ). */
     Zip,
+    /** On-device read-only SQLite database (.sqlite, .sqlite3, .db). */
+    Database,
     Website,
     Image,
     Presentation,
@@ -85,6 +88,7 @@ fun ArtifactKind.previewMode(): ArtifactPreviewMode =
         ArtifactKind.Presentation -> ArtifactPreviewMode.Presentation
         ArtifactKind.File,
         ArtifactKind.Zip,
+        ArtifactKind.Database,
         ArtifactKind.Website,
         ArtifactKind.PresentationFile,
         ArtifactKind.Audio,

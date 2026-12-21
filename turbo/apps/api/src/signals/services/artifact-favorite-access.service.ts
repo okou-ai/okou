@@ -60,6 +60,7 @@ import {
   isClerkOrgMember$,
 } from "./hosted-site-access.service";
 import { createHostedSitePreviewGrants$ } from "./private-hosted-preview.service";
+import { resolveHostedPreviewCovers$ } from "./hosted-preview.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
 
@@ -278,9 +279,8 @@ const readFavoriteDeployments$ = command(
   },
 );
 
-const readSiteFavorites$ = command(
+const readableFavoriteSites$ = command(
   async ({ set }, args: FavoriteGroup, signal: AbortSignal) => {
-    const results = new Map<number, ReadableFavorite>();
     const items = new Map(
       args.items.map((item) => {
         return [item.target.artifact.id, item];
@@ -353,23 +353,55 @@ const readSiteFavorites$ = command(
       args.userId,
       signal,
     );
+    return current.filter(({ policy }) => {
+      return allowed.has(policy.site.id);
+    });
+  },
+);
+
+const readSiteFavorites$ = command(
+  async ({ set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
+    const readable = await set(readableFavoriteSites$, args, signal);
     const grants = await set(
       createHostedSitePreviewGrants$,
-      current.flatMap(({ policy, deployment }) => {
-        return allowed.has(policy.site.id)
-          ? [
-              {
-                siteId: policy.site.id,
-                deploymentId: deployment.id,
-                prefix: deployment.r2Prefix,
-                revision: policy.revision,
-                ...(deployment.manifest.immutableContent === true
-                  ? { immutableContent: true as const }
-                  : {}),
-              },
-            ]
-          : [];
+      readable.map(({ policy, deployment }) => {
+        return {
+          siteId: policy.site.id,
+          deploymentId: deployment.id,
+          prefix: deployment.r2Prefix,
+          revision: policy.revision,
+          ...(deployment.manifest.immutableContent === true
+            ? { immutableContent: true as const }
+            : {}),
+        };
       }),
+      signal,
+    );
+    // Viewers can read the published cover through the site grant. The
+    // standalone file reference still belongs exclusively to the owner.
+    const covers = await set(
+      resolveHostedPreviewCovers$,
+      readable.flatMap(({ deployment, isOwner }) => {
+        if (isOwner) {
+          return [];
+        }
+        return [
+          {
+            deploymentId: deployment.id,
+            preview: deployment.manifest.preview,
+            userId: deployment.userId,
+            orgId: deployment.orgId,
+            mismatchMessage:
+              "Website cover belongs to another publication owner",
+          },
+        ];
+      }),
+      signal,
+    );
+    const signed = await set(
+      resolveArtifactPreviewUrls$,
+      { targets: [...covers.values()], signingDate: nowDate() },
       signal,
     );
     for (const {
@@ -379,19 +411,24 @@ const readSiteFavorites$ = command(
       policy,
       deployment,
       isOwner,
-    } of current) {
+    } of readable) {
       const preview = grants.get(policy.site.id);
       if (!preview) {
         continue;
       }
       const catalog = target.artifact;
-      const cover = catalog.thumbnail?.url;
+      const cover = covers.get(deployment.id);
+      const image = cover && signed.get(artifactPreviewUrlKey(cover));
+      if (cover && !image) {
+        throw new Error("Private artifact preview URL was not resolved");
+      }
+      const thumbnailUrl = isOwner ? catalog.thumbnail?.url : image?.url;
       const summary = ownerArtifactSummary(target, isOwner);
       results.set(index, {
         detail: viewerDetail({
           ...summary,
           kind,
-          thumbnail: cover ? { url: cover } : null,
+          thumbnail: thumbnailUrl ? { url: thumbnailUrl } : null,
           sourceUrl: isOwner ? summary.sourceUrl : preview.url,
           site: {
             id: policy.site.id,

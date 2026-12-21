@@ -241,17 +241,6 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun initialAutoCreateForbiddenFallsBackQuietlyToEmptyPickerWithoutCreateAction() {
-        checkStarted(emptyAuth().apply { forbidCreate() }) { model ->
-            val state = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, state.stage)
-            assertTrue(state.memberships.isEmpty())
-            assertFalse(state.canCreateWorkspace)
-            assertNull(state.entryFailure)
-        }
-    }
-
-    @Test
     fun initialSignInWithSingleMembershipAndNoInvitationsAutoSelectsWorkspace() {
         val single = WorkspaceMembership("org-only", "Only Workspace", "org:member")
         val auth =
@@ -599,7 +588,9 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         checkStarted(auth) { model ->
             val denied = model.uiState.value
             assertEquals(SessionStage.ChooseWorkspace, denied.stage)
+            assertTrue(denied.memberships.isEmpty())
             assertFalse(denied.canCreateWorkspace)
+            assertNull(denied.entryFailure)
             auth.refreshAction = { auth.canCreateWorkspaceValue = false }
             act(model) { retry(it) }
             assertFalse(model.uiState.value.canCreateWorkspace)

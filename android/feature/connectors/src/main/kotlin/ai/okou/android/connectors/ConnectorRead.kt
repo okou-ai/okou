@@ -1,7 +1,9 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
@@ -94,7 +96,9 @@ internal suspend fun <T : Any> retryConnectorRead(
 
 fun Exception.connectionFailed(): Boolean = this is ApiFailure.Network && this.connectionFailed
 
-internal fun Exception.hasUncertainResponse() =
-    this is ApiFailure.Network ||
+internal fun Exception.hasUncertainResponse(): Boolean = this is ApiFailure && !writeDidNotExecute()
+
+internal fun Exception.isDefinitiveAuthorizationFailure(): Boolean =
+    definitivelyRejectedWrite() ||
         this is ApiFailure.IncompatibleResponse ||
-        this is ApiFailure.Http && (status == 408 || status >= 500)
+        this is ApiFailure.Http && status == 409

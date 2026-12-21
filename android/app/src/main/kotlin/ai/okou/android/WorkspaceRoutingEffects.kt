@@ -31,6 +31,7 @@ import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.toComposerEntryKind
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
@@ -39,6 +40,7 @@ import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.workflows.WorkflowDraftOutcome
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -373,6 +375,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     val workflowRoute = state.workflowRoute
     val artifacts = models.artifacts
     val connectors = models.connectors
+    val computers = models.computers
     val connectorDirectory = state.connectorDirectory
     val artifactPage = artifactVisit.page
     val artifactPosition = artifactVisit.position
@@ -382,6 +385,24 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         state.actions.syncWorkflowDestination(workflowRoute, hub.workflowsFullVisible)
     }
     if (workflows != null) {
+        val automationChat =
+            state.resourcesId.takeIf {
+                state.navigation.chatAutomations && hub.workspaceActive && !hub.workflowsFullVisible
+            }
+        DisposableEffect(workflows, automationChat) {
+            workflows.showChatAutomations(automationChat)
+            onDispose { workflows.showChatAutomations(null) }
+        }
+        val chats = models.chats
+        if (automationChat != null && chats != null) {
+            LaunchedEffect(workflows, chats, automationChat) {
+                chats.chatChanges.collect { changes ->
+                    if (changes.resync || automationChat in changes.automationThreads) {
+                        workflows.invalidateChatAutomations(automationChat)
+                    }
+                }
+            }
+        }
         LifecycleResumeEffect(workflows) {
             workflows.foregroundChanged(true)
             onPauseOrDispose { workflows.foregroundChanged(false) }
@@ -404,14 +425,18 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         }
         DisposableEffect(artifacts) { onDispose { artifacts?.setActive(false) } }
     }
-    var previousHubKeyword by remember { mutableStateOf(activeHubSearch.keyword) }
-    LaunchedEffect(activeHubSearch.keyword) {
-        if (activeHubSearch.keyword != previousHubKeyword) {
-            previousHubKeyword = activeHubSearch.keyword
-            chrome.workflowDirectoryPosition.requestScrollToItem(0)
-            chrome.connectorPosition.requestScrollToItem(0)
-        }
-    }
+    ResetHubDirectoriesOnKeywordChange(
+        keyword = activeHubSearch.keyword,
+        workflowReturnFocus = chrome.workflowReturnFocus,
+        clearWorkflowOpeningRow = { chrome.workflowOpeningRow = null },
+        workflowPosition = chrome.workflowDirectoryPosition,
+        connectorReturnFocus = chrome.connectorReturnFocus,
+        clearConnectorOpeningRow = { chrome.connectorOpeningRow = null },
+        connectorPosition = chrome.connectorPosition,
+        computersReturnFocus = chrome.computersReturnFocus,
+        clearComputersOpeningRow = { chrome.computersOpeningRow = null },
+        computersPosition = chrome.computersPosition,
+    )
     LaunchedEffect(
         artifactVisit,
         hub.artifactsCatalogOpen,
@@ -432,8 +457,17 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         }
     }
     ConnectorVisibilityLifecycle(connectors, hub.connectorsOpen)
-    LaunchedEffect(connectors, hub.connectorsOpen, hub.connectorsCatalogOpen) {
-        connectors?.setOpen(hub.connectorsOpen, loadBrowse = hub.connectorsCatalogOpen)
+    LaunchedEffect(
+        connectors,
+        hub.connectorsOpen,
+        hub.connectorsCatalogOpen,
+        hub.connectorsAllSearchOpen,
+    ) {
+        connectors?.setOpen(
+            hub.connectorsOpen,
+            loadBrowse = hub.connectorsCatalogOpen,
+            loadCustom = hub.connectorsCatalogOpen || hub.connectorsAllSearchOpen,
+        )
     }
     if (hub.connectorsOpen) {
         DisposableEffect(connectors) { onDispose { connectors?.setOpen(false) } }
@@ -441,21 +475,45 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     LaunchedEffect(connectors, hub.connectorsOpen, hub.selectedConnector) {
         if (hub.connectorsOpen) connectors?.select(hub.selectedConnector)
     }
+    val pendingCreatedCustom = state.connectorNavigation?.value?.createdCustomConnector
+    LaunchedEffect(connectors, pendingCreatedCustom?.id) {
+        if (connectors != null && pendingCreatedCustom != null) {
+            connectors.consumeCreatedCustomConnector(pendingCreatedCustom.id)
+            state.actions.selectCreatedCustomConnector(pendingCreatedCustom)
+        }
+    }
     val activeConnectorFilter = hub.connectorBrowseFilter.takeIf { hub.searchActive }
     LaunchedEffect(connectors, hub.connectorsOpen, activeConnectorFilter) {
         if (hub.connectorsOpen) connectors?.setFilter(activeConnectorFilter)
     }
-    LaunchedEffect(connectors, connectorDirectory.connected, hub.connectorDirectoryVisible) {
+    LaunchedEffect(connectors, connectorDirectory.scope, hub.connectorDirectoryVisible) {
         if (!hub.connectorDirectoryVisible) {
             chrome.enteredConnectorDirectory = false
         } else if (
             !chrome.enteredConnectorDirectory ||
-                chrome.enteredConnectorConnected != connectorDirectory.connected
+                chrome.enteredConnectorScope != connectorDirectory.scope
         ) {
             chrome.enteredConnectorDirectory = true
-            chrome.enteredConnectorConnected = connectorDirectory.connected
-            connectors?.enterDirectoryTab(connectorDirectory.connected)
+            chrome.enteredConnectorScope = connectorDirectory.scope
+            connectors?.enterDirectoryTab(connectorDirectory.scope)
         }
+    }
+    ComputersVisibilityLifecycle(computers, hub.computersHubOpen)
+    LaunchedEffect(
+        computers,
+        hub.computersHubOpen,
+        hub.computersDirectoryVisible,
+    ) {
+        computers?.setOpen(
+            open = hub.computersHubOpen,
+            catalogOpen = hub.computersDirectoryVisible,
+        )
+    }
+    if (hub.computersHubOpen) {
+        DisposableEffect(computers) { onDispose { computers?.setOpen(false) } }
+    }
+    LaunchedEffect(computers, hub.computersHubOpen, hub.hubSelectedComputerId) {
+        if (hub.computersHubOpen) computers?.select(hub.hubSelectedComputerId)
     }
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
@@ -941,7 +999,10 @@ internal fun WorkspaceNavigationEffects(
         hub.workspaceActive,
     ) {
         if (hub.workspaceActive && session.conversationMissing) {
-            if (inlineArtifactLink != null) actions.closeResources()
+            if (state.navigation.chatAutomations) {
+                state.navigation.chatResourcesId?.let { workflows?.forgetChatAutomations(it) }
+                actions.closeResources()
+            } else if (inlineArtifactLink != null) actions.closeResources()
             else if (draftPreviewVisit != null) composer?.closeDraftPreview(restoreFocus = false)
         }
     }
@@ -1053,9 +1114,9 @@ internal fun rememberWorkspaceBackNavigation(
     val resourcesId = state.resourcesId
     val findVisit = state.findVisit
     val target = state.target
-    val activeChatId = state.activeChatId
     val linkedFrom = state.linkedFrom
     val connectorPermissionsOpen = state.connectorPermissionsOpen
+    val connectorEditorOwnsBack = state.connectorEditorOwnsBack
 
     val directTool = hub.showingDirectWorkflow || showingDirectConnector
     val phonePage = settings == null && !directTool && listWidth == null
@@ -1150,7 +1211,13 @@ internal fun rememberWorkspaceBackNavigation(
                 conversations::composerKey,
             ),
         )
-    val mainDetailPage = mainPage(target, session.newTarget)
+    val baseMainDetailPage = mainPage(target, session.newTarget)
+    val activeFindMatchVisit = findVisit?.takeIf {
+        !hub.hubShowingDirectoryDetail && it.target != null
+    }
+    val mainDetailPage =
+        if (activeFindMatchVisit != null) baseMainDetailPage.copy(findMatch = true)
+        else baseMainDetailPage
     val detailPage =
         resolveWorkspaceDetailPage(
             activeHubDetailKind = hub.activeHubDetailKind,
@@ -1163,39 +1230,29 @@ internal fun rememberWorkspaceBackNavigation(
             draftPreviewVisit = draftPreviewVisit,
             conversationMissing = session.conversationMissing,
             resourcesId = resourcesId,
+            chatAutomations = navigation.chatAutomations,
             activeFindVisit = findVisit.takeIf { state.showingFind },
             mainDetailPage = mainDetailPage,
         )
-    val detailRoute =
-        WorkspaceDetailRoute(
-            detailPage,
-            linkDepth,
-            linkGeneration,
-            origin =
-                when {
-                    hub.artifactSource != null -> WorkspaceDetailOrigin.HubArtifact
-                    activeChatId != null && navigation.forYouReturnThread == activeChatId ->
-                        WorkspaceDetailOrigin.ForYou
-                    target is WorkspaceTarget.NewChat ->
-                        recoveryNewChatOrigin?.let { origin ->
-                            WorkspaceDetailOrigin.Recovery(navigationTarget(origin))
-                        }
-                    else -> null
-                },
-        )
+    val rawDetailRoute = WorkspaceDetailRoute(detailPage, linkDepth, linkGeneration)
     val unavailableHistoryThreads =
         if (linkReturns.isNotEmpty() && listOwner != null) {
             listOwner.history.unavailableThreads.collectAsStateWithLifecycle().value
         } else {
             emptySet()
         }
-    val mainRoute = detailRoute.copy(page = mainDetailPage)
+    val baseMainRoute = rawDetailRoute.copy(page = baseMainDetailPage)
+    val activeFindRoute = activeFindMatchVisit?.let { visit ->
+        rawDetailRoute.copy(page = WorkspaceDetailPage.Find(visit))
+    }
+    val findMatchMainRoute =
+        if (activeFindMatchVisit != null) rawDetailRoute.copy(page = mainDetailPage) else null
     val linkAncestorRoutes =
         buildLinkAncestorRoutes(
             linkReturns = linkReturns,
             linkDepth = linkDepth,
             linkGeneration = linkGeneration,
-            currentMainKey = mainRoute.key,
+            currentMainKey = baseMainRoute.key,
             resolvePage = { entry ->
                 resolveLinkReturnPage(
                     entry = entry,
@@ -1219,26 +1276,27 @@ internal fun rememberWorkspaceBackNavigation(
         if (linkReturns.isNotEmpty()) {
             linkAncestorRoutes
         } else {
-            listOfNotNull(
-                resolveContextualBackPage(
-                        hasLinkedFrom = linkedFrom != null,
-                        recoveryNewChatOrigin = recoveryNewChatOrigin,
-                        target = target,
-                        returnsToForYou = session.returnsToForYou,
-                        artifactSource = hub.artifactSource,
-                        mainPage = { mainPage(it) },
-                    )
-                    ?.takeUnless { it.key == mainRoute.key }
-                    ?.let { WorkspaceDetailRoute(it, linkDepth, linkGeneration) },
-            )
+            resolveContextualBackPages(
+                    hasLinkedFrom = linkedFrom != null,
+                    recoveryNewChatOrigin = recoveryNewChatOrigin,
+                    target = target,
+                    returnsToForYou = session.returnsToForYou,
+                    artifactSource = hub.artifactSource,
+                    mainPage = { mainPage(it) },
+                )
+                .filterNot { it.key == baseMainRoute.key }
+                .map { WorkspaceDetailRoute(it, linkDepth, linkGeneration) }
         }
     val detailBackStack =
         buildDetailBackStack(
             detailPage = detailPage,
-            detailRoute = detailRoute,
-            mainRoute = mainRoute,
+            detailRoute = rawDetailRoute,
+            mainRoute = baseMainRoute,
             baseDetailAncestors = baseDetailAncestors,
+            findRoute = activeFindRoute,
+            findMatchMainRoute = findMatchMainRoute,
         )
+    val detailRoute = detailBackStack.last()
     val detailBackSuppressed = settings != null || directTool || activeShare != null || expandedCode
     val backStep =
         resolveWorkspaceBackStep(
@@ -1271,9 +1329,7 @@ internal fun rememberWorkspaceBackNavigation(
                         actions.closeResources(returnToActions = true)
                     })
                 is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) backAction else null
-                is WorkspaceDetailPage.Main ->
-                    // Pages above a Find match can still preview the conversation.
-                    if (!searchOwnsFallbackBack && findVisit?.target == null) backAction else null
+                is WorkspaceDetailPage.Main -> if (!searchOwnsFallbackBack) backAction else null
                 is WorkspaceDetailPage.Hub -> null
             }
         }
@@ -1283,8 +1339,12 @@ internal fun rememberWorkspaceBackNavigation(
             expandedCode -> WorkspacePaneBack(WorkspacePane.Start, actions::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubArtifactDetail)
-            phoneHubBack == HubDetailKind.Connector && !connectorPermissionsOpen ->
+            phoneHubBack == HubDetailKind.Connector &&
+                !connectorPermissionsOpen &&
+                !connectorEditorOwnsBack ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubConnectorDetail)
+            phoneHubBack == HubDetailKind.Computer ->
+                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubComputerDetail)
             phoneHubBack == HubDetailKind.Workflow && !workflowGuardActive ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubWorkflowDetail)
             phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, backAction)
@@ -1357,6 +1417,7 @@ internal fun rememberWorkspaceBackNavigation(
             showWorkspaceBack = state.showWorkspaceBack,
             searchActive = hub.searchActive,
             hasFindVisit = findVisit != null,
+            connectorEditorOwnsBack = connectorEditorOwnsBack,
         )
     val fallbackBackStep =
         resolveFallbackBackStep(
@@ -1397,6 +1458,8 @@ internal fun WorkspaceBackHandlers(
                     state.actions.closeHubArtifactDetail()
                 WorkspaceFallbackBackStep.CloseHubConnectorDetail ->
                     state.actions.closeHubConnectorDetail()
+                WorkspaceFallbackBackStep.CloseHubComputerDetail ->
+                    state.actions.closeHubComputerDetail()
                 WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }
@@ -1406,4 +1469,34 @@ internal fun WorkspaceBackHandlers(
         enabled = session.shareVisit != null,
         onBack = state.actions::finishShare,
     )
+}
+
+@Composable
+internal fun ResetHubDirectoriesOnKeywordChange(
+    keyword: String,
+    workflowReturnFocus: DirectoryReturnFocus,
+    clearWorkflowOpeningRow: () -> Unit,
+    workflowPosition: LazyListState,
+    connectorReturnFocus: DirectoryReturnFocus,
+    clearConnectorOpeningRow: () -> Unit,
+    connectorPosition: LazyListState,
+    computersReturnFocus: DirectoryReturnFocus,
+    clearComputersOpeningRow: () -> Unit,
+    computersPosition: LazyListState,
+) {
+    var previousHubKeyword by remember { mutableStateOf(keyword) }
+    LaunchedEffect(keyword) {
+        if (keyword != previousHubKeyword) {
+            previousHubKeyword = keyword
+            workflowReturnFocus.cancel()
+            clearWorkflowOpeningRow()
+            connectorReturnFocus.cancel()
+            clearConnectorOpeningRow()
+            computersReturnFocus.cancel()
+            clearComputersOpeningRow()
+            workflowPosition.requestScrollToItem(0)
+            connectorPosition.requestScrollToItem(0)
+            computersPosition.requestScrollToItem(0)
+        }
+    }
 }

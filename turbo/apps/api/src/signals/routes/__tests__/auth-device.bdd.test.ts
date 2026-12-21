@@ -200,7 +200,6 @@ describe("AUTH-02: platform realtime token", () => {
     if (orgJwt.status !== 200) {
       throw new Error("Expected org-scoped realtime JWT");
     }
-    expect(orgJwt.body.rtcSession).toBeTruthy();
     expect(orgJwt.headers.get("cache-control")).toBe("private, no-store");
     expect(context.mocks.ably.createTokenRequest).not.toHaveBeenCalled();
     expect(decodeProtectedHeader(orgJwt.body.token)).toStrictEqual({
@@ -220,12 +219,11 @@ describe("AUTH-02: platform realtime token", () => {
     ).toStrictEqual({
       [`user:${orgUser.userId}`]: ["subscribe"],
       [`user-org:${orgUser.userId}:${orgUser.orgId}`]: ["subscribe"],
+      [`user-org:${orgUser.userId}:${orgUser.orgId}:member`]: ["subscribe"],
       [`user-org-foreground:${orgUser.userId}:${orgUser.orgId}`]: ["presence"],
       [`org:${orgUser.orgId}`]: ["subscribe"],
       [`run-output:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
       [`computer-use-host:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
-      [`rtc-client:${orgUser.orgId}:${orgUser.userId}:${orgJwt.body.rtcSession}:*`]:
-        ["subscribe", "history"],
     });
 
     const personalUser = newUser({ orgId: null });
@@ -801,7 +799,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       {
         anthropicBeta: null,
         cacheControl: "no-cache",
-        userAgent: "claude-code/2.1.352",
+        userAgent: "claude-code/2.1.353",
       },
     ]);
     expect(
@@ -814,7 +812,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     ).toStrictEqual([
       {
         anthropicBeta: "oauth-2025-04-20",
-        userAgent: "claude-cli/2.1.352 (external, sdk-cli)",
+        userAgent: "claude-cli/2.1.353 (external, sdk-cli)",
       },
     ]);
 

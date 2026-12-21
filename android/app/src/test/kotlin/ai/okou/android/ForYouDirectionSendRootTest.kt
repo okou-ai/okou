@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.core.ui.R as UiR
@@ -9,6 +10,7 @@ import android.os.Looper
 import android.text.format.Formatter
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -42,6 +44,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -62,45 +66,40 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         get() = compose.onNodeWithTag("message_input")
 
     private val send
-        get() = compose.onNodeWithContentDescription(label(R.string.composer_send))
+        get() = compose.onNodeWithContentDescription(label(UiR.string.composer_send))
+
+    private val optionsButton
+        get() = compose.onNodeWithTag("chat-options-button")
+
+    private val notesAttachment
+        get() = compose.onNodeWithContentDescription("notes.txt")
 
     @Test
     fun unavailableDestinationCheckLeavesTheDirectionUnsentAndEditable() {
-        val chat = feed.composer.chats
-        val response = chat.commandResponse
-        openFeed()
-        openDirection("Personal chat")
-        input.performTextInput(SUGGESTION_NOTE)
-        chat.commandResponse = { request ->
-            if (request.path == "/api/chat-threads/$CHAT_PERSONAL/metadata")
+        startDirectionDraft()
+        val restore = overrideChatResponse { req ->
+            if (req.path == "/api/chat-threads/$CHAT_PERSONAL/metadata") {
                 jsonResponse("{}").setResponseCode(503)
-            else response(request)
+            } else null
         }
 
-        send.performClick()
-        assertFailureKeepsNote()
+        sendAndFail()
         awaitDestination("Personal chat")
         assertTrue(sentRequests().isEmpty())
         assertTrue(feed.composer.created.isEmpty())
 
-        chat.commandResponse = response
+        restore()
         input.performTextReplacement("Use the existing chat for this direction")
         send.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val accepted = feed.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, accepted.getValue("threadId").jsonPrimitive.content)
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
         assertEquals("Use the existing chat for this direction", accepted.note())
     }
 
     @Test
     fun failedChatCreationReleasesTheUnsentDirection() {
-        feed.firstDirectionThread = null
-        feed.composer.rejectCreate = true
-        openFeed()
-        openDirection(label(UiR.string.composer_new))
-        input.performTextInput(SUGGESTION_NOTE)
-        send.performClick()
-        assertFailureKeepsNote()
+        startRejectedNewDirection()
         assertTrue(sentRequests().isEmpty())
 
         feed.composer.rejectCreate = false
@@ -112,17 +111,10 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
     @Test
     fun directionFailureMovesIntoOptionsAndBackWithOneSnackbar() {
-        feed.firstDirectionThread = null
-        feed.composer.rejectCreate = true
-        openFeed()
-        openDirection(label(UiR.string.composer_new))
-        input.performTextInput(SUGGESTION_NOTE)
-        send.performClick()
-        assertFailureKeepsNote()
-
+        startRejectedNewDirection()
         val failure = hasText(label(R.string.composer_first_send_rejected))
         val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-        compose.onNodeWithTag("chat-options-button").performClick()
+        optionsButton.performClick()
         compose.onNode(failure and sheet).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
 
@@ -145,14 +137,10 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
             fixture.firstSuggestionTitle = revisedTitle
             fixture.firstDirectionThread = CHAT_PERSONAL
         }
-        openFeed()
-        openDirection(label(UiR.string.composer_new))
-        input.performTextInput(SUGGESTION_NOTE)
-        addUploadedAttachment()
-        send.performClick()
-        assertFailureKeepsNote()
+        startDirectionDraft(label(UiR.string.composer_new), withAttachment = true)
+        sendAndFail()
         awaitText(revisedTitle)
-        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
+        notesAttachment.assertIsDisplayed()
         assertTrue(fixture.composer.inputs.isEmpty())
 
         fixture.composer.rejectSend = false
@@ -165,10 +153,10 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         assertEquals(fixture.composer.created.single()["clientThreadId"], first["threadId"])
         assertNotEquals(first["clientEventId"], second["clientEventId"])
         val accepted = fixture.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, accepted.getValue("threadId").jsonPrimitive.content)
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
         assertEquals(edited, accepted.note())
-        val file = accepted.parts().single { it.getValue("type").jsonPrimitive.content == "file" }
-        assertEquals(CHAT_EVENT, file.getValue("fileId").jsonPrimitive.content)
+        val file = accepted.parts().single { it.str("type") == "file" }
+        assertEquals(CHAT_EVENT, file.str("fileId"))
     }
 
     @Test
@@ -177,56 +165,45 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         ComposerWorkflowApiFixture(fixture)
         fixture.disconnectSend = true
         fixture.inputDisposition = "unavailable"
-        val firstRead = CountDownLatch(1)
-        val secondRead = CountDownLatch(1)
-        val releaseFirst = CountDownLatch(1)
-        val releaseSecond = CountDownLatch(1)
+        val readLatches = List(2) { CountDownLatch(1) }
+        val releaseLatches = List(2) { CountDownLatch(1) }
         val reads = AtomicInteger()
         fixture.beforeInputStatusReturn = {
-            when (reads.incrementAndGet()) {
-                1 -> {
-                    firstRead.countDown()
-                    releaseFirst.await()
-                }
-                2 -> {
-                    secondRead.countDown()
-                    releaseSecond.await()
-                }
+            val idx = reads.getAndIncrement()
+            if (idx < 2) {
+                readLatches[idx].countDown()
+                releaseLatches[idx].await()
             }
         }
         try {
-            openFeed()
-            openDirection("Personal chat")
-            input.performTextInput(SUGGESTION_NOTE)
-            addUploadedAttachment()
+            startDirectionDraft(withAttachment = true)
             compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
             openDirection("Personal chat")
             input.assertTextContains(SUGGESTION_NOTE)
-            val options = compose.onNodeWithTag("chat-options-button").assertIsEnabled()
+            val options = optionsButton.assertIsEnabled()
             val optionsBounds = options.getUnclippedBoundsInRoot()
             val inputBounds = input.getUnclippedBoundsInRoot()
             val originalTap =
                 checkNotNull(send.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             send.performClick()
-            awaitRequest(firstRead)
+            awaitIdlingUntil { readLatches[0].count == 0L }
             assertChecking()
             assertEquals(optionsBounds, options.getUnclippedBoundsInRoot())
             assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
-            // Repeat a callback retained from before the original Send became disabled.
-            compose.runOnIdle { originalTap() }
+            compose.runOnIdle {
+                val _ = originalTap()
+            }
             assertEquals(1, sentRequests().size)
 
-            // A missing readback and a rejection of the replay cannot settle the original.
             fixture.rejectSend = true
-            releaseFirst.countDown()
-            awaitRequest(secondRead)
+            releaseLatches[0].countDown()
+            awaitIdlingUntil { readLatches[1].count == 0L }
             assertChecking()
             fixture.rejectSend = false
             fixture.disconnectSend = false
             fixture.inputDisposition = "queued"
         } finally {
-            releaseFirst.countDown()
-            releaseSecond.countDown()
+            releaseLatches.forEach(CountDownLatch::countDown)
         }
 
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -238,23 +215,15 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         val (event, accepted) = fixture.inputs.entries.single()
         val statusPaths =
             fixture.requests.mapNotNull {
-                it.path?.takeIf { path -> path.endsWith("/status") && "/inputs/" in path }
+                it.path?.takeIf { p -> p.endsWith("/status") && "/inputs/" in p }
             }
         assertEquals(
             List(2) { "/api/chat-threads/$CHAT_PERSONAL/inputs/$event/status" },
             statusPaths,
         )
-        assertEquals(CHAT_PERSONAL, accepted.getValue("threadId").jsonPrimitive.content)
-        assertTrue(
-            accepted
-                .parts()
-                .first()
-                .getValue("text")
-                .jsonPrimitive
-                .content
-                .contains(FIRST_SUGGESTION),
-        )
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
         assertEquals(SUGGESTION_NOTE, accepted.note())
+        assertTrue(accepted.parts().first().str("text").contains(FIRST_SUGGESTION))
         assertTrue(feed.consumes.isEmpty())
     }
 
@@ -262,16 +231,9 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
     fun anExactRejectionDuringConfirmationRestoresTheOriginalDraft() {
         feed.composer.disconnectSend = true
         feed.composer.inputDisposition = "rejected"
-        openFeed()
-        openDirection("Personal chat")
-        input.performTextInput(SUGGESTION_NOTE)
+        startDirectionDraft()
         send.performClick()
-        compose.waitUntil(10_000) {
-            shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS)
-            compose
-                .onNodeWithText(label(R.string.composer_first_send_rejected))
-                .fetchSemanticsNodeOrNull() != null
-        }
+        awaitIdlingText(label(R.string.composer_first_send_rejected))
         assertFailureKeepsNote()
         assertEquals(1, sentRequests().size)
     }
@@ -282,18 +244,12 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         fixture.disconnectSend = true
         val refreshedNext = "Plan the updated research"
         fixture.beforeInputStatusReturn = {
-            // Status can confirm the input even when the replay cannot repair the feed receipt.
             fixture.rejectSend = true
             feed.nextSuggestionTitle = refreshedNext
         }
-        openFeed()
-        openDirection("Personal chat")
-        input.performTextInput(SUGGESTION_NOTE)
+        startDirectionDraft()
         send.performClick()
-        compose.waitUntil(10_000) {
-            shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS)
-            compose.onNodeWithText(refreshedNext).fetchSemanticsNodeOrNull() != null
-        }
+        awaitIdlingText(refreshedNext)
         awaitText(refreshedNext)
         compose.onNodeWithContentDescription(label(R.string.for_you_previous)).assertIsNotEnabled()
         input.assertDoesNotExist()
@@ -304,89 +260,108 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
     @Test
     fun uploadedDirectionFileOpensWithoutItsLocalCopyAndReturnsToTheDraft() {
-        openFeed()
-        openDirection("Personal chat")
-        input.performTextInput(SUGGESTION_NOTE)
-        addUploadedAttachment()
+        startDirectionDraft(withAttachment = true)
         val selection = TextRange(4, 12)
         input.performTextInputSelection(selection)
-        val chat = feed.composer.chats
-        val previous = chat.commandResponse
-        val remote = chat.server.url("/direction-notes")
-        chat.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
+        val remote = feed.composer.chats.server.url("/direction-notes")
+        val _ = overrideChatResponse { req ->
+            when (req.requestUrl?.encodedPath) {
                 "/api/web/file-url" -> {
-                    assertEquals(CHAT_EVENT, request.requestUrl?.queryParameter("file_id"))
-                    assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
+                    assertEquals(CHAT_EVENT, req.requestUrl?.queryParameter("file_id"))
+                    assertEquals("Bearer fixture-token", req.getHeader("Authorization"))
                     jsonResponse(
                         """{"url":"$remote","downloadUrl":"$remote","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
                     )
                 }
                 "/direction-notes" -> jsonResponse("Interview notes")
-                else -> previous(request)
+                else -> null
             }
         }
         val target = ComposerTarget(suggestionId = FIRST_SUGGESTION)
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            val composer = checkNotNull(session.uiState.value.ready?.composer)
-            val attachment = composer.uiState.value.attachments(target).single()
-            val local = composer.attachmentFile(attachment.key)
+        withComposer { composer ->
+            val local =
+                composer.attachmentFile(composer.uiState.value.attachments(target).single().key)
             assertTrue(local.delete())
             assertFalse(local.exists())
         }
 
-        compose.onNodeWithContentDescription("notes.txt").performClick()
+        notesAttachment.performClick()
         awaitText("Interview notes")
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
-        awaitDestination("Personal chat")
-        input
-            .assertTextContains(SUGGESTION_NOTE)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection))
-        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
-        assertTrue(sentRequests().isEmpty())
+        returnAndAssertDraft(selection)
     }
 
     @Test
     fun stagedDirectionFileOpensInRouteAndReturnsWithoutStealingEditorFocus() {
-        openFeed()
-        openDirection("Personal chat")
-        input.assertIsFocused()
-        input.performTextInput(SUGGESTION_NOTE)
-        addUploadedAttachment()
+        startDirectionDraft(withAttachment = true, checkFocus = true)
         val caret = TextRange(12, 12)
         input.performTextInputSelection(caret)
 
-        compose.onNodeWithContentDescription("notes.txt").performClick()
+        notesAttachment.performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
         awaitText("Interview notes")
         assertTrue(
             "Expected For You draft preview in detail route rather than Dialog",
             compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
         )
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            val composer = checkNotNull(session.uiState.value.ready?.composer)
+        withComposer { composer ->
             val visit = checkNotNull(composer.draftPreviewVisit)
             assertFalse(visit.inModal)
             assertFalse(visit.restoreKeyboard)
         }
 
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
-        awaitDestination("Personal chat")
-        compose.waitForIdle()
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            val composer = checkNotNull(session.uiState.value.ready?.composer)
+        returnAndAssertDraft(caret, expectUnfocused = true)
+        withComposer { composer ->
             assertNull(composer.draftPreviewVisit)
             assertNull(composer.draftPreviewReturn)
         }
+    }
+
+    private fun startDirectionDraft(
+        destination: String = "Personal chat",
+        withAttachment: Boolean = false,
+        checkFocus: Boolean = false,
+    ) {
+        openFeed()
+        openDirection(destination)
+        if (checkFocus) input.assertIsFocused()
+        input.performTextInput(SUGGESTION_NOTE)
+        if (withAttachment) addUploadedAttachment()
+    }
+
+    private fun startRejectedNewDirection() {
+        feed.firstDirectionThread = null
+        feed.composer.rejectCreate = true
+        startDirectionDraft(label(UiR.string.composer_new))
+        sendAndFail()
+    }
+
+    private fun sendAndFail() {
+        send.performClick()
+        assertFailureKeepsNote()
+    }
+
+    private fun returnAndAssertDraft(selection: TextRange, expectUnfocused: Boolean = false) {
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
+        awaitDestination("Personal chat")
+        compose.waitForIdle()
+        if (expectUnfocused) input.assertIsNotFocused()
         input
-            .assertIsNotFocused()
             .assertTextContains(SUGGESTION_NOTE)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, caret))
-        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection))
+        notesAttachment.assertIsDisplayed()
         assertTrue(sentRequests().isEmpty())
+    }
+
+    private fun overrideChatResponse(handler: (RecordedRequest) -> MockResponse?): () -> Unit {
+        val chat = feed.composer.chats
+        val previous = chat.commandResponse
+        chat.commandResponse = { req -> handler(req) ?: previous(req) }
+        return { chat.commandResponse = previous }
+    }
+
+    private fun withComposer(block: (ChatComposerModel) -> Unit) = compose.runOnIdle {
+        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+        block(checkNotNull(session.uiState.value.ready?.composer))
     }
 
     private fun openDirection(destination: String) {
@@ -398,33 +373,36 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         val message = label(R.string.composer_first_send_rejected)
         awaitText(message)
         compose.onAllNodes(hasText(message)).assertCountEquals(1)
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         val notice = compose.onNodeWithText(message).getUnclippedBoundsInRoot()
         val editor = compose.onNodeWithTag("chat_input_card").getUnclippedBoundsInRoot()
         assertTrue(notice.bottom <= editor.top)
         input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsEnabled()
-        compose.onNodeWithTag("chat-options-button").assertIsEnabled()
+        optionsButton.assertIsEnabled()
     }
 
     private fun assertChecking() {
         assertNoSnackbar()
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         awaitDestination("Personal chat")
         input.assertIsNotEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsNotEnabled()
-        compose.onNodeWithTag("chat-options-button").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
+        optionsButton.assertIsDisplayed().assertIsNotEnabled()
+        notesAttachment.assertIsDisplayed()
         compose
             .onNodeWithContentDescription(label(R.string.chat_attachment_remove, "notes.txt"))
             .assertIsNotEnabled()
     }
 
-    private fun awaitRequest(requested: CountDownLatch) {
+    private fun awaitIdlingUntil(condition: () -> Boolean) =
         compose.waitUntil(10_000) {
             shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS)
-            requested.count == 0L
+            condition()
         }
+
+    private fun awaitIdlingText(text: String) = awaitIdlingUntil {
+        compose.onNodeWithText(text).fetchSemanticsNodeOrNull() != null
     }
 
     private fun sentRequests() =
@@ -432,60 +410,51 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
             .filter { it.path == "/api/chat/events" }
             .map { it.body.clone().readUtf8() }
 
+    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
+
     private fun JsonObject.parts() =
         getValue("userMessage").jsonObject.getValue("parts").jsonArray.map { it.jsonObject }
 
     private fun JsonObject.note() =
         parts()
-            .single { it.getValue("type").jsonPrimitive.content == "feedback" }
+            .single { it.str("type") == "feedback" }
             .getValue("note")
             .jsonArray
             .single()
             .jsonObject
-            .getValue("text")
-            .jsonPrimitive
-            .content
+            .str("text")
 
     private fun addUploadedAttachment() {
-        val chat = feed.composer.chats
-        val response = chat.commandResponse
-        val upload = chat.server.url("/put/notes")
-        val artifact = "/artifacts/66666666666646668666666666666666.txt"
+        val upload = feed.composer.chats.server.url("/put/notes")
         val content = "Interview notes".toByteArray()
-        val metadata =
-            """"id":"$CHAT_EVENT","filename":"notes.txt","contentType":"text/plain","size":${content.size},"url":"$artifact""""
-        chat.commandResponse = { request ->
-            when (request.path) {
+        val meta =
+            """"id":"$CHAT_EVENT","filename":"notes.txt","contentType":"text/plain","size":${content.size},"url":"/artifacts/66666666666646668666666666666666.txt""""
+        val _ = overrideChatResponse { req ->
+            when (req.path) {
                 "/api/uploads/prepare" ->
-                    jsonResponse("""{$metadata,"uploadUrl":"$upload","uploadHeaders":{}}""")
+                    jsonResponse("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
                 "/put/notes" -> jsonResponse("")
-                "/api/uploads/complete" -> jsonResponse("{$metadata}")
-                else -> response(request)
+                "/api/uploads/complete" -> jsonResponse("{$meta}")
+                else -> null
             }
         }
-        val selection = Uri.parse("content://test-document/notes.txt")
-        shadowOf(application.contentResolver).registerInputStream(selection, content.inputStream())
+        val uri = Uri.parse("content://test-document/notes.txt")
+        shadowOf(application.contentResolver).registerInputStream(uri, content.inputStream())
         val target = ComposerTarget(suggestionId = FIRST_SUGGESTION)
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            checkNotNull(session.uiState.value.ready?.composer)
-                .addAttachments(DraftInput(target.key), listOf(selection))
-        }
-        val attachment = compose.onNodeWithContentDescription("notes.txt")
+        withComposer { it.addAttachments(DraftInput(target.key), listOf(uri)) }
         val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())
         val ready =
             label(
-                R.string.chat_attachment_type_size,
+                UiR.string.artifact_metadata,
                 label(R.string.chat_attachment_type_text),
                 size,
             )
         compose.waitUntil(10_000) {
-            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == ready
+            notesAttachment
+                .fetchSemanticsNodeOrNull()
+                ?.config
+                ?.getOrNull(SemanticsProperties.StateDescription) == ready
         }
-        attachment.assertIsDisplayed()
+        notesAttachment.assertIsDisplayed()
     }
 }

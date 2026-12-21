@@ -99,13 +99,9 @@ private enum class ReplyPanel {
     Usage,
 }
 
-internal fun HistoryMessage.hasCopyableReplyText(): Boolean = blocks.any { block ->
-    block.kind == HistoryBlockKind.Text && block.text.isNotBlank()
-}
-
 internal data class ResolvedTurnActions(
     val debugRunId: String? = null,
-    val copyReply: HistoryMessage? = null,
+    val copyReply: List<HistoryMessage> = emptyList(),
     val shareReplyId: String? = null,
     val forkMessage: HistoryMessage? = null,
     val usageRunId: String? = null,
@@ -114,8 +110,8 @@ internal data class ResolvedTurnActions(
     val activeDebugRunId: String?
         get() = debugRunId?.takeIf { it.isNotBlank() }
 
-    val activeCopyReply: HistoryMessage?
-        get() = copyReply?.takeIf { it.hasCopyableReplyText() }
+    val activeCopyReply: List<HistoryMessage>?
+        get() = copyReply.takeIf { it.any(HistoryMessage::hasCopyableReplyText) }
 
     val credits: Long?
         get() = if (usageRunId != null) usageResult?.usage?.totalCredits else null
@@ -147,7 +143,6 @@ internal fun resolveTurnActions(
     val turnActions = row.turnActions ?: return null
     val reply = turnActions.reply
     val debugRunId = if (debugRunLinksEnabled) turnActions.runId else null
-    val copyReply = reply?.message?.takeIf { it.hasCopyableReplyText() }
     val shareReplyId =
         if (
             canShareReply &&
@@ -165,7 +160,7 @@ internal fun resolveTurnActions(
     val usageResult = usageRunId?.let { usageResults[it] }
     return ResolvedTurnActions(
         debugRunId = debugRunId,
-        copyReply = copyReply,
+        copyReply = reply?.results.orEmpty(),
         shareReplyId = shareReplyId,
         forkMessage = forkMessage,
         usageRunId = usageRunId,
@@ -405,15 +400,18 @@ private fun ReplyIconButton(
     }
 }
 
-private suspend fun HistoryMessage.copyText(
+internal suspend fun List<HistoryMessage>.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
 ): String =
     withCurrentCopyImages(artifacts) { authorized ->
-        blocks
-            .filter { it.kind == HistoryBlockKind.Text }
+        flatMap { it.blocks }
+            .filter {
+                it.kind == HistoryBlockKind.Text || it.kind == HistoryBlockKind.WorkflowRecap
+            }
             .joinToString("\n\n") { block ->
+                if (block.kind == HistoryBlockKind.WorkflowRecap) return@joinToString block.text
                 conversationMarkdownForCopy(
                     block.text,
                     imageLabel,

@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">クラウドブラウザへのアクセス</string>
-    <string name="conversation_browser_description">この会話でクラウドブラウザの使用を許可します。</string>
-    <string name="conversation_browser_allow">クラウドブラウザを許可</string>
-    <string name="conversation_browser_read_failed">クラウドブラウザのリクエストを確認できませんでした。</string>
-    <string name="conversation_browser_approving">クラウドブラウザへのアクセスを確認中…</string>
-    <string name="conversation_browser_allow_failed">クラウドブラウザへのアクセスを許可できませんでした。</string>
-    <string name="conversation_browser_allowed">クラウドブラウザへのアクセスを許可しました</string>
     <string name="conversation_reset_title">Codex の使用量をリセット</string>
     <string name="conversation_reset_reconnect">使用量をリセットするには、この Codex アカウントを再接続してください。</string>
     <string name="conversation_reset_unsupported">このアカウントの使用量はリセットできません。</string>
@@ -16,4 +9,11 @@
     <string name="conversation_reset_done">Codex の使用量をリセットしました</string>
     <string name="conversation_reset_nothing">リセットする使用量がありませんでした。</string>
     <string name="conversation_reset_already_redeemed">このリセット要求はすでに使用されています。</string>
+    <string name="options_action_select_option">オプション</string>
+    <string name="options_action_confirmed">選択を送信しました</string>
+    <string name="options_action_read_failed">このリクエストを確認できませんでした。このまま送信できます。</string>
+    <string name="options_action_write_failed">選択を送信できませんでした。もう一度お試しください。</string>
+    <string name="gmail_attachment_title">Gmail の添付ファイルを追加</string>
+    <string name="gmail_attachment_hint">保存したファイルを選び、チャットで確認してから送信します。</string>
+    <string name="gmail_attachment_choose_file">ファイルを選択</string>
 </resources>

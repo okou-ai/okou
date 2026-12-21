@@ -82,7 +82,10 @@ export function publicPlanLifecycle(
     await flushWaitUntilForTest();
   });
   return {
-    async update(status: "active" | "trialing" | "past_due" | "canceled") {
+    async update(
+      status: "active" | "trialing" | "past_due" | "canceled",
+      metadata: Readonly<Record<string, string>> = {},
+    ) {
       const webhooks = createWebhookCallbackApi(context);
       webhooks.configureStripeBillingEnv();
       // Stripe cancellation is terminal: its deletion event releases the old
@@ -117,7 +120,7 @@ export function publicPlanLifecycle(
         id: subscriptionId,
         customer: customerId,
         status,
-        metadata: {},
+        metadata,
         cancel_at_period_end: false,
         cancel_at: null,
         schedule: null,

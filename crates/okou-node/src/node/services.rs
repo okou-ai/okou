@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use hyper::header::{self, HeaderValue};
-use hyper::{HeaderMap, Method, StatusCode};
+use hyper::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
@@ -16,10 +16,9 @@ use crate::activity_log::{
 use crate::node::context::{NodeContext, Workspace};
 use crate::node::exec;
 use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
-use crate::node::policy;
 use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
-use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, TicketClaims};
+use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
 
@@ -28,12 +27,14 @@ pub(super) async fn serve_tunnel<S>(
     ctx: Arc<NodeContext>,
     scope: &'static str,
     link: LinkKind,
+    ticket_exp: u64,
+    peer: exec::Peer,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     http::serve_once(io, move |req, upgrade| async move {
-        route(req, upgrade, ctx, scope, link).await
+        route(req, upgrade, ctx, scope, link, ticket_exp, peer).await
     })
     .await
 }
@@ -44,6 +45,8 @@ async fn route(
     ctx: Arc<NodeContext>,
     target_scope: &str,
     link: LinkKind,
+    ticket_exp: u64,
+    peer: exec::Peer,
 ) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
@@ -61,10 +64,11 @@ async fn route(
             "Route is not served by this target",
         );
     }
-    let claims = match authorize(&ctx, req.headers(), &link, scope).await {
-        Ok(claims) => claims,
-        Err((status, code, message)) => return http::error_response(status, code, &message),
-    };
+    // The authenticated stream carries exactly one request. A client cannot
+    // reserve streams before expiry and send new commands on them afterwards.
+    if ctx.now_unix() >= ticket_exp {
+        return http::error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Ticket expired");
+    }
     let reason = http::header_lossy(req.headers(), "x-okou-reason");
     let thread_id = http::header_lossy(req.headers(), "x-okou-thread-id");
     let thread_title = http::header_lossy(req.headers(), "x-okou-thread-title");
@@ -94,38 +98,13 @@ async fn route(
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
         (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
         (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,
-        (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, &claims, labels).await,
+        (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, peer, labels).await,
         _ => http::error_response(
             StatusCode::METHOD_NOT_ALLOWED,
             "bad_request",
             "Method not allowed",
         ),
     }
-}
-
-async fn authorize(
-    ctx: &NodeContext,
-    headers: &HeaderMap,
-    link: &LinkKind,
-    scope: &str,
-) -> Result<TicketClaims, (StatusCode, &'static str, String)> {
-    let Some(ticket) = http::bearer(headers) else {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "Missing ticket".into(),
-        ));
-    };
-    let claims = ctx.verify_ticket(ticket).await.map_err(|_| {
-        (
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "Ticket is invalid or expired".into(),
-        )
-    })?;
-    policy::authorize_http_scope(link, &claims, scope)
-        .map_err(|err| (StatusCode::FORBIDDEN, err.code, err.message))?;
-    Ok(claims)
 }
 
 fn meta(ctx: &NodeContext) -> Response {

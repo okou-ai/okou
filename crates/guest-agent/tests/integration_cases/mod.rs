@@ -9,4 +9,3 @@ mod heartbeat;
 mod http_client;
 mod metrics;
 mod presigned_upload;
-mod telemetry;

@@ -2,13 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsage
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -171,15 +164,15 @@ class ModelAccountQuotaTest {
     private fun claudeQuotas(
         fiveHour: Double? = null,
         weekly: Double? = null,
-        vararg models: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem,
+        vararg models: SubscriptionModelWindow,
         resetPeriod: String? = null,
         nextResetAt: String? = null,
     ): List<ModelAccountQuota> =
-        RecoverySubscriptionsSubscriptionsItem(
+        ModelAccountSubscription(
                 id = "claude-1",
                 isActive = true,
-                type = RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE,
+                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CLAUDE_CODE,
                 createdAt = "2026-12-01T00:00:00Z",
                 updatedAt = "2026-12-01T00:00:00Z",
                 accountEmail = "claude@example.test",
@@ -187,10 +180,10 @@ class ModelAccountQuotaTest {
                 subscriptionResetPeriod = resetPeriod,
                 subscriptionNextResetAt = nextResetAt,
                 subscriptionUsage =
-                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
+                    SubscriptionUsage(
                         fiveHour =
                             fiveHour?.let {
-                                RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
+                                SubscriptionQuotaWindow(
                                     usedPercent = null,
                                     remainingPercent = it,
                                     resetAt = shortReset,
@@ -199,7 +192,7 @@ class ModelAccountQuotaTest {
                             },
                         weekly =
                             weekly?.let {
-                                RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
+                                SubscriptionQuotaWindow(
                                     usedPercent = null,
                                     remainingPercent = it,
                                     resetAt = weekReset,
@@ -220,7 +213,7 @@ class ModelAccountQuotaTest {
         resetAt: String? = null,
         key: String = label.lowercase(),
     ) =
-        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
+        SubscriptionModelWindow(
             usedPercent = used,
             remainingPercent = remaining,
             resetAt = resetAt,

@@ -6,10 +6,7 @@ import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { planProImg, planTeamImg } from "./platform-assets.ts";
-import {
-  openSettingsBillingPlans$,
-  setSettingsDialogOpen$,
-} from "../../signals/okou-page/settings/settings-dialog.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import {
   billingStatusAsync$,
   creditPurchaseOrigin$,
@@ -110,8 +107,7 @@ export function SidebarUpgradeCard({
   const [checkoutLoadable, checkout] = useLoadableSet(startCreditCheckout$);
   const creditPurchaseOrigin = useGet(creditPurchaseOrigin$);
   const org = orgLoadable.state === "hasData" ? orgLoadable.data : null;
-  const openBillingPlans = useSet(openSettingsBillingPlans$);
-  const openSettings = useSet(setSettingsDialogOpen$);
+  const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
 
   if (org?.role !== "admin" || !org.tier) {
     return null;
@@ -131,10 +127,13 @@ export function SidebarUpgradeCard({
     creditPurchaseOrigin === purchaseOrigin;
 
   const handleClick = () => {
-    openBillingPlans(
-      placement === "sidebar" ? "sidebar_upgrade" : "pwa_me_upgrade",
+    detach(
+      openBillingPlansDialog(
+        placement === "sidebar" ? "sidebar_upgrade" : "pwa_me_upgrade",
+        pageSignal,
+      ),
+      Reason.DomCallback,
     );
-    detach(openSettings(true, pageSignal), Reason.DomCallback);
   };
   const handleTopUpContinue = (newTab: boolean) => {
     detach(

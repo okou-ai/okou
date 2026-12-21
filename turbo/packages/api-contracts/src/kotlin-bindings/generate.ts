@@ -25,6 +25,7 @@ import {
   CLIENT_REQUEST_ID_HEADER,
 } from "../contracts/client-headers";
 import { webFilesContract } from "../contracts/web-files";
+import { connectorNativeCallbackSchema } from "../validators/connectors";
 import {
   kotlinRouteBindings,
   kotlinTypeBindings,
@@ -45,9 +46,11 @@ import {
   type SharedPrimitivesConfig,
 } from "./models";
 import {
+  headerBinding,
   pathBinding,
   queryBinding,
   successResponse,
+  type HeaderBinding,
   type QueryBinding,
 } from "./routes";
 import {
@@ -60,16 +63,28 @@ import { kotlinHistorySemanticsFixtureJson } from "./history-semantics-fixtures"
 import { kotlinCommandFixtureJson } from "./command-fixtures";
 import { kotlinFixtureJson } from "./fixtures";
 
+export const generatedKotlinArtifactsRelativeDirectory =
+  "android/core/api-artifacts/src/main/kotlin/ai/okou/android/api/generated/artifacts";
+export const generatedKotlinBankingRelativeDirectory =
+  "android/core/api-banking/src/main/kotlin/ai/okou/android/api/generated/banking";
+export const generatedKotlinBrowserRelativeDirectory =
+  "android/core/api-browser/src/main/kotlin/ai/okou/android/api/generated/browser";
 export const generatedKotlinCommonRelativeDirectory =
   "android/core/api-common/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinRelativeDirectory =
   "android/core/api/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinConnectorsRelativeDirectory =
   "android/core/api-connectors/src/main/kotlin/ai/okou/android/api/generated/connectors";
+export const generatedKotlinMailRelativeDirectory =
+  "android/core/api-mail/src/main/kotlin/ai/okou/android/api/generated/mail";
 export const generatedKotlinPushRelativeDirectory =
   "android/core/api-push/src/main/kotlin/ai/okou/android/api/generated/push";
 export const generatedKotlinRemoteDevicesRelativeDirectory =
   "android/core/api-remote-devices/src/main/kotlin/ai/okou/android/api/generated/remotedevices";
+export const generatedKotlinSettingsRelativeDirectory =
+  "android/core/api-settings/src/main/kotlin/ai/okou/android/api/generated/settings";
+export const generatedKotlinWorkflowsRelativeDirectory =
+  "android/core/api-workflows/src/main/kotlin/ai/okou/android/api/generated/workflows";
 
 export interface KotlinDomainModuleConfig {
   readonly domain: Exclude<KotlinApiDomain, "common">;
@@ -90,12 +105,44 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     interfaceName: "CanonicalApi",
   },
   {
+    domain: "artifacts",
+    directory: generatedKotlinArtifactsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.artifacts`,
+    modelsFile: "ArtifactsModels.kt",
+    apiFile: "ArtifactsApi.kt",
+    interfaceName: "ArtifactsApi",
+  },
+  {
+    domain: "banking",
+    directory: generatedKotlinBankingRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.banking`,
+    modelsFile: "BankingModels.kt",
+    apiFile: "BankingApi.kt",
+    interfaceName: "BankingApi",
+  },
+  {
+    domain: "browser",
+    directory: generatedKotlinBrowserRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.browser`,
+    modelsFile: "BrowserModels.kt",
+    apiFile: "BrowserApi.kt",
+    interfaceName: "BrowserApi",
+  },
+  {
     domain: "connectors",
     directory: generatedKotlinConnectorsRelativeDirectory,
     packageName: `${defaultKotlinPackage}.connectors`,
     modelsFile: "ConnectorsModels.kt",
     apiFile: "ConnectorsApi.kt",
     interfaceName: "ConnectorsApi",
+  },
+  {
+    domain: "mail",
+    directory: generatedKotlinMailRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.mail`,
+    modelsFile: "MailModels.kt",
+    apiFile: "MailApi.kt",
+    interfaceName: "MailApi",
   },
   {
     domain: "push",
@@ -112,6 +159,22 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "RemoteDevicesModels.kt",
     apiFile: "RemoteDevicesApi.kt",
     interfaceName: "RemoteDevicesApi",
+  },
+  {
+    domain: "settings",
+    directory: generatedKotlinSettingsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.settings`,
+    modelsFile: "SettingsModels.kt",
+    apiFile: "SettingsApi.kt",
+    interfaceName: "SettingsApi",
+  },
+  {
+    domain: "workflows",
+    directory: generatedKotlinWorkflowsRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.workflows`,
+    modelsFile: "WorkflowsModels.kt",
+    apiFile: "WorkflowsApi.kt",
+    interfaceName: "WorkflowsApi",
   },
 ];
 
@@ -159,10 +222,21 @@ function isMultipartRoute(route: KotlinRouteBinding["route"]) {
   );
 }
 
+type StreamingMode = "binary" | "ndjson";
+
+function streamingMode(
+  success: KotlinRouteBinding["route"]["responses"][number],
+): StreamingMode | null {
+  if (!("contentType" in success)) return null;
+  if (success.contentType === "application/octet-stream") return "binary";
+  if (success.contentType === "application/x-ndjson") return "ndjson";
+  return null;
+}
+
 function validateRouteBinding(
   { name, response, request, route }: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
-): boolean {
+): StreamingMode | null {
   if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
     throw new Error(`${name}: unsupported Retrofit route`);
   }
@@ -178,10 +252,8 @@ function validateRouteBinding(
     return binding.name === response;
   });
   const success = successResponse(route);
-  const binary =
-    "contentType" in success &&
-    success.contentType === "application/octet-stream";
-  const validResponse = binary
+  const mode = streamingMode(success);
+  const validResponse = mode
     ? response === "ResponseBody" &&
       route.method === "GET" &&
       route.query === undefined
@@ -197,7 +269,7 @@ function validateRouteBinding(
       `${name}: DTO binding does not match the canonical route schema`,
     );
   }
-  return binary;
+  return mode;
 }
 
 export function renderKotlinApiHeaders(
@@ -210,6 +282,8 @@ export function renderKotlinApiHeaders(
     VERSION_HEADER: CLIENT_VERSION_HEADER,
     SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
     REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
+    NATIVE_CONNECTOR_CALLBACK_ANDROID:
+      connectorNativeCallbackSchema.enum["android-https"],
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
   };
   return `${header}\nobject ApiHeaders {\n${Object.entries(constants)
@@ -223,6 +297,7 @@ export function renderKotlinApiHeaders(
 
 function collectRouteImports(
   routes: readonly KotlinRouteBinding[],
+  headers: readonly HeaderBinding[],
   queries: readonly QueryBinding[],
   helpers: readonly string[],
 ): string {
@@ -235,8 +310,8 @@ function collectRouteImports(
     imports.add("retrofit2.Response");
   }
   if (
-    routes.some(({ authenticated }) => {
-      return authenticated !== false;
+    routes.some(({ authenticated }, index) => {
+      return authenticated !== false || headers[index]!.parameters.length > 0;
     })
   ) {
     imports.add("retrofit2.http.Header");
@@ -247,15 +322,17 @@ function collectRouteImports(
       imports.add("okhttp3.ResponseBody");
       imports.add("retrofit2.Call");
       imports.add("retrofit2.http.Streaming");
+      if (streamingMode(successResponse(route)) === "ndjson") {
+        imports.add("retrofit2.http.Headers");
+      }
     }
     if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
     if (request) imports.add("retrofit2.http.Body");
     if (route.pathParams) imports.add("retrofit2.http.Path");
-    if (route.query) {
+    const query = queries[index]!;
+    if (query.parameters.length > 0) {
       imports.add(
-        queries[index]!.type
-          ? "retrofit2.http.QueryMap"
-          : "retrofit2.http.Query",
+        query.type ? "retrofit2.http.QueryMap" : "retrofit2.http.Query",
       );
     }
   }
@@ -305,8 +382,11 @@ export function renderKotlinFiles(
   } = config;
   const serviceName = typeName(interfaceName);
   const header = kotlinHeader(packageName);
-  const queries = routes.map(({ name, route }) => {
-    return queryBinding(name, route);
+  const routeHeaders = routes.map(({ route }) => {
+    return headerBinding(route);
+  });
+  const queries = routes.map(({ name, querySchema, route }) => {
+    return queryBinding(name, route, querySchema);
   });
   const helpers: string[] = [];
   const modelTypes = [
@@ -322,8 +402,9 @@ export function renderKotlinFiles(
     throw new Error("Duplicate Retrofit method");
   const methods = routes.map((binding, index) => {
     const { name, response, request, route, authenticated } = binding;
-    const binary = validateRouteBinding(binding, types);
+    const mode = validateRouteBinding(binding, types);
     const path = pathBinding(route);
+    const customHeaders = routeHeaders[index]!;
     const query = queries[index]!;
     const parameters = [
       ...(authenticated === false
@@ -332,6 +413,7 @@ export function renderKotlinFiles(
       ...path.parameters,
       ...(request ? [`@Body body: ${typeName(request)}`] : []),
       ...query.parameters,
+      ...customHeaders.parameters,
     ];
     if (query.type) {
       helpers.push(`suspend fun ${serviceName}.${identifier(name)}(${[
@@ -341,8 +423,9 @@ export function renderKotlinFiles(
         }),
         ...(request ? [`body: ${typeName(request)}`] : []),
         `query: ${typeName(query.type.name)}`,
+        ...customHeaders.helperParameters,
       ].join(", ")}): Response<${typeName(response)}> =
-    ${identifier(`${name}Wire`)}(${[...(authenticated === false ? [] : ["token"]), ...path.arguments, ...(request ? ["body"] : []), "query.toQueryParameters()"].join(", ")})`);
+    ${identifier(`${name}Wire`)}(${[...(authenticated === false ? [] : ["token"]), ...path.arguments, ...(request ? ["body"] : []), "query.toQueryParameters()", ...customHeaders.arguments].join(", ")})`);
       helpers.push(query.helper!);
     }
     const annotation = renderHttpAnnotation(
@@ -350,12 +433,20 @@ export function renderKotlinFiles(
       path.path,
     );
     const signature = `fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")})`;
-    if (binary) {
+    if (mode === "ndjson") {
+      return `    @Streaming\n    @Headers("Accept: application/x-ndjson")\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
+    }
+    if (mode === "binary") {
       return `    @Streaming\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
     }
     return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
   });
-  const routeImports = collectRouteImports(routes, queries, helpers);
+  const routeImports = collectRouteImports(
+    routes,
+    routeHeaders,
+    queries,
+    helpers,
+  );
   const files = new Map<string, string>([
     [
       modelsFile,
@@ -553,8 +644,8 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
       renderKotlinRunFailureReasons(),
     ],
     [
-      join(generatedKotlinRelativeDirectory, "BuiltInToolCatalog.kt"),
-      kotlinHeader() +
+      join(generatedKotlinSettingsRelativeDirectory, "BuiltInToolCatalog.kt"),
+      kotlinHeader(`${defaultKotlinPackage}.settings`) +
         [
           "",
           "enum class ImageToolVendor {",

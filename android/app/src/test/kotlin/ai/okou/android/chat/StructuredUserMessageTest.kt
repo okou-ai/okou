@@ -32,6 +32,84 @@ class StructuredUserMessageTest {
     private val projectId = "22222222-2222-4222-8222-222222222222"
     private val originRunId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
+    private fun txt(t: String) = """{"type":"text","text":${JsonPrimitive(t)}}"""
+
+    private fun wsFile(path: String, kind: String = "file") =
+        """{"type":"workspace_file","workspaceId":"$projectId","path":${JsonPrimitive(path)},"entryKind":"$kind"}"""
+
+    private fun wsSkill(
+        name: String,
+        scope: String = "personal",
+        path: String = "private/SKILL.md",
+    ) =
+        """{"type":"workspace_skill","workspaceId":"$projectId","path":${JsonPrimitive(path)},"name":${JsonPrimitive(name)},"scope":"$scope"}"""
+
+    private fun proj(title: String) =
+        """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+
+    private fun filePart(
+        id: String = "f1",
+        name: String = "brief.pdf",
+        mime: String = "application/pdf",
+        extra: String = "",
+    ) =
+        """{"type":"file","fileId":"$id","filenameSnapshot":${JsonPrimitive(name)},"contentType":"$mime"$extra}"""
+
+    private fun fb(quote: String = "Quote", note: String = "", src: String? = null) =
+        """{"type":"feedback","quote":${JsonPrimitive(quote)}${if (src != null) ""","source":$src""" else ""},"note":[$note]}"""
+
+    private fun pendingText(
+        prompt: String,
+        id: String,
+        sortId: String,
+        userMessage: SendRequestVariant1UserMessage,
+    ) =
+        PendingText(
+            id,
+            CHAT_PERSONAL,
+            null,
+            SendRequestVariant1(
+                prompt = prompt,
+                threadId = CHAT_PERSONAL,
+                clientEventId = id,
+                chatThreadSortEventId = sortId,
+                hasTextContent = true,
+                userMessage = userMessage,
+            ),
+            TextStage.Sending,
+        )
+
+    private fun optimisticMessage(preview: ComposerMessagePreview) =
+        conversationContent(null, RunOutputState(), CHAT_PERSONAL, listOf(preview), emptySet())
+            .messages
+            .single()
+            .message
+
+    private fun partsMsg(vararg parts: String, type: String = "input.prompt") =
+        message(eventParts(*parts, type = type))
+
+    private fun assertRoundTrip(event: HistoryEvent, label: String = "") {
+        assertEquals(
+            label,
+            event.archiveJson(),
+            HistoryEvent.decode(event.archiveJson()).archiveJson(),
+        )
+    }
+
+    private fun assertShare(
+        parts: String,
+        label: String,
+        warning: Boolean,
+        summary: String? = null,
+    ) {
+        val prompt = partsMsg(parts)
+        if (summary != null) assertEquals(label, summary, prompt.blocks.userSummaryText())
+        assertEquals(label, warning, prompt.hasIncompleteSharePreview())
+        val note = partsMsg(fb(note = parts))
+        if (summary != null) assertEquals(label, "Quote\n$summary", note.blocks.userSummaryText())
+        assertEquals(label, warning, note.hasIncompleteSharePreview())
+    }
+
     @Test
     fun suggestionContextMatchesOptimisticPreviewAndConfirmedHistory() {
         val rawQuote =
@@ -41,54 +119,26 @@ class StructuredUserMessageTest {
         val note = "Fix this with Option A"
         val customDraft: ComposerDraft =
             Json.decodeFromString(
-                """{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":${JsonPrimitive(rawQuote)},"note":[]}]},"draftAttachments":null}""",
+                """{"draftUserMessage":{"version":1,"parts":[${fb(rawQuote)}]},"draftAttachments":null}""",
             )
         val card =
             ForYouCard.Suggestion(
-                id = suggestionId,
-                content =
-                    SuggestionContent(
-                        title = title,
-                        rationale = rationale,
-                        options = emptyList(),
-                        customOption = ForYouDirectionTarget(CHAT_PERSONAL, customDraft),
-                    ),
-                snapshot = null,
-                contextVersion = "v1-digest",
+                suggestionId,
+                SuggestionContent(
+                    title,
+                    rationale,
+                    emptyList(),
+                    ForYouDirectionTarget(CHAT_PERSONAL, customDraft),
+                ),
+                null,
+                "v1-digest",
             )
         val parts = card.customMessage(listOf(textDraftPart(note)), emptyList())
-        val send =
-            SendRequestVariant1(
-                prompt = title,
-                threadId = CHAT_PERSONAL,
-                clientEventId = "event-1",
-                chatThreadSortEventId = "sort-1",
-                hasTextContent = true,
-                userMessage = wireMessage(parts),
-            )
-        val preview =
-            PendingText("event-1", CHAT_PERSONAL, null, send, TextStage.Sending)
-                .preview(sending = true)
-        val optimistic =
-            conversationContent(
-                    transcript = null,
-                    output = RunOutputState(),
-                    threadId = CHAT_PERSONAL,
-                    previews = listOf(preview),
-                    hiddenQueueInputs = emptySet(),
-                )
-                .messages
-                .single()
-                .message
-
-        val confirmedEvent =
-            event(
-                """{"version":1,"parts":${JsonArray(parts)}}""",
-            )
-        val confirmed = message(confirmedEvent)
+        val pending = pendingText(title, "event-1", "sort-1", wireMessage(parts))
+        val optimistic = optimisticMessage(pending.preview(sending = true))
+        val confirmed = message(event("""{"version":1,"parts":${JsonArray(parts)}}"""))
 
         assertEquals(confirmed.blocks, optimistic.blocks)
-        val pending = PendingText("event-1", CHAT_PERSONAL, null, send, TextStage.Sending)
         assertSame(pending.preview(sending = true).blocks, pending.preview(sending = false).blocks)
         val roundTripped =
             Json.decodeFromString(
@@ -110,14 +160,11 @@ class StructuredUserMessageTest {
 
     @Test
     fun plainTextPendingPreviewSkipsStructuredSerializationOverhead() {
-        val send =
-            SendRequestVariant1(
-                prompt = "Plain hello",
-                threadId = CHAT_PERSONAL,
-                clientEventId = "plain-1",
-                chatThreadSortEventId = "sort-plain",
-                hasTextContent = true,
-                userMessage =
+        val preview =
+            pendingText(
+                    "Plain hello",
+                    "plain-1",
+                    "sort-plain",
                     SendRequestVariant1UserMessage(
                         CanonicalInteger1,
                         listOf(
@@ -127,9 +174,7 @@ class StructuredUserMessageTest {
                             ),
                         ),
                     ),
-            )
-        val preview =
-            PendingText("plain-1", CHAT_PERSONAL, null, send, TextStage.Sending)
+                )
                 .preview(sending = true)
         assertNull(preview.blocks)
         assertEquals("Plain hello", preview.text)
@@ -137,25 +182,18 @@ class StructuredUserMessageTest {
 
     @Test
     fun invalidOrNonAdjacentSuggestionContextFallsBackToRawQuote() {
-        val validContext =
-            suggestionContextPart(
-                title = "Card title",
-                rationale = "Card rationale",
-            )
         val nonAdjacent =
-            message(
-                eventParts(
-                    validContext,
-                    """{"type":"text","text":"Intervening text"}""",
-                    """{"type":"feedback","quote":"Raw background","note":[{"type":"text","text":"User note"}]}""",
-                ),
+            partsMsg(
+                suggestionContextPart(),
+                txt("Intervening text"),
+                fb("Raw background", txt("User note")),
             )
         val nonAdjacentFeedback = checkNotNull(nonAdjacent.blocks.last().feedback)
         assertEquals(HistoryFeedbackSource.Reply, nonAdjacentFeedback.source)
         assertEquals("Raw background", nonAdjacentFeedback.displayQuote)
         assertNull(nonAdjacentFeedback.suggestionTitle)
 
-        val invalidContexts =
+        for (invalid in
             listOf(
                 suggestionContextPart(optionId = "preset"),
                 suggestionContextPart(suggestionId = "not-a-uuid"),
@@ -165,26 +203,17 @@ class StructuredUserMessageTest {
                 suggestionContextPart(extraField = true),
                 suggestionContextPart(attachmentIds = """[""]"""),
                 """{"type":"additional_info","text":"Okou suggestion context v1:\nnot-json"}""",
-            )
-        for (invalid in invalidContexts) {
-            val projected =
-                message(
-                    eventParts(
-                        invalid,
-                        """{"type":"feedback","quote":"Verbatim fallback","note":[]}""",
-                    ),
-                )
-            val feedback = checkNotNull(projected.blocks.single().feedback)
-            assertEquals(HistoryFeedbackSource.Reply, feedback.source)
-            assertEquals("Verbatim fallback", feedback.displayQuote)
+            )) {
+            val feedback =
+                checkNotNull(partsMsg(invalid, fb("Verbatim fallback")).blocks.single().feedback)
+            assertEquals(invalid, HistoryFeedbackSource.Reply, feedback.source)
+            assertEquals(invalid, "Verbatim fallback", feedback.displayQuote)
         }
 
         val blankRationale =
-            message(
-                eventParts(
-                    suggestionContextPart(title = "Title only", rationale = "   "),
-                    """{"type":"feedback","quote":"Raw background","note":[]}""",
-                ),
+            partsMsg(
+                suggestionContextPart(title = "Title only", rationale = "   "),
+                fb("Raw background"),
             )
         assertEquals(
             "Title only",
@@ -194,26 +223,24 @@ class StructuredUserMessageTest {
 
     @Test
     fun workspaceLabelsMatchPublicTextForReferencesOnlyAndMixedFeedback() {
-        val file =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/计划 [v1].md","entryKind":"file"}"""
-        val directory =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/","entryKind":"directory"}"""
-        val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"\ufeff review ","scope":"personal"}"""
+        val file = wsFile("Docs/计划 [v1].md")
+        val directory = wsFile("Docs/", "directory")
+        val skill = wsSkill("\ufeff review ")
         for ((part, label) in
             listOf(file to "@Docs/计划 [v1].md", directory to "@Docs/", skill to "/review")) {
-            val prompt = message(eventParts(part))
-            assertEquals(label, prompt.blocks.userSummaryText())
-            assertNull(prompt.blocks.single().attachment)
-            assertTrue(prompt.visibleInConversation())
+            val prompt = partsMsg(part)
+            assertEquals(label, label, prompt.blocks.userSummaryText())
+            assertNull(label, prompt.blocks.single().attachment)
+            assertTrue(label, prompt.visibleInConversation())
             assertTrue(
+                label,
                 prompt.eligibleForConversationShare(
                     HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0),
                 ),
             )
         }
         val inline =
-            """{"type":"text","text":"Read "},$file,{"type":"text","text":" in "},$directory,{"type":"text","text":" with "},$skill,{"type":"text","text":"."}"""
+            "${txt("Read ")},$file,${txt(" in ")},$directory,${txt(" with ")},$skill,${txt(".")}"
         val fork =
             """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Private source","eventId":"$projectId"}"""
         val event =
@@ -222,8 +249,8 @@ class StructuredUserMessageTest {
                 """{"type":"additional_info","text":"Hidden context"}""",
                 """{"type":"model","selectedModel":"hidden"}""",
                 inline,
-                """{"type":"feedback","quote":"Quote","note":[$inline]}""",
-                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
+                fb("Quote", inline),
+                filePart(),
             )
         val mixed = message(event)
         val expected = "Read @Docs/计划 [v1].md in @Docs/ with /review."
@@ -233,9 +260,9 @@ class StructuredUserMessageTest {
         )
         assertEquals("$expected\nQuote\n$expected\nbrief.pdf", mixed.blocks.userSummaryText())
         assertFalse(mixed.hasIncompleteSharePreview())
-        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+        assertRoundTrip(event)
 
-        val invalid = message(eventParts(fork.replace(projectId, "invalid"), inline))
+        val invalid = partsMsg(fork.replace(projectId, "invalid"), inline)
         assertNull(invalid.trigger)
         assertEquals(expected, invalid.blocks.userSummaryText())
         assertTrue(invalid.hasIncompleteSharePreview())
@@ -247,13 +274,10 @@ class StructuredUserMessageTest {
         val skillPath = "s".repeat(2047) + "🚀"
         val name = "a".repeat(119) + "🚀"
         val rationale = "b".repeat(199) + "🚀"
-        val file =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
-        val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"$skillPath","name":" $name ","scope":"personal"}"""
-        val feedback = """{"type":"feedback","quote":"Original","note":[$skill]}"""
-        val context = suggestionContextPart(title = name, rationale = rationale)
-        val valid = message(eventParts(file, context, feedback))
+        val file = wsFile(path)
+        val feedback = fb("Original", wsSkill(" $name ", path = skillPath))
+        val valid =
+            partsMsg(file, suggestionContextPart(title = name, rationale = rationale), feedback)
         assertEquals("@$path\n$name\n$rationale\n/$name", valid.blocks.userSummaryText())
         assertFalse(valid.hasIncompleteSharePreview())
 
@@ -263,46 +287,32 @@ class StructuredUserMessageTest {
                 feedback.replace(skillPath, "${skillPath}x"),
                 feedback.replace(name, "${name}x"),
             )) {
-            assertTrue(message(eventParts(part)).hasIncompleteSharePreview())
+            assertTrue("part=$part", partsMsg(part).hasIncompleteSharePreview())
         }
         for (invalid in
             listOf(
                 suggestionContextPart(title = "${name}x"),
                 suggestionContextPart(rationale = "${rationale}x"),
             )) {
-            val quote = message(eventParts(invalid, feedback))
-            assertEquals("Original\n/$name", quote.blocks.userSummaryText())
+            assertEquals(
+                "invalid=$invalid",
+                "Original\n/$name",
+                partsMsg(invalid, feedback).blocks.userSummaryText(),
+            )
         }
     }
 
     @Test
     fun shareKeepsWorkspaceLabelsLiteralAcrossPartsAndInNotes() {
         val path = "Reports/artifacts/ab12cd34ef.pdf"
-        val file =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
-        val directory =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts","entryKind":"directory"}"""
-        val suffix = """{"type":"text","text":"/ab12cd34ef.pdf"}"""
-        val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"ab12cd34ef.pdf","scope":"workspace"}"""
+        val directory = wsFile("Reports/artifacts", "directory")
+        val suffix = txt("/ab12cd34ef.pdf")
+        val skill = wsSkill("ab12cd34ef.pdf", "workspace")
         for (parts in
-            listOf(
-                file,
-                "$directory,$suffix",
-                """{"type":"text","text":"@Reports/artifacts"},$skill""",
-            )) {
-            val prompt = message(eventParts(parts))
-            assertEquals("@$path", prompt.blocks.userSummaryText())
-            assertFalse(parts, prompt.hasIncompleteSharePreview())
-            val note =
-                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$parts]}"""))
-            assertEquals("Quote\n@$path", note.blocks.userSummaryText())
-            assertFalse(parts, note.hasIncompleteSharePreview())
+            listOf(wsFile(path), "$directory,$suffix", "${txt("@Reports/artifacts")},$skill")) {
+            assertShare(parts, label = parts, warning = false, summary = "@$path")
         }
-
-        val attachment =
-            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
-        val prompt = message(eventParts(directory, attachment, suffix))
+        val prompt = partsMsg(directory, filePart(), suffix)
         assertEquals("@$path\nbrief.pdf", prompt.blocks.userSummaryText())
         assertFalse(prompt.hasIncompleteSharePreview())
     }
@@ -310,17 +320,14 @@ class StructuredUserMessageTest {
     @Test
     fun shareKeepsSkillsNextToLinksVisibleInPromptsAndNotes() {
         val upload = "https://api.example.test/api/web/file-url?file_id=$artifactId"
-        val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"personal"}"""
+        val skill = wsSkill("review")
         for (prefix in listOf("$upload#", "$upload&filename=", "/artifacts/ab12cd34ef.pdf ")) {
-            val text = """{"type":"text","text":"$prefix"}"""
-            val prompt = message(eventParts(text, skill))
-            assertEquals("$prefix/review", prompt.blocks.userSummaryText())
-            assertFalse(prefix, prompt.hasIncompleteSharePreview())
-            val note =
-                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$text,$skill]}"""))
-            assertEquals("Quote\n$prefix/review", note.blocks.userSummaryText())
-            assertFalse(prefix, note.hasIncompleteSharePreview())
+            assertShare(
+                "${txt(prefix)},$skill",
+                prefix,
+                warning = false,
+                summary = "$prefix/review",
+            )
         }
     }
 
@@ -328,10 +335,8 @@ class StructuredUserMessageTest {
     fun shareChecksManagedLinksInsideEachBracketedTitleIndependently() {
         val storage = "https://account.r2.cloudflarestorage.com"
         val path = "/bucket/private-artifacts/$artifactId/brief.pdf"
-        val file =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts/ab12cd34ef.pdf","entryKind":"file"}"""
-        val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"workspace"}"""
+        val file = wsFile("Reports/artifacts/ab12cd34ef.pdf")
+        val skill = wsSkill("review", "workspace")
         for ((title, warning) in
             listOf(
                 "Reports/artifacts/ab12cd34ef.pdf" to true,
@@ -347,11 +352,7 @@ class StructuredUserMessageTest {
                 "https://example.org/browse?next=/artifacts/info#" to false,
                 "Reports/artifacts" to false,
             )) {
-            val project = """{"type":"project","projectId":"$projectId","nameSnapshot":"$title"}"""
-            val parts = "$file,$project,$skill"
-            assertEquals(title, warning, message(eventParts(parts)).hasIncompleteSharePreview())
-            val note = """{"type":"feedback","quote":"Quote","note":[$parts]}"""
-            assertEquals(title, warning, message(eventParts(note)).hasIncompleteSharePreview())
+            assertShare("$file,${proj(title)},$skill", title, warning)
         }
     }
 
@@ -361,59 +362,54 @@ class StructuredUserMessageTest {
         val upload = "HTTPS://api.okou.ai$uploadPath"
         val path = "/artifacts/ab12cd34ef.pdf"
         val external = "https://example.org/docs(v2)$path"
-        for ((title, warning) in
+        val flagged =
             listOf(
-                upload to true,
-                "HTTPS://example.org/browse?next=/artifacts/info#" to false,
-                external to false,
-                "hTtP://example.org$path" to false,
-                "hTtPs://app.okou.ai$path" to true,
-                "https://example.org/files[1](v2)-draft$path" to false,
+                upload,
+                "hTtPs://app.okou.ai$path",
                 // Only the Markdown target check folds long s (U+017F) to s.
-                "https://example.org/docs[report](http\u017F://example.org)v1$path" to true,
-                "https://example.org/docs[report](v2)v1$path" to false,
-                "http\u017F://example.org$path" to true,
-                "https://example.org/O'Reilly$path" to false,
-                "https://example.org/docs)二$path" to false,
-                "https://example.org/docs)𠀀$path" to false,
-                "https://example.org/docs]𠀀$path" to false,
-                "https://example.org/docs)𝟚$path" to false,
-                "https://example.org/docs]𝟚$path" to false,
-                "https://api.okou.ai/docs)𠀀/..$uploadPath" to true,
-                "https://api.okou.ai/docs]𠀀/..$uploadPath" to true,
-                "https://api.okou.ai/docs)𝟚/..$uploadPath" to true,
-                "https://api.okou.ai/docs]𝟚/..$uploadPath" to true,
-                "https://example.org/docs)𠀀$path[report]($path)" to true,
-                "https://example.org/docs]𠀀$path[report]($path)" to true,
-                "https://example.org/docs)𝟚/info[report]($path)" to true,
-                "https://example.org/docs]𝟚/info[report]($path)" to true,
+                "https://example.org/docs[report](http\u017F://example.org)v1$path",
+                "http\u017F://example.org$path",
+                "https://api.okou.ai/docs)𠀀/..$uploadPath",
+                "https://api.okou.ai/docs]𠀀/..$uploadPath",
+                "https://api.okou.ai/docs)𝟚/..$uploadPath",
+                "https://api.okou.ai/docs]𝟚/..$uploadPath",
+                "https://example.org/docs)𠀀$path[report]($path)",
+                "https://example.org/docs]𠀀$path[report]($path)",
+                "https://example.org/docs)𝟚/info[report]($path)",
+                "https://example.org/docs]𝟚/info[report]($path)",
                 // Letters added in Unicode 15.1 and 16 can be unassigned on the device.
-                "https://api.okou.ai/docs]\uD87A\uDFF0/..$uploadPath" to true,
-                "https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
-                "'https://api.okou.ai/docs'\u1C89/..$uploadPath" to true,
-                "https://api.okou.ai/files[1](v2)\u1C89/..$uploadPath" to true,
+                "https://api.okou.ai/docs]\uD87A\uDFF0/..$uploadPath",
+                "https://api.okou.ai/docs)\u1C89/..$uploadPath",
+                "'https://api.okou.ai/docs'\u1C89/..$uploadPath",
+                "https://api.okou.ai/files[1](v2)\u1C89/..$uploadPath",
                 // The new symbol ends the first URL. The new letter continues the second.
-                "https://example.org/)\u2427https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
-                "https://example.org/)\u2427https://example.org/docs)\u1C89/info" to false,
-                "https://example.org/docs)\u1C89/info" to false,
-                "https://api.okou.ai/docs)😀/..$uploadPath" to false,
-                "https://example.org/docs]𝟚/info" to false,
-                "[docs](https://example.org/files(v2(draft))$path)" to false,
-                "[docs](https://example.org/v2\\)$path)" to false,
-                "$external[report]($path)" to true,
-                "https://example.org[View file]($upload)" to true,
-                "['https://example.org/?q=','$path']" to true,
-            )) {
-            val project =
-                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
-            val prompt = message(eventParts(project))
-            assertEquals(title, prompt.blocks.userSummaryText())
-            assertEquals(title, warning, prompt.hasIncompleteSharePreview())
-            val note =
-                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$project]}"""))
-            assertEquals("Quote\n$title", note.blocks.userSummaryText())
-            assertEquals(title, warning, note.hasIncompleteSharePreview())
-        }
+                "https://example.org/)\u2427https://api.okou.ai/docs)\u1C89/..$uploadPath",
+                "$external[report]($path)",
+                "https://example.org[View file]($upload)",
+                "['https://example.org/?q=','$path']",
+            )
+        val clean =
+            listOf(
+                "HTTPS://example.org/browse?next=/artifacts/info#",
+                external,
+                "hTtP://example.org$path",
+                "https://example.org/files[1](v2)-draft$path",
+                "https://example.org/docs[report](v2)v1$path",
+                "https://example.org/O'Reilly$path",
+                "https://example.org/docs)二$path",
+                "https://example.org/docs)𠀀$path",
+                "https://example.org/docs]𠀀$path",
+                "https://example.org/docs)𝟚$path",
+                "https://example.org/docs]𝟚$path",
+                "https://example.org/)\u2427https://example.org/docs)\u1C89/info",
+                "https://example.org/docs)\u1C89/info",
+                "https://api.okou.ai/docs)😀/..$uploadPath",
+                "https://example.org/docs]𝟚/info",
+                "[docs](https://example.org/files(v2(draft))$path)",
+                "[docs](https://example.org/v2\\)$path)",
+            )
+        for (title in flagged) assertShare(proj(title), title, warning = true, summary = title)
+        for (title in clean) assertShare(proj(title), title, warning = false, summary = title)
     }
 
     @Test
@@ -421,8 +417,7 @@ class StructuredUserMessageTest {
         val path = "/artifacts/ab12cd34ef.pdf"
         val app = "https://app.okou.ai/docs"
         val label = "https://example.org/docs(v2)[$path"
-        val file =
-            """{"type":"file","fileId":"$artifactId","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        val file = filePart(artifactId)
         for ((title, suffix, warning) in
             listOf(
                 Triple(app, "/..$path", true),
@@ -431,49 +426,40 @@ class StructuredUserMessageTest {
                 Triple(label, "(notes)", true),
                 Triple(label, " (notes)", false),
             )) {
-            val project =
-                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
-            val text = """{"type":"text","text":${JsonPrimitive(suffix)}}"""
-            val note = """{"type":"feedback","quote":"Quote","note":[$project,$text]}"""
-            assertEquals(
-                suffix,
-                warning,
-                message(eventParts(project, text)).hasIncompleteSharePreview(),
-            )
-            assertEquals(
-                suffix,
-                warning,
-                message(eventParts(project, file, text)).hasIncompleteSharePreview(),
-            )
-            assertEquals(suffix, warning, message(eventParts(note)).hasIncompleteSharePreview())
+            val project = proj(title)
+            val text = txt(suffix)
+            assertShare("$project,$text", suffix, warning)
+            assertEquals(suffix, warning, partsMsg(project, file, text).hasIncompleteSharePreview())
         }
     }
 
     @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original =
-            """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""
-        val later =
-            """{"type":"file","fileId":"marked","filenameSnapshot":"updated.png","contentType":"image/png"}"""
+            filePart("original", ".photo", "image/jpeg", ""","annotatedFileId":"marked"""")
         val first = message(eventParts(original, id = "first", seq = 1))
-        val second = message(eventParts(later, id = "second", seq = 2))
+        val second =
+            message(
+                eventParts(filePart("marked", "updated.png", "image/png"), id = "second", seq = 2),
+            )
         assertEquals(".photo", first.blocks.userSummaryText())
         val rows = listOf(ConversationMessage(second), ConversationMessage(first))
-        val both = rows.sharedAttachmentNames()
-        assertEquals(".photo.annotated.png", second.blocks.single().sharedFilename(both))
-        val single = rows.take(1).sharedAttachmentNames()
-        assertEquals("updated.png", second.blocks.single().sharedFilename(single))
-        val malformed = message(eventParts(original.replace("\"marked\"", "123")))
-        assertTrue(malformed.hasIncompleteSharePreview())
+        assertEquals(
+            ".photo.annotated.png",
+            second.blocks.single().sharedFilename(rows.sharedAttachmentNames()),
+        )
+        assertEquals(
+            "updated.png",
+            second.blocks.single().sharedFilename(rows.take(1).sharedAttachmentNames()),
+        )
+        assertTrue(partsMsg(original.replace("\"marked\"", "123")).hasIncompleteSharePreview())
     }
 
     @Test
     fun partialPreviewsFlagUnsupportedBodyAndNotePartsWithoutExposingTheirFields() {
-        val file =
-            """{"type":"workspace_file","workspaceId":"$projectId","path":"hidden","entryKind":"file"}"""
-        val skill =
-            """{"type":"workspace_skill","workspaceId":"$projectId","path":"hidden","name":"review","scope":"workspace"}"""
-        val text = """{"type":"text","text":"Visible"}"""
+        val file = wsFile("hidden")
+        val skill = wsSkill("review", "workspace", "hidden")
+        val text = txt("Visible")
         for (part in
             listOf(
                 file.replace(projectId, "bad-id"),
@@ -486,64 +472,47 @@ class StructuredUserMessageTest {
                 skill.replace("\"workspace\"", "\"unknown\""),
                 """{"type":"future","secret":"hidden"}""",
             )) {
-            val prompt = message(eventParts(text, part))
+            val prompt = partsMsg(text, part)
             assertTrue(part, prompt.hasIncompleteSharePreview())
-            assertEquals("Visible", prompt.blocks.userSummaryText())
-            val note =
-                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$part,$text]}"""))
+            assertEquals(part, "Visible", prompt.blocks.userSummaryText())
+            val note = partsMsg(fb(note = "$part,$text"))
             assertTrue(part, note.hasIncompleteSharePreview())
-            assertEquals("Quote\nVisible", note.blocks.userSummaryText())
+            assertEquals(part, "Quote\nVisible", note.blocks.userSummaryText())
         }
         val automation = """{"type":"automation","workflowName":"Review"}"""
         assertTrue(
-            message(
-                    eventParts(
-                        automation,
-                        text,
-                        """{"type":"future"}""",
-                        type = "input.automation",
-                    ),
-                )
+            partsMsg(automation, text, """{"type":"future"}""", type = "input.automation")
                 .hasIncompleteSharePreview(),
         )
-        val trigger =
-            message(
-                eventParts(
-                    automation,
-                    file,
-                    """{"type":"text","text":" "}""",
-                    skill,
-                    type = "input.automation",
-                ),
-            )
+        val trigger = partsMsg(automation, file, txt(" "), skill, type = "input.automation")
         assertEquals("@hidden /review", trigger.blocks.userSummaryText())
         assertFalse(trigger.hasIncompleteSharePreview())
     }
 
     @Test
     fun feedbackNoteProjectsSupportedPartsAndFlagsUnknownContent() {
-        val feedback =
-            """
-            {
-              "type": "feedback",
-              "quote": "Original line",
-              "source": {"type": "artifact", "fileId": "file-1", "filenameSnapshot": "spec.md", "artifactId": "$artifactId"},
-              "note": [
-                {"type": "text", "text": "Update "},
-                {"type": "artifact", "artifactId": "$artifactId", "titleSnapshot": "Report"},
-                {"type": "text", "text": " for "},
-                {"type": "project", "projectId": "$projectId", "nameSnapshot": "Launch"},
-                {"type": "text", "text": " using "},
-                {"type": "chat_thread", "threadId": "$CHAT_IN_PROJECT", "titleSnapshot": "Notes"},
-                {"type": "text", "text": " and "},
-                {"type": "template", "titleSnapshot": "Brief", "template": {"type": "document", "selection": {"slug": "brief"}}},
-                {"type": "future_note", "payload": {"keep": true}}
-              ]
-            }
-            """
-                .trimIndent()
-        val voice = """{"type":"voice","clips":[{"fileId":"$projectId"}]}"""
-        val event = eventParts(feedback, voice)
+        val noteParts =
+            listOf(
+                    txt("Update "),
+                    """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Report"}""",
+                    txt(" for "),
+                    proj("Launch"),
+                    txt(" using "),
+                    """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Notes"}""",
+                    txt(" and "),
+                    """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"slug":"brief"}}}""",
+                    """{"type":"future_note","payload":{"keep":true}}""",
+                )
+                .joinToString(",")
+        val event =
+            eventParts(
+                fb(
+                    "Original line",
+                    noteParts,
+                    """{"type":"artifact","fileId":"file-1","filenameSnapshot":"spec.md","artifactId":"$artifactId"}""",
+                ),
+                """{"type":"voice","clips":[{"fileId":"$projectId"}]}""",
+            )
         val projected = message(event)
         assertEquals(listOf(projectId), projected.blocks.last().voiceClipIds)
         assertEquals(
@@ -551,10 +520,7 @@ class StructuredUserMessageTest {
             projected.blocks.map { it.kind },
         )
         val fb = checkNotNull(projected.blocks.first().feedback)
-        assertEquals(
-            HistoryFeedbackSource.Artifact("file-1", "spec.md", artifactId),
-            fb.source,
-        )
+        assertEquals(HistoryFeedbackSource.Artifact("file-1", "spec.md", artifactId), fb.source)
         assertEquals(
             listOf(
                 HistoryBlockKind.Text,
@@ -572,28 +538,31 @@ class StructuredUserMessageTest {
         assertTrue(
             fb.note
                 .filter { it.kind == HistoryBlockKind.Reference }
-                .all {
-                    it.inlineReference == HistoryInlineReference.Title
-                },
+                .all { it.inlineReference == HistoryInlineReference.Title },
         )
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",
             projected.blocks.userSummaryText(),
         )
-        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+        assertRoundTrip(event)
     }
 
     @Test
     fun forwardedChatTitleAppliesToNonArtifactFeedbackWithoutMergingDistinctSources() {
         val origin =
             """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Release review"}"""
-        val replyFeedback = """{"type":"feedback","quote":"From chat","note":[]}"""
-        val mailFeedback =
-            """{"type":"feedback","quote":"From mail","source":{"type":"mail","id":"m-1","status":"draft"},"note":[]}"""
-        val artifactFeedback =
-            """{"type":"feedback","quote":"From doc","source":{"type":"artifact","fileId":"f-1","filenameSnapshot":"plan.md"},"note":[]}"""
-        val projected = message(eventParts(origin, replyFeedback, mailFeedback, artifactFeedback))
-        val items = projected.blocks.map { checkNotNull(it.feedback) }
+        val items =
+            partsMsg(
+                    origin,
+                    fb("From chat"),
+                    fb("From mail", src = """{"type":"mail","id":"m-1","status":"draft"}"""),
+                    fb(
+                        "From doc",
+                        src = """{"type":"artifact","fileId":"f-1","filenameSnapshot":"plan.md"}""",
+                    ),
+                )
+                .blocks
+                .map { checkNotNull(it.feedback) }
         assertEquals(3, items.size)
         assertEquals(HistoryFeedbackSource.Reply, items[0].source)
         assertEquals("Release review", items[0].forwardedChatTitle)
@@ -610,10 +579,8 @@ class StructuredUserMessageTest {
     fun automationWithFeedbackDoesNotSubstituteBriefOrForceSingleLine() {
         val automation =
             """{"type":"automation","workflowName":"Review","automationBrief":"Fallback brief"}"""
-        val feedback =
-            """{"type":"feedback","quote":"Quoted trigger","note":[{"type":"text","text":"Check this"}]}"""
-        val event = eventParts(automation, feedback, type = "input.automation")
-        val projected = message(event)
+        val projected =
+            partsMsg(automation, fb("Quoted trigger", txt("Check this")), type = "input.automation")
         assertEquals(listOf(HistoryBlockKind.Feedback), projected.blocks.map { it.kind })
         assertFalse(checkNotNull(projected.trigger).singleLine)
     }
@@ -626,14 +593,17 @@ class StructuredUserMessageTest {
                     title = "Fix save permission",
                     rationale = "Avoid restoring denied access.",
                 ),
-                """{"type":"feedback","quote":"Verbose internal stack trace","note":[{"type":"text","text":"Apply "},{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Design Spec"}]}""",
+                fb(
+                    "Verbose internal stack trace",
+                    """${txt("Apply ")},{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Design Spec"}""",
+                ),
                 seq = 1,
             )
         val inlineEvent =
             eventParts(
-                """{"type":"text","text":"Compare "}""",
-                """{"type":"project","projectId":"$projectId","nameSnapshot":"Android Core"}""",
-                """{"type":"text","text":" rollout"}""",
+                txt("Compare "),
+                proj("Android Core"),
+                txt(" rollout"),
                 id = "77777777-7777-4777-8777-777777777777",
                 seq = 2,
             )
@@ -652,7 +622,6 @@ class StructuredUserMessageTest {
                     HistoryCursor(legacyRefOnly.id, legacyRefOnly.seqId),
                 ),
             )
-
         assertEquals(
             "Fix save permission\nAvoid restoring denied access.\nApply Design Spec",
             transcript.messages[0].blocks.userSummaryText(),
@@ -662,14 +631,9 @@ class StructuredUserMessageTest {
             transcript.messages[1].blocks.userSummaryText(),
         )
 
-        val browse =
-            conversationFindResults(
-                transcript.messages,
-                rows,
-                false,
-                emptyMap(),
-                "",
-            )
+        suspend fun find(query: String) =
+            conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
+        val browse = find("")
         assertEquals(
             listOf(legacyRefOnly.id, inlineEvent.id, suggestionEvent.id),
             browse.map { it.id },
@@ -682,48 +646,12 @@ class StructuredUserMessageTest {
             browse[2].text,
         )
 
-        val noteHit =
-            conversationFindResults(
-                    transcript.messages,
-                    rows,
-                    false,
-                    emptyMap(),
-                    "Design Spec",
-                )
-                .single()
+        val noteHit = find("Design Spec").single()
         assertEquals(suggestionEvent.id, noteHit.id)
         assertEquals("Design Spec", noteHit.text.substring(noteHit.match, noteHit.matchEnd))
-
-        val titleHit =
-            conversationFindResults(
-                    transcript.messages,
-                    rows,
-                    false,
-                    emptyMap(),
-                    "Fix save permission",
-                )
-                .single()
-        assertEquals(suggestionEvent.id, titleHit.id)
-
-        val rawQuoteMiss =
-            conversationFindResults(
-                transcript.messages,
-                rows,
-                false,
-                emptyMap(),
-                "Verbose internal stack trace",
-            )
-        assertTrue(rawQuoteMiss.isEmpty())
-
-        val inlineHit =
-            conversationFindResults(
-                    transcript.messages,
-                    rows,
-                    false,
-                    emptyMap(),
-                    "Android Core",
-                )
-                .single()
+        assertEquals(suggestionEvent.id, find("Fix save permission").single().id)
+        assertTrue(find("Verbose internal stack trace").isEmpty())
+        val inlineHit = find("Android Core").single()
         assertEquals(inlineEvent.id, inlineHit.id)
         assertEquals("Android Core", inlineHit.text.substring(inlineHit.match, inlineHit.matchEnd))
     }
@@ -732,8 +660,8 @@ class StructuredUserMessageTest {
     fun interveningAttachmentsDoNotSplitInlineSummaryOrFindPassages() = runTest {
         val mixed =
             eventParts(
-                """{"type":"text","text":"See "}""",
-                """{"type":"file","fileId":"f-1","filenameSnapshot":"diagram.png","contentType":"image/png"}""",
+                txt("See "),
+                filePart("f-1", "diagram.png", "image/png"),
                 """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Architecture"}""",
             )
         val projected = message(mixed)
@@ -753,7 +681,7 @@ class StructuredUserMessageTest {
 
     @Test
     fun malformedFeedbackAndMalformedNoteItemsRemainUnsupported() {
-        val malformedTopLevel =
+        for (raw in
             listOf(
                 """{"type":"feedback","quote":"","note":[]}""",
                 """{"type":"feedback","quote":42,"note":[]}""",
@@ -763,31 +691,19 @@ class StructuredUserMessageTest {
                 """{"type":"feedback","quote":"Valid quote","source":{"type":"future_source"},"note":[]}""",
                 """{"type":"feedback","quote":"Valid quote","source":{"type":"mail","id":"m-1","status":"unknown"},"note":[]}""",
                 """{"type":"feedback","quote":"Valid quote","source":{"type":"artifact","fileId":"f-1","filenameSnapshot":""},"note":[]}""",
-            )
-        for (raw in malformedTopLevel) {
+            )) {
             val rawEvent = eventParts(raw)
-            val block = message(rawEvent).blocks.single()
-            assertEquals(raw, HistoryBlockKind.Unsupported, block.kind)
-            assertEquals(
-                rawEvent.archiveJson(),
-                HistoryEvent.decode(rawEvent.archiveJson()).archiveJson(),
-            )
+            assertEquals(raw, HistoryBlockKind.Unsupported, message(rawEvent).blocks.single().kind)
+            assertRoundTrip(rawEvent, label = raw)
         }
 
         val malformedNotes =
-            eventParts(
+            partsMsg(
                 """{"type":"feedback","quote":"Valid quote","note":[42,{},{"type":""},{"type":"text","text":99},{"type":"future_note","keep":true},{"type":"text","text":"Tail"}]}""",
             )
-        val feedback = checkNotNull(message(malformedNotes).blocks.single().feedback)
+        val feedback = checkNotNull(malformedNotes.blocks.single().feedback)
         assertEquals(
-            listOf(
-                HistoryBlockKind.Unsupported,
-                HistoryBlockKind.Unsupported,
-                HistoryBlockKind.Unsupported,
-                HistoryBlockKind.Unsupported,
-                HistoryBlockKind.Unsupported,
-                HistoryBlockKind.Text,
-            ),
+            List(5) { HistoryBlockKind.Unsupported } + HistoryBlockKind.Text,
             feedback.note.map { it.kind },
         )
         assertEquals("Tail", feedback.note.last().text)
@@ -795,14 +711,11 @@ class StructuredUserMessageTest {
 
     @Test
     fun metadataOnlyStructuredPendingPreviewFallsBackToPromptText() {
-        val send =
-            SendRequestVariant1(
-                prompt = "Preset card title",
-                threadId = CHAT_PERSONAL,
-                clientEventId = "meta-1",
-                chatThreadSortEventId = "sort-meta",
-                hasTextContent = true,
-                userMessage =
+        val preview =
+            pendingText(
+                    "Preset card title",
+                    "meta-1",
+                    "sort-meta",
                     SendRequestVariant1UserMessage(
                         CanonicalInteger1,
                         listOf(
@@ -812,43 +725,27 @@ class StructuredUserMessageTest {
                             ),
                         ),
                     ),
-            )
-        val preview =
-            PendingText("meta-1", CHAT_PERSONAL, null, send, TextStage.Sending)
+                )
                 .preview(sending = true)
         assertNull(preview.blocks)
-        val optimistic =
-            conversationContent(
-                    transcript = null,
-                    output = RunOutputState(),
-                    threadId = CHAT_PERSONAL,
-                    previews = listOf(preview),
-                    hiddenQueueInputs = emptySet(),
-                )
-                .messages
-                .single()
-                .message
         assertEquals(
             listOf(HistoryBlock(HistoryBlockKind.Text, "Preset card title")),
-            optimistic.blocks,
+            optimisticMessage(preview).blocks,
         )
     }
 
     private fun suggestionContextPart(
         suggestionId: String = this.suggestionId,
-        draftId: String = this.suggestionId,
         optionId: String = "custom",
         title: String = "Card title",
         rationale: String = "Card rationale",
-        contextVersion: String = "digest-1",
         attachmentIds: String = "[]",
         extraField: Boolean = false,
     ): String {
         val extra = if (extraField) ""","extra":true""" else ""
         val payload =
-            """{"suggestionId":"$suggestionId","draftId":"$draftId","optionId":"$optionId","titleSnapshot":${JsonPrimitive(title)},"rationaleSnapshot":${JsonPrimitive(rationale)},"contextVersion":"$contextVersion","attachmentIds":$attachmentIds$extra}"""
-        val text = "Okou suggestion context v1:\n$payload"
-        return """{"type":"additional_info","text":${JsonPrimitive(text)}}"""
+            """{"suggestionId":"$suggestionId","draftId":"${this.suggestionId}","optionId":"$optionId","titleSnapshot":${JsonPrimitive(title)},"rationaleSnapshot":${JsonPrimitive(rationale)},"contextVersion":"digest-1","attachmentIds":$attachmentIds$extra}"""
+        return """{"type":"additional_info","text":${JsonPrimitive("Okou suggestion context v1:\n$payload")}}"""
     }
 
     private fun eventParts(
@@ -856,14 +753,14 @@ class StructuredUserMessageTest {
         id: String = HISTORY_RUN,
         seq: Long = 1,
         type: String = "input.prompt",
-    ): HistoryEvent = event("""{"version":1,"parts":[${parts.joinToString(",")}]}""", id, seq, type)
+    ) = event("""{"version":1,"parts":[${parts.joinToString(",")}]}""", id, seq, type)
 
     private fun event(
         userMessageJson: String,
         id: String = HISTORY_RUN,
         seq: Long = 1,
         type: String = "input.prompt",
-    ): HistoryEvent =
+    ) =
         HistoryEvent.decode(
             historyEventWire(
                 id,
@@ -873,7 +770,7 @@ class StructuredUserMessageTest {
             ),
         )
 
-    private fun message(event: HistoryEvent): HistoryMessage =
+    private fun message(event: HistoryEvent) =
         projectHistory(
                 HistoryCheckpoint(
                     CHAT_PERSONAL,

@@ -10,6 +10,11 @@ import {
 } from "./artifact-mentions";
 import { chatThreadDetailTransforms } from "./chat-thread-detail";
 import {
+  connectorOauthStartIosTransforms,
+  connectorOpenIdStartIosTransforms,
+} from "./connector-oauth-start";
+import { connectorSlugCallbackIosTransforms } from "./connector-slug-callback";
+import {
   customConnectorGetPublicOAuthIosTransforms,
   customConnectorListPublicOAuthIosTransforms,
   customConnectorOAuthStartPublicOAuthIosTransforms,
@@ -32,6 +37,9 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...imageModelPreferenceTransforms,
   ...modelListImagePreferenceTransforms,
   ...chatThreadDetailTransforms,
+  ...connectorOauthStartIosTransforms,
+  ...connectorOpenIdStartIosTransforms,
+  ...connectorSlugCallbackIosTransforms,
   ...customConnectorListPublicOAuthIosTransforms,
   ...customConnectorGetPublicOAuthIosTransforms,
   ...customConnectorOAuthStartPublicOAuthIosTransforms,

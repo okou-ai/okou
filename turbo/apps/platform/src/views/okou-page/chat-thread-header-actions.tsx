@@ -15,7 +15,6 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Plug,
 } from "lucide-react";
 import {
   Button,
@@ -30,7 +29,7 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
-  openThreadConnections$,
+  openThreadComputers$,
   openThreadAutomations$,
   openThreadBrowserSession$,
   openThreadMailList$,
@@ -132,7 +131,7 @@ function MobileBrowserMenuItem({
   );
 }
 
-export function ChatConnectionActions({
+export function ChatComputersAction({
   thread,
   mobile = false,
 }: {
@@ -141,58 +140,41 @@ export function ChatConnectionActions({
 }) {
   const { t } = useTranslation();
   const computers = useLastResolved(computersEnabled$);
-  const open = useSet(openThreadConnections$);
+  const open = useSet(openThreadComputers$);
   const close = useSet(thread.sidebar.close$);
   const target = useGet(thread.sidebar.target$);
   const transitioning = useChatHeaderTransitioning(thread);
   if (!computers) {
     return null;
   }
-  const items = [
-    {
-      type: "connectors",
-      icon: Plug,
-      label: t(($) => {
-        return $.chat.connectors.title;
-      }),
-    },
-    {
-      type: "remote-access",
-      icon: Monitor,
-      label: t(($) => {
-        return $.computers.title;
-      }),
-    },
-  ] as const;
-  return items.map(({ type, icon: Icon, label }) => {
-    const pressed = target?.type === type;
-    function select() {
-      if (pressed && !mobile) {
-        close();
-      } else {
-        open(thread, type);
-      }
-    }
-    return mobile ? (
-      <DropdownMenuItem
-        key={type}
-        className="min-h-11"
-        disabled={transitioning}
-        onClick={select}
-      >
-        <Icon size={16} />
-        {label}
-      </DropdownMenuItem>
-    ) : (
-      <ChatHeaderIconButton
-        key={type}
-        thread={thread}
-        icon={<Icon size={18} />}
-        label={label}
-        usage={{ kind: "sidebar", pressed, onClick: select }}
-      />
-    );
+  const label = t(($) => {
+    return $.remoteDevices.title;
   });
+  const pressed = target?.type === "remote-access";
+  function select() {
+    if (pressed && !mobile) {
+      close();
+    } else {
+      open(thread);
+    }
+  }
+  return mobile ? (
+    <DropdownMenuItem
+      className="min-h-11"
+      disabled={transitioning}
+      onClick={select}
+    >
+      <Monitor size={16} />
+      {label}
+    </DropdownMenuItem>
+  ) : (
+    <ChatHeaderIconButton
+      thread={thread}
+      icon={<Monitor size={18} />}
+      label={label}
+      usage={{ kind: "sidebar", pressed, onClick: select }}
+    />
+  );
 }
 
 export function MobileChatThreadMoreMenu({
@@ -211,7 +193,6 @@ export function MobileChatThreadMoreMenu({
     setChatThreadArchivedWithFeedback$,
   );
   const archiving = archiveLoadable.state === "loading";
-  const reloadAutomations = useSet(thread.headerAutomations.reloadAutomations$);
   const openAutomations = useSet(openThreadAutomations$);
   const transitioning = useChatHeaderTransitioning(thread);
 
@@ -286,7 +267,6 @@ export function MobileChatThreadMoreMenu({
           className="min-h-11"
           disabled={transitioning}
           onClick={() => {
-            reloadAutomations();
             openAutomations(thread);
           }}
         >
@@ -296,7 +276,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
-        <ChatConnectionActions thread={thread} mobile />
+        <ChatComputersAction thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -312,7 +292,6 @@ export function DesktopChatThreadMoreMenu({
   const anchorRef = useSet(thread.mail.menuAnchorRef$);
   const transitioning = useChatHeaderTransitioning(thread);
   const openAutomations = useSet(openThreadAutomations$);
-  const reloadAutomations = useSet(thread.headerAutomations.reloadAutomations$);
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
   const mailOpen = useGet(thread.mail.open$);
@@ -347,7 +326,6 @@ export function DesktopChatThreadMoreMenu({
               closeOnClick
               disabled={transitioning}
               onClick={() => {
-                reloadAutomations();
                 openAutomations(thread);
               }}
             >

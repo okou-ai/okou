@@ -1,10 +1,7 @@
 import { command } from "ccstate";
 import { and, eq, gte, lt } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import type {
-  CustomConnectorNetworkAdmission,
-  CustomConnectorNetworkIntent,
-} from "@okouai/api-contracts/validators/custom-connector-network";
+import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { writeDb$ } from "../external/db";
 import { createMcpOAuthSafeFetch } from "./mcp-oauth-safe-fetch.service";
@@ -26,7 +23,6 @@ export const prepareCustomConnectorNetworkFetch$ = command(
           {
             orgId: connector.orgId,
             connectorId: connector.id,
-            expected: { kind: "direct" },
             definitionUpdatedAt: connector.updatedAt,
           },
           requestSignal,
@@ -40,7 +36,6 @@ export const prepareCustomConnectorNetworkFetch$ = command(
 interface NetworkAdmissionArgs {
   readonly orgId: string;
   readonly connectorId: string;
-  readonly expected: CustomConnectorNetworkIntent;
   readonly definitionUpdatedAt: Date;
 }
 
@@ -70,16 +65,13 @@ export const resolveCustomConnectorNetworkAdmission$ = command(
     { set },
     args: NetworkAdmissionArgs,
     signal: AbortSignal,
-  ): Promise<CustomConnectorNetworkAdmission> => {
+  ): Promise<CustomConnectorNetworkIntent> => {
     const admissionQuery =
       customConnectorNetworkAdmissionReadQuery(args).as("network_authority");
     const [row] = await set(writeDb$).select().from(admissionQuery);
     signal.throwIfAborted();
     if (!row) {
-      throw new CustomConnectorNetworkError("unavailable");
-    }
-    if (args.expected.kind !== "direct") {
-      throw new CustomConnectorNetworkError("changed");
+      throw new CustomConnectorNetworkError();
     }
     return { kind: "direct" };
   },

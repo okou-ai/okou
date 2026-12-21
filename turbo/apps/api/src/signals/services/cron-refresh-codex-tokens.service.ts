@@ -17,7 +17,10 @@ import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import {
+  type RealtimeMember,
+  publishPersonalModelProvidersChangedSafely,
+} from "../external/realtime";
 import { settle } from "../utils";
 import { readJwtExp } from "./codex-auth-json-parser";
 import { decryptStoredSecretValue } from "./crypto.utils";
@@ -200,12 +203,12 @@ const markCodexAccountsRejected$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly reconnectMarked: number;
-    readonly changedUserIds: readonly string[];
+    readonly changedMembers: readonly RealtimeMember[];
   }> => {
     const refreshSecretName = getChatgptRefreshSecretName();
     const accessSecretName = getChatgptSecretName();
     let reconnectMarked = 0;
-    const changedUserIds: string[] = [];
+    const changedMembers: RealtimeMember[] = [];
     for (const account of args.accounts) {
       signal.throwIfAborted();
       const marked = await set(
@@ -229,10 +232,10 @@ const markCodexAccountsRejected$ = command(
       }
       reconnectMarked += 1;
       if (marked.disconnectedAt === null) {
-        changedUserIds.push(account.userId);
+        changedMembers.push({ orgId: account.orgId, userId: account.userId });
       }
     }
-    return { reconnectMarked, changedUserIds };
+    return { reconnectMarked, changedMembers };
   },
 );
 
@@ -247,11 +250,11 @@ const persistCodexGroupRefresh$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly updatedAccounts: number;
-    readonly changedUserIds: readonly string[];
+    readonly changedMembers: readonly RealtimeMember[];
   }> => {
     const refreshSecretName = getChatgptRefreshSecretName();
     let updatedAccounts = 0;
-    const changedUserIds: string[] = [];
+    const changedMembers: RealtimeMember[] = [];
     for (const member of args.members) {
       signal.throwIfAborted();
       const persisted = await set(
@@ -280,10 +283,10 @@ const persistCodexGroupRefresh$ = command(
       }
       updatedAccounts += 1;
       if (persisted.disconnectedAt === null) {
-        changedUserIds.push(member.userId);
+        changedMembers.push({ orgId: member.orgId, userId: member.userId });
       }
     }
-    return { updatedAccounts, changedUserIds };
+    return { updatedAccounts, changedMembers };
   },
 );
 
@@ -318,7 +321,7 @@ const refreshCodexGroup$ = command(
     readonly updatedAccounts: number;
     readonly reconnectMarked: number;
     readonly failedGroups: number;
-    readonly changedUserIds: readonly string[];
+    readonly changedMembers: readonly RealtimeMember[];
   }> => {
     const startedAtMs = now();
     const attemptSignal = AbortSignal.any([
@@ -354,7 +357,7 @@ const refreshCodexGroup$ = command(
           updatedAccounts: 0,
           reconnectMarked: rejected.reconnectMarked,
           failedGroups: 0,
-          changedUserIds: rejected.changedUserIds,
+          changedMembers: rejected.changedMembers,
         };
       }
       L.warn("Scheduled Codex token refresh failed", {
@@ -377,7 +380,7 @@ const refreshCodexGroup$ = command(
         updatedAccounts: 0,
         reconnectMarked: 0,
         failedGroups: 1,
-        changedUserIds: [],
+        changedMembers: [],
       };
     }
 
@@ -404,7 +407,7 @@ const refreshCodexGroup$ = command(
       updatedAccounts: persisted.updatedAccounts,
       reconnectMarked: 0,
       failedGroups: 0,
-      changedUserIds: persisted.changedUserIds,
+      changedMembers: persisted.changedMembers,
     };
   },
 );
@@ -496,15 +499,15 @@ export const refreshCodexTokens$ = command(
         signal,
       );
 
-    const changedUserIds = new Set<string>();
+    const changedMembers = new Map<string, RealtimeMember>();
     const missingOutcome = await set(
       markCodexAccountsRejected$,
       { accounts: missingRefreshDueAccounts, errorCode: null },
       signal,
     );
     let reconnectMarked = missingOutcome.reconnectMarked;
-    for (const userId of missingOutcome.changedUserIds) {
-      changedUserIds.add(userId);
+    for (const member of missingOutcome.changedMembers) {
+      changedMembers.set(JSON.stringify([member.orgId, member.userId]), member);
     }
 
     const dueGroups = [...groupsByRefreshToken.entries()].filter(
@@ -530,14 +533,17 @@ export const refreshCodexTokens$ = command(
       updatedAccounts += outcome.updatedAccounts;
       reconnectMarked += outcome.reconnectMarked;
       failedGroups += outcome.failedGroups;
-      for (const userId of outcome.changedUserIds) {
-        changedUserIds.add(userId);
+      for (const member of outcome.changedMembers) {
+        changedMembers.set(
+          JSON.stringify([member.orgId, member.userId]),
+          member,
+        );
       }
     }
 
-    for (const userId of changedUserIds) {
+    for (const member of changedMembers.values()) {
       signal.throwIfAborted();
-      await publishPersonalModelProvidersChangedSafely(userId);
+      await publishPersonalModelProvidersChangedSafely(member);
       signal.throwIfAborted();
     }
 

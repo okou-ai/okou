@@ -1,3 +1,10 @@
+import { BRAND_GUIDES, findBrandGuide } from "../brand-guide-templates";
+import {
+  SOCIAL_DESIGNS,
+  SOCIAL_FORMATS,
+  findSocialImage,
+  socialImageSelection,
+} from "../social-image-templates";
 import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/builtin-templates";
 import { describe, expect, it } from "vitest";
 import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
@@ -138,4 +145,40 @@ describe("builtin templates catalog", () => {
       }
     }
   });
+});
+
+it("resolves every social placement to an official reference and a unique selection", () => {
+  expect(SOCIAL_DESIGNS).toHaveLength(16);
+  expect(
+    new Set(
+      SOCIAL_FORMATS.map((format) => {
+        return format.platform;
+      }),
+    ).size,
+  ).toBe(8);
+  const ids = new Set<string>();
+  for (const design of SOCIAL_DESIGNS) {
+    for (const format of SOCIAL_FORMATS) {
+      const selection = socialImageSelection(design, format);
+      expect(findSocialImage(selection.id)).toStrictEqual(selection);
+      expect(isOfficialTemplatePreviewUrl(selection.url)).toBe(true);
+      ids.add(selection.id);
+    }
+  }
+  expect(ids.size).toBe(16 * 37);
+});
+
+it("resolves unique brand guides and their six official page references", () => {
+  const urls = new Set<string>();
+  expect(BRAND_GUIDES).toHaveLength(28);
+  for (const guide of BRAND_GUIDES) {
+    expect(findBrandGuide(guide.id)).toStrictEqual(guide);
+    expect(guide.pages).toHaveLength(6);
+    for (const url of [guide.cover, ...guide.pages]) {
+      expect(isOfficialTemplatePreviewUrl(url)).toBe(true);
+      urls.add(url);
+    }
+  }
+  expect(urls.size).toBe(28 * 7);
+  expect(findBrandGuide("brand-guide:folio/other")).toBeUndefined();
 });

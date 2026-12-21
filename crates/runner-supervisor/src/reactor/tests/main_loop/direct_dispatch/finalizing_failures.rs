@@ -76,27 +76,13 @@ async fn dropped_reactor_recovers_supplied_finalizing_result_without_dispatch() 
 }
 
 #[tokio::test]
-async fn cancelled_finalizing_handoff_flushes_outcome_without_executor() {
+async fn cancelled_finalizing_handoff_completes_without_executor() {
     use httpmock::prelude::*;
 
     let server = MockServer::start_async().await;
-    let telemetry_mock = server
-        .mock_async(|when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/telemetry")
-                .body_includes("runner_pre_spawn_finalizing_handoff")
-                .body_includes(r#""outcome":"cancelled""#)
-                .body_includes(r#""reason":"successor_cancelled""#)
-                .body_includes(r#""error":"cancelled""#);
-            then.status(200)
-                .header("content-type", "application/json")
-                .body(r#"{"success":true,"id":"ok"}"#);
-        })
-        .await;
-
     let (mut config, env) =
         mock_run_config_with_api_url(test_profiles(), 2, 4096, 1, &server.base_url());
-    let reuse_key = "thread:cancelled-finalizing-handoff-telemetry";
+    let reuse_key = "thread:cancelled-finalizing-handoff";
     let predecessor_run_id = RunId::new_v4();
     let predecessor_guard = finalizing_producer(&env, predecessor_run_id, reuse_key);
     config.provider.provider = Arc::new(SuppliedProvider(config.provider.provider.clone(), None));
@@ -143,7 +129,6 @@ async fn cancelled_finalizing_handoff_flushes_outcome_without_executor() {
     drop(predecessor_guard);
     peer.shutdown().await;
     shutdown(&env, run_handle).await;
-    telemetry_mock.assert_calls_async(1).await;
 }
 
 #[tokio::test]
@@ -163,18 +148,6 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     use crate::idle_pool::test_support::ParkedIdleCandidateBuilder;
 
     let server = MockServer::start_async().await;
-    let telemetry_mock = server
-        .mock_async(|when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/telemetry")
-                .body_includes("runner_pre_spawn_finalizing_handoff")
-                .body_includes(r#""outcome":"activation_failed""#)
-                .body_includes(r#""reason":"exact_activation_failed""#);
-            then.status(200)
-                .header("content-type", "application/json")
-                .body(r#"{"success":true,"id":"ok"}"#);
-        })
-        .await;
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.push_unpark_result(Err(sandbox::SandboxError::IdleTransition {
         transition: sandbox::SandboxIdleTransition::Unpark,
@@ -297,5 +270,4 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     drop(predecessor);
     peer.shutdown().await;
     shutdown(&env, run_handle).await;
-    telemetry_mock.assert_calls_async(1).await;
 }

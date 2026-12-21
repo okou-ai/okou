@@ -1,4 +1,6 @@
 """Exercise the standalone and embedded probes without enrolling a device."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import plistlib
@@ -8,10 +10,46 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 
 
-def permission_fixture(binary, home):
+class OfflineHostAPI(BaseHTTPRequestHandler):
+    # The host registers once. Keep both transports offline so doctor can
+    # inspect the running service without contacting real infrastructure.
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path != "/api/computer-use/hosts/register":
+            self.send_response(503)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({
+            "hostId": "761421e8-1741-43be-9581-e90f45709e0c",
+            "connectionGeneration": 1,
+            "v3Channel": "doctor-fixture",
+        }).encode())
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
+
+@contextmanager
+def offline_api():
+    with ThreadingHTTPServer(("127.0.0.1", 0), OfflineHostAPI) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def permission_fixture(binary, home, api_url):
     # Keep the packaged binaries intact. Stand-ins model TCC transitions
     # without prompting on a CI runner or locking a real desktop.
     contents = home / "Okou Node.app/Contents"
@@ -44,7 +82,7 @@ printf '{"accessibility":{"state":"granted"},"screen_recording":{"state":"%s"}}'
 """)
     for tool in [agent, screen]:
         tool.chmod(0o700)
-    check(node, home, False, simulate=True)
+    check(node, home, False, api_url, simulate=True)
 
 
 def check_transitions(node, home, env):
@@ -98,17 +136,17 @@ def check_transitions(node, home, env):
         assert marker.read_text() == "requested\n"
 
 
-def check(node, home, embedded, simulate=False):
+def check(node, home, embedded, api_url, simulate=False):
     config = home / ".config/okou/node.json"
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
     if embedded:
         (home / "Library/Caches").mkdir(parents=True)
-        args = ["desktop", "--api-url", "http://127.0.0.1:1", "--app-version", "test"]
+        args = ["desktop", "--api-url", api_url, "--app-version", "test"]
         endpoint = home / "Library/Caches/ai.okou.desktop.doctor"
     else:
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({
-            "apiUrl": "http://127.0.0.1:1", "installationId": "doctor-fixture",
+            "apiUrl": api_url, "installationId": "doctor-fixture",
             "hostCredential": "local-fixture",
         }))
         config.chmod(0o644)
@@ -155,7 +193,7 @@ def check(node, home, embedded, simulate=False):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory, offline_api() as url:
         if sys.platform == "darwin":
             contents = Path(sys.argv[1]).resolve().parents[1]
             info = plistlib.loads((contents / "Info.plist").read_bytes())
@@ -163,7 +201,7 @@ if __name__ == "__main__":
             helper = contents / "Helpers/okou-screen"
             for flag in ["--register-host", "--check-host"]:
                 subprocess.run([helper, flag], check=True, timeout=10)
-            permission_fixture(Path(sys.argv[1]).resolve(), Path(directory) / "fixture")
+            permission_fixture(Path(sys.argv[1]).resolve(), Path(directory) / "fixture", url)
         if len(sys.argv) > 2:
-            check(Path(sys.argv[2]).resolve(), Path(directory) / "embedded", True)
-        check(Path(sys.argv[1]).resolve(), Path(directory) / "standalone", False)
+            check(Path(sys.argv[2]).resolve(), Path(directory) / "embedded", True, url)
+        check(Path(sys.argv[1]).resolve(), Path(directory) / "standalone", False, url)

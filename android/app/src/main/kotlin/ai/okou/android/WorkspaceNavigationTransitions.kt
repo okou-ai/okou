@@ -15,6 +15,9 @@ import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.state.ComputersDirectoryState
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
@@ -184,13 +187,16 @@ internal fun buildCloseWorkflowTransition(
 
 internal fun resolveSelectedHubDetail(
     hubSelectedWorkflowId: String?,
-    hubSelectedConnectorSlug: String?,
+    hubSelectedConnectorTarget: ConnectorTarget?,
     hubSelectedArtifactId: String?,
+    hubCreatingCustomConnector: Boolean = false,
+    hubSelectedComputerId: String? = null,
 ): HubDetailKind? =
     when {
         hubSelectedWorkflowId != null -> HubDetailKind.Workflow
-        hubSelectedConnectorSlug != null -> HubDetailKind.Connector
+        hubSelectedConnectorTarget != null || hubCreatingCustomConnector -> HubDetailKind.Connector
         hubSelectedArtifactId != null -> HubDetailKind.Artifact
+        hubSelectedComputerId != null -> HubDetailKind.Computer
         else -> null
     }
 
@@ -206,6 +212,7 @@ internal fun resolveActiveHubDetailKind(
             wide && searchType == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
             wide && searchType == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
             wide && searchType == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
+            wide && searchType == WorkspaceSearchType.Computers -> HubDetailKind.Computer
             else -> null
         }
 
@@ -213,16 +220,16 @@ internal fun resolveConnectorBrowseFilter(
     workspaceSearchOpen: Boolean,
     searchType: WorkspaceSearchType,
     keyword: String,
-    connectedOnly: Boolean,
+    scope: ConnectorDirectoryScope,
     category: String?,
 ): ConnectorBrowseFilter? =
     when {
         !workspaceSearchOpen -> null
         searchType == WorkspaceSearchType.Connectors ->
-            if (connectedOnly) {
-                ConnectorBrowseFilter.of("", category)
-            } else {
-                ConnectorBrowseFilter.of(keyword, category)
+            when (scope) {
+                ConnectorDirectoryScope.Custom -> null
+                ConnectorDirectoryScope.Connected -> ConnectorBrowseFilter.of("", category)
+                ConnectorDirectoryScope.All -> ConnectorBrowseFilter.of(keyword, category)
             }
         searchType == WorkspaceSearchType.All && keyword.isNotEmpty() ->
             ConnectorBrowseFilter.of(keyword, null)
@@ -349,6 +356,7 @@ internal fun dismissOverlaysNavigation(navigation: WorkspaceNavigation): Workspa
         search = SearchRoute.Closed,
         artifacts = null,
         chatResourcesId = null,
+        chatAutomations = false,
         chatArtifactLink = null,
         chatArtifactFocusKey = null,
         searchMessageAnchor = null,
@@ -363,18 +371,6 @@ internal fun appendDismissedComposerOption(
     if (composerKey == null) return current
     return ((current - composerKey) + composerKey).takeLast(limit)
 }
-
-private fun settingsParentDestination(
-    settings: SettingsDestination?,
-    settingsReturnDirectly: Boolean,
-): SettingsDestination? =
-    when (settings) {
-        SettingsDestination.OpenSourceLicenseDetail -> SettingsDestination.OpenSourceLicenses
-        SettingsDestination.FeatureSwitches -> SettingsDestination.DeveloperOptions
-        null,
-        SettingsDestination.Overview -> null
-        else -> SettingsDestination.Overview.takeUnless { settingsReturnDirectly }
-    }
 
 internal sealed interface WorkspaceBackStep {
     data object CloseFind : WorkspaceBackStep
@@ -435,6 +431,12 @@ internal fun resolveWorkspaceBackStep(
                     resetReturnDirectly = true,
                     clearModelAccountsFailure = false,
                 )
+            SettingsDestination.MemberCreditBalances ->
+                WorkspaceBackStep.NavigateSettings(
+                    next = SettingsDestination.CreditBalance,
+                    resetReturnDirectly = false,
+                    clearModelAccountsFailure = false,
+                )
             SettingsDestination.Overview ->
                 WorkspaceBackStep.NavigateSettings(
                     next = null,
@@ -443,7 +445,7 @@ internal fun resolveWorkspaceBackStep(
                 )
             else ->
                 WorkspaceBackStep.NavigateSettings(
-                    next = settingsParentDestination(settings, settingsReturnDirectly),
+                    next = SettingsDestination.Overview.takeUnless { settingsReturnDirectly },
                     resetReturnDirectly = true,
                     clearModelAccountsFailure = false,
                 )
@@ -466,6 +468,7 @@ internal enum class WorkspaceFallbackBackStep {
     CloseCodeReader,
     CloseHubArtifactDetail,
     CloseHubConnectorDetail,
+    CloseHubComputerDetail,
     CloseSearch,
     Back,
 }
@@ -482,6 +485,8 @@ internal fun resolveFallbackBackStep(
             WorkspaceFallbackBackStep.CloseHubArtifactDetail
         searchActive && selectedHubDetail == HubDetailKind.Connector ->
             WorkspaceFallbackBackStep.CloseHubConnectorDetail
+        searchActive && selectedHubDetail == HubDetailKind.Computer ->
+            WorkspaceFallbackBackStep.CloseHubComputerDetail
         searchOwnsFallbackBack -> WorkspaceFallbackBackStep.CloseSearch
         else -> WorkspaceFallbackBackStep.Back
     }
@@ -500,6 +505,7 @@ internal fun isFallbackBackEnabled(
     showWorkspaceBack: Boolean,
     searchActive: Boolean,
     hasFindVisit: Boolean,
+    connectorEditorOwnsBack: Boolean = false,
 ): Boolean =
     !directTool &&
         !hasActiveShare &&
@@ -508,6 +514,7 @@ internal fun isFallbackBackEnabled(
         !hasDetailBackAction &&
         !searchPredictiveBackEnabled &&
         !connectorPermissionsOpen &&
+        !connectorEditorOwnsBack &&
         !hubWorkflowHandlesBack &&
         (codeVisible || hasSettings || showWorkspaceBack || searchActive || hasFindVisit)
 
@@ -783,6 +790,13 @@ internal fun buildOuterBackStack(
             listOf(WorkspaceScreen.Workspace(workspaceDepth), screen)
         is WorkspaceScreen.Settings -> {
             val base = WorkspaceScreen.Workspace(workspaceDepth)
+            val workflowBase =
+                workflowReturnRoute(workflowRoute, wide)
+                    .takeIf { chatFromWorkflows }
+                    ?.takeIf {
+                        opensWorkflowDirectly(route = it, searchOpen = workflowOriginSearchOpen)
+                    }
+                    ?.let { WorkspaceScreen.DirectWorkflow(it, workflowDepth) }
             val overview =
                 WorkspaceScreen.Settings(SettingsDestination.Overview, workspaceDepth).takeUnless {
                     settingsReturnDirectly
@@ -790,9 +804,10 @@ internal fun buildOuterBackStack(
             val ancestors =
                 when (screen.page) {
                     SettingsDestination.Overview,
-                    SettingsDestination.Instructions -> listOf(base)
+                    SettingsDestination.Instructions -> listOfNotNull(workflowBase, base)
                     SettingsDestination.OpenSourceLicenseDetail ->
                         listOfNotNull(
+                            workflowBase,
                             base,
                             overview,
                             WorkspaceScreen.Settings(
@@ -802,6 +817,7 @@ internal fun buildOuterBackStack(
                         )
                     SettingsDestination.FeatureSwitches ->
                         listOfNotNull(
+                            workflowBase,
                             base,
                             overview,
                             WorkspaceScreen.Settings(
@@ -809,7 +825,17 @@ internal fun buildOuterBackStack(
                                 workspaceDepth,
                             ),
                         )
-                    else -> listOfNotNull(base, overview)
+                    SettingsDestination.MemberCreditBalances ->
+                        listOfNotNull(
+                            workflowBase,
+                            base,
+                            overview,
+                            WorkspaceScreen.Settings(
+                                SettingsDestination.CreditBalance,
+                                workspaceDepth,
+                            ),
+                        )
+                    else -> listOfNotNull(workflowBase, base, overview)
                 }
             deduplicateBackStack(ancestors + screen, WorkspaceScreen::key)
         }
@@ -829,21 +855,33 @@ internal fun buildOuterBackStack(
         }
     }
 
-internal fun resolveContextualBackPage(
+internal fun resolveContextualBackPages(
     hasLinkedFrom: Boolean,
     recoveryNewChatOrigin: WorkspaceNavigation?,
     target: WorkspaceTarget,
     returnsToForYou: Boolean,
     artifactSource: String?,
     mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main,
-): WorkspaceDetailPage? {
-    if (hasLinkedFrom) return null
+): List<WorkspaceDetailPage> {
+    if (hasLinkedFrom) return emptyList()
     return when {
-        recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat ->
-            mainPage(navigationTarget(recoveryNewChatOrigin))
-        returnsToForYou -> mainPage(WorkspaceTarget.ForYou)
-        artifactSource != null -> WorkspaceDetailPage.Hub(HubDetailKind.Artifact)
-        else -> null
+        recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat -> {
+            val originTarget = navigationTarget(recoveryNewChatOrigin)
+            val originChatId = (originTarget as? WorkspaceTarget.Chat)?.id
+            val rootOrigin =
+                when {
+                    recoveryNewChatOrigin.artifacts?.sourceId != null ->
+                        WorkspaceDetailPage.Hub(HubDetailKind.Artifact)
+                    originChatId != null &&
+                        recoveryNewChatOrigin.forYouReturnThread == originChatId ->
+                        mainPage(WorkspaceTarget.ForYou)
+                    else -> null
+                }
+            listOfNotNull(rootOrigin, mainPage(originTarget))
+        }
+        returnsToForYou -> listOf(mainPage(WorkspaceTarget.ForYou))
+        artifactSource != null -> listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
+        else -> emptyList()
     }
 }
 
@@ -852,21 +890,31 @@ internal fun buildDetailBackStack(
     detailRoute: WorkspaceDetailRoute,
     mainRoute: WorkspaceDetailRoute,
     baseDetailAncestors: List<WorkspaceDetailRoute>,
-): List<WorkspaceDetailRoute> =
-    when (detailPage) {
-        is WorkspaceDetailPage.Hub -> listOf(detailRoute)
-        is WorkspaceDetailPage.Main ->
-            deduplicateBackStack(baseDetailAncestors + detailRoute, WorkspaceDetailRoute::key)
-        is WorkspaceDetailPage.FullCode,
-        is WorkspaceDetailPage.InlineArtifact,
-        is WorkspaceDetailPage.DraftPreview,
-        is WorkspaceDetailPage.Resources,
-        is WorkspaceDetailPage.Find ->
-            deduplicateBackStack(
-                baseDetailAncestors + mainRoute + detailRoute,
-                WorkspaceDetailRoute::key,
-            )
-    }
+    findRoute: WorkspaceDetailRoute? = null,
+    findMatchMainRoute: WorkspaceDetailRoute? = null,
+): List<WorkspaceDetailRoute> {
+    val raw =
+        when (detailPage) {
+            is WorkspaceDetailPage.Hub -> listOf(detailRoute)
+            is WorkspaceDetailPage.Main ->
+                if (detailPage.findMatch && findRoute != null) {
+                    baseDetailAncestors + mainRoute + findRoute + detailRoute
+                } else {
+                    baseDetailAncestors + detailRoute
+                }
+            is WorkspaceDetailPage.Find -> baseDetailAncestors + mainRoute + detailRoute
+            is WorkspaceDetailPage.FullCode,
+            is WorkspaceDetailPage.InlineArtifact,
+            is WorkspaceDetailPage.DraftPreview,
+            is WorkspaceDetailPage.Resources ->
+                if (findRoute != null && findMatchMainRoute != null) {
+                    baseDetailAncestors + mainRoute + findRoute + findMatchMainRoute + detailRoute
+                } else {
+                    baseDetailAncestors + mainRoute + detailRoute
+                }
+        }
+    return assignDetailRouteSlotKeys(raw)
+}
 
 internal fun resolveLinkReturnPage(
     entry: ConversationLinkReturn,
@@ -890,6 +938,7 @@ internal fun resolveLinkReturnPage(
         return WorkspaceDetailPage.Resources(
             threadId = entry.threadId,
             retainedPreviewVisit = entry.preview.takeIf { entry.fromPreview },
+            automations = sourceNav.chatAutomations,
         )
     }
     val rawLink = sourceNav.chatArtifactLink
@@ -907,13 +956,11 @@ internal fun resolveLinkReturnPage(
         val resolvedVisit = entry.preview?.takeIf { it.initialLink == resolvedLink }
         if (rawLink == MermaidChatImageSource && resolvedVisit == null) return null
         val stateKey = sourceNav.inlineArtifactPageKey() ?: return null
-        val ownerPage = mainPage(WorkspaceTarget.Chat(entry.threadId))
         val opensImage =
             resolvedVisit?.opensImage
                 ?: (knownArtifactKind(resolvedLink, entry.threadId) == ArtifactKind.Image)
         return WorkspaceDetailPage.InlineArtifact(
             stateKey = stateKey,
-            ownerKey = ownerPage.key,
             link = resolvedLink,
             threadId = entry.threadId,
             visit = resolvedVisit,
@@ -983,6 +1030,7 @@ internal fun resolveWorkspaceDetailPage(
     resourcesId: String?,
     activeFindVisit: ConversationFindVisit?,
     mainDetailPage: WorkspaceDetailPage.Main,
+    chatAutomations: Boolean = false,
 ): WorkspaceDetailPage =
     when {
         activeHubDetailKind != null -> WorkspaceDetailPage.Hub(activeHubDetailKind)
@@ -990,7 +1038,6 @@ internal fun resolveWorkspaceDetailPage(
         inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
             WorkspaceDetailPage.InlineArtifact(
                 inlineArtifactStateKey,
-                mainDetailPage.key,
                 inlineArtifactLink,
                 inlineArtifactThreadId,
                 inlineArtifactVisit,
@@ -998,11 +1045,11 @@ internal fun resolveWorkspaceDetailPage(
             )
         draftPreviewVisit != null && !conversationMissing ->
             WorkspaceDetailPage.DraftPreview(
-                mainDetailPage.key,
                 draftPreviewVisit.composerTarget,
                 draftPreviewVisit,
             )
-        resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
+        resourcesId != null ->
+            WorkspaceDetailPage.Resources(resourcesId, automations = chatAutomations)
         activeFindVisit != null -> WorkspaceDetailPage.Find(activeFindVisit)
         else -> mainDetailPage
     }
@@ -1018,9 +1065,12 @@ internal data class WorkspaceHubVisibility(
     val searchWorkflowsAvailable: Boolean,
     val searchArtifactsAvailable: Boolean,
     val searchConnectorsAvailable: Boolean,
+    val searchComputersAvailable: Boolean = false,
     val hubSelectedArtifactId: String?,
     val hubSelectedWorkflowId: String?,
-    val hubSelectedConnectorSlug: String?,
+    val hubSelectedConnectorTarget: ConnectorTarget?,
+    val hubCreatingCustomConnector: Boolean = false,
+    val hubSelectedComputerId: String? = null,
     val selectedHubDetail: HubDetailKind?,
     val activeHubDetailKind: HubDetailKind?,
     val phoneHubDetailVisible: Boolean,
@@ -1032,10 +1082,15 @@ internal data class WorkspaceHubVisibility(
     val artifactsCatalogOpen: Boolean,
     val artifactsHubActive: Boolean,
     val connectorsCatalogOpen: Boolean,
+    val connectorsAllSearchOpen: Boolean,
     val connectorsHubOpen: Boolean,
     val connectorsOpen: Boolean,
-    val selectedConnector: String?,
+    val selectedConnector: ConnectorTarget?,
     val connectorDirectoryVisible: Boolean,
+    val computersCatalogOpen: Boolean = false,
+    val computersDirectoryVisible: Boolean = false,
+    val computersAllSearchOpen: Boolean = false,
+    val computersHubOpen: Boolean = false,
 )
 
 internal fun computeWorkspaceHubVisibility(
@@ -1043,6 +1098,7 @@ internal fun computeWorkspaceHubVisibility(
     workflowRoute: WorkflowsRoute,
     artifactSelectedId: String?,
     connectorDirectory: ConnectorDirectoryState,
+    computersDirectory: ComputersDirectoryState = ComputersDirectoryState(),
     activeHubSearchType: WorkspaceSearchType,
     activeHubSearchKeyword: String,
     showingDirectConnector: Boolean,
@@ -1051,7 +1107,10 @@ internal fun computeWorkspaceHubVisibility(
     hasWorkflows: Boolean,
     hasArtifacts: Boolean,
     hasConnectors: Boolean,
+    hasComputers: Boolean = false,
     hasListOwner: Boolean,
+    hubCreatingCustomConnector: Boolean = false,
+    pendingCreatedCustomConnector: ConnectorTarget? = null,
 ): WorkspaceHubVisibility {
     val artifactSource = navigation.artifacts?.sourceId
     val showingDirectWorkflow =
@@ -1072,12 +1131,18 @@ internal fun computeWorkspaceHubVisibility(
                 workflowRoute.mode == WorkflowsMode.Directory &&
                 !opensWorkflowDirectly(workflowRoute, navigation.search.isOpen)
         }
-    val hubSelectedConnectorSlug = connectorDirectory.slug.takeIf { workspaceSearchOpen }
+    val hubSelectedConnectorTarget =
+        (connectorDirectory.target ?: pendingCreatedCustomConnector).takeIf { workspaceSearchOpen }
+    val creatingCustomConnector =
+        workspaceSearchOpen && hubSelectedConnectorTarget == null && hubCreatingCustomConnector
+    val hubSelectedComputerId = computersDirectory.deviceId.takeIf { workspaceSearchOpen }
     val selectedHubDetail =
         resolveSelectedHubDetail(
             hubSelectedWorkflowId,
-            hubSelectedConnectorSlug,
+            hubSelectedConnectorTarget,
             hubSelectedArtifactId,
+            hubCreatingCustomConnector = creatingCustomConnector,
+            hubSelectedComputerId = hubSelectedComputerId,
         )
     val activeHubDetailKind =
         resolveActiveHubDetailKind(
@@ -1102,7 +1167,7 @@ internal fun computeWorkspaceHubVisibility(
             workspaceSearchOpen = workspaceSearchOpen,
             searchType = activeHubSearchType,
             keyword = activeHubSearchKeyword,
-            connectedOnly = connectorDirectory.connected,
+            scope = connectorDirectory.scope,
             category = connectorDirectory.category,
         )
     val artifactsFromAllSearch = workspaceSearchOpen && navigation.artifacts?.searchResultId != null
@@ -1116,11 +1181,26 @@ internal fun computeWorkspaceHubVisibility(
             activeHubSearchKeyword.isNotEmpty()
     val connectorsHubOpen =
         searchActive &&
-            (connectorsCatalogOpen || connectorsAllSearchOpen || hubSelectedConnectorSlug != null)
+            (connectorsCatalogOpen ||
+                connectorsAllSearchOpen ||
+                hubSelectedConnectorTarget != null ||
+                creatingCustomConnector)
     val connectorsOpen = connectorsHubOpen || showingDirectConnector
-    val selectedConnector = directConnectorSlug ?: hubSelectedConnectorSlug.takeIf { searchActive }
+    val selectedConnector =
+        directConnectorSlug?.let(ConnectorTarget::Builtin)
+            ?: hubSelectedConnectorTarget.takeIf { searchActive }
     val connectorDirectoryVisible =
-        connectorsCatalogOpen && (wide || hubSelectedConnectorSlug == null)
+        connectorsCatalogOpen &&
+            (wide || (hubSelectedConnectorTarget == null && !creatingCustomConnector))
+    val computersCatalogOpen = searchActive && activeHubSearchType == WorkspaceSearchType.Computers
+    val computersDirectoryVisible = computersCatalogOpen && (wide || hubSelectedComputerId == null)
+    val computersAllSearchOpen =
+        searchActive &&
+            activeHubSearchType == WorkspaceSearchType.All &&
+            activeHubSearchKeyword.isNotEmpty()
+    val computersHubOpen =
+        searchActive &&
+            (computersCatalogOpen || computersAllSearchOpen || hubSelectedComputerId != null)
     return WorkspaceHubVisibility(
         artifactSource = artifactSource,
         showingDirectConnector = showingDirectConnector,
@@ -1132,9 +1212,12 @@ internal fun computeWorkspaceHubVisibility(
         searchWorkflowsAvailable = hasWorkflows || !hasListOwner,
         searchArtifactsAvailable = hasArtifacts || !hasListOwner,
         searchConnectorsAvailable = hasConnectors || !hasListOwner,
+        searchComputersAvailable = hasComputers || !hasListOwner,
         hubSelectedArtifactId = hubSelectedArtifactId,
         hubSelectedWorkflowId = hubSelectedWorkflowId,
-        hubSelectedConnectorSlug = hubSelectedConnectorSlug,
+        hubSelectedConnectorTarget = hubSelectedConnectorTarget,
+        hubCreatingCustomConnector = creatingCustomConnector,
+        hubSelectedComputerId = hubSelectedComputerId,
         selectedHubDetail = selectedHubDetail,
         activeHubDetailKind = activeHubDetailKind,
         phoneHubDetailVisible = phoneHubDetailVisible,
@@ -1146,9 +1229,14 @@ internal fun computeWorkspaceHubVisibility(
         artifactsCatalogOpen = artifactsCatalogOpen,
         artifactsHubActive = artifactsHubActive,
         connectorsCatalogOpen = connectorsCatalogOpen,
+        connectorsAllSearchOpen = connectorsAllSearchOpen,
         connectorsHubOpen = connectorsHubOpen,
         connectorsOpen = connectorsOpen,
         selectedConnector = selectedConnector,
         connectorDirectoryVisible = connectorDirectoryVisible,
+        computersCatalogOpen = computersCatalogOpen,
+        computersDirectoryVisible = computersDirectoryVisible,
+        computersAllSearchOpen = computersAllSearchOpen,
+        computersHubOpen = computersHubOpen,
     )
 }

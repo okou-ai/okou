@@ -27,8 +27,12 @@ val DEFAULT_CALL_TIMEOUT = 30.seconds
 
 class ResponseLimitExceeded : IOException("Response exceeds the supported size")
 
-class HttpRejection(val status: Int, val retryAfter: String?, val envelope: String?) :
-    IOException("HTTP $status")
+class HttpRejection(
+    val status: Int,
+    val retryAfter: String?,
+    val envelope: String?,
+    val contentRange: String? = null,
+) : IOException("HTTP $status")
 
 fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
     val header = value?.trim(' ', '\t') ?: return null
@@ -101,7 +105,12 @@ fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Build
                         null
                     }
                 }
-                throw HttpRejection(response.code, response.header("Retry-After"), envelope)
+                throw HttpRejection(
+                    response.code,
+                    response.header("Retry-After"),
+                    envelope,
+                    response.header("Content-Range"),
+                )
             }
             response
         }

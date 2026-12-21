@@ -1,7 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FixtureHttpsServer
-import ai.okou.android.api.ApiClient
+import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.ConversationCodeSource
@@ -10,19 +11,156 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextStyle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import java.io.Closeable
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import retrofit2.Response
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.Path
+import retrofit2.http.Query
 
 internal const val TEST_CHAT_PERSONAL = "11111111-1111-4111-8111-111111111111"
 internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
 
 internal fun artifactJsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+internal fun singleArtifactCatalogJson(id: String): String =
+    """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun withArtifactCatalogModel(
+    wallMillis: () -> Long = System::currentTimeMillis,
+    catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
+    unavailableThreads: Flow<Set<String>> = emptyFlow(),
+    snapshotClock: TimeSource = MemorySnapshotClock,
+    cache: ArtifactCatalogCache? = null,
+    authorized: () -> Boolean = { true },
+    configureApi: (ArtifactsTestApi) -> Unit = {},
+    block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
+) =
+    runTest(timeout = 15.seconds) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        var scopeJob: Job? = null
+        try {
+            ArtifactsTestApi().use { api ->
+                configureApi(api)
+                val model =
+                    ArtifactCatalogModel(
+                        service = api.artifacts,
+                        catalogChanges = catalogChanges,
+                        unavailableThreads = unavailableThreads,
+                        wallMillis = wallMillis,
+                        snapshotClock = snapshotClock,
+                        cache = cache,
+                        authorized = authorized,
+                        sessionFailure = { throw AssertionError("Unexpected session failure", it) },
+                    )
+                owners.put("artifactCatalog", model)
+                scopeJob = model.viewModelScope.coroutineContext[Job]
+                try {
+                    block(api, model, owners)
+                } finally {
+                    model.setActive(false)
+                    owners.clear()
+                }
+            }
+        } finally {
+            try {
+                scopeJob?.let { job ->
+                    withContext(NonCancellable) {
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                        while (!job.isCompleted && System.nanoTime() < deadline) {
+                            runCurrent()
+                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
+                        }
+                        runCurrent()
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
+internal fun ArtifactsTestApi.onPath(path: String, handler: (RecordedRequest) -> MockResponse) {
+    val previous = commandResponse
+    commandResponse = { request ->
+        if (request.requestUrl?.encodedPath == path) handler(request) else previous(request)
+    }
+}
+
+internal fun ArtifactsTestApi.onVisibility(id: String, handler: (RecordedRequest) -> MockResponse) =
+    onPath("/api/artifacts/$id/visibility", handler)
+
+internal fun siteUrlResponse(
+    siteId: String,
+    url: String = "https://fixture.okou.app/",
+    effectiveUrl: String = "https://launch.example.com/",
+) =
+    artifactJsonResponse(
+        """{"siteId":"$siteId","publicSlug":"fixture","url":"$url","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
+    )
+
+internal fun filePolicy(
+    id: String,
+    audience: String,
+    role: String? = null,
+    ownerUrl: String = "https://app.okou.ai/artifacts/o1",
+    shareAddress: String = "https://app.okou.ai/artifacts/s1",
+    organizationId: String = "org",
+) = visibilityPolicy(id, "file", audience, role, ownerUrl, shareAddress, organizationId)
+
+internal fun sitePolicy(
+    id: String,
+    audience: String,
+    role: String?,
+    address: String,
+    organizationId: String = "org",
+) = visibilityPolicy(id, "hosted-site", audience, role, address, address, organizationId)
+
+private fun visibilityPolicy(
+    id: String,
+    kind: String,
+    audience: String,
+    role: String?,
+    ownerUrl: String,
+    shareAddress: String,
+    organizationId: String,
+): MockResponse {
+    val share = if (audience == "private") "null" else "\"$shareAddress\""
+    val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
+    return artifactJsonResponse(
+        """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"$organizationId","name":"Launch team"}}""",
+    )
+}
 
 internal class ArtifactsTestApi : Closeable {
     private val https = FixtureHttpsServer()
@@ -55,19 +193,75 @@ internal class ArtifactsTestApi : Closeable {
         server.start()
     }
 
-    private val apiClient =
-        ApiClient(
+    private val transport =
+        ApiTransport(
             server.url("/"),
             WorkspaceTokenProvider { "fixture-token" },
             version = "1.2.3",
             onUpdateRequired = {},
             allowLoopbackCleartext = true,
         )
+    private val crossDomain = transport.createService<ArtifactsTestCrossDomainApi>()
+    private val workspaceResources =
+        object : ArtifactWorkspaceResources {
+            override suspend fun relatedChats(
+                threadId: String,
+                communicating: Boolean,
+            ): List<RelatedChatResource> =
+                if (communicating) {
+                    transport
+                        .read(crossDomain) { relatedCommunicatingChats(it, threadId) }
+                        .items
+                        .map {
+                            RelatedChatResource(
+                                it.threadId,
+                                it.title,
+                                it.lastMessageAt,
+                                it.status != "unavailable",
+                            )
+                        }
+                } else {
+                    transport
+                        .read(crossDomain) { relatedCreatedChats(it, threadId) }
+                        .items
+                        .map {
+                            RelatedChatResource(
+                                it.threadId,
+                                it.title,
+                                it.createdAt,
+                                it.status != "unavailable",
+                            )
+                        }
+                }
+
+            override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
+                transport
+                    .read(crossDomain) { workflows(it) }
+                    .mapNotNull {
+                        if (it.id in ids && it.official == null) {
+                            WorkflowResource(
+                                it.id,
+                                it.displayName?.takeIf(String::isNotBlank) ?: it.name,
+                            )
+                        } else null
+                    }
+
+            override suspend fun resolveChatUpload(fileId: String): ChatUploadGrant {
+                val grant = transport.read(crossDomain) { chatUploadedFile(it, fileId) }
+                return ChatUploadGrant(
+                    url = grant.url,
+                    downloadUrl = grant.downloadUrl,
+                    publicUrl = grant.publicUrl,
+                    previewImageUrl = grant.previewImageUrl,
+                )
+            }
+        }
     private val transfers = SignedTransferClient(allowLoopbackCleartext = true)
 
     val artifacts =
         ArtifactService(
-            api = apiClient,
+            transport = transport,
+            workspaceResources = workspaceResources,
             transfers = transfers,
             apiOrigin = server.url("/").toString().removeSuffix("/"),
             context = ::artifactsTestContext,
@@ -80,14 +274,78 @@ internal class ArtifactsTestApi : Closeable {
         artifacts.pdfs.close()
         artifacts.zips.close()
         try {
-            apiClient.close()
+            transfers.close()
         } finally {
-            https.close()
+            try {
+                transport.close()
+            } finally {
+                https.close()
+            }
         }
     }
 }
 
-private class TestArtifactMarkdownContent(text: String) : ArtifactMarkdownContent {
+@Serializable private data class TestRelatedCreatedChats(val items: List<TestRelatedCreatedChat>)
+
+@Serializable
+private data class TestRelatedCreatedChat(
+    val threadId: String,
+    val title: String? = null,
+    val createdAt: String,
+    val status: String,
+)
+
+@Serializable
+private data class TestRelatedCommunicatingChats(val items: List<TestRelatedCommunicatingChat>)
+
+@Serializable
+private data class TestRelatedCommunicatingChat(
+    val threadId: String,
+    val title: String? = null,
+    val lastMessageAt: String,
+    val status: String,
+)
+
+@Serializable
+private data class TestWorkflowItem(
+    val id: String,
+    val name: String,
+    val displayName: String? = null,
+    val official: JsonObject? = null,
+)
+
+@Serializable
+private data class TestChatUploadedFile(
+    val url: String,
+    val downloadUrl: String,
+    val publicUrl: String? = null,
+    val previewImageUrl: String? = null,
+)
+
+private interface ArtifactsTestCrossDomainApi {
+    @GET("/api/chat-threads/{id}/relations/children")
+    suspend fun relatedCreatedChats(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+    ): Response<TestRelatedCreatedChats>
+
+    @GET("/api/chat-threads/{id}/relations/communications")
+    suspend fun relatedCommunicatingChats(
+        @Header("Authorization") token: String,
+        @Path("id") id: String,
+    ): Response<TestRelatedCommunicatingChats>
+
+    @GET("/api/workflows")
+    suspend fun workflows(@Header("Authorization") token: String): Response<List<TestWorkflowItem>>
+
+    @GET("/api/web/file-url")
+    suspend fun chatUploadedFile(
+        @Header("Authorization") token: String,
+        @Query("file_id") fileId: String,
+    ): Response<TestChatUploadedFile>
+}
+
+internal class TestArtifactMarkdownContent(val text: String) : ArtifactMarkdownContent {
     override val revision: ByteString = text.encodeUtf8().sha256()
     override val images: List<Pair<String, ArtifactPreviewEntry>> = emptyList()
     override val hasInlineMedia: Boolean = false

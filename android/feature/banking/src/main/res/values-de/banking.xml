@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="banking_title">Zugriff auf persönliche Bankkonten</string>
+    <string name="banking_scope">Nur Lesen · Automatisierungen aus</string>
+    <string name="banking_connect">Bank verbinden</string>
+    <string name="banking_review">Konten auswählen</string>
+    <string name="banking_manage">Verwalten</string>
+    <string name="banking_write_failed">Zugriff konnte nicht aktualisiert werden. Ihre Auswahl bleibt erhalten.</string>
+    <string name="banking_connect_start_failed">Bankverbindung konnte nicht gestartet werden. Bitte erneut versuchen.</string>
+    <string name="banking_revoke_failed">Bankzugriff konnte nicht widerrufen werden. Bitte erneut versuchen.</string>
+    <string name="banking_read_failed">Bankzugriff konnte nicht geladen werden.</string>
+    <string name="banking_connecting">Bankverbindung wird gestartet…</string>
+    <string name="banking_revoking">Bankzugriff wird widerrufen…</string>
+    <string name="banking_pending">Warten auf Bankverbindung…</string>
+    <string name="banking_connect_failed">Bankverbindung fehlgeschlagen. Bitte erneut verbinden.</string>
+    <string name="banking_repair_needed">Bankverbindung muss repariert werden.</string>
+    <string name="banking_active">Zugriff auf %1$d Konto/Konten aktiv</string>
+    <string name="banking_expires">Läuft ab: %1$s</string>
+    <string name="banking_allow">Zugriff erlauben</string>
+    <string name="banking_institution">Bankinstitut</string>
+    <string name="banking_repair">Reparieren</string>
+    <string name="banking_no_accounts">Keine nutzbaren Konten. Verbinden oder reparieren Sie eine Bank.</string>
+    <string name="banking_last_four">Endet auf %1$s</string>
+    <string name="banking_change">Ändern</string>
+    <string name="banking_revoke">Widerrufen</string>
+    <string name="banking_revoke_title">Bankzugriff widerrufen?</string>
+    <string name="banking_revoke_body">Okou verliert in diesem Workspace den Zugriff auf die ausgewählten Konten. Die Bankverbindung bleibt bestehen.</string>
+</resources>

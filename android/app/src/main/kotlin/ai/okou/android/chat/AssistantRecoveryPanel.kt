@@ -5,23 +5,19 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.SettingsDetailRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.rememberShortDateTime
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.quotas
-import ai.okou.android.settingsDetailsStacked
-import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -38,7 +34,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -131,13 +126,12 @@ fun AssistantRecoveryPanel(
                 read.data?.let { RecoveryInformation(it) }
             }
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(destination.first),
                     onClick = {
                         if (isCurrentFailure()) destination.second()
                     },
-                ) {
-                    Text(stringResource(destination.first))
-                }
+                )
             }
         }
         return
@@ -173,15 +167,14 @@ fun AssistantRecoveryPanel(
         }
         ConversationFailureCard(failure) {
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(R.string.recovery_open_model_accounts),
                     onClick = { if (isCurrentFailure()) openModelAccounts(openFocused) },
                     modifier =
                         Modifier.focusRequester(openFocus).onFocusChanged {
                             openFocused = it.isFocused
                         },
-                ) {
-                    Text(stringResource(R.string.recovery_open_model_accounts))
-                }
+                )
             }
         }
         return
@@ -209,7 +202,7 @@ fun AssistantRecoveryPanel(
             attempt?.reset?.accountId == resolvedData.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
-            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
     val hasNewerLocalPending =
         entry.pending != null && entry.pending.eventId != attempt?.send?.clientEventId
     val resetWithNewerMessage =
@@ -288,9 +281,11 @@ fun AssistantRecoveryPanel(
                 changeModel != null
         ) {
             ConversationActionButtons {
-                Button(onClick = changeModel, enabled = recoveryEnabled) {
-                    Text(stringResource(R.string.recovery_change_model))
-                }
+                OkouActionButton(
+                    label = stringResource(R.string.recovery_change_model),
+                    onClick = changeModel,
+                    enabled = recoveryEnabled,
+                )
             }
         }
         if (data != null) {
@@ -330,7 +325,7 @@ fun AssistantRecoveryPanel(
                     )
                 input.recoveryFailures[target.key] == read.selection ->
                     RecoveryNote(stringResource(R.string.recovery_failed), error = true)
-                attempt?.outcome == ResetSubscriptionResultOutcome.NOCREDIT ->
+                attempt?.outcome == SubscriptionResetOutcome.NOCREDIT ->
                     RecoveryNote(stringResource(R.string.recovery_no_credit), error = true)
             }
             if (showInlineActions)
@@ -343,7 +338,7 @@ fun AssistantRecoveryPanel(
                                     FailureKind.Retryable,
                                     FailureKind.Capacity,
                                     FailureKind.Unavailable -> R.string.recovery_retry
-                                    else -> R.string.recovery_continue
+                                    else -> UiR.string.conversation_action_continue
                                 },
                             )
                         val preparing = recoveryProgress == RecoveryOperationPhase.Preparing
@@ -352,17 +347,19 @@ fun AssistantRecoveryPanel(
                             onClick = { composer.recover(target, data.selection.failureId) },
                             enabled = recoveryEnabled,
                             layoutLabels = listOf(primaryLabel, workingLabel),
-                            retainDisabledFocus = preparing,
+                            pending = preparing,
                         )
                     }
                     if (data.classification.canChangeModel && changeModel != null) {
                         val label = stringResource(R.string.recovery_change_model)
-                        if (data.canSend)
-                            OutlinedButton(onClick = changeModel, enabled = recoveryEnabled) {
-                                Text(label)
-                            }
-                        else
-                            Button(onClick = changeModel, enabled = recoveryEnabled) { Text(label) }
+                        OkouActionButton(
+                            label = label,
+                            onClick = changeModel,
+                            enabled = recoveryEnabled,
+                            treatment =
+                                if (data.canSend) OkouActionTreatment.Outline
+                                else OkouActionTreatment.Primary,
+                        )
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
                         val isCheckRetry =
@@ -406,7 +403,7 @@ fun AssistantRecoveryPanel(
                             enabled = resetEnabled,
                             treatment = OkouActionTreatment.Outline,
                             layoutLabels = listOf(resetIdleLabel, resetPendingLabel),
-                            retainDisabledFocus = pendingReset,
+                            pending = pendingReset,
                         )
                     }
                 }
@@ -433,7 +430,7 @@ internal fun recoveryResetEligible(
         attempt?.reset?.accountId == data.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
-            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
     return !unknownReset && !confirmedReset
 }
 
@@ -472,7 +469,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 }
 
 @Composable
-internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsItem) {
+internal fun CodexResetInformation(account: ModelAccountSubscription) {
     val locale = LocalConfiguration.current.locales[0]
     val percent =
         remember(locale) {
@@ -506,44 +503,19 @@ internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsIt
 
 @Composable
 private fun recoveryDate(value: String?): String? {
-    val context = LocalContext.current
     val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
-    return time?.let {
-        DateUtils.formatDateTime(
-            context,
-            it,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-        )
-    }
+    return time?.let { rememberShortDateTime(it) }
 }
 
 @Composable
 private fun RecoveryFacts(facts: List<RecoveryFact>) {
     if (facts.isEmpty()) return
-    val style = MaterialTheme.typography.bodyMedium
-    val valueStyle = style.copy(fontFeatureSettings = "tnum")
-    val stacked = settingsDetailsStacked()
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (fact in facts) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                maxItemsInEachRow = if (stacked) 1 else 2,
-            ) {
-                Text(
-                    fact.label,
-                    style = style,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    fact.value,
-                    style = valueStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            SettingsDetailRow(fact.label, fact.value)
         }
     }
 }

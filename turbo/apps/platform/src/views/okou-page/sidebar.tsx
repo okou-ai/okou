@@ -17,8 +17,7 @@ import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
-  chatRailDestination$,
-  isChatRoute,
+  chatRailNavigation$,
   showChatListToggle$,
   toggleSidebarOff$,
   handleAccountAction$,
@@ -255,11 +254,13 @@ function LabeledRailLink({
         )}
       </span>
       <span
-        className={`max-w-full truncate px-0.5 text-[10px] font-medium leading-[14px] ${
+        className={cn(
+          "max-w-full truncate text-[10px] font-medium leading-[14px]",
+          id !== "computers" && "px-0.5",
           isActive
             ? "text-nav-copy"
-            : "text-[color:var(--nav-copy-muted,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]"
-        }`}
+            : "text-[color:var(--nav-copy-muted,color-mix(in_oklab,var(--color-sidebar-foreground)_70%,transparent))]",
+        )}
       >
         {caption}
       </span>
@@ -307,8 +308,7 @@ function OkouRailIcon({ className }: { className?: string }) {
 }
 
 function LabeledChatRailLink() {
-  const inChatRoute = isChatRoute(useGet(activeRoute$));
-  const destination = useGet(chatRailDestination$);
+  const { active, destination } = useGet(chatRailNavigation$);
   const assistantName = useGet(assistantName$);
   const showInbox = useSet(showChatThreadInbox$);
   return (
@@ -318,8 +318,8 @@ function LabeledChatRailLink() {
       navOptions={destination.options}
       label={assistantName}
       icon={OkouRailIcon}
-      isActive={inChatRoute}
-      onNavigate={inChatRoute ? showInbox : undefined}
+      isActive={active}
+      onNavigate={active ? showInbox : undefined}
     />
   );
 }

@@ -1,9 +1,9 @@
 # Retrofit reads Response<T> from the suspend continuation at runtime.
 # When callers discard T or only cast to one variant, R8 can replace T with
 # Object. Keep these roots and let kotlinx.serialization keep serializer lookup.
--keep,allowobfuscation interface ai.okou.android.api.generated.ArtifactDownload
+-keep,allowobfuscation interface ai.okou.android.api.generated.artifacts.ArtifactDownload
 -keep,allowobfuscation interface ai.okou.android.api.generated.connectors.CustomConnectorOauthStart
 -keep,allowobfuscation class ai.okou.android.api.generated.AbortChatMultipartUploadResult
--keep,allowobfuscation class ai.okou.android.api.generated.BrowserAuthorizationResult
--keep,allowobfuscation class ai.okou.android.api.generated.DeletedFeatureSwitches
+-keep,allowobfuscation class ai.okou.android.api.generated.browser.BrowserAuthorizationResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.DeletedFeatureSwitches
 -keep,allowobfuscation class ai.okou.android.api.generated.ForYouRead

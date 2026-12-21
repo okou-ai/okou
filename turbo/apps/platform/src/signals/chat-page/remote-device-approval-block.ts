@@ -1,12 +1,22 @@
-import { reverify$ } from "../reverification.ts";
-import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
+  remoteBatchPath,
   currentServiceAction,
   parseApprovalParams,
   deviceApprovalKey,
   remoteApprovalScope,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  accessDurations,
+  type ComputerAccessDuration,
+} from "@okouai/api-contracts/validators/computer-access";
+import {
+  createRemoteBatchSignals,
+  parseRemoteBatch,
+  type RemoteBatch,
+} from "./remote-batch.ts";
+import { reverify$ } from "../reverification.ts";
+import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
@@ -26,7 +36,10 @@ import {
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
 import { computers$ } from "../computer-signals.ts";
-import { runChatActionCallback$ } from "./action-callback.ts";
+import {
+  runChatActionCallback$,
+  type CardInputReceipts,
+} from "./action-callback.ts";
 import {
   chatActionIdMatches,
   type ChatActionContext,
@@ -41,6 +54,7 @@ import {
 
 export interface RemoteDeviceApprovalDescriptor {
   readonly service?: ApprovalService;
+  readonly batch?: RemoteBatch;
   readonly originalUrl: string;
   readonly deviceId: string;
   readonly actionId: string;
@@ -53,6 +67,9 @@ export function parseRemoteDeviceApprovalUrl(
   { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
+  if (url.pathname === remoteBatchPath) {
+    return parseRemoteBatch({ url, value }, context);
+  }
   const threadId = url.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
   if (!threadId || !url.searchParams.has(deviceApprovalKey)) {
     return { status: "unrelated" };
@@ -125,7 +142,9 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
 
 function createRemoteDeviceApprovalSignals(
   action: RemoteDeviceApprovalDescriptor,
+  receipts$?: CardInputReceipts,
 ) {
+  const duration$ = state<ComputerAccessDuration>("1h");
   const cancelled$ = state(false);
   const needsContinuation$ = state(false);
   const status$ = approvalStatus(action);
@@ -144,7 +163,11 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      if (!(await set(reverify$, signal))) {
+      const duration = get(duration$);
+      if (
+        !accessDurations(current.device.accessDurations).includes(duration) ||
+        !(await set(reverify$, signal))
+      ) {
         return;
       }
       const service = current.scope?.target;
@@ -155,6 +178,7 @@ function createRemoteDeviceApprovalSignals(
             body: {
               service,
               action: "approve",
+              ...(duration === "1h" ? {} : { expiresIn: duration }),
               threadId: action.threadId,
             },
             fetchOptions: { signal },
@@ -198,6 +222,10 @@ function createRemoteDeviceApprovalSignals(
   });
   return {
     action,
+    duration$,
+    batch: action.batch
+      ? createRemoteBatchSignals(action.batch, receipts$)
+      : undefined,
     status$,
     cancelled$: computed((get) => {
       return get(cancelled$);
@@ -214,12 +242,16 @@ export type RemoteDeviceApprovalSignals = ReturnType<
   typeof createRemoteDeviceApprovalSignals
 >;
 
-export function createRemoteDeviceApprovalRegistry() {
+export function createRemoteDeviceApprovalRegistry(
+  receipts$: CardInputReceipts,
+) {
   return createCardSignalsRegistry(
     (action: RemoteDeviceApprovalDescriptor) => {
       return action.originalUrl;
     },
-    createRemoteDeviceApprovalSignals,
+    (action) => {
+      return createRemoteDeviceApprovalSignals(action, receipts$);
+    },
     subscribeRemoteDevicesChanged$,
   );
 }

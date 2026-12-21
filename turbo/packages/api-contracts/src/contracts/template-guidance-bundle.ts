@@ -1,11 +1,4 @@
-import {
-  enum as zEnum,
-  number,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { number, object, string, type infer as zInfer } from "zod";
 
 export const MAX_TEMPLATE_GUIDANCE_CONTENT_BYTES = 100 * 1024 * 1024;
 export const MAX_TEMPLATE_GUIDANCE_FILES = 200;
@@ -24,15 +17,4 @@ export const templateGuidanceBundleSchema = object({
 }).strict();
 export type TemplateGuidanceBundle = zInfer<
   typeof templateGuidanceBundleSchema
->;
-
-/** The owner, not a caller-provided mount path, selects the template directory. */
-export const storedTemplateGuidanceBundleSchema = templateGuidanceBundleSchema
-  .extend({
-    ownerKind: zEnum(["user-template", "presentation-template"]),
-    templateId: uuid(),
-  })
-  .strict();
-export type StoredTemplateGuidanceBundle = zInfer<
-  typeof storedTemplateGuidanceBundleSchema
 >;

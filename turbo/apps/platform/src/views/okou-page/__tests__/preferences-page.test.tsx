@@ -1,6 +1,7 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import entryCss from "../../css/index.css?inline";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { test, expect } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import {
@@ -45,6 +46,34 @@ function workspace(
   });
   return { prefs, writtenPalettes };
 }
+test("Debug renews logging from the server deadline on each duration click", async () => {
+  const { prefs } = workspace(null, null);
+  const deadlines = ["2030-01-02T12:05:00.000Z", "2030-01-02T12:06:00.000Z"];
+  context.mocks.api(userPreferencesContract.update, ({ body, respond }) => {
+    expect(body).toStrictEqual({ debugRunDuration: "5min" });
+    return respond(200, { ...prefs, debugRunUntil: deadlines.shift() });
+  });
+  await setupPage({
+    context,
+    path: "/?settings=debug",
+    featureSwitches: { [FeatureSwitchKey.OkouDebug]: true },
+  });
+  const group = await screen.findByRole("group", { name: "Run debug logs" });
+  const warning = screen.getByText(/For Okou engineers only/u);
+  expect(warning).toBeVisible();
+  expect(group).toHaveAccessibleDescription(
+    /never enable.*Zero Data Retention \(ZDR\).*contents of every run/iu,
+  );
+  for (const label of ["1min", "5min", "1h", "24h", "7d"]) {
+    expect(getAction("button", label, group)).toBeEnabled();
+  }
+  click(getAction("button", "5min", group));
+  await screen.findByText(/Cutoff time.*12:05:00/u);
+  click(getAction("button", "5min", group));
+  await screen.findByText(/Cutoff time.*12:06:00/u);
+  expect(warning).toBeVisible();
+});
+
 test("preferences-page-004 a workspace without a custom palette saves Golden hour only when selected", async () => {
   const { prefs, writtenPalettes } = workspace(null, null);
   await setupPage({ context, path: "/preferences" });

@@ -18,10 +18,10 @@ import {
   type AntigravitySubagentOptions,
 } from "./antigravity-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { object, uuid } from "zod";
+import { uuid } from "zod";
 
 export interface ContextSource {
-  hasPlan(): boolean;
+  progress(): LiveProgress | undefined;
   start(
     signal: AbortSignal,
     observe?: (connectors: string[]) => Promise<void>,
@@ -209,8 +209,7 @@ type ProgressSource =
       update: (value: LiveProgress) => void,
     ) => Promise<void>);
 
-// A single producer per sandbox, independent of viewers. Only changed aggregate
-// context is sent to the Runner while nobody is reading the live panel.
+// A single producer per sandbox, independent of viewers.
 function publisher(
   pump: (
     signal: AbortSignal,
@@ -233,8 +232,8 @@ function publisher(
   }
   let viewers = 0;
   return {
-    hasPlan() {
-      return Boolean(progress?.plan?.steps.length);
+    progress() {
+      return progress;
     },
     async stream(signal, write, wantsProgress) {
       viewers++;
@@ -249,7 +248,6 @@ function publisher(
               usage,
               liveRates,
               subagents,
-              plan: includeProgress ? progress?.plan : undefined,
             });
             if (next !== last) {
               await write(Buffer.from(next + "\n"));
@@ -297,17 +295,18 @@ function publisher(
         let sent = "";
         while (!signal.aborted) {
           const key = context ? JSON.stringify(context) : "";
-          if (key !== sent || viewers > 0) {
+          const live = viewers > 0;
+          if (key !== sent || live) {
             const result = await invokeRunnerRpc(
               "run.diagnostics",
               {
                 context: key !== sent ? context : undefined,
-                live: viewers > 0,
+                live,
               },
               new DiagnosticsReader(),
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
-            if (viewers && !signal.aborted)
+            if (live && !signal.aborted)
               await observe?.(result?.connectors ?? []);
             liveRates = viewers ? result?.liveRates : undefined;
             if (result) {
@@ -450,10 +449,6 @@ function snapshotService(
   }, progress);
 }
 
-const acpPlanFrameSchema = object({
-  plan: liveProgressSchema.shape.plan.unwrap(),
-}).strict();
-
 export function acpContextService(
   input: Readable,
   stop: () => void,
@@ -461,29 +456,13 @@ export function acpContextService(
   subagents?: AntigravitySubagentOptions,
 ) {
   let current: ContextSnapshot | undefined;
-  let currentPlan: LiveProgress["plan"];
-  let publishProgress: ((value: LiveProgress) => void) | undefined;
   const subagentStream = subagents
     ? createAntigravitySubagentStream(subagents)
     : undefined;
-  const emitProgress = () => {
-    if (!publishProgress) return;
-    const list = subagentStream ? subagentStream.snapshot() : [];
-    if (list.length === 0 && !currentPlan) return;
-    publishProgress({
-      subagents: list,
-      ...(currentPlan ? { plan: currentPlan } : {}),
-    });
-  };
   const lines = createInterface({ input, signal });
   lines.on("line", (line) => {
     try {
       const parsed: unknown = JSON.parse(line);
-      if (record(parsed) && "plan" in parsed && !("runtime" in parsed)) {
-        currentPlan = acpPlanFrameSchema.parse(parsed).plan;
-        emitProgress();
-        return;
-      }
       const data = contextSnapshotSchema.parse(parsed);
       if (data.runtime === "antigravity") current = data;
     } catch {
@@ -494,14 +473,8 @@ export function acpContextService(
     return stop();
   });
   const progress: ProgressSource = async (progressSignal, update) => {
-    publishProgress = update;
-    if (currentPlan) emitProgress();
-    if (!subagentStream) return;
-    await subagentStream.run(progressSignal, (list) => {
-      update({
-        subagents: list,
-        ...(currentPlan ? { plan: currentPlan } : {}),
-      });
+    await subagentStream?.run(progressSignal, (list) => {
+      update({ subagents: list });
     });
   };
   return snapshotService(() => {

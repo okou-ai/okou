@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -55,19 +52,6 @@ async function workspace(tier: "team" | "pro" | "free") {
   };
 }
 
-async function enableComputerAccessRollout() {
-  const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-    featureSwitchesContract,
-  );
-  await accept(
-    switches.update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
-    }),
-    [200],
-  );
-}
-
 function change(enabled: boolean) {
   return org.setReverification({ headers, body: { enabled } });
 }
@@ -88,7 +72,6 @@ test.each(["free", "pro"] as const)(
   async (tier) => {
     const signIn = await workspace(tier);
     signIn();
-    await enableComputerAccessRollout();
     const limit = await accept(
       org.setComputerAccessLimit({ headers, body: { limit: "1h" } }),
       [403],
@@ -169,7 +152,7 @@ test("hosted consent logs the server identity decision without asserting consent
   ]);
 });
 
-test("stale Team sessions cannot grant a device service or pair a desktop directly", async () => {
+test("stale Team sessions cannot grant a device service or authorize an interactive stream", async () => {
   const signIn = await workspace("team");
   signIn();
   await accept(change(true), [200]);
@@ -191,14 +174,29 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
   );
   expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
   const desktop = await accept(
-    tunnel.openDesktop({
+    tunnel.authorizeStream({
       headers,
-      query: { screen: "native" },
-      body: { connectionId: deviceId },
+      body: {
+        connectionId: deviceId,
+        operation: "desktop",
+        sessionId: randomUUID(),
+      },
     }),
     [403],
   );
   expect(desktop.body.error.code).toBe("REVERIFICATION_REQUIRED");
+  const terminal = await accept(
+    tunnel.authorizeStream({
+      headers,
+      body: {
+        connectionId: deviceId,
+        operation: "terminal",
+        sessionId: randomUUID(),
+      },
+    }),
+    [403],
+  );
+  expect(terminal.body.error.code).toBe("REVERIFICATION_REQUIRED");
   const audit = setupApp({ context, routes: auditEventsRoutes })(
     auditEventsContract,
   );
@@ -211,6 +209,7 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
       return [details.operation, outcome];
     }),
   ).toStrictEqual([
+    ["terminal", "denied"],
     ["remoteDesktop", "denied"],
     ["serviceAccess", "denied"],
   ]);
@@ -219,7 +218,6 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
 test("changing a computer limit requires and records the Team identity check", async () => {
   const signIn = await workspace("team");
   signIn();
-  await enableComputerAccessRollout();
   await accept(change(true), [200]);
   const limit = () => {
     return org.setComputerAccessLimit({ headers, body: { limit: "1h" } });

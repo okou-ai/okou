@@ -71,18 +71,25 @@ const liveSubagentsSchema = array(
 
 export const liveProgressSchema = object({
   subagents: liveSubagentsSchema,
-  plan: object({
-    steps: array(
-      object({
-        step: string().max(512),
-        status: enumeration(["pending", "inProgress", "completed"]),
-      }).strict(),
-    ).max(64),
-    truncated: boolean(),
-  })
-    .strict()
-    .optional(),
 }).strict();
+
+// Same bounded evidence for live Runner reads and the Guest's terminal webhook.
+export const runnerActivityEntriesSchema = array(
+  object({
+    sequence: count,
+    index: count,
+    kind: enumeration(["message", "tool", "result"]),
+    name: string(),
+    callId: string(),
+    excerpt: string(),
+  }),
+)
+  .max(16)
+  .refine((entries) => {
+    return (
+      new TextEncoder().encode(JSON.stringify(entries)).byteLength <= 16 * 1024
+    );
+  });
 
 const task = object({
   id: string().regex(/^[a-z0-9_-]{1,48}$/u),
@@ -97,19 +104,16 @@ export const activityPanelSchema = object({
   connections: array(uuid()).max(16),
 }).strict();
 
-// The cursor stays with the publisher. Only the panel is sent to viewers.
-export const activityCursorSchema = object({
-  revision: string().min(1).max(128),
-  nativePlan: boolean(),
-  applied: object({ sequence: count, index: count }).strict().nullable(),
+// The thread retains only bounded panel content, never diagnostic counters or rates.
+export const runActivitySchema = liveProgressSchema.partial().extend({
   panel: activityPanelSchema,
-}).strict();
-export type ActivityCursor = Infer<typeof activityCursorSchema>;
+});
+export type RunActivity = Infer<typeof runActivitySchema>;
 
-// Live data is never accepted by the completion webhook or persisted.
+// Live data is never accepted by the completion webhook.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
   ...liveProgressSchema.partial().shape,
-  panel: activityPanelSchema.optional(),
+  panel: activityPanelSchema.omit({ tasks: true }).optional(),
   liveRates: object({
     tps: array(number().nonnegative()).length(30),
     averageTtftMs: count.optional(),

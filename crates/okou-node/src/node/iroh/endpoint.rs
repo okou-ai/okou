@@ -18,7 +18,6 @@ use super::identity::IrohIdentity;
 
 const MAX_CONCURRENT_BIDI_STREAMS: u32 = 256;
 const MAX_CONCURRENT_UNI_STREAMS: u32 = 64;
-const DATAGRAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 const STREAM_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
 const CONNECTION_RECEIVE_WINDOW: u32 = 64 * 1024 * 1024;
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
@@ -86,8 +85,6 @@ pub fn quic_transport_config() -> QuicTransportConfig {
         .receive_window(VarInt::from_u32(CONNECTION_RECEIVE_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(MAX_CONCURRENT_BIDI_STREAMS))
         .max_concurrent_uni_streams(VarInt::from_u32(MAX_CONCURRENT_UNI_STREAMS))
-        .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
-        .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
         .keep_alive_interval(KEEP_ALIVE_INTERVAL)
         .max_idle_timeout(Some(VarInt::from_u32(MAX_IDLE_TIMEOUT_MS).into()))
         .build()
@@ -183,6 +180,19 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
+/// Validate the entire configuration before changing the running endpoint.
+pub(crate) fn normalized_relay_urls(urls: &[String]) -> Result<Vec<String>, String> {
+    let mut origins = Vec::with_capacity(urls.len());
+    for raw in urls {
+        let origin = normalized_origin(&validate_relay_url(raw)?)
+            .ok_or_else(|| format!("Invalid iroh relay URL '{raw}': missing origin"))?;
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    Ok(origins)
+}
+
 /// Parses validated relay URLs into an `iroh::RelayMap`, optionally attaching
 /// an upstream `iroh` native `auth_token` (`Authorization: Bearer <token>`).
 pub fn parse_relay_map(
@@ -245,15 +255,8 @@ pub fn is_home_relay_connected(endpoint: &Endpoint) -> bool {
 /// any remaining configured relay origins (deduplicated). Putting the active home
 /// relay first lets dialers target the host's actual regional relay immediately.
 pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]) -> Vec<String> {
-    let mut ordered = Vec::with_capacity(configured_relays.len() + 1);
-    for relay_url in endpoint.addr().relay_urls() {
-        if let Ok(parsed) = url::Url::parse(relay_url.as_str())
-            && let Some(origin) = normalized_origin(&parsed)
-            && !ordered.contains(&origin)
-        {
-            ordered.push(origin);
-        }
-    }
+    // iroh can still report the previous home while it processes a removal.
+    let mut ordered = Vec::with_capacity(configured_relays.len());
     for raw in configured_relays {
         if let Ok(parsed) = validate_relay_url(raw)
             && let Some(origin) = normalized_origin(&parsed)
@@ -262,71 +265,53 @@ pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]
             ordered.push(origin);
         }
     }
+    let homes: Vec<_> = endpoint
+        .addr()
+        .relay_urls()
+        .filter_map(|url| normalized_origin(url))
+        .collect();
+    ordered.sort_by_key(|origin| !homes.contains(origin));
     ordered
 }
 
-fn describe_home_relay_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<(String, bool)> {
-    if statuses.is_empty() || statuses.iter().any(|s| s.is_connected()) {
+// The WebSocket upgrade precedes the iroh relay handshake. A gateway can
+// reject a bearer token here, before auth_denied_reason() is available.
+fn unauthorized_upgrade(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |err| err.source()).any(|cause| {
+        matches!(
+            cause.downcast_ref::<tokio_websockets::upgrade::Error>(),
+            Some(tokio_websockets::upgrade::Error::DidNotSwitchProtocols(401))
+        )
+    })
+}
+
+fn relay_auth_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<String> {
+    if statuses.iter().any(|s| s.is_connected()) {
         return None;
     }
-    for status in statuses {
+    statuses.iter().find_map(|status| {
         if let Some(reason) = status.auth_denied_reason() {
-            return Some((format!("auth denied ({reason})"), true));
+            return Some(format!("auth denied ({reason})"));
         }
-        if let Some(err) = status.last_error() {
-            let msg = format!("{err:#}");
-            let is_auth = msg.contains("401")
-                || msg.contains("Unauthorized")
-                || msg.contains("auth denied")
-                || msg.contains("denied our auth");
-            return Some((msg, is_auth));
+        let error = status.last_error()?;
+        unauthorized_upgrade(error).then(|| format!("{error:#}"))
+    })
+}
+
+pub(crate) fn relay_auth_denied(endpoint: &Endpoint) -> bool {
+    relay_auth_failure(&endpoint.home_relay_status().get()).is_some()
+}
+
+/// Only an explicit authentication rejection needs new credentials. Leave
+/// connectivity changes, timeouts and transport errors to iroh itself.
+pub async fn wait_relay_auth_failure(endpoint: &Endpoint) -> Option<String> {
+    let mut watcher = endpoint.home_relay_status().stream();
+    while let Some(statuses) = watcher.next().await {
+        if let Some(reason) = relay_auth_failure(&statuses) {
+            return Some(reason);
         }
     }
     None
-}
-
-/// Watches `endpoint.home_relay_status()` and resolves ONLY when the home relay
-/// disconnects and fails to reconnect (for example, HTTP 401 after a 10-minute
-/// relay token expires). Never triggers on a timer while connected.
-///
-/// Auth rejections (HTTP 401 / `auth_denied_reason`) return immediately so the
-/// caller can fetch a fresh token and rebuild the endpoint; generic transport
-/// errors wait `debounce` first so transient blips with a still-valid token can
-/// recover in-place without rebuilding the endpoint.
-///
-/// Returns `None` if the endpoint closes before any relay failure occurs.
-pub async fn wait_home_relay_disconnected(
-    endpoint: &Endpoint,
-    debounce: Duration,
-) -> Option<String> {
-    let mut watcher = endpoint.home_relay_status().stream();
-    let mut pending_error: Option<String> = None;
-    let sleep = tokio::time::sleep(Duration::from_secs(3600));
-    tokio::pin!(sleep);
-
-    loop {
-        tokio::select! {
-            _ = &mut sleep, if pending_error.is_some() => {
-                return pending_error.take();
-            }
-            next = watcher.next() => {
-                let statuses = next?;
-                if statuses.iter().any(|s| s.is_connected()) {
-                    pending_error = None;
-                    continue;
-                }
-                if let Some((reason, immediate)) = describe_home_relay_failure(&statuses) {
-                    if immediate || debounce.is_zero() {
-                        return Some(reason);
-                    }
-                    if pending_error.is_none() {
-                        sleep.as_mut().reset(tokio::time::Instant::now() + debounce);
-                    }
-                    pending_error = Some(reason);
-                }
-            }
-        }
-    }
 }
 
 /// Waits until the endpoint's built-in `iroh` relay transport has established a home relay
@@ -472,8 +457,37 @@ fn is_unspecified_ip(ip: IpAddr) -> bool {
 }
 
 #[cfg(test)]
+pub(super) async fn test_pair() -> (Endpoint, Endpoint, Connection, Connection) {
+    let host = Endpoint::builder(presets::Minimal)
+        .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let client = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+    let addr =
+        EndpointAddr::new(host.id()).with_ip_addr(host.bound_sockets().into_iter().next().unwrap());
+    let (connected, accepted) = tokio::join!(client.connect(addr, TUNNEL_V3_ALPN), async {
+        host.accept().await.unwrap().await
+    });
+    (host, client, connected.unwrap(), accepted.unwrap())
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_http_unauthorized_upgrade_requests_credentials() {
+        use tokio_websockets::{Error::Upgrade, upgrade::Error::DidNotSwitchProtocols};
+        assert!(unauthorized_upgrade(&Upgrade(DidNotSwitchProtocols(401))));
+        assert!(!unauthorized_upgrade(&Upgrade(DidNotSwitchProtocols(503))));
+        assert!(!unauthorized_upgrade(&std::io::Error::other(
+            "timeout at port 4010"
+        )));
+    }
 
     #[test]
     fn validate_relay_url_enforces_https_blocks_n0_and_userinfo() {

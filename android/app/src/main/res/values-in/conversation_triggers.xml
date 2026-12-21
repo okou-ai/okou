@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">Buat cabang chat</string>
     <string name="conversation_fork_from">Cabang dari %1$s</string>
     <string name="conversation_fork_created">Chat baru dibuat</string>
-    <string name="conversation_fork_open">Buka</string>
 </resources>

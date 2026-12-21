@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -69,7 +68,7 @@ class ArtifactLinkAccessTest {
             val updated = editor.state.first { !it.refreshing }
             assertEquals(ArtifactLinkPhase.Ready, updated.phase)
             assertEquals(ArtifactAudience.PUBLIC, updated.usable?.audience)
-            assertEquals(ArtifactVisibilityAudienceRole.VIEWER, updated.usable?.audienceRole)
+            assertEquals(ArtifactAudienceRole.VIEWER, updated.usable?.audienceRole)
         }
     }
 
@@ -123,15 +122,11 @@ class ArtifactLinkAccessTest {
             val siteId = artifactId(104)
             val otherSiteId = artifactId(199)
             val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" ->
-                        siteUrlResponse(if (reads.incrementAndGet() == 1) siteId else otherSiteId)
-                    "/api/artifacts/$siteId/visibility" ->
-                        sitePolicy(siteId, "public", "viewer", "https://launch.example.com/")
-                    else -> previous(request)
-                }
+            api.onPath("/api/host/sites/fixture/url") {
+                siteUrlResponse(if (reads.incrementAndGet() == 1) siteId else otherSiteId)
+            }
+            api.onVisibility(siteId) {
+                sitePolicy(siteId, "public", "viewer", "https://launch.example.com/")
             }
             val source =
                 ArtifactLinkSource.Website(
@@ -263,9 +258,9 @@ class ArtifactLinkAccessTest {
             editor.refresh()
             testScheduler.runCurrent()
             assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
-            editor.selectRole(ArtifactVisibilityAudienceRole.EDITOR)
+            editor.selectRole(ArtifactAudienceRole.EDITOR)
             val editorDraft =
-                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactVisibilityAudienceRole.EDITOR)
+                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.EDITOR)
             assertEquals(editorDraft, editor.state.value.draft)
             releaseRefresh.countDown()
             assertEquals(editorDraft, editor.state.first { !it.refreshing }.draft)
@@ -275,7 +270,7 @@ class ArtifactLinkAccessTest {
             val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
             assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
             assertEquals(
-                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactVisibilityAudienceRole.VIEWER),
+                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER),
                 changedServer.draft,
             )
         }
@@ -286,21 +281,15 @@ class ArtifactLinkAccessTest {
         ArtifactsTestApi().use { api ->
             val siteId = artifactId(108)
             val bothArrived = CountDownLatch(2)
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" -> {
-                        bothArrived.countDown()
-                        check(bothArrived.await(5, TimeUnit.SECONDS))
-                        siteUrlResponse(siteId)
-                    }
-                    "/api/artifacts/$siteId/visibility" -> {
-                        bothArrived.countDown()
-                        check(bothArrived.await(5, TimeUnit.SECONDS))
-                        sitePolicy(siteId, "organization", "viewer", "https://launch.example.com/")
-                    }
-                    else -> previous(request)
-                }
+            api.onPath("/api/host/sites/fixture/url") {
+                bothArrived.countDown()
+                check(bothArrived.await(5, TimeUnit.SECONDS))
+                siteUrlResponse(siteId)
+            }
+            api.onVisibility(siteId) {
+                bothArrived.countDown()
+                check(bothArrived.await(5, TimeUnit.SECONDS))
+                sitePolicy(siteId, "organization", "viewer", "https://launch.example.com/")
             }
             val source =
                 ArtifactLinkSource.Website(
@@ -314,7 +303,7 @@ class ArtifactLinkAccessTest {
             assertEquals(ArtifactAudience.ORGANIZATION, link.audience)
             assertEquals("Launch team", link.organization)
             assertEquals(ArtifactLinkVersion.CurrentSite, link.version)
-            assertEquals(ArtifactVisibilityAudienceRole.VIEWER, link.audienceRole)
+            assertEquals(ArtifactAudienceRole.VIEWER, link.audienceRole)
         }
     }
 
@@ -490,17 +479,6 @@ class ArtifactLinkAccessTest {
     private fun artifactId(suffix: Int) =
         "10000000-1000-4000-8000-${suffix.toString().padStart(12, '0')}"
 
-    private fun ArtifactsTestApi.onVisibility(
-        id: String,
-        handler: (RecordedRequest) -> MockResponse,
-    ) {
-        val previous = commandResponse
-        commandResponse = { request ->
-            if (request.path == "/api/artifacts/$id/visibility") handler(request)
-            else previous(request)
-        }
-    }
-
     private suspend fun TestScope.withFileEditor(
         id: String,
         onFinally: () -> Unit = {},
@@ -544,37 +522,4 @@ class ArtifactLinkAccessTest {
 
     private fun TestScope.editor(api: ArtifactsTestApi, source: ArtifactLinkSource) =
         ArtifactLinkEditor(source, api.artifacts.links, backgroundScope) {}
-
-    private fun siteUrlResponse(siteId: String) =
-        artifactJsonResponse(
-            """{"siteId":"$siteId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"https://launch.example.com/"}""",
-        )
-
-    private fun filePolicy(id: String, audience: String, role: String? = null) =
-        visibilityPolicy(
-            id,
-            "file",
-            audience,
-            role,
-            "https://app.okou.ai/artifacts/o1",
-            "https://app.okou.ai/artifacts/s1",
-        )
-
-    private fun sitePolicy(id: String, audience: String, role: String?, address: String) =
-        visibilityPolicy(id, "hosted-site", audience, role, address, address)
-
-    private fun visibilityPolicy(
-        id: String,
-        kind: String,
-        audience: String,
-        role: String?,
-        ownerUrl: String,
-        shareAddress: String,
-    ): MockResponse {
-        val share = if (audience == "private") "null" else "\"$shareAddress\""
-        val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
-        return artifactJsonResponse(
-            """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"org","name":"Launch team"}}""",
-        )
-    }
 }

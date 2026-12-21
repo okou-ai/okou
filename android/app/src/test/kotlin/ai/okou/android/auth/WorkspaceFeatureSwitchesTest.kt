@@ -2,41 +2,31 @@ package ai.okou.android.auth
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.EnabledFeatureSwitches
-import ai.okou.android.api.generated.FeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
 import ai.okou.android.settings.ConversationSwitches
 import ai.okou.android.settings.DefaultModelStore
+import ai.okou.android.settings.EffectiveFeatureSwitches
+import ai.okou.android.settings.EnabledFeatureSwitches
+import ai.okou.android.settings.FeatureSwitchRolloutStage
+import ai.okou.android.settings.LabFeatureSwitch
+import ai.okou.android.settings.LabFeatureSwitchCatalog
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.state.SettingsDestination
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,27 +41,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
-    private fun withSwitchStore(
-        readEnabled: suspend () -> Set<String>,
-        block: suspend TestScope.(ViewModelStore, WorkspaceFeatureSwitches) -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
-            store.put("switches", switches)
-            block(store, switches)
-        } finally {
-            store.clearAndJoin()
-            Dispatchers.resetMain()
-        }
-    }
-
     private fun unusedMailDraftService(): MailDraftService =
         object : MailDraftService {
             override suspend fun get(id: String) = error("unused")
 
             override suspend fun getBatch(id: String) = error("unused")
+
+            override fun reviewBatch(id: String) = error("unused")
 
             override suspend fun part(id: String, partId: String, maxBytes: Long) = error("unused")
 
@@ -141,190 +117,12 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 store.put("settings", settings)
                 block(store, switches, settings)
             } finally {
-                store.clearAndJoin()
-                dir.deleteRecursively()
+                try {
+                    withContext(NonCancellable) { store.clearAndJoin() }
+                } finally {
+                    dir.deleteRecursively()
+                }
             }
-        }
-    }
-
-    @Test
-    fun concurrentReadsCoalesceIntoOneRequestAndNextReadRefreshesLive() {
-        val reads = AtomicInteger()
-        val gate = CompletableDeferred<Unit>()
-        withSwitchStore(
-            readEnabled = {
-                when (reads.incrementAndGet()) {
-                    1 -> {
-                        gate.await()
-                        setOf("_debug", "mailBatchSend")
-                    }
-                    else -> setOf("futureFeature")
-                }
-            },
-        ) { _, switches ->
-            val first = async { switches.read() }
-            val second = async { switches.read() }
-            runCurrent()
-            assertEquals(1, reads.get())
-            gate.complete(Unit)
-
-            assertEquals(setOf("_debug", "mailBatchSend"), first.await())
-            assertEquals(setOf("_debug", "mailBatchSend"), second.await())
-            assertEquals(setOf("_debug", "mailBatchSend"), switches.snapshot.value.full)
-
-            assertEquals(setOf("futureFeature"), switches.read())
-            assertEquals(2, reads.get())
-            assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
-        }
-    }
-
-    @Test
-    fun cancellingOneWaiterKeepsReadAliveAndCancellingLastWaiterCancelsRead() {
-        val firstStarted = CompletableDeferred<Unit>()
-        val firstGate = CompletableDeferred<Unit>()
-        val secondStarted = CompletableDeferred<Unit>()
-        val secondCancelled = CompletableDeferred<Unit>()
-        val calls = AtomicInteger()
-        withSwitchStore(
-            readEnabled = {
-                when (calls.incrementAndGet()) {
-                    1 -> {
-                        firstStarted.complete(Unit)
-                        firstGate.await()
-                        setOf("_debug")
-                    }
-                    else -> {
-                        secondStarted.complete(Unit)
-                        try {
-                            CompletableDeferred<Unit>().await()
-                        } catch (cancelled: CancellationException) {
-                            secondCancelled.complete(Unit)
-                            throw cancelled
-                        }
-                        emptySet()
-                    }
-                }
-            },
-        ) { _, switches ->
-            val first = async { switches.read() }
-            val second = async { switches.read() }
-            firstStarted.await()
-            first.cancel()
-            runCurrent()
-            assertFalse(firstGate.isCompleted)
-            firstGate.complete(Unit)
-            assertEquals(setOf("_debug"), second.await())
-
-            val sole = launch { switches.read() }
-            secondStarted.await()
-            sole.cancel()
-            secondCancelled.await()
-        }
-    }
-
-    @Test
-    fun applyEffectiveAndMarkDisabledBeatOlderInFlightReadAndPreserveUnmentionedKeys() {
-        val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val thirdEntered = CompletableDeferred<Unit>()
-        val thirdRelease = CompletableDeferred<Unit>()
-        val calls = AtomicInteger()
-        withSwitchStore(
-            readEnabled = {
-                when (calls.incrementAndGet()) {
-                    1 -> {
-                        entered.complete(Unit)
-                        release.await()
-                        setOf("mailBatchSend", "usageSubscriptionTokens", "futureFeature")
-                    }
-                    2 -> setOf("mailBatchSend")
-                    else -> {
-                        thirdEntered.complete(Unit)
-                        thirdRelease.await()
-                        setOf("mailBatchSend")
-                    }
-                }
-            },
-        ) { _, switches ->
-            switches.applyEffective(mapOf("_debug" to true))
-            assertEquals(true, switches.snapshot.value["_debug"])
-            assertNull(switches.snapshot.value["mailBatchSend"])
-
-            val stale = async { switches.read() }
-            entered.await()
-            switches.applyEffective(mapOf("mailBatchSend" to false))
-            switches.markDisabled("usageSubscriptionTokens")
-            release.complete(Unit)
-
-            val resolved = stale.await()
-            assertFalse("mailBatchSend" in resolved)
-            assertFalse("usageSubscriptionTokens" in resolved)
-            assertTrue("futureFeature" in resolved)
-            assertEquals(false, switches.snapshot.value["mailBatchSend"])
-            assertEquals(false, switches.snapshot.value["usageSubscriptionTokens"])
-            assertEquals(true, switches.snapshot.value["futureFeature"])
-
-            assertEquals(setOf("mailBatchSend"), switches.read())
-            assertEquals(true, switches.snapshot.value["mailBatchSend"])
-            assertEquals(false, switches.snapshot.value["futureFeature"])
-            assertEquals(false, switches.snapshot.value["_debug"])
-
-            // Prior local mutations before a later read must not resurrect stale values when
-            // another
-            // switch changes while that later read is in flight.
-            switches.applyEffective(mapOf("_debug" to true))
-            assertEquals(true, switches.snapshot.value["_debug"])
-            val later = async { switches.read() }
-            thirdEntered.await()
-            switches.markDisabled("mailBatchSend")
-            thirdRelease.complete(Unit)
-            assertEquals(emptySet<String>(), later.await())
-            assertEquals(false, switches.snapshot.value["_debug"])
-            assertEquals(false, switches.snapshot.value["mailBatchSend"])
-        }
-    }
-
-    @Test
-    fun supersededCancelledReadCannotOverwriteSnapshotOrStealNewerPendingMutations() {
-        val firstEntered = CompletableDeferred<Unit>()
-        val firstRelease = CompletableDeferred<Unit>()
-        val secondEntered = CompletableDeferred<Unit>()
-        val secondRelease = CompletableDeferred<Unit>()
-        val calls = AtomicInteger()
-        withSwitchStore(
-            readEnabled = {
-                when (calls.incrementAndGet()) {
-                    1 ->
-                        withContext(NonCancellable) {
-                            firstEntered.complete(Unit)
-                            firstRelease.await()
-                            setOf("_debug", "mailBatchSend")
-                        }
-                    else -> {
-                        secondEntered.complete(Unit)
-                        secondRelease.await()
-                        setOf("mailBatchSend", "futureFeature")
-                    }
-                }
-            },
-        ) { _, switches ->
-            val cancelledCaller = launch { switches.read() }
-            firstEntered.await()
-            cancelledCaller.cancel()
-            runCurrent()
-
-            val replacement = async { switches.read() }
-            secondEntered.await()
-            switches.markDisabled("mailBatchSend")
-            firstRelease.complete(Unit)
-            runCurrent()
-
-            assertNull(switches.snapshot.value.full)
-            assertEquals(false, switches.snapshot.value["mailBatchSend"])
-
-            secondRelease.complete(Unit)
-            assertEquals(setOf("futureFeature"), replacement.await())
-            assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
         }
     }
 
@@ -345,22 +143,22 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     EnabledFeatureSwitches(serverEnabled.toList())
                 }
                 resource.readLabFeatureSwitches = {
-                    LabFeatureSwitches(
+                    LabFeatureSwitchCatalog(
                         items =
                             listOf(
-                                LabFeatureSwitchesItemsItem(
+                                LabFeatureSwitch(
                                     key = "_debug",
                                     enabled = "_debug" in serverEnabled,
                                     maintainer = "okou",
                                     description = "Debug",
-                                    rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.INTERNAL,
+                                    rolloutStage = FeatureSwitchRolloutStage.INTERNAL,
                                 ),
-                                LabFeatureSwitchesItemsItem(
+                                LabFeatureSwitch(
                                     key = "mailBatchSend",
                                     enabled = "mailBatchSend" in serverEnabled,
                                     maintainer = "okou",
                                     description = "Mail batch",
-                                    rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                                    rolloutStage = FeatureSwitchRolloutStage.BETA,
                                 ),
                             ),
                     )
@@ -369,7 +167,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     serverEnabled =
                         serverEnabled + patch.filterValues { it }.keys -
                             patch.filterValues { !it }.keys
-                    FeatureSwitches(
+                    EffectiveFeatureSwitches(
                         effectiveSwitches =
                             mapOf(
                                 "_debug" to ("_debug" in serverEnabled),
@@ -530,11 +328,5 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 populated.conversationOptions.value,
             )
         }
-    }
-
-    private suspend fun ViewModelStore.clearAndJoin() {
-        val jobs = keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
-        clear()
-        jobs.forEach { it.join() }
     }
 }

@@ -61,6 +61,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   credit: ["billing:read", "billing:write"],
   upgrade: null,
   model: null,
+  usage: "subscription-usage:read",
   subscription: ["subscription:read", "subscription:switch"],
   search: null,
   project: ["project:read", "project:write"],
@@ -71,6 +72,7 @@ const COMMAND_CAPABILITY_MAP: Record<
     "chat-thread:write",
   ],
   resource: null,
+  template: "agent:read",
   github: ["github:read", "github:write"],
   slack: ["slack:read", "slack:write"],
   discord: ["discord:read", "discord:write"],
@@ -101,7 +103,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   wallet: ["wallet:read", "wallet:write"],
 };
 
-const RUN_ONLY_COMMANDS = new Set(["mcp", "run", "feed", "proactive"]);
+const RUN_ONLY_COMMANDS = new Set(["mcp", "run", "feed", "proactive", "usage"]);
 
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   {
@@ -183,6 +185,14 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "List and select Okou or personal subscription models",
     load: async () => {
       return (await import("./commands/model")).modelCommand;
+    },
+  },
+  {
+    name: "usage",
+    description:
+      "Show your subscription token usage by model and time in this workspace",
+    load: async () => {
+      return (await import("./commands/usage")).createUsageCommand();
     },
   },
   {
@@ -361,6 +371,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Manage the current web chat thread",
     load: async () => {
       return (await import("./commands/chat")).chatCommand;
+    },
+  },
+  {
+    name: "template",
+    description: "Download the selected custom template",
+    load: async () => {
+      return (await import("./commands/template")).templateCommand;
     },
   },
   {
@@ -656,6 +673,11 @@ export function buildHelpText(
     "  Download phone file?  okou phone download-file --help",
     "  List models?          okou model ls",
     "  Subscriptions?        okou subscription list",
+    ...commandExampleIfVisible(
+      "usage",
+      "  Personal token usage? okou usage --range 7d --json",
+      payload,
+    ),
     ...commandExampleIfVisible(
       "instructions",
       "  Personal Instructions? okou instructions view",

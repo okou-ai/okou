@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -219,11 +220,22 @@ class ArtifactStructuredTextTest {
         assertNotNull(prepareCodeForPreview(linesExact, "py"))
         assertNull(prepareCodeForPreview(linesOver, "py"))
 
-        // Tab-expanded display char budget: 512 KiB passes, 512 KiB + 4 returns null.
-        val tabsExact = "\t".repeat(MAX_CODE_PREVIEW_CHARS / 4 - 1) + "a"
-        val tabsOver = "\t".repeat(MAX_CODE_PREVIEW_CHARS / 4) + "a"
+        // Tab-expanded display char budget across multi-line input: 512 KiB passes, 512 KiB + 1
+        // returns null.
+        val tabLine = "\t".repeat(100) + "\n" // 401 expanded chars per line
+        val linesFit = MAX_CODE_PREVIEW_CHARS / 401
+        val remainder = MAX_CODE_PREVIEW_CHARS - linesFit * 401
+        val tabsExact = tabLine.repeat(linesFit) + "a".repeat(remainder)
+        val tabsOver = tabsExact + "a"
         assertNotNull(prepareCodeForPreview(tabsExact, "makefile"))
         assertNull(prepareCodeForPreview(tabsOver, "makefile"))
+
+        // Single-line length guard: 4,096 chars passes, 4,097 chars falls back to null.
+        assertNotNull(prepareCodeForPreview("a".repeat(MAX_CODE_PREVIEW_LINE_CHARS), "js"))
+        assertNull(prepareCodeForPreview("a".repeat(MAX_CODE_PREVIEW_LINE_CHARS + 1), "js"))
+        assertNull(
+            prepareCodeForPreview("\t".repeat(MAX_CODE_PREVIEW_LINE_CHARS / 4) + "a", "makefile"),
+        )
     }
 
     @Test
@@ -293,21 +305,30 @@ class ArtifactStructuredTextTest {
         assertNotNull(parseDelimitedTable(cols64, ',', "CSV"))
         assertNull(parseDelimitedTable(cols65, ',', "CSV"))
 
-        // Row limit: 500 passes, 501 returns null.
+        // Row limit: 500 is complete, 501 returns bounded 500-row truncated prefix table.
         val rows500 = (1..MAX_STRUCTURED_TABLE_ROWS).joinToString("\n") { "r$it,v$it" }
+        val rows500TrailingBlank = rows500 + "\n\n"
         val rows501 = (1..(MAX_STRUCTURED_TABLE_ROWS + 1)).joinToString("\n") { "r$it,v$it" }
-        assertEquals(
-            MAX_STRUCTURED_TABLE_ROWS,
-            checkNotNull(parseDelimitedTable(rows500, ',', "CSV")).rows.size,
-        )
-        assertNull(parseDelimitedTable(rows501, ',', "CSV"))
+        val exact500 = checkNotNull(parseDelimitedTable(rows500, ',', "CSV"))
+        assertEquals(MAX_STRUCTURED_TABLE_ROWS, exact500.rows.size)
+        assertFalse(exact500.truncated)
+        val exact500Trailing = checkNotNull(parseDelimitedTable(rows500TrailingBlank, ',', "CSV"))
+        assertEquals(MAX_STRUCTURED_TABLE_ROWS, exact500Trailing.rows.size)
+        assertFalse(exact500Trailing.truncated)
+        val truncated500 = checkNotNull(parseDelimitedTable(rows501, ',', "CSV"))
+        assertEquals(MAX_STRUCTURED_TABLE_ROWS, truncated500.rows.size)
+        assertTrue(truncated500.truncated)
 
-        // Cell limit: 4000 (200x20) passes, 4020 (201x20) returns null.
+        // Cell limit: 4000 (200x20) is complete, 4020 (201x20) returns 200-row truncated table.
         val row20 = (1..20).joinToString(",") { "v$it" }
         val cells4000 = (1..200).joinToString("\n") { row20 }
         val cells4020 = (1..201).joinToString("\n") { row20 }
-        assertNotNull(parseDelimitedTable(cells4000, ',', "CSV"))
-        assertNull(parseDelimitedTable(cells4020, ',', "CSV"))
+        val exactCells = checkNotNull(parseDelimitedTable(cells4000, ',', "CSV"))
+        assertEquals(200, exactCells.rows.size)
+        assertFalse(exactCells.truncated)
+        val truncatedCells = checkNotNull(parseDelimitedTable(cells4020, ',', "CSV"))
+        assertEquals(200, truncatedCells.rows.size)
+        assertTrue(truncatedCells.truncated)
     }
 
     @Test
@@ -411,5 +432,202 @@ class ArtifactStructuredTextTest {
         // Character budget overflow (> 512 KiB formatted) returns null.
         val hugeString = "\"" + "a".repeat(MAX_JSON_PREVIEW_CHARS) + "\""
         assertNull(formatJsonForPreview(hugeString))
+
+        // Single-line limit: string value pushing a line over 4,096 chars falls back to null.
+        val longString = """{"k":"${"x".repeat(MAX_CODE_PREVIEW_LINE_CHARS)}"}"""
+        assertNull(formatJsonForPreview(longString))
+    }
+
+    @Test
+    fun byteTruncatedDelimitedTableDropsPartialTrailingRowAndMidQuoteWithoutCorruptingValues() {
+        val cutMidCell = "id,name,amount\n1,Alice,1000\n2,Bob,10"
+        val parsed = checkNotNull(parseDelimitedTable(cutMidCell, ',', "CSV", byteTruncated = true))
+        assertTrue(parsed.truncated)
+        assertEquals(
+            listOf(listOf("id", "name", "amount"), listOf("1", "Alice", "1000")),
+            parsed.rows,
+        )
+
+        val cutMidQuote = "id,note\n1,\"hello\nworld\"\n2,\"unclosed\npartial"
+        val parsedQuote =
+            checkNotNull(parseDelimitedTable(cutMidQuote, ',', "CSV", byteTruncated = true))
+        assertTrue(parsedQuote.truncated)
+        assertEquals(
+            listOf(listOf("id", "note"), listOf("1", "hello\nworld")),
+            parsedQuote.rows,
+        )
+
+        assertNull(
+            parseDelimitedTable(
+                "id,name\n1,giant-incomplete-row",
+                ',',
+                "CSV",
+                byteTruncated = true,
+            ),
+        )
+    }
+
+    @Test
+    fun formatJsonForPreviewPrefixModeIndentsValidPrefixWithoutFakeClosingBrackets() {
+        val minified = """{"id":1,"name":"Alice","items":[10,20,3"""
+        val expected =
+            """
+            {
+              "id": 1,
+              "name": "Alice",
+              "items": [
+                10,
+                20
+            """
+                .trimIndent()
+        assertEquals(expected, formatJsonForPreview(minified, truncatedPrefix = true))
+
+        assertEquals(
+            "{\n  \"a\": 1",
+            formatJsonForPreview("""{"a":1,"b":"unterminated""", truncatedPrefix = true),
+        )
+        assertEquals(
+            "{\n  \"a\": 1",
+            formatJsonForPreview("""{"a":1,"key""", truncatedPrefix = true),
+        )
+        assertEquals(
+            "{\n  \"a\": 1",
+            formatJsonForPreview("""{"a":1,"flag":tru""", truncatedPrefix = true),
+        )
+        assertEquals(
+            "{\n  \"nested\": {\n    \"x\": 1\n  }",
+            formatJsonForPreview("""{"nested":{"x":1},"next":{""", truncatedPrefix = true),
+        )
+
+        assertNull(formatJsonForPreview("""{"a":1,bad:2""", truncatedPrefix = true))
+        assertNull(formatJsonForPreview("""{"a":1,"flag":trx""", truncatedPrefix = true))
+        assertNull(
+            formatJsonForPreview("""{"blob":"very_long_unterminated""", truncatedPrefix = true),
+        )
+    }
+
+    @Test
+    fun prepareArtifactDocumentTextCoordinatesTruncationMetadataAndLineTrimming() {
+        val logPrepared =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.PlainText,
+                rawText = "line1\nline2\npartial",
+                byteTruncated = true,
+                previewBytes = 19L,
+                totalBytes = 10_000L,
+            )
+        assertEquals("line1\nline2", logPrepared.text)
+        assertNull(logPrepared.structured)
+        assertEquals(
+            ArtifactTextTruncation(previewBytes = 19L, totalBytes = 10_000L),
+            logPrepared.truncation,
+        )
+
+        val singleLinePrepared =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.PlainText,
+                rawText = "single-line-without-breaks",
+                byteTruncated = true,
+                previewBytes = 26L,
+                totalBytes = 10_000L,
+            )
+        assertEquals("single-line-without-breaks", singleLinePrepared.text)
+
+        val rows505 = (1..505).joinToString("\n") { "k$it,v$it" }
+        val rowOnlyCsv =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.Csv,
+                rawText = rows505,
+                byteTruncated = false,
+                previewBytes = rows505.length.toLong(),
+                totalBytes = rows505.length.toLong(),
+            )
+        val table = checkNotNull(rowOnlyCsv.structured as? ArtifactStructuredText.Table)
+        assertEquals(MAX_STRUCTURED_TABLE_ROWS, table.rows.size)
+        assertEquals(
+            ArtifactTextTruncation(displayedRows = MAX_STRUCTURED_TABLE_ROWS),
+            rowOnlyCsv.truncation,
+        )
+
+        val cutCsv =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.Csv,
+                rawText = "a,b\n1,2\n3,4\n5,partial",
+                byteTruncated = true,
+                previewBytes = 21L,
+                totalBytes = 500_000L,
+            )
+        assertEquals(
+            ArtifactTextTruncation(previewBytes = 21L, totalBytes = 500_000L, displayedRows = 3),
+            cutCsv.truncation,
+        )
+
+        // Stale metadata reporting totalBytes <= previewBytes is dropped on byte-truncated files.
+        val staleTotalCsv =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.Csv,
+                rawText = "a,b\n1,2\n3,4\n5,partial",
+                byteTruncated = true,
+                previewBytes = 21L,
+                totalBytes = 21L,
+            )
+        assertEquals(
+            ArtifactTextTruncation(previewBytes = 21L, totalBytes = null, displayedRows = 3),
+            staleTotalCsv.truncation,
+        )
+        val staleTotalText =
+            prepareArtifactDocumentText(
+                format = ArtifactDocumentFormat.PlainText,
+                rawText = "line1\nline2",
+                byteTruncated = true,
+                previewBytes = 21L,
+                totalBytes = 10L,
+            )
+        assertEquals(
+            ArtifactTextTruncation(previewBytes = 21L, totalBytes = null),
+            staleTotalText.truncation,
+        )
+    }
+
+    @Test
+    fun prepareArtifactDocumentPreviewUnifiesMarkdownCodeAndTruncationHandling() = runTest {
+        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_TEXT_BYTES)
+        assertTrue(isArchiveDocumentExtension("html"))
+        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
+
+        var parsedMarkdownCalls = 0
+        val md =
+            prepareArtifactDocumentPreview(
+                contentType = "text/markdown",
+                filename = "notes.md",
+                rawText = "# Title\npartial",
+                byteTruncated = true,
+                previewBytes = 15L,
+                totalBytes = 100L,
+            ) { text ->
+                parsedMarkdownCalls++
+                TestArtifactMarkdownContent(text)
+            }
+        assertEquals(1, parsedMarkdownCalls)
+        assertEquals("# Title", md.text)
+        assertEquals("# Title", checkNotNull(md.markdown).text)
+        assertNull(md.structured)
+        assertEquals(ArtifactTextTruncation(previewBytes = 15L, totalBytes = 100L), md.truncation)
+
+        val code =
+            prepareArtifactDocumentPreview(
+                contentType = "text/html",
+                filename = "index.html",
+                rawText = "<h1>Hi</h1>\n",
+                byteTruncated = false,
+            ) { text ->
+                parsedMarkdownCalls++
+                TestArtifactMarkdownContent(text)
+            }
+        assertEquals(1, parsedMarkdownCalls)
+        assertNull(code.markdown)
+        val structured = checkNotNull(code.structured as? ArtifactStructuredText.Code)
+        assertEquals("html", structured.language)
+        assertNull(code.truncation)
     }
 }

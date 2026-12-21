@@ -9,6 +9,65 @@ import XCTest
 
 @MainActor
 final class RealtimeResourceRecoveryTests: XCTestCase {
+  func testBrowserActionNotificationRefreshesComputerAccessForTheThread() async throws {
+    let realtime = try await makeFixture()
+    try await attach(realtime)
+    let threadID = ConversationHistoryFixture.threadID
+    let token = "vm0_browser_user_action_" + String(repeating: "A", count: 43)
+    let cancelled = Mutex(false)
+    let refreshed = expectation(description: "The open card reads the cancellation from the API")
+    let browserAction: ChatHTTPFixture.Handler = { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/browser/user-actions/\(token)")
+      else { throw URLError(.unsupportedURL) }
+      let done = cancelled.withLock { $0 }
+      if done { refreshed.fulfill() }
+      let completedAt = done ? "\"\(storeDate)\"" : "null"
+      return ChatHTTPResponse(
+        body: """
+          {"requestToken":"\(token)","threadId":"\(threadID)","kind":"input",
+          "state":"\(done ? "cancelled" : "pending")","completedAt":\(completedAt),
+          "siteOrigin":"https://shop.example.invalid","callbackIds":{
+          "success":{"clientEventId":"\(storeEventID(1))","chatThreadSortEventId":"\(storeEventID(2))"},
+          "cancellation":{"clientEventId":"\(storeEventID(3))","chatThreadSortEventId":"\(storeEventID(4))"}},
+          "fields":[{"key":"city","label":"City","fieldKind":"text","required":true,
+          "control":{"tagName":"INPUT","inputType":"text"}}]}
+          """)
+    }
+    let history = ConversationHistoryFixture(count: 0, additional: browserAction)
+    let workspace = history.http.workspace()
+    defer {
+      realtime.onChange = nil
+      await workspace.close().value
+    }
+    await workspace.list.refresh(includingIndicators: false)
+    workspace.selectChat(threadID)
+    let conversation = try XCTUnwrap(workspace.selectedConversation)
+    conversation.approvals.activate()
+    let link = try XCTUnwrap(
+      ChatBrowserUserActionLink.parse(
+        "/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue",
+        webURL: history.http.baseURL, threadID: threadID))
+    let card = conversation.approvals.browserUserAction(link)
+    guard case .action(let initial) = try await card.stateStore.get(card.lookup).value else {
+      return XCTFail("The input request should be available")
+    }
+    XCTAssertEqual(initial.state, .pending)
+
+    realtime.onChange = { change in
+      XCTAssertEqual(change, .computerAccess)
+      workspace.requestRefresh(change)
+    }
+    cancelled.withLock { $0 = true }
+    try realtime.server.notify(
+      "browserUserActionChanged:\(threadID)", channel: realtime.memberChannel)
+    await fulfillment(of: [refreshed], timeout: 3)
+    await workspace.resumePendingRefresh()?.value
+    guard case .action(let updated) = try await card.stateStore.get(card.lookup).value else {
+      return XCTFail("The cancelled request should remain readable")
+    }
+    XCTAssertEqual(updated.state, .cancelled)
+  }
+
   func testSubscriptionDeadlineAllowsHTTPAndLaterAttachmentReadsTheMissedChange() async throws {
     let deadline = HTTPResponseGate()
     addTeardownBlock { deadline.open() }
@@ -209,7 +268,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.service.start()
     await fulfillment(of: [fixture.attachRequests], timeout: 3)
     try fixture.server.attached(fixture.workspaceChannel)
-    try fixture.server.attached(fixture.userChannel)
+    try fixture.server.attached(fixture.memberChannel)
     await fulfillment(of: [connected, switchRequested], timeout: 3)
     await fixture.drain()
   }
@@ -230,19 +289,21 @@ private final class RealtimeResourceHarness {
   let userID: String
   let workspaceID: String
   var workspaceChannel: String { "user-org:\(userID):\(workspaceID)" }
-  var userChannel: String { "user:\(userID)" }
+  var memberChannel: String { "user-org:\(userID):\(workspaceID):member" }
   private var port: UInt16 = 0
   private var tasks: [Task<Void, Never>] = []
   var sdk: ARTRealtime?
   var connected: XCTestExpectation?
   var unavailable: XCTestExpectation?
   var publication: (String, XCTestExpectation)?
+  var onChange: ((ChatInvalidation) -> Void)?
 
   lazy var service = RealtimeService(
     userID: userID, workspaceID: workspaceID,
     tokenProvider: { "fixture.jwt.token" },
     onChange: { [weak self] change in
       guard let self else { return }
+      onChange?(change)
       if change == .realtimeResume || change == .realtimeGap {
         modelBootstrap?.beginRecovery()
       }

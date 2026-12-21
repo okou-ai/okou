@@ -241,7 +241,6 @@ fn home_at(temp: &tempfile::TempDir) -> HomePaths {
 
 fn storage_entry(mount_path: String, url: String, name: &str, version: &str) -> StorageEntry {
     StorageEntry {
-        template_guidance: None,
         name: name.to_string(),
         mount_path,
         archive_url: url,
@@ -4211,9 +4210,9 @@ fn telemetry_request_action_types(request: &str) -> Vec<String> {
         .expect("telemetry HTTP request should include header/body separator");
     let payload: serde_json::Value =
         serde_json::from_str(body).expect("telemetry request body should be valid JSON");
-    payload["sandboxOperations"]
+    payload
         .as_array()
-        .expect("telemetry request should contain sandboxOperations array")
+        .expect("expected an array of storage observations")
         .iter()
         .map(|op| {
             op["action_type"]

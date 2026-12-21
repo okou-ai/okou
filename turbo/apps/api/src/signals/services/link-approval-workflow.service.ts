@@ -27,7 +27,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/schema/chat-thread";
 import { now, nowDate } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { settle, tapError } from "../utils";
 import { LinkWalletError } from "./link-wallet-provider.service";
 import {
@@ -191,7 +191,7 @@ export const pollLinkApproval$ = command(
     // The card must leave its waiting state at the deadline even when the
     // provider fails or an approved purchase is waiting for an active chat.
     if (now() >= row.expiresAt.getTime()) {
-      await publishUserSignal([row.userId], "wallet:changed", {
+      await publishMemberSignal(row, "wallet:changed", {
         orgId: row.orgId,
       });
       signal.throwIfAborted();
@@ -248,7 +248,7 @@ export const pollLinkApproval$ = command(
         `Link approval continuation enqueue failed: ${response.status}`,
       );
     }
-    await publishUserSignal([row.userId], "wallet:changed", {
+    await publishMemberSignal(row, "wallet:changed", {
       orgId: row.orgId,
     });
     signal.throwIfAborted();

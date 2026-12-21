@@ -112,7 +112,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "        Lifecycle.State.STARTED\n"
                 "    ) {}\n"
                 "    l.repeatOnLifecycle(state = Lifecycle.State.STARTED) {}\n"
+                "    val active = l.currentState.isAtLeast(Lifecycle.State.STARTED)\n"
                 "}\n",
+            )
+            self.write_source(
+                root,
+                "core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
+                "fun DuplicateTime() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
             )
             self.write_source(
                 root,
@@ -134,8 +140,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
                 "suspend fun LegacyPerms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt",
+                "suspend fun LegacyClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(8, len(findings))
+            self.assertEqual(11, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -148,18 +159,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
-                "fun Time() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+                "core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt",
+                "fun Foreground(l: Lifecycle) { l.currentState.isAtLeast(Lifecycle.State.STARTED) }\n",
             )
             self.write_source(
                 root,
                 "core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt",
                 "fun Dates() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
-            )
-            self.write_source(
-                root,
-                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt",
-                "suspend fun Clock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 
@@ -353,12 +359,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt",
                 "fun WorkspaceFeedbackHost(s: SnackbarHostState) { SnackbarHost(s) }\n"
-                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n",
+                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n"
+                "suspend fun SnackbarHostState.showFeedbackVisuals(v: SnackbarVisuals) { showSnackbar(v) }\n",
             )
             self.write_source(
                 root,
                 "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
-                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showFeedbackVisuals(v) }\n",
             )
             self.write_source(
                 root,
@@ -476,6 +483,219 @@ class CheckComposeEffectsTest(unittest.TestCase):
             findings = MODULE.violations(root)
             self.assertEqual(4, len(findings))
             self.assertTrue(all("OkouFilterChip" in item for item in findings))
+
+    def test_rejects_raw_compose_dialog_outside_allowed_wrappers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt",
+                "import androidx.compose.ui.window.Dialog\n"
+                "fun SettingsModal() { Dialog(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OkouConfirmationDialog.kt",
+                "import androidx.compose.ui.window.Dialog\n"
+                "fun OkouConfirmationDialog() { Dialog(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodDialogs.kt",
+                "import androidx.compose.ui.window.DialogProperties\n"
+                "fun Good() {\n"
+                "    DatePickerDialog(onDismissRequest = {}, confirmButton = {}) {}\n"
+                "    ModalLocalFileViewerDialog(onBack = {}) {}\n"
+                "    SettingsModal(onDismiss = {}, fullScreen = true) {}\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadDialogs.kt",
+                "import androidx.compose.ui.window.Dialog as RawDialog\n"
+                "import androidx.compose.ui.window.*\n"
+                "fun BadA() { Dialog(onDismissRequest = {}) {} }\n"
+                "fun BadB() { `Dialog`(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OtherDialog.kt",
+                "fun BadC() { Dialog(onDismissRequest = {}) {} }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(5, len(findings))
+            self.assertTrue(all("SettingsModal" in item for item in findings))
+
+    def test_rejects_unmanaged_coroutine_scopes_and_global_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "class OkouApplication {\n"
+                "    internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodScopes.kt",
+                "import kotlinx.coroutines.CoroutineScope\n"
+                "class Consumer(private val scope: CoroutineScope) {\n"
+                "    fun ui() {\n"
+                "        val remembered = rememberCoroutineScope()\n"
+                "        remembered.launch {}\n"
+                "        scope.launch {}\n"
+                "    }\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadScopes.kt",
+                "class Widget {\n"
+                "    private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
+                "}\n"
+                "fun BadA() { CoroutineScope(Dispatchers.IO).launch {} }\n"
+                "fun BadB() { CoroutineScope(SupervisorJob() + Dispatchers.IO).async {} }\n"
+                "fun BadC() { val leaked = CoroutineScope(Dispatchers.Default) }\n"
+                "fun BadD() { GlobalScope.launch {} }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertTrue(any("BadScopes.kt:2:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:4:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:5:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:6:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:7:" in item for item in findings))
+            self.assertTrue(all("structured owner scope" in item for item in findings))
+
+    def test_rejects_raw_collect_as_state_prefs_sleep_storage_switch_and_exported_receiver(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodRuntime.kt",
+                "fun Good(ctx: Context, flow: StateFlow<Int>) {\n"
+                "    val v = flow.collectAsStateWithLifecycle()\n"
+                "    val dir = ctx.noBackupFilesDir\n"
+                "    OkouSwitch(checked = true, enabled = true, interactionSource = src)\n"
+                "    ContextCompat.registerReceiver(ctx, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "fun LegacyMigration(ctx: Context) { val dir = File(ctx.filesDir, \"updates\") }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/SettingsRows.kt",
+                "import androidx.compose.material3.Switch\n"
+                "fun OkouSwitch() { Switch(checked = true, onCheckedChange = null) }\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadRuntime.kt",
+                "import androidx.compose.runtime.collectAsState as rawCollect\n"
+                "import androidx.compose.material3.Switch as RawSwitch\n"
+                "fun Bad(ctx: Context, flow: StateFlow<Int>, prefs: SharedPreferences) {\n"
+                "    flow.collectAsState()\n"
+                "    flow.collectAsState<Int>(0)\n"
+                "    ctx.getSharedPreferences(\"p\", 0)\n"
+                "    PreferenceManager.getDefaultSharedPreferences(ctx)\n"
+                "    Thread.sleep(50)\n"
+                "    ctx.openFileInput(\"a\")\n"
+                "    ctx.openFileOutput(\"a\", 0)\n"
+                "    ctx.getDir(\"d\", 0)\n"
+                "    val d1 = ctx.filesDir\n"
+                "    val d2 = ctx.getFilesDir()\n"
+                "    Switch(checked = true, onCheckedChange = null)\n"
+                "    ContextCompat.registerReceiver(ctx, r, f, ContextCompat.RECEIVER_EXPORTED)\n"
+                "}\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(15, len(findings))
+            self.assertTrue(any("collectAsStateWithLifecycle" in item for item in findings))
+            self.assertTrue(any("DataStore" in item for item in findings))
+            self.assertTrue(any("delay()" in item for item in findings))
+            self.assertTrue(any("noBackupFilesDir" in item for item in findings))
+            self.assertTrue(any("OkouSwitch" in item for item in findings))
+            self.assertTrue(any("RECEIVER_NOT_EXPORTED" in item for item in findings))
+
+    def test_rejects_raw_show_snackbar_in_workspace_feedback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(1, len(findings))
+            self.assertIn("showFeedbackVisuals", findings[0])
+
+    def test_rejects_raw_external_intents_and_deprecated_configuration_locale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt",
+                "import androidx.browser.customtabs.CustomTabsIntent\n"
+                "fun open(ctx: Context, uri: Uri) {\n"
+                "    CustomTabsIntent.Builder().build().launchUrl(ctx, uri)\n"
+                "    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt",
+                "fun share() = Intent(Intent.ACTION_VIEW)\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/MainActivity.kt",
+                "fun install() = Intent(Intent.ACTION_VIEW)\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt",
+                "fun strava(uri: Uri) = Intent(Intent.ACTION_VIEW, uri)\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodIntentsAndLocale.kt",
+                "fun incoming(intent: Intent?): Boolean {\n"
+                "    val locale = LocalConfiguration.current.locales[0]\n"
+                "    return intent != null && intent.action == Intent.ACTION_VIEW && "
+                "intent.action != android.content.Intent.ACTION_VIEW\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadIntentsAndLocale.kt",
+                "import androidx.browser.customtabs.CustomTabsIntent\n"
+                "import androidx.browser.customtabs.*\n"
+                "fun bad(uri: Uri) {\n"
+                "    val a = Intent(Intent.ACTION_VIEW, uri)\n"
+                "    val b = Intent(action = ACTION_VIEW)\n"
+                "    val c = Intent().setAction(Intent.ACTION_VIEW)\n"
+                "    val d = Intent().apply { action = Intent.ACTION_VIEW }\n"
+                "    val e = Intent(android.content.Intent.ACTION_VIEW, uri)\n"
+                "    val f = Intent().setAction(android.content.Intent.ACTION_VIEW)\n"
+                "    val g = Intent().apply { action = android.content.Intent.ACTION_VIEW }\n"
+                "    val h = CustomTabsIntent.Builder().build()\n"
+                "    val locale = LocalConfiguration.current.locale\n"
+                "}\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(11, len(findings))
+            self.assertTrue(any("openWebLink" in item and "EXTERNAL_INTENT_ALLOWED" in item for item in findings))
+            self.assertTrue(any("LocalConfiguration.current.locales[0]" in item for item in findings))
 
 
 if __name__ == "__main__":

@@ -1103,7 +1103,7 @@ export function createThreadClaimRunObjects(
       if ("status" in model) {
         return reject(model.body.error);
       }
-      if ("error" in templates) {
+      if (templates.error) {
         return reject(templates.error);
       }
       const runPrompt = await get(preparedRunPrompt$);
@@ -1197,7 +1197,7 @@ export function createThreadClaimRunObjects(
     if (!material.ok) {
       throw material.error;
     }
-    return !("error" in templates);
+    return !templates.error;
   });
   const promptIdentity$ = computed(async (get) => {
     if (await get(earlyPromptAssembly$)) {
@@ -2004,7 +2004,7 @@ export function createThreadClaimRunObjects(
         get(promptReady$),
         get(runTemplates$),
       ]);
-      if (!ready || "error" in templates) {
+      if (!ready || templates.error) {
         return null;
       }
     }
@@ -2015,13 +2015,21 @@ export function createThreadClaimRunObjects(
   const prepareRunnerInput$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const [tokenInput, packagePlan, disabledPaidTools, presentationPlan] =
-        await Promise.all([
-          get(okouTokenInput$),
-          get(runnerPackages$),
-          get(bootstrap.disabledPaidTools$),
-          get(bootstrap.plan$),
-        ]);
+      const [
+        tokenInput,
+        packagePlan,
+        disabledPaidTools,
+        presentationPlan,
+        onDemandConnectorSkills,
+        { preferences },
+      ] = await Promise.all([
+        get(okouTokenInput$),
+        get(runnerPackages$),
+        get(bootstrap.disabledPaidTools$),
+        get(bootstrap.plan$),
+        get(bootstrap.onDemandConnectorSkills$),
+        get(bootstrap.memberMetadata$),
+      ]);
       signal.throwIfAborted();
       if (isRouteError(packagePlan)) {
         return packagePlan;
@@ -2029,6 +2037,8 @@ export function createThreadClaimRunObjects(
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
       return prepareRunnerLaunch({
         args,
+        onDemandConnectorSkills,
+        debugRun: (preferences?.debugRunUntil?.getTime() ?? 0) > now(),
         nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
         disabledPaidTools,
@@ -2459,6 +2469,7 @@ export function createThreadClaimRunObjects(
                     id: context.head.id,
                     userId: context.head.userId,
                     suggestionsEnabled: proactive.suggestionsEnabled,
+                    includeReflection: proactive.includeReflection,
                     cardDeliveryEnabled: proactive.cardDeliveryEnabled,
                   },
                 }
@@ -3248,6 +3259,8 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
+  readonly onDemandConnectorSkills: boolean;
+  readonly debugRun: boolean;
   readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
@@ -3262,10 +3275,7 @@ function prepareRunnerLaunch(input: {
     )
       ? { workspaceMcpOnly: true }
       : {}),
-    debugRun: isFeatureEnabled(
-      FeatureSwitchKey.OkouDebug,
-      args.featureSwitchContext,
-    ),
+    debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
     okouToken: input.okouToken,
@@ -3276,8 +3286,25 @@ function prepareRunnerLaunch(input: {
     realAgentInPreview: args.realAgentInPreview || undefined,
     apiStartTime: args.apiStartTime,
     featureFlags: {
+      [FeatureSwitchKey.SessionOutputRpc]: isFeatureEnabled(
+        FeatureSwitchKey.SessionOutputRpc,
+        args.featureSwitchContext,
+      ),
+      [FeatureSwitchKey.SessionRestore]: isFeatureEnabled(
+        FeatureSwitchKey.SessionRestore,
+        args.featureSwitchContext,
+      ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
+        args.featureSwitchContext,
+      ),
+      [FeatureSwitchKey.OnDemandConnectorSkills]: input.onDemandConnectorSkills,
+      [FeatureSwitchKey.ForYouInnerVoice]: isFeatureEnabled(
+        FeatureSwitchKey.ForYouInnerVoice,
+        args.featureSwitchContext,
+      ),
+      [FeatureSwitchKey.ThreadNodes]: isFeatureEnabled(
+        FeatureSwitchKey.ThreadNodes,
         args.featureSwitchContext,
       ),
       agentLiveProgress: isFeatureEnabled(

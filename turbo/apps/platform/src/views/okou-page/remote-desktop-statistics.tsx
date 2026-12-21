@@ -14,6 +14,7 @@ import { Activity, ArrowDown, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DesktopSignals } from "../../signals/remote-desktop.ts";
 import type { DesktopStats } from "../../signals/remote-desktop-stats.ts";
+import { NetworkRoute } from "./network-route.tsx";
 
 function bandwidth(rate: number | null | undefined) {
   if (rate === null || rate === undefined) {
@@ -114,7 +115,7 @@ export function DesktopStatistics({
         <PopoverContent
           portalContainer={host}
           positionerClassName="z-10"
-          className="grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
+          className="grid max-h-(--available-height) w-[26rem] max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
         >
           <PopoverHeader className="flex-row items-center justify-between">
             <PopoverTitle>{name}</PopoverTitle>
@@ -174,6 +175,7 @@ export function DesktopMenuStats({
   const { t } = useTranslation();
   const stats = useGet(signals.stats$);
   const { latency, fps, download } = summary(stats);
+  const network = stats?.network;
   const rows: StatRow[] = [
     [
       t(($) => {
@@ -185,34 +187,8 @@ export function DesktopMenuStats({
       t(($) => {
         return $.remoteDesktop.transport;
       }),
-      stats?.transport === "relay"
-        ? t(($) => {
-            return $.remoteDesktop.relay;
-          })
-        : stats
-          ? `WebRTC ${stats.transport}`
-          : "—",
+      stats ? "QUIC" : "—",
     ],
-    ...(stats?.transport === "RTP"
-      ? ([
-          [
-            t(($) => {
-              return $.remoteDesktop.buffer;
-            }),
-            stats.bufferMs === undefined
-              ? "—"
-              : `${stats.bufferMs.toFixed(1)} ms`,
-          ],
-          [
-            t(($) => {
-              return $.remoteDesktop.decode;
-            }),
-            stats.decodeMs === undefined
-              ? "—"
-              : `${stats.decodeMs.toFixed(1)} ms`,
-          ],
-        ] as const)
-      : []),
     [
       t(($) => {
         return $.remoteDesktop.latency;
@@ -238,7 +214,12 @@ export function DesktopMenuStats({
       bandwidth(stats?.upload),
     ],
   ];
-  return <StatList rows={rows} />;
+  return (
+    <div className="grid min-w-0 gap-3">
+      <StatList rows={rows} />
+      {stats && <NetworkRoute network={network} />}
+    </div>
+  );
 }
 
 type StatRow = readonly [label: string, value: string];
@@ -250,7 +231,9 @@ function StatList({ rows }: { readonly rows: readonly StatRow[] }) {
         return (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-right font-mono tabular-nums">{value}</dd>
+            <dd className="min-w-0 text-right font-mono wrap-anywhere tabular-nums">
+              {value}
+            </dd>
           </div>
         );
       })}

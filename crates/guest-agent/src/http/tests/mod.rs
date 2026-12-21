@@ -2,6 +2,8 @@ use super::*;
 use http_body::Body as _;
 use std::future::poll_fn;
 
+mod tls_protocols;
+
 #[test]
 fn completed_http_failures_preserve_diagnostic_wire_facts() {
     let cases = [
@@ -294,4 +296,36 @@ async fn sized_body_errors_when_file_is_truncated_before_first_read() {
     assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
     assert_eq!(body.size_hint().exact(), Some(0));
     assert!(body.is_end_stream());
+}
+
+#[tokio::test]
+async fn connector_whisper_skips_empty_hints_and_never_retries_provider_failures() {
+    use httpmock::prelude::*;
+    let server = MockServer::start();
+    let client =
+        HttpClient::with_api_config(server.base_url(), "test-token", "run", Duration::ZERO)
+            .expect("configured guest client");
+    for (status, body) in [
+        (200, r#"{"prompt":null}"#),
+        (200, r#"{"prompt":"  "}"#),
+        (503, "{}"),
+    ] {
+        let mut request = server.mock(|when, then| {
+            when.method(POST)
+                .path("/api/runs/current/inner-voice/connectors");
+            then.status(status).body(body);
+        });
+        let result = client
+            .fetch_passive_whisper(
+                api_contracts::generated::routes::runs::current::inner_voice::CONNECTORS,
+            )
+            .await;
+        if status == 200 {
+            assert_eq!(result.unwrap(), None);
+        } else {
+            assert!(result.is_err());
+        }
+        request.assert_calls(1);
+        request.delete();
+    }
 }

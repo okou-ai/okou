@@ -986,6 +986,12 @@ export function mockChatLifecycle(
   // summaries leaves the indicator inert instead of reaching an unhandled
   // request; the summary tests register their own handler after this one.
   context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      return respond(200, null);
+    },
+  );
+  context.mocks.api(
     chatThreadActivitySummaryContract.summarize,
     ({ body, respond }) => {
       return respond(200, {

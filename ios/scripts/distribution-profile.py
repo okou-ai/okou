@@ -16,6 +16,7 @@ BUNDLES = {
         "ios/NotificationExtension/NotificationExtension.entitlements"
     ),
     "ai.okou.ios.widgets": Path("ios/Widgets/OkouWidgets.entitlements"),
+    "ai.okou.ios.share": Path("ios/Share/OkouShare.entitlements"),
 }
 
 

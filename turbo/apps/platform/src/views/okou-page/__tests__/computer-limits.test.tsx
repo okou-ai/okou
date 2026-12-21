@@ -55,7 +55,7 @@ async function openComputers(
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  return await findFastControl("button", "Connect computer");
+  return await findFastControl("button", "Connect device");
 }
 
 test("a Free admin at the computer limit can open the plan chooser", async () => {
@@ -63,9 +63,9 @@ test("a Free admin at the computer limit can open the plan chooser", async () =>
   await screen.findByText("1 of 1 registered");
   click(connect);
   const notice = await screen.findByRole("dialog", {
-    name: "Computer limit reached",
+    name: "Device limit reached",
   });
-  expect(notice).toHaveTextContent("5 computers per person");
+  expect(notice).toHaveTextContent("5 devices per person");
   click(await findFastControl("button", "Upgrade to Pro", notice));
   await screen.findByRole("dialog", { name: "Choose a plan" });
 });
@@ -73,7 +73,7 @@ test("a Free admin at the computer limit can open the plan chooser", async () =>
 test("members at the Free limit see admin guidance", async () => {
   click(await openComputers("member"));
   const notice = await screen.findByRole("dialog", {
-    name: "Computer limit reached",
+    name: "Device limit reached",
   });
   expect(notice).toHaveTextContent("Ask a workspace admin to upgrade.");
   expect(

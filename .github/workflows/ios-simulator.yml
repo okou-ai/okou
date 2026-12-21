@@ -1,0 +1,146 @@
+name: iOS simulator worker
+run-name: iOS simulator for run ${{ inputs.parent }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      native:
+        description: Build and test all native products on this worker
+        type: boolean
+        default: false
+      parent:
+        description: Authorizing iOS merge-group run
+        type: string
+        required: true
+      commit:
+        description: Exact merge-group commit
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-test-mini:
+    if: >-
+      github.repository == 'okou-ai/okou' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '41898282' && github.run_attempt == 1 &&
+      vars.IOS_SIMULATOR_RUNNER_ID == '21' && (!inputs.native || vars.IOS_MINI_NATIVE == 'true')
+    runs-on: [self-hosted, macOS, ARM64, sea-mini-1]
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_BUILD_CACHE_ENABLED: "true"
+      IOS_PARALLEL_APP_TESTS: "true"
+      PARENT_RUN: ${{ inputs.parent }}
+      QUEUE_SHA: ${{ inputs.commit }}
+    steps:
+      - name: Require the parent grant before checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == self-hosted && "$RUNNER_NAME" == sea-mini-1 ]]
+          [[ "$(id -u)" != 0 && "$HOME" == "/Users/$(id -un)" ]]
+          "$HOME/.local/opt/okou-ios-ci/bin/python3" -I "$HOME/actions-runner/hooks/ios-reviewed/select-simulator-runner.py" --wait
+          echo "$HOME/.local/opt/okou-ios-ci/bin" >> "$GITHUB_PATH"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/ios-global.gitconfig" >> "$GITHUB_ENV"
+      - name: Reserve and boot the iOS simulator
+        id: device
+        run: |
+          set -euo pipefail
+          major=$(sw_vers -productVersion | cut -d. -f1)
+          [[ "$major" == 27 && "$(uname -m)" == arm64 ]]
+          echo "ImageOS=macos$major" >> "$GITHUB_ENV"
+          python3 -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, subprocess
+          inventory = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"], timeout=15)
+          devices = json.loads(inventory)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
+          device, = [d for d in devices if d["name"] == "iPhone 18 Pro"]
+          if device["state"] != "Shutdown":
+              raise SystemExit("The CI simulator must be idle")
+          print("id=" + device["udid"], flush=True)
+          subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"], "-b"], check=True, timeout=90, stdout=subprocess.DEVNULL)
+          PYTHON
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: ${{ inputs.native && 32 || 1 }}
+          persist-credentials: false
+      - name: Check Swift formatting and property lists
+        run: bash ios/scripts/check-simulator-sources.sh
+      - name: Verify parent test products
+        if: "${{ !inputs.native }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$QUEUE_SHA" ]]
+          python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/toolchain.json"
+          export IOS_PRODUCT_TOOLCHAIN="$RUNNER_TEMP/toolchain.json"
+          # The producer belongs to attempt 1 of the parent, not the dispatch on main.
+          GITHUB_RUN_ID="$PARENT_RUN" GITHUB_SHA="$QUEUE_SHA" RUN_HEAD_SHA="$QUEUE_SHA" \
+            python3 ios/scripts/wait-ci-test-artifact.py products --download-dir "$RUNNER_TEMP/ios-native-products"
+          unset GH_TOKEN
+          GITHUB_RUN_ID="$PARENT_RUN" GITHUB_SHA="$QUEUE_SHA" bash ios/scripts/transfer-ci-test-products.sh unpack
+      - name: Build app and run isolated simulator tests
+        id: tests
+        env:
+          FULL_NATIVE: ${{ inputs.native }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$QUEUE_SHA" ]]
+          status=0
+          if [[ "$FULL_NATIVE" == true ]]; then
+            python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/toolchain.json"
+            python3 -I ios/scripts/ci-native.py "$HOME/Library/Caches/okou-ios-native" \
+              "$HOME/Library/Caches/okou-ios-swiftlint" || status=$?
+          else
+            bash ios/scripts/ci-test.sh run || status=$?
+          fi
+          if ((status != 0)); then
+            echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+            exit "$status"
+          fi
+      - name: Confirm Xcode lost the destination before testing
+        if: failure() && steps.tests.outcome == 'failure' && steps.tests.outputs.exit_code == '70'
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool get object --legacy --format json --path "$RUNNER_TEMP/okou-ios-ci/Tests.xcresult" |
+            python3 -I "$HOME/actions-runner/hooks/ios-reviewed/select-simulator-runner.py" --destination-failure
+      - name: Record simulator inputs
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/mini"
+          python3 ios/scripts/archive-promotion.py inputs --toolchain "$RUNNER_TEMP/toolchain.json" --output "$RUNNER_TEMP/mini/test-inputs.json"
+          echo "$PARENT_RUN $QUEUE_SHA $GITHUB_RUN_ID" > "$RUNNER_TEMP/mini/identity"
+      - name: Collect unsigned archive and Swift package inputs
+        if: inputs.native
+        run: |
+          set -euo pipefail
+          mv "$RUNNER_TEMP/okou-ios-promotion"/{inputs.json,archive.tar.gz,archive-sha256.txt} "$RUNNER_TEMP/mini/"
+          mv "$RUNNER_TEMP"/{package,lint}-inputs.json "$RUNNER_TEMP/mini/"
+      - name: Transfer simulator inputs and evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-mini-${{ inputs.commit }}-${{ inputs.parent }}
+          path: ${{ runner.temp }}/mini/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload failed test results
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-test-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/okou-ios-ci/*.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the reserved simulator
+        if: always() && steps.device.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          DEVICE: ${{ steps.device.outputs.id }}
+        run: python3 -I "$HOME/actions-runner/hooks/ios-reviewed/select-simulator-runner.py" --shutdown

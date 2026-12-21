@@ -20,10 +20,11 @@ import java.util.zip.ZipException
 
 const val MAX_ZIP_ENTRIES = 2_000
 const val MAX_ZIP_ENTRY_EXTRACT_BYTES = 64L * 1024 * 1024
-const val MAX_ZIP_TEXT_BYTES = 256L * 1024
+const val MAX_ZIP_TEXT_BYTES = MAX_ARTIFACT_TEXT_BYTES
 const val MAX_ZIP_COMPRESSION_RATIO = 100L
 const val ZIP_RATIO_CHECK_THRESHOLD_BYTES = 1L * 1024 * 1024
 const val ZIP_UNKNOWN_COMPRESSED_DEFLATE_LIMIT_BYTES = 4L * 1024 * 1024
+private const val ZIP_TEXT_PREFIX_MAX_COMPRESSED_BYTES = 4L * 1024 * 1024
 
 private const val MAX_ZIP_CENTRAL_DIRECTORY_BYTES = 8L * 1024 * 1024
 private const val EOCD_SIGNATURE = 0x06054b50
@@ -45,6 +46,126 @@ private const val UINT16_MAX = 0xFFFF
 private const val UINT32_MAX = 0xFFFFFFFFL
 private const val STREAM_BUFFER_SIZE = 16 * 1024
 
+enum class ArchiveFormat {
+    Zip,
+    Tar,
+    TarGz,
+    Gzip,
+}
+
+private val zipArchiveMimeTypes =
+    setOf(
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-zip",
+        "application/java-archive",
+        "application/x-java-archive",
+        "application/vnd.comicbook+zip",
+        "application/x-cbz",
+        "application/x-xpinstall",
+    )
+
+private val zipArchiveExtensions =
+    setOf("zip", "jar", "war", "ear", "aar", "whl", "egg", "cbz", "nupkg", "vsix", "xpi", "ipa")
+
+private val excludedZipPackageExtensions =
+    packageInstallerExtensions +
+        setOf(
+            "docx",
+            "docm",
+            "dotx",
+            "dotm",
+            "xlsx",
+            "xlsm",
+            "xlsb",
+            "xltx",
+            "xltm",
+            "pptx",
+            "pptm",
+            "potx",
+            "potm",
+            "ppsx",
+            "ppsm",
+            "odt",
+            "ods",
+            "odp",
+            "epub",
+            "pages",
+            "numbers",
+            "key",
+        )
+
+private val tarArchiveMimeTypes =
+    setOf("application/x-tar", "application/tar", "application/x-gtar")
+
+private val tarGzArchiveMimeTypes =
+    setOf(
+        "application/x-compressed-tar",
+        "application/x-gtar-compressed",
+        "application/tar+gzip",
+        "application/x-tgz",
+    )
+
+private val gzipMimeTypes = setOf("application/gzip", "application/x-gzip")
+
+private fun lowercaseFileExtension(filename: String): String {
+    val name = filename.substringAfterLast('/').substringAfterLast('\\').trim()
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0 && dot < name.lastIndex) name.substring(dot + 1).lowercase(Locale.ROOT)
+    else ""
+}
+
+private val archivePackageMimeTypes =
+    mapOf(
+        "jar" to "application/java-archive",
+        "war" to "application/java-archive",
+        "ear" to "application/java-archive",
+        "cbz" to "application/vnd.comicbook+zip",
+        "xpi" to "application/x-xpinstall",
+    )
+
+fun archiveFormatForFilename(filename: String): ArchiveFormat? {
+    val name =
+        filename.substringAfterLast('/').substringAfterLast('\\').trim().lowercase(Locale.ROOT)
+    return when {
+        name.endsWith(".tar.gz") ->
+            if (name.length > ".tar.gz".length) ArchiveFormat.TarGz else null
+        name.endsWith(".tgz") -> if (name.length > ".tgz".length) ArchiveFormat.TarGz else null
+        name.endsWith(".tar") -> if (name.length > ".tar".length) ArchiveFormat.Tar else null
+        name.endsWith(".gz") -> if (name.length > ".gz".length) ArchiveFormat.Gzip else null
+        lowercaseFileExtension(name) in zipArchiveExtensions -> ArchiveFormat.Zip
+        else -> null
+    }
+}
+
+fun archiveMimeTypeForFilename(filename: String): String? =
+    when (archiveFormatForFilename(filename)) {
+        ArchiveFormat.Zip ->
+            archivePackageMimeTypes[lowercaseFileExtension(filename)] ?: "application/zip"
+        ArchiveFormat.Tar -> "application/x-tar"
+        ArchiveFormat.TarGz,
+        ArchiveFormat.Gzip -> "application/gzip"
+        null -> null
+    }
+
+fun detectArchiveFormat(contentType: String, filename: String): ArchiveFormat? {
+    val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    val extension = lowercaseFileExtension(filename)
+    val filenameFormat = archiveFormatForFilename(filename)
+    return when {
+        mime in packageInstallerMimeTypes -> null
+        mime in zipArchiveMimeTypes ->
+            if (extension in excludedZipPackageExtensions) null else ArchiveFormat.Zip
+        mime in tarGzArchiveMimeTypes -> ArchiveFormat.TarGz
+        mime in tarArchiveMimeTypes ->
+            if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Tar
+        mime in gzipMimeTypes ->
+            if (filenameFormat == ArchiveFormat.TarGz) ArchiveFormat.TarGz else ArchiveFormat.Gzip
+        mime.isEmpty() || mime == "application/octet-stream" -> filenameFormat
+        else -> null
+    }
+}
+
 enum class ZipEntryKind {
     Image,
     Pdf,
@@ -52,6 +173,7 @@ enum class ZipEntryKind {
     Audio,
     Document,
     Zip,
+    Database,
     Other,
 }
 
@@ -87,6 +209,7 @@ data class ZipArchiveIndex(
     val totalUncompressedBytes: Long,
     val encryptedCount: Int,
     val charsetName: String,
+    val format: ArchiveFormat = ArchiveFormat.Zip,
 ) {
     val hasSubdirectories: Boolean
         get() = groups.any { !it.isRoot }
@@ -100,7 +223,11 @@ sealed interface ZipInspectResult {
 
     data object Empty : ZipInspectResult
 
+    data object Oversized : ZipInspectResult
+
     data object TooManyEntries : ZipInspectResult
+
+    data object Unsafe : ZipInspectResult
 
     data object Corrupt : ZipInspectResult
 }
@@ -130,7 +257,12 @@ sealed interface ZipExtractResult {
 }
 
 sealed interface ZipTextExtractResult {
-    data class Ready(val text: String) : ZipTextExtractResult
+    data class Ready(
+        val text: String,
+        val truncated: Boolean = false,
+        val previewBytes: Long? = null,
+        val totalBytes: Long? = null,
+    ) : ZipTextExtractResult
 
     data object TooLarge : ZipTextExtractResult
 
@@ -144,148 +276,54 @@ sealed interface ZipTextExtractResult {
 }
 
 object ZipArchiveReader {
-    private val gb18030Charset: Charset by lazy {
+    internal val gb18030Charset: Charset by lazy {
         runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
     }
-
-    private val imageExtensions =
-        setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif")
-
-    private val videoExtensions = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")
-
-    private val audioExtensions = setOf("mp3", "m4a", "aac", "wav", "ogg", "opus", "flac")
-
-    private val documentExtensions =
-        setOf(
-            "md",
-            "markdown",
-            "txt",
-            "log",
-            "csv",
-            "tsv",
-            "json",
-            "xml",
-            "yaml",
-            "yml",
-            "toml",
-            "ini",
-            "cfg",
-            "conf",
-            "properties",
-            "html",
-            "htm",
-            "css",
-            "scss",
-            "js",
-            "mjs",
-            "cjs",
-            "ts",
-            "tsx",
-            "jsx",
-            "kt",
-            "kts",
-            "java",
-            "py",
-            "rb",
-            "rs",
-            "go",
-            "c",
-            "h",
-            "cpp",
-            "hpp",
-            "cc",
-            "cxx",
-            "cs",
-            "swift",
-            "sh",
-            "bash",
-            "zsh",
-            "sql",
-            "diff",
-            "patch",
-            "mk",
-            "gradle",
-            "env",
-        )
-
-    private val extensionlessTextNames =
-        setOf("readme", "license", "licence", "makefile", "dockerfile", "changelog", "authors")
-
-    private val extensionMimeTypes =
-        mapOf(
-            "png" to "image/png",
-            "jpg" to "image/jpeg",
-            "jpeg" to "image/jpeg",
-            "webp" to "image/webp",
-            "gif" to "image/gif",
-            "bmp" to "image/bmp",
-            "heic" to "image/heic",
-            "heif" to "image/heif",
-            "avif" to "image/avif",
-            "svg" to "image/svg+xml",
-            "pdf" to "application/pdf",
-            "mp4" to "video/mp4",
-            "m4v" to "video/mp4",
-            "mov" to "video/quicktime",
-            "webm" to "video/webm",
-            "mkv" to "video/x-matroska",
-            "3gp" to "video/3gpp",
-            "mp3" to "audio/mpeg",
-            "m4a" to "audio/mp4",
-            "aac" to "audio/aac",
-            "wav" to "audio/wav",
-            "ogg" to "audio/ogg",
-            "opus" to "audio/opus",
-            "flac" to "audio/flac",
-            "zip" to "application/zip",
-            "md" to "text/markdown",
-            "markdown" to "text/markdown",
-            "txt" to "text/plain",
-            "log" to "text/plain",
-            "csv" to "text/csv",
-            "tsv" to "text/tab-separated-values",
-            "json" to "application/json",
-            "xml" to "application/xml",
-            "yaml" to "text/yaml",
-            "yml" to "text/yaml",
-            "html" to "text/html",
-            "htm" to "text/html",
-            "css" to "text/css",
-            "js" to "text/javascript",
-            "mjs" to "text/javascript",
-            "cjs" to "text/javascript",
-        )
 
     private val windowsDrivePrefix = Regex("^[A-Za-z]:")
 
     fun classifyEntry(filename: String): ZipEntryKind {
+        if (archiveFormatForFilename(filename) != null) return ZipEntryKind.Zip
+        if (sqliteMimeTypeForFilename(filename) != null) return ZipEntryKind.Database
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isEmpty() || ext == filename.lowercase(Locale.ROOT)) {
-            return if (filename.lowercase(Locale.ROOT) in extensionlessTextNames) {
+            return if (filename.lowercase(Locale.ROOT) in extensionlessDocumentNames) {
                 ZipEntryKind.Document
             } else {
                 ZipEntryKind.Other
             }
         }
-        return when (ext) {
-            in imageExtensions -> ZipEntryKind.Image
-            "pdf" -> ZipEntryKind.Pdf
-            in videoExtensions -> ZipEntryKind.Video
-            in audioExtensions -> ZipEntryKind.Audio
-            "zip" -> ZipEntryKind.Zip
-            in documentExtensions -> ZipEntryKind.Document
+        if (ext == "pdf") return ZipEntryKind.Pdf
+        if (isArchiveDocumentExtension(ext)) return ZipEntryKind.Document
+        val mime = supplementalMediaMimeTypeForExtension(ext) ?: platformMediaMimeTypeFromOs(ext)
+        return when {
+            mime == null -> ZipEntryKind.Other
+            mime.startsWith("image/") -> ZipEntryKind.Image
+            mime.startsWith("video/") -> ZipEntryKind.Video
+            mime.startsWith("audio/") -> ZipEntryKind.Audio
             else -> ZipEntryKind.Other
         }
     }
 
     fun mimeTypeForEntry(filename: String): String {
+        archiveMimeTypeForFilename(filename)?.let {
+            return it
+        }
+        sqliteMimeTypeForFilename(filename)?.let {
+            return it
+        }
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
-            extensionMimeTypes[ext]?.let {
+            archiveDocumentMimeTypeForExtension(ext)?.let {
                 return it
             }
-            if (ext in documentExtensions) return "text/plain"
-        } else if (filename.lowercase(Locale.ROOT) in extensionlessTextNames) {
+            supplementalMediaMimeTypeForExtension(ext)?.let {
+                return it
+            }
+            platformMediaMimeTypeFromOs(ext)?.let {
+                return it
+            }
+        } else if (filename.lowercase(Locale.ROOT) in extensionlessDocumentNames) {
             return "text/plain"
         }
         return "application/octet-stream"
@@ -296,14 +334,46 @@ object ZipArchiveReader {
             ZipEntryKind.Document -> MAX_ZIP_TEXT_BYTES
             ZipEntryKind.Image -> MAX_IMAGE_BYTES
             ZipEntryKind.Zip -> MAX_ZIP_BYTES
+            ZipEntryKind.Database -> MAX_SQLITE_BYTES
             ZipEntryKind.Pdf,
             ZipEntryKind.Video,
             ZipEntryKind.Audio,
             ZipEntryKind.Other -> MAX_ZIP_ENTRY_EXTRACT_BYTES
         }
 
-    fun inspect(file: File, maxEntries: Int = MAX_ZIP_ENTRIES): ZipInspectResult {
+    fun inspect(
+        file: File,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        format: ArchiveFormat = ArchiveFormat.Zip,
+        checkActive: () -> Unit = {},
+        archiveFilename: String = file.name,
+    ): ZipInspectResult {
         if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
+        if (file.length() > MAX_ZIP_BYTES) return ZipInspectResult.Oversized
+        when (format) {
+            ArchiveFormat.Tar ->
+                return TarArchiveReader.inspect(
+                    file = file,
+                    gzip = false,
+                    maxEntries = maxEntries,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.TarGz ->
+                return TarArchiveReader.inspect(
+                    file = file,
+                    gzip = true,
+                    maxEntries = maxEntries,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Gzip ->
+                return TarArchiveReader.inspectGzipFile(
+                    file = file,
+                    archiveFilename = archiveFilename,
+                    maxEntries = maxEntries,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Zip -> Unit
+        }
         val scan =
             try {
                 scanCentralDirectory(file, maxEntries)
@@ -373,51 +443,64 @@ object ZipArchiveReader {
                     return if (unsafeCount > 0) ZipInspectResult.Corrupt else ZipInspectResult.Empty
                 }
 
-                val grouped =
-                    byZipName.values
-                        .groupBy { it.directoryPath }
-                        .entries
-                        .sortedWith(
-                            compareBy<Map.Entry<String, List<ZipArchiveEntry>>>(
-                                { if (it.key.isEmpty()) 0 else 1 },
-                                { it.key.lowercase(Locale.ROOT) },
-                                { it.key },
-                            ),
-                        )
-                        .map { (dir, items) ->
-                            ZipDirectoryGroup(
-                                directoryPath = dir,
-                                entries =
-                                    items.sortedWith(
-                                        compareBy<ZipArchiveEntry>(
-                                            { it.filename.lowercase(Locale.ROOT) },
-                                            { it.filename },
-                                            { it.index },
-                                        ),
-                                    ),
-                            )
-                        }
-
-                val flattened = grouped.flatMap { it.entries }
-                var totalBytes = 0L
-                var encryptedCount = 0
-                for (entry in flattened) {
-                    totalBytes =
-                        if (Long.MAX_VALUE - totalBytes < entry.uncompressedSize) Long.MAX_VALUE
-                        else totalBytes + entry.uncompressedSize
-                    if (entry.isEncrypted) encryptedCount++
-                }
                 return ZipInspectResult.Ready(
-                    ZipArchiveIndex(
-                        entries = flattened,
-                        groups = grouped,
-                        totalUncompressedBytes = totalBytes,
-                        encryptedCount = encryptedCount,
+                    buildArchiveIndex(
+                        entries = byZipName.values,
                         charsetName = charsetName,
+                        format = ArchiveFormat.Zip,
                     ),
                 )
             }
         }
+    }
+
+    internal fun buildArchiveIndex(
+        entries: Collection<ZipArchiveEntry>,
+        charsetName: String,
+        format: ArchiveFormat,
+    ): ZipArchiveIndex {
+        val grouped =
+            entries
+                .groupBy { it.directoryPath }
+                .entries
+                .sortedWith(
+                    compareBy<Map.Entry<String, List<ZipArchiveEntry>>>(
+                        { if (it.key.isEmpty()) 0 else 1 },
+                        { it.key.lowercase(Locale.ROOT) },
+                        { it.key },
+                    ),
+                )
+                .map { (dir, items) ->
+                    ZipDirectoryGroup(
+                        directoryPath = dir,
+                        entries =
+                            items.sortedWith(
+                                compareBy<ZipArchiveEntry>(
+                                    { it.filename.lowercase(Locale.ROOT) },
+                                    { it.filename },
+                                    { it.index },
+                                ),
+                            ),
+                    )
+                }
+
+        val flattened = grouped.flatMap { it.entries }
+        var totalBytes = 0L
+        var encryptedCount = 0
+        for (entry in flattened) {
+            totalBytes =
+                if (Long.MAX_VALUE - totalBytes < entry.uncompressedSize) Long.MAX_VALUE
+                else totalBytes + entry.uncompressedSize
+            if (entry.isEncrypted) encryptedCount++
+        }
+        return ZipArchiveIndex(
+            entries = flattened,
+            groups = grouped,
+            totalUncompressedBytes = totalBytes,
+            encryptedCount = encryptedCount,
+            charsetName = charsetName,
+            format = format,
+        )
     }
 
     fun extractEntryToStream(
@@ -426,7 +509,39 @@ object ZipArchiveReader {
         maxBytes: Long,
         output: OutputStream,
         checkActive: () -> Unit = {},
+        format: ArchiveFormat = ArchiveFormat.Zip,
     ): ZipStreamResult {
+        when (format) {
+            ArchiveFormat.Tar ->
+                return TarArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    gzip = false,
+                    maxBytes = maxBytes,
+                    output = output,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.TarGz ->
+                return TarArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    gzip = true,
+                    maxBytes = maxBytes,
+                    output = output,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Gzip ->
+                return TarArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = entry,
+                    gzip = true,
+                    maxBytes = maxBytes,
+                    output = output,
+                    verifyEof = true,
+                    checkActive = checkActive,
+                )
+            ArchiveFormat.Zip -> Unit
+        }
         if (entry.isEncrypted) return ZipStreamResult.Encrypted
         if (normalizeZipPath(entry.zipEntryName) == null) return ZipStreamResult.Unsafe
         if (entry.uncompressedSize > maxBytes) return ZipStreamResult.TooLarge
@@ -435,44 +550,26 @@ object ZipArchiveReader {
         if (!isStored && !isDeflated) return ZipStreamResult.Failed
         return try {
             RandomAccessFile(archiveFile, "r").use { raf ->
-                val fileLength = raf.length()
-                val lfhOffset = entry.localHeaderOffset
-                if (lfhOffset < 0L || lfhOffset + LOCAL_HEADER_FIXED_SIZE > fileLength) {
-                    return ZipStreamResult.Failed
-                }
-                val lfh = ByteArray(LOCAL_HEADER_FIXED_SIZE)
-                raf.seek(lfhOffset)
-                raf.readFully(lfh)
-                val lfhBuf = ByteBuffer.wrap(lfh).order(ByteOrder.LITTLE_ENDIAN)
-                if (lfhBuf.getInt(0) != LOCAL_HEADER_SIGNATURE) return ZipStreamResult.Failed
-                val lfhGpbf = lfhBuf.getShort(6).toInt() and 0xFFFF
-                if ((lfhGpbf and GPBF_ENCRYPTED) != 0) return ZipStreamResult.Encrypted
-                val lfhMethod = lfhBuf.getShort(8).toInt() and 0xFFFF
-                if (lfhMethod == COMPRESSION_AES) return ZipStreamResult.Encrypted
-                if (lfhMethod != entry.compressionMethod) return ZipStreamResult.Failed
-                val lfhNameLen = lfhBuf.getShort(26).toInt() and 0xFFFF
-                val lfhExtraLen = lfhBuf.getShort(28).toInt() and 0xFFFF
-                val dataStart = lfhOffset + LOCAL_HEADER_FIXED_SIZE + lfhNameLen + lfhExtraLen
-                val compressedSize = entry.compressedSize
-                if (isStored && compressedSize != entry.uncompressedSize) {
-                    return ZipStreamResult.Failed
-                }
-                if (
-                    compressedSize < 0L ||
-                        dataStart > fileLength ||
-                        compressedSize > fileLength - dataStart
-                ) {
-                    return ZipStreamResult.Failed
-                }
-                raf.seek(dataStart)
+                val opened =
+                    when (val payload = openValidatedEntryPayload(raf, entry)) {
+                        is EntryPayloadOpen.Ready -> payload
+                        EntryPayloadOpen.Encrypted -> return ZipStreamResult.Encrypted
+                        EntryPayloadOpen.Failed -> return ZipStreamResult.Failed
+                    }
+                val compressedSize = opened.compressedSize
+                raf.seek(opened.dataStart)
 
                 val crc = CRC32()
                 val buffer = ByteArray(STREAM_BUFFER_SIZE)
                 var totalWritten = 0L
-                val inflater = if (isDeflated) Inflater(true) else null
+                val inflater = if (opened.isDeflated) Inflater(true) else null
                 try {
                     val bounded =
-                        BoundedRafInputStream(raf, compressedSize, appendDummyByte = isDeflated)
+                        BoundedRafInputStream(
+                            raf,
+                            compressedSize,
+                            appendDummyByte = opened.isDeflated,
+                        )
                     val stream: InputStream =
                         if (inflater != null) InflaterInputStream(bounded, inflater) else bounded
                     while (true) {
@@ -482,7 +579,8 @@ object ZipArchiveReader {
                         totalWritten += read
                         if (totalWritten > maxBytes) return ZipStreamResult.TooLarge
                         if (
-                            isDeflated && isSuspiciousCompressionRatio(totalWritten, compressedSize)
+                            opened.isDeflated &&
+                                isSuspiciousCompressionRatio(totalWritten, compressedSize)
                         ) {
                             return ZipStreamResult.Unsafe
                         }
@@ -514,29 +612,23 @@ object ZipArchiveReader {
         targetDir: File,
         maxBytes: Long = previewByteLimit(entry.kind),
         checkActive: () -> Unit = {},
+        format: ArchiveFormat = ArchiveFormat.Zip,
     ): ZipExtractResult {
         if (entry.isEncrypted) return ZipExtractResult.Encrypted
-        if (normalizeZipPath(entry.zipEntryName) == null) return ZipExtractResult.Unsafe
+        val validPath =
+            if (format == ArchiveFormat.Zip) normalizeZipPath(entry.zipEntryName) != null
+            else TarArchiveReader.normalizeTarPath(entry.zipEntryName) != null
+        if (!validPath) return ZipExtractResult.Unsafe
         if (entry.uncompressedSize > maxBytes) return ZipExtractResult.TooLarge
         if (!targetDir.exists() && !targetDir.mkdirs()) return ZipExtractResult.Failed
-        val safeExtension = safeDiskExtension(entry.filename)
-        val outFile = File(targetDir, "entry-${entry.index}$safeExtension")
-        val canonicalDir =
-            try {
-                targetDir.canonicalFile
-            } catch (_: IOException) {
-                return ZipExtractResult.Failed
-            }
-        val canonicalOut =
-            try {
-                outFile.canonicalFile
-            } catch (_: IOException) {
-                return ZipExtractResult.Failed
-            }
-        if (canonicalOut.parentFile != canonicalDir) return ZipExtractResult.Unsafe
+        // A cancelled inspection may still be releasing the same entry in this layer.
         val tempFile =
             try {
-                File.createTempFile("entry-${entry.index}-", ".tmp", canonicalDir)
+                File.createTempFile(
+                    "entry-",
+                    safeDiskExtension(entry.filename),
+                    targetDir.canonicalFile,
+                )
             } catch (_: IOException) {
                 return ZipExtractResult.Failed
             }
@@ -549,37 +641,20 @@ object ZipArchiveReader {
                         maxBytes = maxBytes,
                         output = stream,
                         checkActive = checkActive,
+                        format = format,
                     )
                 }
             } catch (error: Throwable) {
                 tempFile.delete()
                 throw error
             }
+        if (result !is ZipStreamResult.Ready) tempFile.delete()
         return when (result) {
-            is ZipStreamResult.Ready -> {
-                if (tempFile.renameTo(outFile)) {
-                    ZipExtractResult.Ready(outFile)
-                } else {
-                    tempFile.delete()
-                    ZipExtractResult.Failed
-                }
-            }
-            ZipStreamResult.TooLarge -> {
-                tempFile.delete()
-                ZipExtractResult.TooLarge
-            }
-            ZipStreamResult.Unsafe -> {
-                tempFile.delete()
-                ZipExtractResult.Unsafe
-            }
-            ZipStreamResult.Encrypted -> {
-                tempFile.delete()
-                ZipExtractResult.Encrypted
-            }
-            ZipStreamResult.Failed -> {
-                tempFile.delete()
-                ZipExtractResult.Failed
-            }
+            is ZipStreamResult.Ready -> ZipExtractResult.Ready(tempFile)
+            ZipStreamResult.TooLarge -> ZipExtractResult.TooLarge
+            ZipStreamResult.Unsafe -> ZipExtractResult.Unsafe
+            ZipStreamResult.Encrypted -> ZipExtractResult.Encrypted
+            ZipStreamResult.Failed -> ZipExtractResult.Failed
         }
     }
 
@@ -588,7 +663,32 @@ object ZipArchiveReader {
         entry: ZipArchiveEntry,
         maxBytes: Long = MAX_ZIP_TEXT_BYTES,
         checkActive: () -> Unit = {},
+        format: ArchiveFormat = ArchiveFormat.Zip,
     ): ZipTextExtractResult {
+        require(maxBytes in 1..(Int.MAX_VALUE - 1).toLong())
+        if (entry.uncompressedSize > maxBytes) {
+            return when (format) {
+                ArchiveFormat.Zip ->
+                    extractEntryTextPrefix(archiveFile, entry, maxBytes, checkActive)
+                ArchiveFormat.Tar ->
+                    TarArchiveReader.extractEntryTextPrefix(
+                        archiveFile = archiveFile,
+                        entry = entry,
+                        gzip = false,
+                        maxBytes = maxBytes,
+                        checkActive = checkActive,
+                    )
+                ArchiveFormat.TarGz,
+                ArchiveFormat.Gzip ->
+                    TarArchiveReader.extractEntryTextPrefix(
+                        archiveFile = archiveFile,
+                        entry = entry,
+                        gzip = true,
+                        maxBytes = maxBytes,
+                        checkActive = checkActive,
+                    )
+            }
+        }
         val output = ByteArrayOutputStream()
         return when (
             extractEntryToStream(
@@ -597,22 +697,148 @@ object ZipArchiveReader {
                 maxBytes = maxBytes,
                 output = output,
                 checkActive = checkActive,
+                format = format,
             )
         ) {
             is ZipStreamResult.Ready -> {
                 val bytes = output.toByteArray()
-                if (bytes.any { it == 0.toByte() }) {
-                    ZipTextExtractResult.Binary
-                } else {
-                    ZipTextExtractResult.Ready(
-                        String(bytes, Charsets.UTF_8).removePrefix("\uFEFF"),
-                    )
-                }
+                val text =
+                    decodeBoundedUtf8Text(bytes, truncated = false)
+                        ?: return ZipTextExtractResult.Binary
+                ZipTextExtractResult.Ready(text = text)
             }
             ZipStreamResult.TooLarge -> ZipTextExtractResult.TooLarge
             ZipStreamResult.Unsafe -> ZipTextExtractResult.Unsafe
             ZipStreamResult.Encrypted -> ZipTextExtractResult.Encrypted
             ZipStreamResult.Failed -> ZipTextExtractResult.Failed
+        }
+    }
+
+    private sealed interface EntryPayloadOpen {
+        data class Ready(val dataStart: Long, val compressedSize: Long, val isDeflated: Boolean) :
+            EntryPayloadOpen
+
+        data object Encrypted : EntryPayloadOpen
+
+        data object Failed : EntryPayloadOpen
+    }
+
+    private fun openValidatedEntryPayload(
+        raf: RandomAccessFile,
+        entry: ZipArchiveEntry,
+    ): EntryPayloadOpen {
+        val isStored = entry.compressionMethod == ZipEntry.STORED
+        val isDeflated = entry.compressionMethod == ZipEntry.DEFLATED
+        if (!isStored && !isDeflated) return EntryPayloadOpen.Failed
+        val fileLength = raf.length()
+        val lfhOffset = entry.localHeaderOffset
+        if (lfhOffset < 0L || lfhOffset + LOCAL_HEADER_FIXED_SIZE > fileLength) {
+            return EntryPayloadOpen.Failed
+        }
+        val lfh = ByteArray(LOCAL_HEADER_FIXED_SIZE)
+        raf.seek(lfhOffset)
+        raf.readFully(lfh)
+        val lfhBuf = ByteBuffer.wrap(lfh).order(ByteOrder.LITTLE_ENDIAN)
+        if (lfhBuf.getInt(0) != LOCAL_HEADER_SIGNATURE) return EntryPayloadOpen.Failed
+        val lfhGpbf = lfhBuf.getShort(6).toInt() and 0xFFFF
+        if ((lfhGpbf and GPBF_ENCRYPTED) != 0) return EntryPayloadOpen.Encrypted
+        val lfhMethod = lfhBuf.getShort(8).toInt() and 0xFFFF
+        if (lfhMethod == COMPRESSION_AES) return EntryPayloadOpen.Encrypted
+        if (lfhMethod != entry.compressionMethod) return EntryPayloadOpen.Failed
+        val lfhNameLen = lfhBuf.getShort(26).toInt() and 0xFFFF
+        val lfhExtraLen = lfhBuf.getShort(28).toInt() and 0xFFFF
+        val dataStart = lfhOffset + LOCAL_HEADER_FIXED_SIZE + lfhNameLen + lfhExtraLen
+        val compressedSize = entry.compressedSize
+        if (isStored && compressedSize != entry.uncompressedSize) {
+            return EntryPayloadOpen.Failed
+        }
+        if (
+            compressedSize < 0L || dataStart > fileLength || compressedSize > fileLength - dataStart
+        ) {
+            return EntryPayloadOpen.Failed
+        }
+        return EntryPayloadOpen.Ready(
+            dataStart = dataStart,
+            compressedSize = compressedSize,
+            isDeflated = isDeflated,
+        )
+    }
+
+    private fun extractEntryTextPrefix(
+        archiveFile: File,
+        entry: ZipArchiveEntry,
+        maxBytes: Long,
+        checkActive: () -> Unit,
+    ): ZipTextExtractResult {
+        if (entry.isEncrypted) return ZipTextExtractResult.Encrypted
+        if (normalizeZipPath(entry.zipEntryName) == null) return ZipTextExtractResult.Unsafe
+        val probeLimit = maxBytes + 1L
+        return try {
+            RandomAccessFile(archiveFile, "r").use { raf ->
+                val opened =
+                    when (val payload = openValidatedEntryPayload(raf, entry)) {
+                        is EntryPayloadOpen.Ready -> payload
+                        EntryPayloadOpen.Encrypted -> return ZipTextExtractResult.Encrypted
+                        EntryPayloadOpen.Failed -> return ZipTextExtractResult.Failed
+                    }
+                raf.seek(opened.dataStart)
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                var kept = 0L
+                var totalRead = 0L
+                val compressedLimit =
+                    if (opened.isDeflated) {
+                        minOf(opened.compressedSize, ZIP_TEXT_PREFIX_MAX_COMPRESSED_BYTES)
+                    } else {
+                        minOf(opened.compressedSize, probeLimit)
+                    }
+                val inflater = if (opened.isDeflated) Inflater(true) else null
+                try {
+                    val bounded =
+                        BoundedRafInputStream(
+                            raf,
+                            compressedLimit,
+                            appendDummyByte = opened.isDeflated,
+                        )
+                    val stream: InputStream =
+                        if (inflater != null) InflaterInputStream(bounded, inflater) else bounded
+                    while (totalRead < probeLimit) {
+                        checkActive()
+                        val toRead = minOf(buffer.size.toLong(), probeLimit - totalRead).toInt()
+                        val read = stream.read(buffer, 0, toRead)
+                        if (read < 0) break
+                        if (read > 0) {
+                            val keep = minOf(read.toLong(), maxBytes - kept).toInt()
+                            if (keep > 0) {
+                                output.write(buffer, 0, keep)
+                                kept += keep
+                            }
+                            totalRead += read
+                        }
+                    }
+                } finally {
+                    inflater?.end()
+                }
+                if (totalRead <= maxBytes) return ZipTextExtractResult.Failed
+                val bytes = output.toByteArray()
+                val text =
+                    decodeBoundedUtf8Text(bytes, truncated = true)
+                        ?: return ZipTextExtractResult.Binary
+                ZipTextExtractResult.Ready(
+                    text = text,
+                    truncated = true,
+                    previewBytes = bytes.size.toLong(),
+                    totalBytes = entry.uncompressedSize,
+                )
+            }
+        } catch (_: ZipException) {
+            ZipTextExtractResult.Failed
+        } catch (_: IOException) {
+            ZipTextExtractResult.Failed
+        } catch (_: SecurityException) {
+            ZipTextExtractResult.Failed
+        } catch (_: IllegalArgumentException) {
+            ZipTextExtractResult.Failed
         }
     }
 
@@ -655,13 +881,13 @@ object ZipArchiveReader {
         return (record.externalAttrs and 0x10L) != 0L && record.uncompressedSize == 0L
     }
 
-    private fun isMacOsMetadata(normalizedPath: String): Boolean {
+    internal fun isMacOsMetadata(normalizedPath: String): Boolean {
         if (normalizedPath == "__MACOSX" || normalizedPath.startsWith("__MACOSX/")) return true
         val filename = normalizedPath.substringAfterLast('/')
-        return filename == ".DS_Store"
+        return filename == ".DS_Store" || (filename.startsWith("._") && filename.length > 2)
     }
 
-    private fun isValidStrictUtf8(bytes: ByteArray): Boolean =
+    internal fun isValidStrictUtf8(bytes: ByteArray): Boolean =
         try {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)

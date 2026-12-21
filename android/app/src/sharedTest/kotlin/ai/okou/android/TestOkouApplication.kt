@@ -6,11 +6,6 @@ import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesLocale
-import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.CanonicalWorkspaceSession
@@ -31,6 +26,11 @@ import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.preferences.MemberColorTheme
+import ai.okou.android.preferences.MemberLocale
+import ai.okou.android.preferences.MemberPreferences
+import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.MemberTheme
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushService
@@ -40,6 +40,11 @@ import ai.okou.android.push.PushNotificationReconcileResponse
 import ai.okou.android.push.PushRegistrationRequest
 import ai.okou.android.push.PushTokenResult
 import ai.okou.android.push.PushUnregistrationRequest
+import ai.okou.android.settings.DefaultModelPreference
+import ai.okou.android.settings.DefaultModelPreferenceUpdate
+import ai.okou.android.settings.EnabledFeatureSwitches
+import ai.okou.android.settings.ModelUsageRange
+import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
@@ -57,7 +62,6 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.json.Json
 import okio.Path.Companion.toOkioPath
 
 internal const val TEST_APP_VERSION = "1.2.3"
@@ -102,6 +106,7 @@ open class TestOkouApplication : OkouApplication() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        prepareTestApplicationPermissions(this)
         if (!isIsolatedProcess()) attachTestFileProviders()
     }
 
@@ -137,6 +142,8 @@ open class TestOkouApplication : OkouApplication() {
         SingletonImageLoader.reset()
         super.onTerminate()
     }
+
+    override val animatedImageDecodingEnabled: Boolean = false
 
     override fun configureImageLoader(
         builder: coil3.ImageLoader.Builder,
@@ -260,9 +267,9 @@ open class TestOkouApplication : OkouApplication() {
     var chatService: ChatListService = TestChatService()
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
-    var initialPreferences: UserPreferences? = null
+    var initialPreferences: MemberPreferences? = null
     internal var preferenceWrite:
-        suspend (UpdatePreferencesRequest, () -> UserPreferences) -> UserPreferences =
+        suspend (MemberPreferencesUpdate, () -> MemberPreferences) -> MemberPreferences =
         { _, save ->
             save()
         }
@@ -287,11 +294,11 @@ open class TestOkouApplication : OkouApplication() {
         get() = instructionsStore ?: super.instructionsDrafts
 
     // External API fixture data survives a new Activity/session owner, as the real server does.
-    private val preferences = mutableMapOf<Triple<String, String, String>, UserPreferences>()
+    private val preferences = mutableMapOf<Triple<String, String, String>, MemberPreferences>()
 
     fun snapshotApiPreferences() = preferences.toMap()
 
-    fun restoreApiPreferences(saved: Map<Triple<String, String, String>, UserPreferences>) {
+    fun restoreApiPreferences(saved: Map<Triple<String, String, String>, MemberPreferences>) {
         preferences.clear()
         preferences.putAll(saved)
     }
@@ -324,25 +331,42 @@ open class TestOkouApplication : OkouApplication() {
             override val connectors = connectorService
             override val conversationActions = fixture?.conversationActions
             override val mailDrafts = fixture?.mailDrafts
+            override val browserAuthorizations = fixture?.browserAuthorizations
             override val browserSessions = fixture?.browserSessions
             override val browserUserActions = fixture?.browserUserActions
             override val bankingActions = fixture?.bankingActions
+            override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
                 (fixture ?: canonical.value).usagePackCredits()
 
+            override suspend fun orgMembers() = (fixture ?: canonical.value).orgMembers()
+
             override suspend fun subscriptionTokenUsage(
-                query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
-            ) = (fixture ?: canonical.value).subscriptionTokenUsage(query)
+                range: ModelUsageRange,
+                timezone: String,
+            ) = (fixture ?: canonical.value).subscriptionTokenUsage(range, timezone)
+
+            override suspend fun usageRecord(
+                range: ModelUsageRange,
+                timezone: String,
+                page: Int,
+                pageSize: Int,
+            ) = (fixture ?: canonical.value).usageRecord(range, timezone, page, pageSize)
+
+            override suspend fun usageMembers(
+                range: ModelUsageRange,
+                timezone: String,
+            ) = (fixture ?: canonical.value).usageMembers(range, timezone)
 
             override suspend fun userModels() =
                 if (recoveryService !is TestAssistantRecoveryService) recoveryService.userModels()
                 else
                     fixture?.userModels()
-                        ?: ai.okou.android.api.generated.UserModels(
-                            ai.okou.android.api.generated.UserModelsPreference(
+                        ?: UserModelCatalog(
+                            DefaultModelPreference(
                                 null,
                                 null,
                                 emptyMap(),
@@ -351,12 +375,11 @@ open class TestOkouApplication : OkouApplication() {
                         )
 
             override suspend fun updateDefaultModelPreference(
-                update: ai.okou.android.api.generated.UpdateDefaultModelPreference,
+                update: DefaultModelPreferenceUpdate,
             ) = (fixture ?: canonical.value).updateDefaultModelPreference(update)
 
             override suspend fun featureSwitches() =
-                fixture?.featureSwitches()
-                    ?: ai.okou.android.api.generated.EnabledFeatureSwitches(emptyList())
+                fixture?.featureSwitches() ?: EnabledFeatureSwitches(emptyList())
 
             override suspend fun labFeatureSwitches() =
                 (fixture ?: canonical.value).labFeatureSwitches()
@@ -394,23 +417,16 @@ open class TestOkouApplication : OkouApplication() {
             override suspend fun preferences() = stored()
 
             override suspend fun updatePreferences(
-                update: UpdatePreferencesRequest,
-            ): UserPreferences =
+                update: MemberPreferencesUpdate,
+            ): MemberPreferences =
                 preferenceWrite(update) {
                     val updated =
                         stored()
                             .copy(
                                 timezone = update.timezone ?: stored().timezone,
-                                colorTheme =
-                                    update.colorTheme?.let {
-                                        UserPreferencesColorTheme.valueOf(it.name)
-                                    } ?: stored().colorTheme,
-                                locale =
-                                    update.locale?.let { UserPreferencesLocale.valueOf(it.name) }
-                                        ?: stored().locale,
-                                theme =
-                                    update.theme?.let { UserPreferencesTheme.valueOf(it.name) }
-                                        ?: stored().theme,
+                                colorTheme = update.colorTheme ?: stored().colorTheme,
+                                locale = update.locale ?: stored().locale,
+                                theme = update.theme ?: stored().theme,
                             )
                     preferences[key] = updated
                     updated
@@ -560,7 +576,14 @@ fun testOrganization(workspace: String = "org-a") =
         role = OrganizationRole.MEMBER,
     )
 
-fun testPreferences() = Json.decodeFromString<UserPreferences>(TEST_PREFERENCES)
+fun testPreferences() =
+    MemberPreferences(
+        timezone = "UTC",
+        locale = MemberLocale.EN_US,
+        supportedLocales = MemberLocale.entries,
+        theme = MemberTheme.SYSTEM,
+        colorTheme = MemberColorTheme.DEFAULT,
+    )
 
 const val TEST_PREFERENCES =
     """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""

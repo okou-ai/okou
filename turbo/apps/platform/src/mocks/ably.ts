@@ -319,7 +319,6 @@ class FakeChannel {
 
 export class Realtime {
   readonly auth = { clientId: "test-user-123" };
-  readonly channel: FakeChannel;
   readonly connection: {
     state: MockConnectionState;
     once: (event: string, callback: ConnectionEventListener) => void;
@@ -379,7 +378,6 @@ export class Realtime {
         }
       },
     };
-    this.channel = this.getChannel("user:test-user-123");
     this.channels = {
       release: (name) => {
         this.channelsByName.delete(name);
@@ -551,27 +549,45 @@ export function getAblyPresenceCount(channelName: string): number {
 export const WebSocketTransport = Symbol("WebSocketTransport");
 export const XHRPolling = Symbol("XHRPolling");
 
-function isUserOrgRealtimeTopic(topic: string): boolean {
+function matchesChannel(name: string, topic: string): boolean {
+  if (topic === "getStartedRewardsChanged") {
+    return name.startsWith("user:");
+  }
+  if (topic === "runQueueChanged" || topic === "computerAccessLimitChanged") {
+    return name.startsWith("org:");
+  }
+  if (!name.startsWith("user-org:")) {
+    return false;
+  }
+  const chat = isChatTopic(topic);
+  return chat ? name.split(":").length === 3 : name.endsWith(":member");
+}
+
+function isChatTopic(topic: string): boolean {
   return (
+    topic.startsWith("threadActivityChanged:") ||
+    topic.startsWith("mailDraftChanged:") ||
+    topic === "workspaceSkillsChanged" ||
+    topic === "workspacesChanged" ||
     topic === "remoteDevicesChanged" ||
     topic === "agentSuggestionsChanged" ||
     topic === "chatIndicatorsChanged" ||
     topic === "chatThreadReadCursorUpdated" ||
     topic === "threadListChanged" ||
     topic.startsWith("chatThreadMessageCreated:") ||
+    topic.startsWith("draftChanged:") ||
     topic.startsWith("chatThreadUsageChanged:")
   );
 }
 
 /** Fire a server-side publish using the production topic-to-channel routing. */
 export function triggerAblyEvent(topic: string, data?: unknown): void {
-  const channelPrefix = isUserOrgRealtimeTopic(topic) ? "user-org:" : "user:";
   for (const realtime of realtimeInstances) {
     if (realtime.connection.state !== "connected") {
       continue;
     }
     for (const [channelName, channel] of realtime.namedChannels()) {
-      if (channelName.startsWith(channelPrefix)) {
+      if (matchesChannel(channelName, topic)) {
         channel.trigger(topic, data);
       }
     }
@@ -823,7 +839,7 @@ export function hasRealtimeChannel(channelName: string): boolean {
   });
 }
 
-/** Debug: check if a user channel has an active catch-all subscription. */
+/** Debug: check for an active catch-all subscription on any channel. */
 export function hasChannelSubscription(): boolean {
   for (const realtime of realtimeInstances) {
     for (const channel of realtime.allChannels()) {

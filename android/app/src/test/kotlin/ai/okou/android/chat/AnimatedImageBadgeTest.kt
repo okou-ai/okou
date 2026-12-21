@@ -1,0 +1,434 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.jsonResponse
+import android.util.Base64
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    application = TestOkouApplication::class,
+    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
+)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class AnimatedImageBadgeTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+
+    private val animatedGif: ByteArray =
+        Base64.decode(
+            "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
+            Base64.DEFAULT,
+        )
+    private val staticGif: ByteArray =
+        Base64.decode(
+            "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAOw==",
+            Base64.DEFAULT,
+        )
+    private val animatedWebP: ByteArray =
+        Base64.decode(
+            "UklGRsAAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GSAAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMAAAANABAJ0BKgIAAgACADQloAJ0ugH4AAOwAP7w6Pf/ILlhdcjX/yA/5Af8gP/48gAAAEFOTUZEAAAAAAAAAAAAAQAAAQAAZAAAAFZQOCAsAAAAlAEAnQEqAgACAAAANCWgAnS6AAOYAP75k2//kB//kB//kB//ID/iF3sgMAA=",
+            Base64.DEFAULT,
+        )
+
+    private class InlineSpecimen(
+        val reference: String,
+        val alt: String,
+        val filename: String,
+        val contentType: String,
+        val bytes: ByteArray,
+        val fileId: String,
+    )
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun conversationInlineImagesShowUnifiedGifBadgeAndHideOnStaticImages() {
+        val specimens =
+            listOf(
+                InlineSpecimen(
+                    reference = "animgif001.gif",
+                    alt = "Animated GIF",
+                    filename = "anim.gif",
+                    contentType = "image/gif",
+                    bytes = animatedGif,
+                    fileId = "20000000-1000-4000-8000-000000000001",
+                ),
+                InlineSpecimen(
+                    reference = "trnsgif002.gif",
+                    alt = "Transcoded GIF",
+                    filename = "transcoded.gif",
+                    contentType = "image/gif",
+                    bytes = animatedWebP,
+                    fileId = "20000000-1000-4000-8000-000000000002",
+                ),
+                InlineSpecimen(
+                    reference = "animwbp003.webp",
+                    alt = "Animated WebP",
+                    filename = "sticker.webp",
+                    contentType = "image/webp",
+                    bytes = animatedWebP,
+                    fileId = "20000000-1000-4000-8000-000000000003",
+                ),
+                InlineSpecimen(
+                    reference = "statgif004.gif",
+                    alt = "Static GIF",
+                    filename = "still.gif",
+                    contentType = "image/gif",
+                    bytes = staticGif,
+                    fileId = "20000000-1000-4000-8000-000000000004",
+                ),
+            )
+        val byRef = specimens.associateBy { it.reference }
+
+        ChatListApiFixture().use { api ->
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                val path = checkNotNull(request.requestUrl).encodedPath
+                val name = path.substringAfterLast('/')
+                val specimen = byRef[name]
+                when {
+                    path.startsWith("/api/artifact-references/") && specimen != null -> {
+                        val original = api.server.url("/inline-orig/${specimen.reference}")
+                        val thumb = api.server.url("/inline-thumb/${specimen.reference}")
+                        jsonResponse(
+                            """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"${specimen.filename}","contentType":"${specimen.contentType}","downloadAllowed":false,"target":{"kind":"file","id":"${specimen.fileId}"},"previewImageUrl":"$thumb"}""",
+                        )
+                    }
+                    path.startsWith("/inline-thumb/") && specimen != null ->
+                        MockResponse()
+                            .setHeader("Content-Type", specimen.contentType)
+                            .setBody(Buffer().write(specimen.bytes))
+                    else -> previous(request)
+                }
+            }
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            try {
+                val images = InlineArtifactImages(api.service.artifacts, scope) { throw it }
+                val artifacts =
+                    ChatArtifactActions(
+                        threadId = CHAT_PERSONAL,
+                        open = { _, _ -> },
+                        restoreKey = null,
+                        restored = {},
+                        images = images,
+                    )
+                val active = mutableStateOf(specimens.first())
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                            Box(Modifier.width(240.dp)) {
+                                ConversationInlineImage(
+                                    alt = active.value.alt,
+                                    source = "/artifacts/${active.value.reference}",
+                                    outerLink = null,
+                                    focusKey = active.value.reference,
+                                    artifacts = artifacts,
+                                    links = null,
+                                    find = null,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                fun assertAnimated(specimen: InlineSpecimen) {
+                    compose.runOnIdle { active.value = specimen }
+                    compose.waitUntilExactlyOneExists(
+                        hasContentDescription(specimen.alt) and
+                            SemanticsMatcher.expectValue(
+                                SemanticsProperties.StateDescription,
+                                "Animated image",
+                            ),
+                        5_000,
+                    )
+                    compose
+                        .onNodeWithTag("inline_image_animated_badge", useUnmergedTree = true)
+                        .assertIsDisplayed()
+                    compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
+                    compose.onNodeWithText("GIF").assertDoesNotExist()
+                }
+
+                assertAnimated(specimens[0])
+                assertAnimated(specimens[1])
+                assertAnimated(specimens[2])
+
+                val staticSpecimen = specimens[3]
+                compose.runOnIdle { active.value = staticSpecimen }
+                compose.waitUntilExactlyOneExists(
+                    hasContentDescription(staticSpecimen.alt) and
+                        SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
+                    5_000,
+                )
+                compose
+                    .onAllNodesWithTag("inline_image_animated_badge", useUnmergedTree = true)
+                    .assertCountEquals(0)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun chatMessageAttachmentsShowLocalAnimatedBadgesAndMergeStateDescription() {
+        val gifFile = File(temporary.root, "loop.gif").apply { writeBytes(animatedGif) }
+        val webpFile = File(temporary.root, "dance.webp").apply { writeBytes(animatedWebP) }
+        val staticFile = File(temporary.root, "still.gif").apply { writeBytes(staticGif) }
+
+        val gifAttachment =
+            ChatAttachmentReference(
+                id = "att-gif",
+                filename = "loop.gif",
+                contentType = "image/gif",
+                size = animatedGif.size.toLong(),
+            )
+        val webpAttachment =
+            ChatAttachmentReference(
+                id = "att-webp",
+                filename = "dance.webp",
+                contentType = "image/webp",
+                size = animatedWebP.size.toLong(),
+            )
+        val staticAttachment =
+            ChatAttachmentReference(
+                id = "att-static",
+                filename = "still.gif",
+                contentType = "image/gif",
+                size = staticGif.size.toLong(),
+            )
+        val actions =
+            ChatArtifactActions(
+                open = { _, _ -> },
+                restoreKey = null,
+                restored = {},
+                threadId = CHAT_PERSONAL,
+            )
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    Box(Modifier.width(320.dp).padding(16.dp)) {
+                        ChatMessageAttachments(
+                            messageId = "msg-anim",
+                            attachments = listOf(gifAttachment, webpAttachment, staticAttachment),
+                            actions = actions,
+                            localFiles =
+                                mapOf(
+                                    gifAttachment.id to gifFile,
+                                    webpAttachment.id to webpFile,
+                                    staticAttachment.id to staticFile,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("loop.gif") and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Animated image",
+                ),
+            5_000,
+        )
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("dance.webp") and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Animated image",
+                ),
+            5_000,
+        )
+        compose
+            .onAllNodesWithTag("chat_attachment_animated_badge", useUnmergedTree = true)
+            .assertCountEquals(2)
+        compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
+        compose
+            .onNodeWithContentDescription("still.gif")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun chatAttachmentImageShowsRemoteAnimatedBadgeAndMergesStateDescription() {
+        val attachment =
+            ChatAttachmentReference(
+                id = "att-remote-webp",
+                filename = "remote.webp",
+                contentType = "image/webp",
+                size = animatedWebP.size.toLong(),
+            )
+
+        ChatListApiFixture().use { api ->
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                val url = checkNotNull(request.requestUrl)
+                when {
+                    url.encodedPath == "/api/web/file-url" &&
+                        url.queryParameter("file_id") == attachment.id -> {
+                        val signed = api.server.url("/remote-files/remote.webp?X-Amz-Signature=s1")
+                        jsonResponse(
+                            """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                        )
+                    }
+                    url.encodedPath == "/remote-files/remote.webp" ->
+                        MockResponse()
+                            .setHeader("Content-Type", "image/webp")
+                            .setBody(Buffer().write(animatedWebP))
+                    else -> previous(request)
+                }
+            }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            try {
+                val images = InlineArtifactImages(api.service.artifacts, scope) { throw it }
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                            ChatAttachmentImage(
+                                file = attachment,
+                                images = images,
+                                threadId = CHAT_PERSONAL,
+                                localFile = null,
+                                modifier = Modifier.size(180.dp),
+                            )
+                        }
+                    }
+                }
+
+                compose.waitUntilExactlyOneExists(
+                    hasContentDescription("remote.webp") and
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.StateDescription,
+                            "Animated image",
+                        ),
+                    5_000,
+                )
+                compose
+                    .onNodeWithTag("chat_attachment_animated_badge", useUnmergedTree = true)
+                    .assertIsDisplayed()
+                compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun draftImageAttachmentShowsAnimatedBadgeOnlyAfterUploadCompletes() {
+        val animatedDraft =
+            DraftChatAttachment(
+                key = UUID.randomUUID().toString(),
+                filename = "party.gif",
+                contentType = "image/gif",
+                size = animatedGif.size.toLong(),
+                staged = true,
+            )
+        val staticDraft =
+            DraftChatAttachment(
+                key = UUID.randomUUID().toString(),
+                filename = "still.gif",
+                contentType = "image/gif",
+                size = staticGif.size.toLong(),
+                staged = true,
+                reference =
+                    ChatAttachmentReference(
+                        id = "uploaded-static",
+                        filename = "still.gif",
+                        contentType = "image/gif",
+                        size = staticGif.size.toLong(),
+                    ),
+            )
+        val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
+
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            EditableComposerDraft(attachments = displayed.value),
+        ) { model ->
+            model.writeStagedBytes(animatedDraft.key, animatedGif)
+            model.writeStagedBytes(staticDraft.key, staticGif)
+
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        DraftAttachmentPreviewHost(
+                            model = model,
+                            attachments = displayed.value,
+                            progress = mapOf(animatedDraft.key to 45),
+                            threadId = CHAT_PERSONAL,
+                            openUploaded = {},
+                        )
+                    }
+                }
+            }
+
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
+                .assertCountEquals(0)
+
+            val uploadedAnimated =
+                animatedDraft.copy(
+                    reference =
+                        ChatAttachmentReference(
+                            id = "uploaded-anim",
+                            filename = "party.gif",
+                            contentType = "image/gif",
+                            size = animatedGif.size.toLong(),
+                        ),
+                )
+            compose.runOnIdle { displayed.value = listOf(uploadedAnimated, staticDraft) }
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+}

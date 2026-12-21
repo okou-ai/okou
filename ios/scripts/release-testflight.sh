@@ -11,7 +11,7 @@ proof=false
 if [ "$1" = --verify-archive ]; then proof=true; fi
 required=(RUNNER_TEMP IOS_VERSION IOS_BUILD_NUMBER
   IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD IOS_PROVISIONING_PROFILE_BASE64
-  IOS_NOTIFICATION_EXTENSION_PROFILE_BASE64 IOS_WIDGETS_EXTENSION_PROFILE_BASE64)
+  IOS_NOTIFICATION_EXTENSION_PROFILE_BASE64 IOS_WIDGETS_EXTENSION_PROFILE_BASE64 IOS_SHARE_EXTENSION_PROFILE_BASE64)
 if [ "$proof" = false ]; then
   required+=(IOS_APP_ID APP_STORE_CONNECT_API_KEY_BASE64 APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_ISSUER_ID)
 fi
@@ -54,7 +54,7 @@ printf '%s' "$IOS_DISTRIBUTION_P12_BASE64" | base64 -D > "$work/distribution.p12
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$profiles"
 # Validate every identity and shared capability before installing profiles or signing.
-for bundle in app extension widgets; do
+for bundle in app extension widgets share; do
   case "$bundle" in
     app)
       encoded_profile=$IOS_PROVISIONING_PROFILE_BASE64
@@ -68,6 +68,10 @@ for bundle in app extension widgets; do
       encoded_profile=$IOS_WIDGETS_EXTENSION_PROFILE_BASE64
       bundle_id=ai.okou.ios.widgets
       ;;
+    share)
+      encoded_profile=$IOS_SHARE_EXTENSION_PROFILE_BASE64
+      bundle_id=ai.okou.ios.share
+      ;;
   esac
   printf '%s' "$encoded_profile" | base64 -D > "$work/$bundle.mobileprovision"
   security cms -D -i "$work/$bundle.mobileprovision" > "$work/$bundle-profile.plist"
@@ -78,6 +82,7 @@ for bundle in app extension widgets; do
     app) app_profile_uuid=$profile_uuid ;;
     extension) extension_profile_uuid=$profile_uuid ;;
     widgets) widgets_profile_uuid=$profile_uuid ;;
+    share) share_profile_uuid=$profile_uuid ;;
   esac
   profile_path="$profiles/$profile_uuid.mobileprovision"
   # Hosted runners are ephemeral. Never replace an existing user's profile locally.
@@ -110,12 +115,16 @@ widgets="$app/PlugIns/OkouWidgets.appex"
 cp "$work/widgets.mobileprovision" "$widgets/embedded.mobileprovision"
 codesign --force --sign "$identity" --keychain "$keychain" --generate-entitlement-der \
   --entitlements "$work/widgets-entitlements.plist" "$widgets"
+share="$app/PlugIns/OkouShare.appex"
+cp "$work/share.mobileprovision" "$share/embedded.mobileprovision"
+codesign --force --sign "$identity" --keychain "$keychain" --generate-entitlement-der \
+  --entitlements "$work/share-entitlements.plist" "$share"
 cp "$work/app.mobileprovision" "$app/embedded.mobileprovision"
 codesign --force --sign "$identity" --keychain "$keychain" --generate-entitlement-der \
   --entitlements "$work/app-entitlements.plist" "$app"
 
 python3 - "$work/ExportOptions.plist" "$app_profile_uuid" "$extension_profile_uuid" "$identity" \
-  "$widgets_profile_uuid" <<'PYEXPORT'
+  "$widgets_profile_uuid" "$share_profile_uuid" <<'PYEXPORT'
 import plistlib, sys
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump({
@@ -126,6 +135,7 @@ with open(sys.argv[1], 'wb') as f:
             'ai.okou.ios': sys.argv[2],
             'ai.okou.ios.notifications': sys.argv[3],
             'ai.okou.ios.widgets': sys.argv[5],
+            'ai.okou.ios.share': sys.argv[6],
         },
         'manageAppVersionAndBuildNumber': False,
         'testFlightInternalTestingOnly': False,
@@ -139,11 +149,12 @@ python3 ios/scripts/archive-proof.py verify-export "$archive" "$work/export/Okou
 mkdir "$work/unpacked"
 ditto -x -k "$work/export/Okou.ipa" "$work/unpacked"
 codesign --verify --deep --strict "$work/unpacked/Payload/Okou.app"
-for bundle_id in ai.okou.ios ai.okou.ios.notifications ai.okou.ios.widgets; do
+for bundle_id in ai.okou.ios ai.okou.ios.notifications ai.okou.ios.widgets ai.okou.ios.share; do
   signed_bundle="$work/unpacked/Payload/Okou.app"
   case "$bundle_id" in
     ai.okou.ios.notifications) signed_bundle="$signed_bundle/PlugIns/OkouNotificationService.appex" ;;
     ai.okou.ios.widgets) signed_bundle="$signed_bundle/PlugIns/OkouWidgets.appex" ;;
+    ai.okou.ios.share) signed_bundle="$signed_bundle/PlugIns/OkouShare.appex" ;;
   esac
   codesign --display --entitlements - --xml "$signed_bundle" > "$work/entitlements.plist" 2>/dev/null
   python3 - "$work/entitlements.plist" "$bundle_id" <<'PYVERIFY'
@@ -162,7 +173,7 @@ if sys.argv[2] == 'ai.okou.ios':
 if entitlements.get('com.apple.security.application-groups') != ['group.ai.okou.ios']:
     raise ValueError('Exported bundle must share the Okou cache App Group')
 # The widgets read the App's snapshot from the App Group; only signed-in bundles share the Keychain.
-if sys.argv[2] != 'ai.okou.ios.widgets' and entitlements.get('keychain-access-groups') != ['C5UWSXYB67.ai.okou.ios']:
+if sys.argv[2] not in ('ai.okou.ios.widgets', 'ai.okou.ios.share') and entitlements.get('keychain-access-groups') != ['C5UWSXYB67.ai.okou.ios']:
     raise ValueError('Exported bundle must share the existing Okou Keychain group')
 if entitlements.get('get-task-allow'):
     raise ValueError('Exported bundle is development-signed')

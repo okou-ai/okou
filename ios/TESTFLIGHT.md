@@ -31,13 +31,13 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    be enabled in App Store Connect.
 3. Provision an **Apple Distribution** certificate and its private key, plus
    separate **App Store Connect** distribution profiles for `ai.okou.ios`,
-   `ai.okou.ios.notifications` and `ai.okou.ios.widgets`. Register both
+   `ai.okou.ios.notifications`, `ai.okou.ios.widgets` and `ai.okou.ios.share`. Register all three
    extensions as explicit iOS App IDs. Enable the App Group `group.ai.okou.ios`
-   on all three identifiers and profiles. The main app also requires production
+   on all four identifiers and profiles. The main app also requires production
    Push Notifications and Sign in with Apple. The app and the notification
    extension request the existing Keychain group `C5UWSXYB67.ai.okou.ios` to
-   preserve installed sessions. The widget extension reads the App Group and
-   requests no Keychain group. Neither extension needs a separate APNs key or push topic.
+   preserve installed sessions. The widget and share extensions use the App Group and
+   request no Keychain group. No extension needs a separate APNs key or push topic.
    The Desktop Developer ID Application certificate is not suitable for iOS.
    Store the following secrets in GitHub's existing `production` environment
    and retain recoverable copies in the Production vault:
@@ -49,6 +49,7 @@ In the Max & Zoe, Inc. team (`C5UWSXYB67`):
    | `IOS_PROVISIONING_PROFILE_BASE64`           | Base64 of the main app profile with App Group, production APNs, and Apple sign-in |
    | `IOS_NOTIFICATION_EXTENSION_PROFILE_BASE64` | Base64 of the notification extension distribution profile with the same App Group |
    | `IOS_WIDGETS_EXTENSION_PROFILE_BASE64`      | Base64 of the widget extension distribution profile with the same App Group       |
+   | `IOS_SHARE_EXTENSION_PROFILE_BASE64`      | Base64 of the share extension distribution profile with the same App Group       |
 
    Before storing the PKCS#12 export, verify it with macOS `security import`
    in a disposable keychain and confirm that it lists the Apple Distribution
@@ -197,7 +198,8 @@ mapping.
   `IOS_EXTERNAL_GROUP_NAMES` production variable.
 - For App Store, set the repository variable `IOS_APP_STORE_STOREFRONTS` to
   the complete list of supported storefronts (comma-separated two-letter
-  country codes). Use the same repository variable in production and CI. The
+  country codes). Use `XK` for Kosovo, which App Store Connect identifies as
+  `XKS`. Use the same repository variable in production and CI. The
   workflow checks the exact build selected in App Store Connect, each
   territory's download status, and the version served by Apple's public
   catalog in every country. A previously published version that Apple marks

@@ -38,4 +38,11 @@
     <string name="chat_search_count">結果 %1$s 件</string>
     <string name="chat_search_count_at_least">少なくとも %1$s 件の結果</string>
     <string name="connector_search">コネクターを検索</string>
+    <string name="chat_search_computers">コンピュータ</string>
+    <string name="computer_search">コンピュータを検索</string>
+    <string name="chat_search_directory_computers">クラウド・デバイス</string>
+    <string name="chat_search_computer_match">コンピュータ</string>
+    <plurals name="chat_search_directory_computer_count">
+        <item quantity="other">%d 台のコンピュータ</item>
+    </plurals>
 </resources>

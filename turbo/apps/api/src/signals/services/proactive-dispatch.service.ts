@@ -1,8 +1,4 @@
-import {
-  publishReflections,
-  reflectionEnabled,
-  reflectionOwners,
-} from "./proactive-reflection";
+import { publishReflections } from "./proactive-reflection";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { revokeStaleProactiveInputs$ } from "./proactive-queued-input.service";
@@ -29,6 +25,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   notExists,
   or,
   sql,
@@ -58,8 +55,7 @@ const titles = {
   "morning-brief": "Morning Brief",
   suggestions: "Proactive Suggestions",
   learning: "Proactive Learning",
-  reflection: "How Okou sees you",
-} satisfies Record<ProactiveTask, string>;
+} satisfies Record<Exclude<ProactiveTask, "reflection">, string>;
 type Schedule = typeof proactiveSchedules.$inferSelect;
 interface DueSchedule {
   readonly schedule: Schedule;
@@ -69,7 +65,8 @@ interface DueSchedule {
   } | null;
 }
 const currentMember = sql`EXISTS (SELECT 1 FROM org_members_cache m WHERE m.org_id=${proactiveSchedules.orgId} AND m.user_id=${proactiveSchedules.userId})`;
-const optedIn = sql`(${proactiveSchedules.task}<>'reflection' OR ${reflectionEnabled(proactiveSchedules.orgId, proactiveSchedules.userId)})`;
+// Old schedules remain readable for rollback but must never be picked or resumed.
+const scheduledTask = ne(proactiveSchedules.task, "reflection");
 const noOutstanding = sql`NOT EXISTS (SELECT 1 FROM proactive_occurrences o
   WHERE (o.org_id,o.user_id,o.task)=(${proactiveSchedules.orgId},${proactiveSchedules.userId},${proactiveSchedules.task}) AND o.settled_at IS NULL)`;
 
@@ -81,7 +78,6 @@ function observedSlot(row: Schedule, anchor: Date) {
     eq(proactiveSchedules.enabled, true),
     eq(proactiveSchedules.intendedEnabled, true),
     eq(proactiveSchedules.nextRunAt, anchor),
-    optedIn,
     noOutstanding,
   );
 }
@@ -92,13 +88,13 @@ const DAY_MS = 24 * 60 * 60_000;
 const DAILY_SLOT_MARGIN_MS = 30 * 60_000;
 
 /**
- * Suggestions and reflections are hourly while the owner has used Okou in the past day. A
+ * Suggestions are hourly while the owner has used Okou in the past day. A
  * quieter owner, still inside the platform activity window, receives at most
- * one occurrence of each per day; the next manual Run restores the hourly cadence.
+ * one occurrence per day; the next manual Run restores the hourly cadence.
  */
 const proactiveOwnerServed$ = command(
   async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
-    if (row.task === "suggestions" || row.task === "reflection") {
+    if (row.task === "suggestions") {
       const recent = await set(
         platformScheduleOwnerActiveSince$,
         row,
@@ -123,6 +119,7 @@ const proactiveThread$ = command(
   async (
     { set },
     candidate: DueSchedule,
+    title: string,
     anchor: Date,
     signal: AbortSignal,
   ) => {
@@ -172,7 +169,7 @@ const proactiveThread$ = command(
         id: sql`bound.chat_thread_id`,
         orgId: row.orgId,
         userId: row.userId,
-        title: titles[row.task],
+        title,
         hidden: true,
       },
       source: sql`FROM bound`,
@@ -194,7 +191,7 @@ const dispatchSlot$ = command(
     const row = candidate.schedule;
     const started = monotonicNow();
     const anchor = row.nextRunAt;
-    if (!anchor) {
+    if (!anchor || row.task === "reflection") {
       return "contended";
     }
     const db = set(writeDb$);
@@ -220,7 +217,14 @@ const dispatchSlot$ = command(
           : "inactive"
         : "contended";
     }
-    const chatThreadId = await set(proactiveThread$, candidate, anchor, signal);
+    const title = titles[row.task];
+    const chatThreadId = await set(
+      proactiveThread$,
+      candidate,
+      title,
+      anchor,
+      signal,
+    );
     if (!chatThreadId) {
       return "contended";
     }
@@ -245,7 +249,7 @@ const dispatchSlot$ = command(
           eventType: "input.prompt",
           runId: null,
           payload: {
-            userMessage: createUserMessageDocument({ text: titles[row.task] }),
+            userMessage: createUserMessageDocument({ text: title }),
           },
           contextType: "proactive",
           contextId: id,
@@ -429,8 +433,6 @@ const recoverProactiveSchedules$ = command(
         SELECT m.org_id,m.user_id,t.task,m.timezone FROM org_members_metadata m
         CROSS JOIN (VALUES ('suggestions'),('learning')) t(task)
         WHERE m.proactive_suggestions_enabled AND (t.task='suggestions' OR m.timezone IS NOT NULL)
-        UNION ALL
-        SELECT org_id,user_id,'reflection',timezone FROM (${reflectionOwners}) opted_in
       )
       SELECT i.org_id AS "orgId",i.user_id AS "userId",i.task,i.timezone
       FROM intended i JOIN org_members_cache member USING (org_id,user_id)
@@ -460,6 +462,7 @@ const recoverProactiveSchedules$ = command(
       .from(proactiveSchedules)
       .where(
         and(
+          scheduledTask,
           currentMember,
           sql`NOT enabled AND intended_enabled AND reconciliation_status='current' AND consecutive_failures>=3 AND (next_run_at IS NULL OR next_run_at<=${at.toISOString()}::timestamp)`,
         ),
@@ -528,7 +531,7 @@ export const dispatchProactiveSchedules$ = command(
           eq(proactiveSchedules.intendedEnabled, true),
           eq(proactiveSchedules.reconciliationStatus, "current"),
           lte(proactiveSchedules.nextRunAt, at),
-          optedIn,
+          scheduledTask,
           noOutstanding,
           currentMember,
           sql`(deferred_anchor_at IS DISTINCT FROM next_run_at OR deferred_until IS NULL OR deferred_until<=${at.toISOString()}::timestamp)`,

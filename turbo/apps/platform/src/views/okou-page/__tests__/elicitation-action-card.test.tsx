@@ -1,7 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type ToolConfirmation,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -32,6 +35,7 @@ import {
   queryButton,
   RUN_PATH,
   RUN_THREAD_ID,
+  sendText,
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
@@ -71,6 +75,33 @@ function googleApprovalPayload(): McpElicitationPayload {
         },
       },
       required: ["decision"],
+    },
+  };
+}
+
+function workspaceApprovalPayload(
+  persistent = false,
+): ToolConfirmation["payload"] {
+  return {
+    v: 1,
+    source: "google-drive",
+    toolContext: "google-drive · share · drive · user@example.com",
+    message: "Share launch plan with team@example.com?",
+    requestedSchema: {
+      type: "object",
+      properties: {
+        approval_choice: {
+          type: "string",
+          title: "Share file?",
+          enum: persistent
+            ? ["ALLOW_RESOURCE_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"]
+            : ["DENY_ONCE", "ALLOW_ONCE"],
+          enumNames: persistent
+            ? ["Always allow this file", "Don't allow", "Allow once"]
+            : ["Don't allow", "Allow once"],
+        },
+      },
+      required: ["approval_choice"],
     },
   };
 }
@@ -330,55 +361,227 @@ test("existing inline forms stay on one page when chat forms are disabled", asyn
   await expectSubmitted(view);
 });
 
-test.each([
-  ["Skip this form", "decline"],
-  ["Cancel request", "cancel"],
-] as const)(
-  "inline %s ends the request without sending partial answers",
-  async (button, action) => {
-    const requestId = crypto.randomUUID();
-    const url = buildElicitationActionUrl({
-      origin: ORIGIN,
-      requestId,
-      threadId: RUN_THREAD_ID,
-      payload: {
-        v: 1,
-        message: "Choose a device and add a note.",
-        requestedSchema: {
-          type: "object",
-          properties: {
-            device: {
-              type: "string",
-              title: "Device",
-              enum: ["Phone", "Desktop"],
-            },
-            notes: { type: "string", title: "Notes" },
-          },
-          required: ["device", "notes"],
+function questionUrl(title: string, requestId = crypto.randomUUID()) {
+  return buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      message: "Answer below or reply in chat with your own response.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          q1: { type: "string", title, enum: ["Device owner", "Caller"] },
         },
+        required: ["q1"],
       },
-    });
-    mockElicitationReceipt(requestId);
-    const sent = context.mocks.deferred<CallbackReceipt>();
-    await openChatWithAssistantText(url, (body) => {
-      sent.resolve(body);
-    });
-    const card = await screen.findByTestId("elicitation-action-card");
-    const view = within(card);
-    await findEnabledButton("Skip this form", card);
-    click(view.getByText("Phone"));
-    await fill(await view.findByLabelText("Notes"), "unsent");
-    expect(view.getByText("Submit")).toBeVisible();
-    click(await findEnabledButton(button, card));
-    const receipt = await sent.promise;
-    expect(receipt.prompt).toContain(
-      JSON.stringify({ elicitationId: requestId, action }),
-    );
-    expect(receipt.prompt).not.toContain("unsent");
-    expect(receipt.prompt).not.toContain("Phone");
-    await expectSubmitted(view);
-  },
-);
+    },
+  });
+}
+
+test("only the last question survives folding, until the next visible input", async () => {
+  const first = crypto.randomUUID();
+  const runId = crypto.randomUUID();
+  const requestId = crypto.randomUUID();
+  mockElicitationReceipt(requestId);
+  const acknowledgement = context.mocks.deferred<void>();
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    sendGate: acknowledgement.promise,
+    chatEvents: [
+      assistantEvent({
+        id: "old",
+        runId: first,
+        seqId: 1,
+        text: questionUrl("An older turn"),
+      }),
+      completedEvent({ id: "old-done", runId: first, seqId: 2 }),
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId: 3,
+        text: "Check the devices.",
+      }),
+      assistantEvent({
+        id: "work",
+        runId,
+        seqId: 4,
+        text: "Checked the access list.",
+      }),
+      assistantEvent({
+        id: "earlier",
+        runId,
+        seqId: 5,
+        text: questionUrl("Replaced question"),
+      }),
+      assistantEvent({
+        id: "main",
+        runId,
+        seqId: 6,
+        text: "Two people share this device.",
+      }),
+      assistantEvent({
+        id: "last",
+        runId,
+        seqId: 7,
+        text: questionUrl("Whose setting applies?", requestId),
+      }),
+      completedEvent({ id: "done", runId, seqId: 8 }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  expect(card.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
+  expect(within(card).getByText("Whose setting applies?")).toBeInTheDocument();
+  expect(screen.getByText("Two people share this device.")).toBeInTheDocument();
+  click(await findEnabledButton("Expand work history"));
+  await screen.findByText("Checked the access list.");
+  expect(screen.getAllByTestId("elicitation-action-card")).toHaveLength(1);
+  await sendText("Let the caller decide.");
+  await screen.findByText("Let the caller decide.", {
+    selector: '[data-role="user"] *',
+  });
+  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+  expect(screen.getByText("Two people share this device.")).toBeInTheDocument();
+  acknowledgement.resolve();
+});
+
+test("a previous text receipt renders the question and selected answer in the user bubble", async () => {
+  const runId = crypto.randomUUID();
+  const requestId = crypto.randomUUID();
+  const receipt = JSON.stringify({
+    elicitationId: requestId,
+    action: "accept",
+    content: { q1: "Caller" },
+  });
+  const text =
+    'Submitted response for "form request": Caller.\n\n```json\n' +
+    receipt +
+    "\n```";
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      assistantEvent({
+        id: "question",
+        runId,
+        seqId: 1,
+        text: questionUrl("Whose setting applies?", requestId),
+      }),
+      completedEvent({ id: "done", runId, seqId: 2 }),
+      promptEvent({
+        id: requestId,
+        runId: crypto.randomUUID(),
+        seqId: 3,
+        text,
+      }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
+  await screen.findByText("Whose setting applies?", {
+    selector: '[data-role="user"] dt',
+  });
+  expect(screen.getByText("Caller", { selector: "dd" })).toBeInTheDocument();
+  expect(screen.queryByText(/elicitationId/u)).toBeNull();
+  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+});
+
+test("a failed run shows recovery in place of the pending question", async () => {
+  const runId = crypto.randomUUID();
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      assistantEvent({
+        id: "main",
+        runId,
+        seqId: 1,
+        text: "Two devices are available.",
+      }),
+      assistantEvent({
+        id: "question",
+        runId,
+        seqId: 2,
+        text: questionUrl("Which device?"),
+      }),
+      {
+        id: "error",
+        runId,
+        seqId: 3,
+        role: "assistant",
+        runLifecycleEvent: "failed",
+        createdAt: "2026-08-01T10:00:03Z",
+        content: null,
+        error: "Run failed",
+        failureReason: "execution_timeout",
+      },
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
+  await screen.findByText("Time limit reached");
+  expect(screen.getByText("Two devices are available.")).toBeInTheDocument();
+  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+});
+
+test("skipping a question sends no partial answers and leaves a read-only reply", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      message: "Choose a device and add a note.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          device: {
+            type: "string",
+            title: "Device",
+            enum: ["Phone", "Desktop"],
+          },
+          notes: { type: "string", title: "Notes" },
+        },
+        required: ["device", "notes"],
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Skip this form", card);
+  click(view.getByText("Phone"));
+  await fill(await view.findByLabelText("Notes"), "unsent");
+  expect(view.getByText("Submit")).toBeInTheDocument();
+  click(await findEnabledButton("Skip this form", card));
+  const receipt = await sent.promise;
+  expect(receipt.prompt).toContain(
+    JSON.stringify({ elicitationId: requestId, action: "decline" }),
+  );
+  expect(JSON.stringify(receipt)).not.toContain("unsent");
+  expect(JSON.stringify(receipt)).not.toContain("Phone");
+  await screen.findByText("Device", { selector: '[data-role="user"] dt' });
+  expect(screen.getAllByText("Skipped", { selector: "dd" })).toHaveLength(2);
+  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+});
 
 test("inline questions advance on pointer choices, retain corrections and send only the final response", async () => {
   const requestId = crypto.randomUUID();
@@ -408,7 +611,9 @@ test("inline questions advance on pointer choices, retain corrections and send o
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await findEnabledButton("Cancel request", card);
+  await findEnabledButton("Skip this form", card);
+  expect(queryButton("Cancel request", card)).toBeNull();
+  expect(card.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
   expect(view.queryByText("Action required")).toBeNull();
   expect(view.queryByText(message)).toBeNull();
   expect(view.getByText("1 / 3")).toBeInTheDocument();
@@ -449,7 +654,16 @@ test("inline questions advance on pointer choices, retain corrections and send o
   expect(receipt.prompt).toContain(
     '"content":{"q1":"Desktop","q2":"Looks good","q3":"Full"}',
   );
-  await expectSubmitted(view);
+  const device = await screen.findByText("Device", {
+    selector: '[data-role="user"] dt',
+  });
+  const answer = within(device.closest("dl")!);
+  expect(answer.getByText("Desktop")).toBeInTheDocument();
+  expect(answer.getByText("Looks good")).toBeInTheDocument();
+  expect(answer.getByText("Full")).toBeInTheDocument();
+  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+  expect(screen.queryByText(/Submitted response for/u)).toBeNull();
+  expect(screen.queryByText(/elicitationId/u)).toBeNull();
 });
 
 test("inline elicitation card supports multi-select, boolean, and integer validation", async () => {
@@ -536,10 +750,9 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   expect(receipt.prompt).toContain('"targets":["web"]');
   expect(receipt.prompt).toContain('"retries":3');
   expect(receipt.prompt).toContain('"notify":true');
-  await expectSubmitted(view);
-  const notifyCheckbox = view.getByRole("checkbox", { name: "Notify team" });
-  expect(notifyCheckbox).toHaveAttribute("aria-checked", "false");
-  expect(notifyCheckbox).toHaveAttribute("aria-disabled", "true");
+  await screen.findByText("Web app", { selector: "dd" });
+  expect(screen.getByText("3", { selector: "dd" })).toBeInTheDocument();
+  expect(screen.getByText("Yes", { selector: "dd" })).toBeInTheDocument();
 });
 
 test("invalid or wrong-thread elicitation URL renders unavailable action card in chat", async () => {
@@ -1310,36 +1523,32 @@ test("inline elicitation card renders select dropdown for more than five options
     },
   );
 
-  const cards = await screen.findAllByTestId("elicitation-action-card");
-  expect(cards).toHaveLength(2);
-  const secondCard = cards[1]!;
-  const secondView = within(secondCard);
-
-  expect(secondView.getByText("Select an option")).toBeInTheDocument();
-  click(secondView.getByLabelText("Region"));
+  const card = await screen.findByTestId("elicitation-action-card");
+  expect(card.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
+  expect(screen.getByText("Repeated:")).toBeInTheDocument();
+  const view = within(card);
+  expect(view.getByText("Select an option")).toBeInTheDocument();
+  click(view.getByLabelText("Region"));
   click(await screen.findByText("Asia Pacific (Tokyo)"));
-  await secondView.findByText("Canary 10%");
-  click(await findEnabledButton("Previous question", secondCard));
-  expect(secondView.getByLabelText("Region")).toHaveTextContent(
+  await view.findByText("Canary 10%");
+  click(await findEnabledButton("Previous question", card));
+  expect(view.getByLabelText("Region")).toHaveTextContent(
     "Asia Pacific (Tokyo)",
   );
-  click(await findEnabledButton("Next question", secondCard));
-  click(secondView.getByText("Canary 10%"));
+  click(await findEnabledButton("Next question", card));
+  click(view.getByText("Canary 10%"));
   expect(sent.settled()).toBeFalsy();
-  click(await findEnabledButton("Submit", secondCard));
+  click(await findEnabledButton("Submit", card));
 
   const receipt = await sent.promise;
   expect(receipt.clientEventId).toBe(requestId);
   expect(receipt.prompt).toContain('"region":"ap-northeast-1"');
   expect(receipt.prompt).toContain('"mode":"canary"');
-  await expectSubmitted(within(cards[0]!));
-  await expectSubmitted(secondView);
-  expect(secondView.getByText("2 / 2")).toBeInTheDocument();
-  expect(secondView.queryByLabelText("Region")).toBeNull();
-  expect(queryAllByRoleFast("radio", secondCard)[0]).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  await screen.findByText("Asia Pacific (Tokyo)", { selector: "dd" });
+  expect(
+    screen.getByText("Canary 10%", { selector: "dd" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/ap-northeast-1/u)).toBeNull();
 });
 
 test("inline elicitation card recovers from initial receipt load failure, ignores IME Enter keyCode 229, and keeps fields mounted when answered", async () => {
@@ -1500,13 +1709,11 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   );
   publishRunUpdate(RUN_THREAD_ID);
 
-  await expectSubmitted(secondView);
+  await screen.findByText(/Region: Tokyo; Project: Portal/u);
   expect(screen.queryByRole("listbox")).toBeNull();
-  expect(secondView.getByLabelText("Region")).toBeDisabled();
-  expect(secondView.queryByRole("alert")).toBeNull();
-  expect(secondView.getByText("1 / 2")).toBeInTheDocument();
-  expect(secondView.queryByLabelText("Project")).toBeNull();
-  expect(queryButton("Submit", secondCard)).toBeNull();
+  const approval = within(screen.getByTestId("elicitation-action-card"));
+  expect(approval.getByText("Confirm Gmail draft send")).toBeInTheDocument();
+  await expectSubmitted(approval);
 });
 
 test.each([
@@ -1528,28 +1735,7 @@ test.each([
       return respond(200, {
         token,
         source: "provider",
-        payload: {
-          v: 1,
-          source: "google-drive",
-          toolContext: "google-drive · share · drive · user@example.com",
-          message: "Share launch plan with team@example.com?",
-          requestedSchema: {
-            type: "object",
-            properties: {
-              approval_choice: {
-                type: "string",
-                title: "Share file?",
-                enum: persistent
-                  ? ["ALLOW_RESOURCE_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"]
-                  : ["DENY_ONCE", "ALLOW_ONCE"],
-                enumNames: persistent
-                  ? ["Always allow this file", "Don't allow", "Allow once"]
-                  : ["Don't allow", "Allow once"],
-              },
-            },
-            required: ["approval_choice"],
-          },
-        },
+        payload: workspaceApprovalPayload(persistent),
       });
     });
     context.mocks.api(
@@ -1596,5 +1782,94 @@ test.each([
       },
     ]);
     await expectSubmitted(within(card));
+  },
+);
+
+test.each([
+  ["ALLOW_ONCE", "Allow once", "Send saved approval to chat", false],
+  ["DENY_ONCE", "Don't allow", "Send saved refusal to chat", true],
+] as const)(
+  "Workspace choice %s stays locked through save and notification, then retries only the notification",
+  async (choice, label, retryLabel, refused) => {
+    const requestId = crypto.randomUUID();
+    const threadId = RUN_THREAD_ID;
+    const token = crypto.randomUUID();
+    const message = "Resume " + requestId;
+    mockAuthorizationCallbackThread(context, threadId);
+    mockElicitationReceipt(requestId);
+    const answerGate = context.mocks.deferred<void>();
+    const notificationGate = context.mocks.deferred<void>();
+    const answerStarted = context.mocks.deferred<void>();
+    const notificationStarted = context.mocks.deferred<void>();
+    const answers: unknown[] = [];
+    const notifications: CallbackReceipt[] = [];
+    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+      return respond(200, {
+        token,
+        source: "provider",
+        payload: workspaceApprovalPayload(),
+      });
+    });
+    context.mocks.api(
+      mcpConnectorsContract.answerToolForm,
+      async ({ body, respond }) => {
+        answers.push(body);
+        answerStarted.resolve();
+        await answerGate.promise;
+        return respond(200, { message, refused });
+      },
+    );
+    context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+      notifications.push(body);
+      if (notifications.length === 1) {
+        notificationStarted.resolve();
+        await notificationGate.promise;
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Chat unavailable" },
+        });
+      }
+      return respond(201, { threadId });
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: memberConfirmationPath(requestId, threadId),
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    const card = await screen.findByTestId("elicitation-action-card");
+    const selected = await findEnabledButton(label, card);
+    const other = await findEnabledButton(
+      refused ? "Allow once" : "Don't allow",
+      card,
+    );
+    click(selected);
+    click(other);
+    await answerStarted.promise;
+    expect(selected).toHaveAttribute("aria-disabled", "true");
+    expect(selected).toHaveAttribute("aria-busy", "true");
+    expect(other).toBeDisabled();
+
+    answerGate.resolve();
+    await notificationStarted.promise;
+    expect(selected).toHaveAttribute("aria-disabled", "true");
+    expect(selected).toHaveAttribute("aria-busy", "true");
+    expect(other).toBeDisabled();
+
+    notificationGate.resolve();
+    await within(card).findByRole("alert");
+    click(await findEnabledButton(retryLabel, card));
+    await expectSubmitted(within(card));
+    expect(answers).toStrictEqual([
+      {
+        requestId,
+        threadId,
+        token,
+        answer: { action: "accept", content: { approval_choice: choice } },
+      },
+    ]);
+    expect(notifications).toMatchObject([
+      { prompt: message, clientEventId: requestId },
+      { prompt: message, clientEventId: requestId },
+    ]);
   },
 );

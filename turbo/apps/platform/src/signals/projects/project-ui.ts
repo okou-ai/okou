@@ -1,5 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { createDesktopFolderBrowserSignals } from "../okou-page/thread-workspace.ts";
+import { folderBasename } from "./project-path.ts";
 export interface ProjectEditorFolder {
   readonly connectionId: string;
   readonly path: string;
@@ -50,6 +51,15 @@ export const setProjectEditorFolder$ = command(
   },
 );
 export const projectEditorFolderBrowser = createDesktopFolderBrowserSignals();
+export const confirmProjectEditorFolder$ = command(
+  ({ get, set }, next: ProjectEditorFolder) => {
+    set(internalFolder$, next);
+    if (!get(internalName$).trim()) {
+      set(internalName$, folderBasename(next.path).slice(0, 120));
+    }
+    set(projectEditorFolderBrowser.reset$);
+  },
+);
 const internalSearch$ = state("");
 export const projectSearch$ = computed((get) => {
   return get(internalSearch$);

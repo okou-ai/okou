@@ -196,11 +196,14 @@ describe("connector client response contracts", () => {
     ).toMatchObject({ connectorSlug: "aws" });
     expect(
       builtinConnectorsSearchContract.search.responses[200].parse({
+        total: 1,
         connectors: [
           {
             slug: "github",
             label: "GitHub",
             description: "GitHub connector",
+            score: 100,
+            skillAvailable: false,
             authMethods: ["oauth"],
           },
         ],

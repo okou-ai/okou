@@ -1,3 +1,4 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import type { input } from "zod";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -222,4 +223,85 @@ test("draft reads expose the computer label and identity in text spans and feedb
     { type: "text", text: " Check storage" },
     { type: "feedback", quote: "disk report", note: [text] },
   ]);
+});
+
+function syncDraft(
+  member: Member,
+  body: input<typeof composerDraftContract.patch.body>,
+) {
+  return drafts(member).sync({ headers, body });
+}
+
+test("realtime composer merges edits from the same rich draft and fences pre-send snapshots", async () => {
+  const member = newMember();
+  await accept(
+    saveDraft(member, { draftUserMessage: textDocument("明天🍵开会") }),
+    [204],
+  );
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const first = (await readDraft(member)).body.sync;
+  expect(first).toBeDefined();
+  const write = (text: string) => {
+    return accept(
+      syncDraft(member, { sync: first, draftUserMessage: textDocument(text) }),
+      [200],
+    );
+  };
+  await write("明天🍵一起开会");
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:new",
+    null,
+  );
+  await write("明天🍵开会吗？");
+  await write("明天🍵开会吗？");
+  const merged = (await readDraft(member)).body;
+  expect(merged.draftUserMessage).toStrictEqual(
+    textDocument("明天🍵一起开会吗？"),
+  );
+  await accept(
+    syncDraft(member, { sync: merged.sync, draftUserMessage: null }),
+    [200],
+  );
+  const cleared = (await readDraft(member)).body;
+  expect(cleared.draftUserMessage).toBeNull();
+  expect(cleared.sync?.epoch).toBe(first?.epoch);
+  await write("明天🍵开会，补充");
+  expect((await readDraft(member)).body.draftUserMessage).toStrictEqual(
+    textDocument("，补充"),
+  );
+  await accept(
+    syncDraft(member, {
+      sync: cleared.sync,
+      draftUserMessage: null,
+      sent: true,
+    }),
+    [200],
+  );
+  context.mocks.ably.publish.mockClear();
+  await write("stale");
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:new",
+    null,
+  );
+  const reset = (await readDraft(member)).body;
+  expect(reset.draftUserMessage).toBeNull();
+  expect(reset.sync?.epoch).toBe(1);
+  expect(reset.sync?.ydoc).toBe("AAA=");
+});
+
+test("an alpha draft cannot be overwritten through the legacy or another member's baseline", async () => {
+  const alice = newMember();
+  const bob = newMember(alice.orgId);
+  await updateFeatureSwitchesForUser(context, alice, { realtimeDrafts: true });
+  const sync = (await readDraft(alice)).body.sync;
+  await updateFeatureSwitchesForUser(context, bob, { realtimeDrafts: true });
+  await accept(
+    syncDraft(bob, { sync, draftUserMessage: textDocument("foreign") }),
+    [400],
+  );
+  await accept(
+    saveDraft(bob, { draftUserMessage: textDocument("legacy") }),
+    [400],
+  );
+  expect((await readDraft(bob)).body.draftUserMessage).toBeNull();
 });

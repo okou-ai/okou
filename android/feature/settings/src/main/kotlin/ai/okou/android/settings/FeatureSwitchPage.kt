@@ -7,27 +7,25 @@ import ai.okou.android.OkouFilterChip
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
@@ -58,35 +56,39 @@ fun FeatureSwitchToolbar(
     enabled: Boolean,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    var menu by remember(model) { mutableStateOf(false) }
     var confirm by remember(model) { mutableStateOf(false) }
     val canChange = enabled && state.catalog.value != null && state.pending == null
     Box {
-        IconButton(
-            onClick = { menu = true },
-            modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_more_horiz),
-                stringResource(UiR.string.chat_more_actions),
-            )
+        key(model) {
+            SettingsMenuTrigger(
+                holdFocusReturn = confirm,
+                menu = { expanded, dismiss ->
+                    WorkspaceMenu(
+                        expanded = expanded,
+                        items =
+                            if (!expanded) emptyList()
+                            else
+                                listOf(
+                                    WorkspaceMenuItem(
+                                        stringResource(R.string.settings_feature_switches_reset),
+                                        enabled = canChange,
+                                    ) {
+                                        dismiss()
+                                        confirm = true
+                                    },
+                                ),
+                        close = dismiss,
+                    )
+                },
+            ) { trigger, open ->
+                IconButton(onClick = open, modifier = trigger) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                        stringResource(UiR.string.chat_more_actions),
+                    )
+                }
+            }
         }
-        WorkspaceMenu(
-            expanded = menu,
-            items =
-                if (!menu) emptyList()
-                else
-                    listOf(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.settings_feature_switches_reset),
-                            enabled = canChange,
-                        ) {
-                            menu = false
-                            confirm = true
-                        },
-                    ),
-            close = { menu = false },
-        )
     }
     if (confirm) {
         OkouConfirmationDialog(
@@ -229,7 +231,7 @@ fun FeatureSwitchContent(
         )
     }
     val canChange = actionsEnabled && state.pending == null
-    for (stage in LabFeatureSwitchesItemsItemRolloutStage.entries) {
+    for (stage in FeatureSwitchRolloutStage.entries) {
         val items = filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() }
         if (items.isEmpty()) continue
         SettingsSection(stringResource(stage.label())) {
@@ -273,12 +275,10 @@ fun FeatureSwitchContent(
     }
 }
 
-private fun LabFeatureSwitchesItemsItemRolloutStage.label(): Int =
+private fun FeatureSwitchRolloutStage.label(): Int =
     when (this) {
-        LabFeatureSwitchesItemsItemRolloutStage.RELEASED ->
-            R.string.settings_feature_switches_released
-        LabFeatureSwitchesItemsItemRolloutStage.BETA -> R.string.settings_feature_switches_beta
-        LabFeatureSwitchesItemsItemRolloutStage.ALPHA -> R.string.settings_feature_switches_alpha
-        LabFeatureSwitchesItemsItemRolloutStage.INTERNAL ->
-            R.string.settings_feature_switches_internal
+        FeatureSwitchRolloutStage.RELEASED -> R.string.settings_feature_switches_released
+        FeatureSwitchRolloutStage.BETA -> R.string.settings_feature_switches_beta
+        FeatureSwitchRolloutStage.ALPHA -> R.string.settings_feature_switches_alpha
+        FeatureSwitchRolloutStage.INTERNAL -> R.string.settings_feature_switches_internal
     }

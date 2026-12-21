@@ -50,6 +50,7 @@ struct ChatCardSummary: View {
   let subtitle: String?
   let status: String?
   var showsDisclosure = true
+  var wrapsDetails = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
@@ -57,8 +58,12 @@ struct ChatCardSummary: View {
       ChatCardHeader(title: title, icon: icon, titleLineLimit: 1) {
         let lines = [status, subtitle].compactMap { $0 }.filter { !$0.isEmpty }
         let isAccessibility = dynamicTypeSize.isAccessibilitySize
-        Text(verbatim: lines.joined(separator: isAccessibility ? "\n" : " · "))
-          .lineLimit(isAccessibility ? 2 : 1, reservesSpace: true)
+        if wrapsDetails {
+          Text(verbatim: lines.joined(separator: "\n")).lineLimit(nil)
+        } else {
+          Text(verbatim: lines.joined(separator: isAccessibility ? "\n" : " · "))
+            .lineLimit(isAccessibility ? 2 : 1, reservesSpace: true)
+        }
       }
       if showsDisclosure {
         OkouIcon("chevron-right", size: OkouIconSize.inline)

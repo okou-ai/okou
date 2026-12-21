@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -66,7 +67,7 @@ class ComposerJournalRecoveryTest {
             service: ChatComposerService? = api.service,
         ): ChatComposerModel {
             val owner = ViewModelStore()
-            val model =
+            val vm =
                 ViewModelProvider(
                     owner,
                     viewModelFactory {
@@ -75,9 +76,15 @@ class ComposerJournalRecoveryTest {
                         }
                     },
                 )[ChatComposerModel::class.java]
-            owners[owner] = model.viewModelScope.coroutineContext.job
-            return model
+            owners[owner] = vm.viewModelScope.coroutineContext.job
+            return vm
         }
+
+        fun open(
+            dest: ComposerTarget = ComposerTarget(threadId = CHAT_PERSONAL),
+            identity: WorkspaceIdentity = api.identity,
+            service: ChatComposerService? = api.service,
+        ) = model(identity, service).also { it.open(dest) }
 
         private suspend fun clearModels() {
             owners.keys.forEach { it.clear() }
@@ -104,7 +111,14 @@ class ComposerJournalRecoveryTest {
             }
         }
 
+        fun journalFile() = root.resolve("${api.identity.workspaceStorageKey()}.json")
+
         fun file() = checkNotNull(root.listFiles()).single { it.extension == "json" }
+
+        suspend fun journal() = store.load(api.identity).journal
+
+        suspend fun serverText(threadId: String? = CHAT_PERSONAL) =
+            api.service.composerDraft(ServerDraftTarget(threadId)).plainText()
 
         fun posts() = api.requests.count { it.method == "POST" }
     }
@@ -124,11 +138,33 @@ class ComposerJournalRecoveryTest {
         }
     }
 
+    private suspend fun ChatComposerModel.awaitPersistence(
+        p: ComposerPersistence = ComposerPersistence.Durable,
+    ) = uiState.first { it.persistence == p }
+
+    private suspend fun ChatComposerModel.awaitLoaded() = uiState.first { it.journal != null }
+
+    private suspend fun ChatComposerModel.awaitSync(
+        sync: ComposerSync = ComposerSync.Saved,
+        durable: Boolean = false,
+        vararg dests: ComposerTarget = arrayOf(target),
+    ) = uiState.first { s ->
+        dests.all { s.sync(it) == sync } &&
+            (!durable || s.persistence == ComposerPersistence.Durable)
+    }
+
+    private suspend fun ChatComposerModel.editDurable(text: String, dest: ComposerTarget = target) {
+        edit(dest, text)
+        awaitPersistence()
+    }
+
+    private fun ChatComposerModel.entry(dest: ComposerTarget = target) = uiState.value.entry(dest)
+
     @Test
-    fun offlineEditsCoalesceAndLifecycleFlushCommitsTheLatestDraft() = check { fixture ->
-        val model = fixture.model(service = null)
-        model.uiState.first { it.journal != null }
-        val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
+    fun offlineEditsCoalesceAndLifecycleFlushCommitsTheLatestDraft() = check { f ->
+        val model = f.model(service = null)
+        model.awaitLoaded()
+        val file = f.journalFile()
         fun savedText() =
             Json.decodeFromString<ComposerJournal>(file.readText()).drafts[target.key]?.text
 
@@ -137,7 +173,7 @@ class ComposerJournalRecoveryTest {
         model.edit(target, "ab")
         advanceTimeBy(200)
         assertFalse(file.exists())
-        assertEquals("ab", model.uiState.value.entry(target).text)
+        assertEquals("ab", model.entry().text)
         advanceTimeBy(50)
         runCurrent()
         assertEquals("ab", savedText())
@@ -149,7 +185,7 @@ class ComposerJournalRecoveryTest {
         model.edit(target, "abc")
         runCurrent()
         assertEquals("ab", savedText())
-        fixture.store.flush()
+        f.store.flush()
         runCurrent()
         assertEquals(ComposerPersistence.Durable, model.uiState.value.persistence)
         assertTrue(file.setReadable(true))
@@ -157,17 +193,14 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
-    fun loadStructuralChangesAndCloseDoNotWaitForTyping() = check { fixture ->
-        val id = fixture.api.identity
-        val store = fixture.store
+    fun loadStructuralChangesAndCloseDoNotWaitForTyping() = check { f ->
+        val id = f.api.identity
+        val store = f.store
         fun draft(text: String) =
-            ComposerJournal(
-                format = 3,
-                drafts = mapOf(target.key to EditableComposerDraft(text = text)),
-            )
+            ComposerJournal(3, drafts = mapOf(target.key to EditableComposerDraft(text)))
         val start = testScheduler.currentTime
         val first = store.persist(id, draft("load"), debounce = true)
-        assertEquals(draft("load"), store.load(id).journal)
+        assertEquals(draft("load"), f.journal())
         assertEquals(ComposerCommit.Committed, first.await())
         val pending = store.persist(id, draft("pending"), debounce = true)
         runCurrent()
@@ -176,149 +209,130 @@ class ComposerJournalRecoveryTest {
         assertEquals(ComposerCommit.Committed, immediate.await())
         val last = store.persist(id, draft("close"), debounce = true)
         runCurrent()
-        fixture.reopen()
+        f.reopen()
         assertEquals(start, testScheduler.currentTime)
         assertEquals(ComposerCommit.Committed, last.await())
-        assertEquals(draft("close"), fixture.store.load(id).journal)
+        assertEquals(draft("close"), f.journal())
     }
 
     @Test
-    fun failedReplacementPreservesLegacyBackupAndACommittedDraftWinsOnReopen() = check { fixture ->
-        val id = fixture.api.identity
-        val file = fixture.root.resolve("${id.workspaceStorageKey()}.json")
+    fun failedReplacementPreservesLegacyBackupAndACommittedDraftWinsOnReopen() = check { f ->
+        val id = f.api.identity
+        val file = f.journalFile()
         val backup = File(file.path + ".bak")
-        val original = ComposerJournal(format = 3)
-        val updated =
-            original.copy(drafts = mapOf(target.key to EditableComposerDraft(text = "new")))
+        val original = ComposerJournal(3)
+        val updated = original.copy(drafts = mapOf(target.key to EditableComposerDraft("new")))
         backup.writeText(Json.encodeToString(original))
-        assertEquals(original, fixture.store.load(id).journal)
+        assertEquals(original, f.journal())
         assertTrue(file.mkdir())
         assertTrue(
-            runCatching { fixture.store.persist(id, updated).await() }.exceptionOrNull()
-                is java.io.IOException,
+            runCatching { f.store.persist(id, updated).await() }.exceptionOrNull() is IOException,
         )
         assertTrue(backup.exists())
-        assertFalse(fixture.store.load(id).durable)
+        assertFalse(f.store.load(id).durable)
         assertTrue(file.delete())
-        assertEquals(ComposerCommit.Committed, fixture.store.persist(id, updated).await())
+        assertEquals(ComposerCommit.Committed, f.store.persist(id, updated).await())
         assertFalse(backup.exists())
         // Simulate a process interruption between successful rename and backup cleanup.
         backup.writeText(Json.encodeToString(original))
-        fixture.reopen()
-        assertEquals(updated, fixture.store.load(id).journal)
+        f.reopen()
+        assertEquals(updated, f.journal())
     }
 
     @Test
-    fun editsMadeBeforeLocalReadFinishesSurviveReopening() = check { fixture ->
+    fun editsMadeBeforeLocalReadFinishesSurviveReopening() = check { f ->
         val workspace = ComposerTarget()
         val other = ComposerTarget(CHAT_IN_PROJECT)
-        val initial = fixture.model()
-        initial.uiState.first { it.journal != null }
+        val initial = f.model()
+        initial.awaitLoaded()
         initial.edit(target, "Earlier content")
-        initial.edit(other, "Other draft")
-        initial.uiState.first { it.persistence == ComposerPersistence.Durable }
-        fixture.reopen()
+        initial.editDurable("Other draft", other)
+        f.reopen()
 
-        val opening = fixture.model()
+        val opening = f.model()
         opening.edit(target, "Typed immediately")
         opening.edit(workspace, "New chat input")
         assertNull(opening.uiState.value.journal)
-        assertEquals("Typed immediately", opening.uiState.value.entry(target).text)
-        assertEquals(
-            "New chat input",
-            opening.uiState.value.entry(ComposerTarget(projectId = CHAT_PROJECT)).text,
-        )
-        fixture.reopen()
+        assertEquals("Typed immediately", opening.entry().text)
+        assertEquals("New chat input", opening.entry(ComposerTarget(projectId = CHAT_PROJECT)).text)
+        f.reopen()
 
-        val restored = fixture.model().uiState.first { it.journal != null }
+        val restored = f.model().awaitLoaded()
         assertEquals("Typed immediately", restored.entry(target).text)
         assertEquals("New chat input", restored.entry(workspace).text)
         assertEquals("Other draft", restored.entry(other).text)
     }
 
     @Test
-    fun startingANewChatDuringLoadKeepsItsInputSeparateFromTheAcceptedChat() = check { fixture ->
+    fun startingANewChatDuringLoadKeepsItsInputSeparateFromTheAcceptedChat() = check { f ->
         val project = ComposerTarget(projectId = CHAT_PROJECT)
-        val sender = fixture.model()
-        sender.open(project)
+        val sender = f.open(project)
         sender.uiState.first { it.context == ComposerContext.Ready }
         sender.edit(project, "Start the previous conversation")
         sender.send(project)
-        val accepted = sender.uiState.first { it.entry(project).createdThreadId != null }
-        val previous = checkNotNull(accepted.entry(project).createdThreadId)
-        fixture.reopen()
+        val previous =
+            checkNotNull(
+                sender.uiState
+                    .first { it.entry(project).createdThreadId != null }
+                    .entry(project)
+                    .createdThreadId,
+            )
+        val prevTarget = ComposerTarget(previous)
+        f.reopen()
 
-        val returning = fixture.model()
+        val returning = f.model()
         returning.edit(project, "Input on passive return")
-        val resumed = returning.uiState.first { it.journal != null }
+        val resumed = returning.awaitLoaded()
         assertEquals(previous, resumed.entry(project).createdThreadId)
-        assertEquals("Input on passive return", resumed.entry(ComposerTarget(previous)).text)
-        fixture.reopen()
+        assertEquals("Input on passive return", resumed.entry(prevTarget).text)
+        f.reopen()
 
-        val opening = fixture.model()
-        opening.open(project)
+        val opening = f.open(project)
         opening.edit(project, "Follow-up to the accepted chat")
         opening.beginNew(CHAT_PROJECT)
         opening.open(project)
         opening.edit(project, "First input for a different chat")
         assertNull(opening.uiState.value.journal)
-        val restored = opening.uiState.first { it.journal != null }
+        val restored = opening.awaitLoaded()
         assertNull(restored.entry(project).createdThreadId)
-        assertEquals(
-            "Follow-up to the accepted chat",
-            restored.entry(ComposerTarget(previous)).text,
-        )
+        assertEquals("Follow-up to the accepted chat", restored.entry(prevTarget).text)
         assertEquals("First input for a different chat", restored.entry(ComposerTarget()).text)
         assertTrue(restored.canSend(project))
 
-        opening.uiState.first {
-            it.sync(project) == ComposerSync.Saved &&
-                it.sync(ComposerTarget(previous)) == ComposerSync.Saved
-        }
-        assertEquals(
-            "First input for a different chat",
-            fixture.api.service.composerDraft(ServerDraftTarget()).plainText(),
-        )
-        assertEquals(
-            "Follow-up to the accepted chat",
-            fixture.api.service.composerDraft(ServerDraftTarget(previous)).plainText(),
-        )
+        opening.awaitSync(dests = arrayOf(project, prevTarget))
+        assertEquals("First input for a different chat", f.serverText(null))
+        assertEquals("Follow-up to the accepted chat", f.serverText(previous))
     }
 
     @Test
-    fun threadEditsMadeWhileCheckingAccessSyncAfterOpeningAnotherChat() = check { fixture ->
+    fun threadEditsMadeWhileCheckingAccessSyncAfterOpeningAnotherChat() = check { f ->
         val other = ComposerTarget(CHAT_IN_PROJECT)
-        val opening = fixture.model(service = null)
-        opening.open(target)
+        val opening = f.open(service = null)
         opening.edit(target, "Typed before the journal loaded")
-        opening.uiState.first { it.journal != null }
+        opening.awaitLoaded()
         opening.open(other)
         opening.edit(other, "Typed while checking access")
-        assertTrue(fixture.api.requests.isEmpty())
+        assertTrue(f.api.requests.isEmpty())
 
-        val authorized = fixture.model()
-        authorized.open(ComposerTarget())
-        authorized.uiState.first {
-            it.sync(target) == ComposerSync.Saved && it.sync(other) == ComposerSync.Saved
-        }
-        assertEquals(
-            "Typed before the journal loaded",
-            fixture.api.service.composerDraft(ServerDraftTarget(CHAT_PERSONAL)).plainText(),
-        )
-        assertEquals(
-            "Typed while checking access",
-            fixture.api.service.composerDraft(ServerDraftTarget(CHAT_IN_PROJECT)).plainText(),
-        )
+        f.open(ComposerTarget()).awaitSync(dests = arrayOf(target, other))
+        assertEquals("Typed before the journal loaded", f.serverText(CHAT_PERSONAL))
+        assertEquals("Typed while checking access", f.serverText(CHAT_IN_PROJECT))
     }
 
     @Test
-    fun localDraftWriteRetriesAndDoesNotBlockSendAfterExhaustion() = check { fixture ->
-        val model = fixture.model()
-        model.open(target)
-        model.uiState.first { it.sync(target) == ComposerSync.Saved }
-        val backup = File(fixture.root.parentFile, "journal-backup")
-        assertTrue(fixture.root.renameTo(backup))
-        fixture.root.writeText("Test fixture blocks writes")
+    fun localDraftWriteRetriesAndDoesNotBlockSendAfterExhaustion() = check { f ->
+        val model = f.open()
+        model.awaitSync()
+        val backup = File(f.root.parentFile, "journal-backup")
+        fun block() {
+            assertTrue(f.root.renameTo(backup))
+            f.root.writeText("Test fixture blocks writes")
+        }
+        fun restore() {
+            assertTrue(f.root.delete())
+            assertTrue(backup.renameTo(f.root))
+        }
+        block()
         try {
             model.edit(target, "Recoverable local write")
             runCurrent()
@@ -326,265 +340,215 @@ class ComposerJournalRecoveryTest {
             advanceTimeBy(3_000)
             runCurrent()
             assertEquals(ComposerPersistence.Pending, model.uiState.value.persistence)
-            assertTrue(fixture.root.delete())
-            assertTrue(backup.renameTo(fixture.root))
+            restore()
             advanceTimeBy(3_000)
-            model.uiState.first { it.persistence == ComposerPersistence.Durable }
-            assertEquals(
-                "Recoverable local write",
-                fixture.store.load(fixture.api.identity).journal.drafts[target.key]?.text,
-            )
+            model.awaitPersistence()
+            assertEquals("Recoverable local write", f.journal().drafts[target.key]?.text)
 
-            assertTrue(fixture.root.renameTo(backup))
-            fixture.root.writeText("Test fixture blocks writes")
+            block()
             model.edit(target, "Send after local write failure")
-            model.uiState.first { it.persistence == ComposerPersistence.Failed }
+            model.awaitPersistence(ComposerPersistence.Failed)
             assertTrue(model.uiState.value.canSend(target))
-            assertEquals("Send after local write failure", model.uiState.value.entry(target).text)
+            assertEquals("Send after local write failure", model.entry().text)
             model.send(target)
             model.uiState.first { it.entry(target).receipt != null }
-            assertEquals(1, fixture.posts())
+            assertEquals(1, f.posts())
         } finally {
-            if (backup.isDirectory) {
-                assertTrue(fixture.root.delete())
-                assertTrue(backup.renameTo(fixture.root))
-            }
+            if (backup.isDirectory) restore()
         }
     }
 
-    private suspend fun pending(fixture: Fixture): ChatComposerModel {
-        val model = fixture.model()
-        model.open(target)
-        model.uiState.first { it.persistence == ComposerPersistence.Durable }
+    private suspend fun pending(
+        f: Fixture,
+        dest: ComposerTarget = target,
+        initial: String = "Original input 你好 👋",
+        followUp: String = "Newer draft **kept**",
+        waitReady: suspend (ChatComposerModel) -> Unit = { it.awaitPersistence() },
+    ): ChatComposerModel {
+        val model = f.open(dest)
+        waitReady(model)
         val sent = CompletableDeferred<Unit>()
-        fixture.api.beforeSendReturn = {
+        f.api.beforeSendReturn = {
             sent.complete(Unit)
-            check(fixture.releaseSend.await(15, TimeUnit.SECONDS))
+            check(f.releaseSend.await(15, TimeUnit.SECONDS))
         }
-        model.edit(target, "Original input 你好 👋")
-        model.send(target)
+        model.edit(dest, initial)
+        model.send(dest)
         sent.await()
-        model.edit(target, "Newer draft **kept**")
-        model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        assertEquals(1, fixture.posts())
-        assertNotNull(model.uiState.value.entry(target).pending)
+        model.editDurable(followUp, dest)
+        assertEquals(1, f.posts())
+        assertNotNull(model.entry(dest).pending)
         return model
     }
 
     @Test
-    fun forwardedRunDraftStaysCompleteWhileNativeCandidateIsDurable() = check { fixture ->
-        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+    fun forwardedRunDraftStaysCompleteWhileNativeCandidateIsDurable() = check { f ->
         val rich =
             Json.parseToJsonElement(
                     """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web draft "},{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Saved conversation"}]},"draftAttachments":null}""",
                 )
                 .jsonObject
-        fixture.api.drafts[path] = rich
-        val model = fixture.model()
-        model.open(target)
-        model.uiState.first { it.sync(target) == ComposerSync.Unsupported }
+        f.api.drafts["/api/chat-threads/$CHAT_PERSONAL/draft"] = rich
+        val model = f.open()
+        model.awaitSync(ComposerSync.Unsupported)
         model.edit(target, "A separate native candidate")
-        model.uiState.first {
-            it.sync(target) == ComposerSync.Unsupported &&
-                it.persistence == ComposerPersistence.Durable
-        }
-        assertEquals(rich, fixture.api.service.composerDraft(ServerDraftTarget(CHAT_PERSONAL)))
-        assertEquals(
-            "A separate native candidate",
-            fixture.store.load(fixture.api.identity).journal.drafts[target.key]!!.text,
-        )
-        assertEquals(0, fixture.posts())
+        model.awaitSync(ComposerSync.Unsupported, durable = true)
+        assertEquals(rich, f.api.service.composerDraft(ServerDraftTarget(CHAT_PERSONAL)))
+        assertEquals("A separate native candidate", f.journal().drafts[target.key]!!.text)
+        assertEquals(0, f.posts())
     }
 
     @Test
-    fun offlineEditableDraftReopensAndSynchronizesWithoutReplayingAnySend() = check { fixture ->
-        fixture.api.draftReadStatus = 503
-        val first = fixture.model()
-        first.open(target)
-        first.uiState.first { it.journal != null }
-        first.edit(target, "Offline input retained across process owners 👋")
-        first.uiState.first {
-            it.persistence == ComposerPersistence.Durable && it.sync(target) == ComposerSync.Failed
-        }
+    fun offlineEditableDraftReopensAndSynchronizesWithoutReplayingAnySend() = check { f ->
+        f.api.draftReadStatus = 503
+        val first = f.open()
+        first.awaitLoaded()
+        val text = "Offline input retained across process owners 👋"
+        first.edit(target, text)
+        first.awaitSync(ComposerSync.Failed, durable = true)
         val original = first.uiState.value.journal!!.drafts[target.key]
-        fixture.reopen()
-        val restored = fixture.model()
-        restored.open(target)
+        f.reopen()
+        val restored = f.open()
         restored.uiState.first { it.journal != null && it.sync(target) == ComposerSync.Failed }
         assertEquals(original, restored.uiState.value.journal!!.drafts[target.key])
-        assertEquals(
-            "Offline input retained across process owners 👋",
-            restored.uiState.value.entry(target).text,
-        )
-        assertEquals(0, fixture.posts())
-        fixture.api.draftReadStatus = 200
+        assertEquals(text, restored.entry().text)
+        assertEquals(0, f.posts())
+        f.api.draftReadStatus = 200
         restored.open(target)
-        restored.uiState.first {
-            it.sync(target) == ComposerSync.Saved && it.persistence == ComposerPersistence.Durable
-        }
-        assertEquals(
-            "Offline input retained across process owners 👋",
-            fixture.api.service.composerDraft(ServerDraftTarget(CHAT_PERSONAL)).plainText(),
-        )
-        assertEquals(0, fixture.posts())
+        restored.awaitSync(durable = true)
+        assertEquals(text, f.serverText())
+        assertEquals(0, f.posts())
     }
 
     @Test
-    fun unreadableJournalFallsBackSilentlyInMemoryWithoutTouchingIdleFile() = check { fixture ->
-        pending(fixture)
-        val wire = Json.parseToJsonElement(fixture.file().readText()).jsonObject
-        fixture.api.beforeSendReturn = {}
-        fixture.releaseSend.countDown()
+    fun unreadableJournalFallsBackSilentlyInMemoryWithoutTouchingIdleFile() = check { f ->
+        pending(f)
+        val wire = Json.parseToJsonElement(f.file().readText()).jsonObject
+        f.api.beforeSendReturn = {}
+        f.releaseSend.countDown()
         var expectedPosts = 1
-        val cases =
-            listOf(target to "{}", ComposerTarget() to JsonObject(wire - "format").toString())
-        for ((destination, broken) in cases) {
-            fixture.reopen()
-            fixture.file().writeText(broken)
-            val model = fixture.model(fixture.api.identity.copy(sessionId = "renewed"))
-            model.open(destination)
+        for ((dest, broken) in
+            listOf(target to "{}", ComposerTarget() to JsonObject(wire - "format").toString())) {
+            val label = "destination=$dest"
+            f.reopen()
+            f.file().writeText(broken)
+            val model = f.open(dest, f.api.identity.copy(sessionId = "renewed"))
             val failed = model.uiState.first { it.persistence != ComposerPersistence.Loading }
-            assertEquals(ComposerPersistence.Failed, failed.persistence)
-            assertTrue(checkNotNull(failed.journal).entries.isEmpty())
-            assertTrue(failed.journal.drafts.isEmpty())
-            assertFalse(failed.canSend(destination))
-            model.observe(destination)
+            assertEquals(label, ComposerPersistence.Failed, failed.persistence)
+            assertTrue(label, checkNotNull(failed.journal).entries.isEmpty())
+            assertTrue(label, failed.journal.drafts.isEmpty())
+            assertFalse(label, failed.canSend(dest))
+            model.observe(dest)
             runCurrent()
-            assertEquals(broken, fixture.file().readText())
-            assertEquals(expectedPosts, fixture.posts())
+            assertEquals(label, broken, f.file().readText())
+            assertEquals(label, expectedPosts, f.posts())
 
-            model.edit(destination, "Editable after read failure")
-            assertTrue(model.uiState.value.canSend(destination))
-            model.send(destination)
-            if (destination.threadId == null)
-                model.uiState.first { it.entry(destination).createdThreadId != null }
-            else model.uiState.first { it.entry(destination).receipt != null }
-            expectedPosts += 1
-            assertEquals(expectedPosts, fixture.posts())
+            model.edit(dest, "Editable after read failure")
+            assertTrue(label, model.uiState.value.canSend(dest))
+            model.send(dest)
+            model.uiState.first {
+                val e = it.entry(dest)
+                if (dest.threadId == null) e.createdThreadId != null else e.receipt != null
+            }
+            assertEquals(label, ++expectedPosts, f.posts())
         }
     }
 
     @Test
-    fun reopeningExposesTheNewerDraftAndNeverReplaysThePreviousProcessSend() = check { fixture ->
-        val original = pending(fixture).uiState.value.entry(target).copy(pending = null)
-        assertNull(fixture.store.load(fixture.api.identity).journal.entries[target.key]?.pending)
-        fixture.reopen()
-        val model = fixture.model(fixture.api.identity.copy(sessionId = "renewed"))
-        model.open(target)
-        model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        assertEquals(original, model.uiState.value.entry(target))
-        assertEquals(1, fixture.posts())
+    fun reopeningExposesTheNewerDraftAndNeverReplaysThePreviousProcessSend() = check { f ->
+        val original = pending(f).entry().copy(pending = null)
+        assertNull(f.journal().entries[target.key]?.pending)
+        f.reopen()
+        val model = f.open(identity = f.api.identity.copy(sessionId = "renewed"))
+        model.awaitPersistence()
+        assertEquals(original, model.entry())
+        assertEquals(1, f.posts())
         for (other in
             listOf(
-                fixture.api.identity.copy(userId = "other-user"),
-                fixture.api.identity.copy(workspaceId = "other-workspace"),
-                fixture.api.identity.copy(apiOrigin = "https://other.example/"),
+                f.api.identity.copy(userId = "other-user"),
+                f.api.identity.copy(workspaceId = "other-workspace"),
+                f.api.identity.copy(apiOrigin = "https://other.example/"),
             )) {
-            val separate = fixture.model(other)
-            separate.open(target)
-            val state = separate.uiState.first { it.persistence == ComposerPersistence.Durable }
-            assertTrue(checkNotNull(state.journal).entries.isEmpty())
-            assertFalse(state.canSend(target))
+            val state = f.open(identity = other).awaitPersistence()
+            assertTrue("$other", checkNotNull(state.journal).entries.isEmpty())
+            assertFalse("$other", state.canSend(target))
         }
-        fixture.releaseSend.countDown()
+        f.releaseSend.countDown()
         model.observe(target)
         runCurrent()
-        assertEquals(1, fixture.posts())
-        assertEquals("Newer draft **kept**", model.uiState.value.entry(target).text)
-        assertNull(model.uiState.value.entry(target).pending)
-        assertNull(model.uiState.value.entry(target).receipt)
+        assertEquals(1, f.posts())
+        assertEquals("Newer draft **kept**", model.entry().text)
+        assertNull(model.entry().pending)
+        assertNull(model.entry().receipt)
     }
 
     @Test
-    fun openingAnOlderRecoveryJournalDiscardsTheSendAndKeepsTheResetAndDraft() = check { fixture ->
+    fun openingAnOlderRecoveryJournalDiscardsTheSendAndKeepsTheResetAndDraft() = check { f ->
         val id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
         val send =
             """{"threadId":"$CHAT_PERSONAL","prompt":"continue","clientEventId":"$id","hasTextContent":true,"userMessage":{"version":1,"parts":[{"type":"text","text":"continue"}]}}"""
         for (confirmed in listOf(false, true)) {
+            val label = "confirmed=$confirmed"
             val outcome = if (confirmed) "\"reset\"" else "null"
             val entry =
                 """{"pending":{"eventId":"$id","threadId":"$CHAT_PERSONAL","create":null,"send":$send,"stage":"Sending"},"recovery":{"selection":{"threadId":"$CHAT_PERSONAL","failureId":"failure","model":null,"priority":false},"send":$send,"reset":{"accountId":"account","idempotencyKey":"original-reset","windows":[]},"outcome":$outcome}}"""
-            val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
-            file.writeText(
-                """{"format":4,"entries":{"${target.key}":$entry},"drafts":{"${target.key}":{"text":"Still editing","dirty":true}}}""",
-            )
-            val model = fixture.model()
-            model.open(target)
-            val state = model.uiState.first { it.persistence == ComposerPersistence.Durable }
-            assertEquals("Still editing", state.entry(target).text)
-            assertTrue(state.messagesFor(CHAT_PERSONAL).isEmpty())
-            val migrated =
-                fixture.store.load(fixture.api.identity).journal.entries.getValue(target.key)
-            assertNull(migrated.pending)
-            assertNull(migrated.recovery?.send)
-            assertEquals("original-reset", migrated.recovery?.reset?.idempotencyKey)
-            assertEquals(confirmed, migrated.recovery?.outcome != null)
-            assertEquals(0, fixture.posts())
-            fixture.reopen()
+            f.journalFile()
+                .writeText(
+                    """{"format":4,"entries":{"${target.key}":$entry},"drafts":{"${target.key}":{"text":"Still editing","dirty":true}}}""",
+                )
+            val state = f.open().awaitPersistence()
+            assertEquals(label, "Still editing", state.entry(target).text)
+            assertTrue(label, state.messagesFor(CHAT_PERSONAL).isEmpty())
+            val migrated = f.journal().entries.getValue(target.key)
+            assertNull(label, migrated.pending)
+            assertNull(label, migrated.recovery?.send)
+            assertEquals(label, "original-reset", migrated.recovery?.reset?.idempotencyKey)
+            assertEquals(label, confirmed, migrated.recovery?.outcome != null)
+            assertEquals(label, 0, f.posts())
+            f.reopen()
         }
     }
 
     @Test
-    fun firstSendStopsAtProcessRestartWhileTheNewerDraftSurvives() = check { fixture ->
-        val target = ComposerTarget()
-        val model = fixture.model()
-        model.open(target)
-        model.uiState.first {
-            it.context == ComposerContext.Ready && it.sync(target) == ComposerSync.Saved
+    fun firstSendStopsAtProcessRestartWhileTheNewerDraftSurvives() = check { f ->
+        val dest = ComposerTarget()
+        suspend fun ChatComposerModel.awaitReadySaved() = uiState.first {
+            it.context == ComposerContext.Ready && it.sync(dest) == ComposerSync.Saved
         }
-        val sent = CompletableDeferred<Unit>()
-        fixture.api.beforeSendReturn = {
-            sent.complete(Unit)
-            check(fixture.releaseSend.await(15, TimeUnit.SECONDS))
+        pending(f, dest, "First message in flight", "Newer workspace draft") {
+            it.awaitReadySaved()
         }
-        model.edit(target, "First message in flight")
-        model.send(target)
-        sent.await()
-        model.edit(target, "Newer workspace draft")
-        model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        assertNotNull(model.uiState.value.entry(target).pending)
-        assertNull(fixture.store.load(fixture.api.identity).journal.entries[target.key]?.pending)
+        assertNull(f.journal().entries[dest.key]?.pending)
 
-        fixture.reopen()
-        fixture.releaseSend.countDown()
-        val restored = fixture.model()
-        restored.open(target)
-        val state =
-            restored.uiState.first {
-                it.context == ComposerContext.Ready && it.sync(target) == ComposerSync.Saved
-            }
-        assertEquals("Newer workspace draft", state.entry(target).text)
-        assertNull(state.entry(target).pending)
-        assertEquals(1, fixture.posts())
-        assertEquals(1, fixture.api.inputs.size)
+        f.reopen()
+        f.releaseSend.countDown()
+        val state = f.open(dest).awaitReadySaved()
+        assertEquals("Newer workspace draft", state.entry(dest).text)
+        assertNull(state.entry(dest).pending)
+        assertEquals(1, f.posts())
+        assertEquals(1, f.api.inputs.size)
     }
 
     @Test
-    fun missingFileAndWriterProducedEmptyJournalBothAllowNormalUse() = check { fixture ->
-        val model = fixture.model()
-        model.open(target)
-        val initial = model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        assertTrue(checkNotNull(initial.journal).entries.isEmpty())
-        assertTrue(checkNotNull(fixture.root.listFiles()).isEmpty())
-        model.edit(target, "An editable draft")
-        model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        model.edit(target, "")
-        model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        val empty = fixture.file().readText()
+    fun missingFileAndWriterProducedEmptyJournalBothAllowNormalUse() = check { f ->
+        val model = f.open()
+        assertTrue(checkNotNull(model.awaitPersistence().journal).entries.isEmpty())
+        assertTrue(checkNotNull(f.root.listFiles()).isEmpty())
+        model.editDurable("An editable draft")
+        model.editDurable("")
+        val empty = f.file().readText()
         assertEquals(
             "3",
             Json.parseToJsonElement(empty).jsonObject.getValue("format").jsonPrimitive.content,
         )
-        fixture.reopen()
-        val restored = fixture.model()
-        restored.open(target)
-        val state = restored.uiState.first { it.persistence == ComposerPersistence.Durable }
-        assertTrue(checkNotNull(state.journal).entries.isEmpty())
-        assertEquals(empty, fixture.file().readText())
+        f.reopen()
+        val restored = f.open()
+        assertTrue(checkNotNull(restored.awaitPersistence().journal).entries.isEmpty())
+        assertEquals(empty, f.file().readText())
         restored.edit(target, "Send after reopening an empty journal")
         assertTrue(restored.uiState.value.canSend(target))
         restored.send(target)
         restored.uiState.first { it.entry(target).receipt != null }
-        assertEquals(1, fixture.posts())
+        assertEquals(1, f.posts())
     }
 }

@@ -21,6 +21,8 @@ enum class HistoryBlockKind {
     Text,
     Reference,
     Feedback,
+    QuestionAnswer,
+    WorkflowRecap,
     Voice,
     Attachment,
     Unsupported,
@@ -84,13 +86,19 @@ data class HistoryBlock(
     val attachment: ChatAttachmentReference? = null,
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
+    val questionAnswer: HistoryQuestionAnswer? = null,
     internal val annotatedFileId: String? = null,
     internal val voiceClipIds: List<String> = emptyList(),
+    val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
             "Feedback blocks require a HistoryFeedback payload"
         }
+        require(kind != HistoryBlockKind.QuestionAnswer || questionAnswer != null) {
+            "QuestionAnswer blocks require a HistoryQuestionAnswer payload"
+        }
+        require(kind != HistoryBlockKind.WorkflowRecap || workflowRecap != null)
     }
 }
 
@@ -114,6 +122,7 @@ data class HistoryMessage(
     val modelChange: HistoryModelChange? = null,
     internal val inputOriginId: String? = null,
     val streaming: Boolean = false,
+    internal val replyAnchorId: String? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -132,6 +141,12 @@ internal fun HistoryMessage.continuesDisplayTurn(previousRunId: String?) =
 internal fun HistoryMessage.hasReplyBody() =
     role == HistoryRole.Assistant &&
         blocks.any { it.kind != HistoryBlockKind.Text || it.text.isNotBlank() }
+
+internal val HistoryMessage.isWorkflowRecap: Boolean
+    get() = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
+
+internal fun HistoryMessage.hasCopyableReplyText(): Boolean =
+    isWorkflowRecap || blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
 
 internal fun HistoryMessage.visibleInConversation() =
     when (status) {
@@ -163,6 +178,7 @@ internal constructor(
     /** The latest completed user input, which keys the thread's recommended follow-up. */
     internal val followupKey: String? = null,
     internal val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
+    internal val optionsSelections: Map<String, ChatOptionsSelection> = emptyMap(),
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -219,12 +235,16 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     // Capture the optimistic row's identity and timing before filtering replaced inputs.
     val promptOrigins = mutableMapOf<String, HistoryEvent>()
     val inputReceipts = mutableMapOf<String, FollowupDelivery>()
+    val optionsSelections = mutableMapOf<String, ChatOptionsSelection>()
     for (row in checkpoint.rows) {
         if (row.type == "input.prompt" || row.type == "input.rejected") {
             promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
         }
         if (row.type == "input.prompt") {
             inputReceipts[row.id.lowercase(Locale.ROOT)] = FollowupDelivery.Sent
+            extractOptionsSelection(row, promptOrigins[row.id])?.let { selection ->
+                optionsSelections[selection.requestId] = selection
+            }
         }
         // Even when the original input is outside the page, its replacement
         // identifies the exact request that settled.
@@ -232,8 +252,14 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         inputReceipts[original] =
             when (row.type) {
                 "input.prompt" -> FollowupDelivery.Sent
-                "input.rejected" -> FollowupDelivery.Rejected
-                "control.revoke" -> FollowupDelivery.Revoked
+                "input.rejected" -> {
+                    optionsSelections.remove(original)
+                    FollowupDelivery.Rejected
+                }
+                "control.revoke" -> {
+                    optionsSelections.remove(original)
+                    FollowupDelivery.Revoked
+                }
                 else -> continue
             }
     }
@@ -244,7 +270,11 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val pending = controls.pendingInputIds
     // Manual prompts remain in the transcript; only automation occupies Web's queued groups.
     val queued = pending.intersect(automationInputs).ifEmpty { emptySet() }
+    // A steer starts another display turn but does not start another run.
+    val latestRecaps = mutableMapOf<Pair<String, String>, String>()
     val visible = rows.filter { row ->
+        val workflowId = row.workflowRecap?.workflowId
+        if (workflowId != null) row.runId?.let { latestRecaps[it to workflowId] = row.id }
         when (row.type) {
             "control.revoke",
             "input.budget",
@@ -270,6 +300,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     var previousModelRun: String? = null
     var previousModel: HistoryModelSelection? = null
     var runStartedAt: Long? = null
+    var skippedSave: HistoryEvent? = null
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
@@ -327,10 +358,27 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     HistoryRole.User
                 }
                 "output.message" -> {
-                    row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
-                        ?: blocks.add(
-                            HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()),
+                    val recap = row.workflowRecap
+                    val runId = row.runId
+                    if (recap != null) {
+                        if (
+                            runId != null &&
+                                recap.workflowId != null &&
+                                latestRecaps[runId to recap.workflowId] != row.id
+                        ) {
+                            if (skippedSave?.runId != runId) skippedSave = row
+                            return@mapNotNull null
+                        }
+                        blocks.add(
+                            HistoryBlock(
+                                HistoryBlockKind.WorkflowRecap,
+                                recap.plainText(),
+                                workflowRecap = recap,
+                            ),
                         )
+                    } else if (row.content != null) {
+                        blocks.add(HistoryBlock(HistoryBlockKind.Text, row.content))
+                    } else blocks.add(HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()))
                     HistoryRole.Assistant
                 }
                 "run.failed" -> HistoryRole.System
@@ -359,26 +407,35 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 }
                 else -> return@mapNotNull null
             }
-        HistoryMessage(
-            row.id,
-            row.runId,
-            role,
-            blocks,
-            row.id in queued,
-            row.type == "input.rejected",
-            if (row.type == "control.interrupt") "run.cancelled"
-            else row.type.takeIf { row.terminal || it == "output.error" },
-            if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
-            queuedWorkflow = queuedWorkflow,
-            sourceSeqId = row.seqId,
-            occurredAtMillis =
-                if (row.terminal || row.type == "control.interrupt") row.timeMillis()
-                else occurredAtMillis,
-            trigger = trigger,
-            runModel = runModel,
-            modelChange = modelChange,
-            inputOriginId = origin?.id,
-        )
+        val message =
+            HistoryMessage(
+                row.id,
+                row.runId,
+                role,
+                blocks,
+                row.id in queued,
+                row.type == "input.rejected",
+                if (row.type == "control.interrupt") "run.cancelled"
+                else row.type.takeIf { row.terminal || it == "output.error" },
+                if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
+                queuedWorkflow = queuedWorkflow,
+                sourceSeqId = row.seqId,
+                occurredAtMillis =
+                    if (row.terminal || row.type == "control.interrupt") row.timeMillis()
+                    else occurredAtMillis,
+                trigger = trigger,
+                runModel = runModel,
+                modelChange = modelChange,
+                inputOriginId = origin?.id,
+            )
+        // Keep the original list anchor when the first save disappears, only within its turn.
+        val skipped = skippedSave ?: return@mapNotNull message
+        if (!message.continuesDisplayTurn(skipped.runId)) skippedSave = null
+        else if (message.hasReplyBody()) {
+            skippedSave = null
+            return@mapNotNull message.copy(replyAnchorId = skipped.id)
+        }
+        message
     }
     val endedRuns = terminals + interrupted
     val running = historyIsRunning(rows, endedRuns)
@@ -420,7 +477,28 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         historyReadBoundary(checkpoint.rows),
         latestCompletedInputId(visible.filter { it.id !in queued }, rows),
         inputReceipts,
+        optionsSelections,
     )
+}
+
+private fun extractOptionsSelection(
+    row: HistoryEvent,
+    origin: HistoryEvent?,
+): ChatOptionsSelection? {
+    val text =
+        row.userMessage
+            .messageParts()
+            ?.mapNotNull { part ->
+                val obj = part as? JsonObject ?: return@mapNotNull null
+                if (obj.stringField("type") == "text") obj.stringField("text") else null
+            }
+            ?.joinToString("\n")
+            ?.takeIf { it.isNotEmpty() } ?: return null
+    if ("```json\n" !in text || "\"optionId\"" !in text) return null
+    val candidates = listOfNotNull(row.id, row.revokesId, origin?.id)
+    return candidates.firstNotNullOfOrNull { candidate ->
+        parseChatOptionsSelectionMessage(text, candidate)
+    }
 }
 
 /** The event fixes the server's sequence prefix. The watermark covers that same prefix locally. */
@@ -542,6 +620,10 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
                 val noteText = feedback.note.userSummaryText()
                 if (noteText.isNotBlank()) segments += noteText
             }
+            block.kind == HistoryBlockKind.QuestionAnswer -> {
+                flushInline()
+                if (block.text.isNotBlank()) segments += block.text
+            }
             block.kind == HistoryBlockKind.Reference -> {
                 flushInline()
                 block.title?.takeIf { it.isNotBlank() }?.let { segments += it }
@@ -587,6 +669,21 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                             adjacent = previousPublicIndex == index - 1,
                             forwardedChatTitle = forwardedChatTitle,
                         )
+                    "text" -> {
+                        val text = objectPart.stringField("text")
+                        val answer = text?.let {
+                            readChatQuestionAnswer(parts.getOrNull(index - 1), it)
+                        }
+                        if (answer != null) {
+                            HistoryBlock(
+                                kind = HistoryBlockKind.QuestionAnswer,
+                                text = text,
+                                questionAnswer = answer,
+                            )
+                        } else {
+                            part.inlineUserBlock()
+                        }
+                    }
                     "attachment",
                     "image",
                     "annotation" -> objectPart.reference()
@@ -633,7 +730,7 @@ private data class ParsedSuggestionContext(
 )
 
 // The public schemas count Unicode code points. Most strings fit without a second pass.
-private fun String.hasAtMostCodePoints(limit: Int): Boolean =
+internal fun String.hasAtMostCodePoints(limit: Int): Boolean =
     length <= limit || codePointCount(0, length) <= limit
 
 private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {

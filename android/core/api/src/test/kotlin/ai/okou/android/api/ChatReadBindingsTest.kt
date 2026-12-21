@@ -1,6 +1,6 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.CanonicalApi as FixtureApi
+import ai.okou.android.api.generated.CanonicalApi
 import ai.okou.android.api.generated.CanonicalEmptyArray
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
@@ -34,39 +34,75 @@ import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-/** Exercises generated canonical readers, not handwritten approximations of their wire types. */
-class ChatReadBindingsTest {
-    private val json = Json {
+internal class CanonicalBindingsFixture(resourcePath: String) {
+    val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = true
     }
     private val wires =
-        checkNotNull(javaClass.getResourceAsStream("/api-bindings/chat-list.json"))
-            .bufferedReader()
-            .use { json.parseToJsonElement(it.readText()).jsonObject }
+        checkNotNull(javaClass.getResourceAsStream(resourcePath)).bufferedReader().use {
+            json.parseToJsonElement(it.readText()).jsonObject
+        }
+
+    fun wire(name: String): JsonElement = wires.getValue(name)
+
+    inline fun <reified T> assertDecodeFails(value: JsonElement): SerializationException =
+        assertThrows(SerializationException::class.java) {
+            val _ = json.decodeFromJsonElement<T>(value)
+        }
+
+    fun withRetrofit(block: suspend (MockWebServer, CanonicalApi) -> Unit) = runTest {
+        val http = OkHttpClient()
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                val api =
+                    Retrofit.Builder()
+                        .baseUrl(server.url("/"))
+                        .client(http)
+                        .addConverterFactory(
+                            json.asConverterFactory("application/json".toMediaType()),
+                        )
+                        .build()
+                        .create(CanonicalApi::class.java)
+                block(server, api)
+            }
+        } finally {
+            http.closeTransport()
+        }
+    }
+}
+
+/** Exercises generated canonical readers, not handwritten approximations of their wire types. */
+class ChatReadBindingsTest {
+    private val fixture = CanonicalBindingsFixture("/api-bindings/chat-list.json")
+    private val json
+        get() = fixture.json
 
     @Test
     fun snapshotBranchesReadAndRoundTripWithoutAnInventedTypeField() {
-        val remote = json.decodeFromJsonElement<ChatSnapshot>(wire("snapshotRemote"))
+        val remote = json.decodeFromJsonElement<ChatSnapshot>(fixture.wire("snapshotRemote"))
         assertTrue(remote is ChatSnapshotVariant1)
         remote as ChatSnapshotVariant1
         assertEquals(17L, remote.latestSeqId)
         assertEquals("https://storage.example/chat-snapshot", remote.url)
-        assertEquals(wire("snapshotRemote"), json.encodeToJsonElement<ChatSnapshot>(remote))
+        assertEquals(fixture.wire("snapshotRemote"), json.encodeToJsonElement<ChatSnapshot>(remote))
 
-        val empty = json.decodeFromJsonElement<ChatSnapshot>(wire("snapshotEmpty"))
+        val empty = json.decodeFromJsonElement<ChatSnapshot>(fixture.wire("snapshotEmpty"))
         assertTrue(empty is ChatSnapshotVariant2)
         empty as ChatSnapshotVariant2
         assertSame(CanonicalEmptyArray, empty.chatThreads)
         assertSame(JsonNull, empty.latestSeqId)
-        assertEquals(wire("snapshotEmpty"), json.encodeToJsonElement<ChatSnapshot>(empty))
+        assertEquals(fixture.wire("snapshotEmpty"), json.encodeToJsonElement<ChatSnapshot>(empty))
 
         val extended =
-            JsonObject(wire("snapshotRemote").jsonObject + ("futureField" to JsonPrimitive(true)))
+            JsonObject(
+                fixture.wire("snapshotRemote").jsonObject + ("futureField" to JsonPrimitive(true)),
+            )
         assertEquals(remote, json.decodeFromJsonElement<ChatSnapshot>(extended))
         val nullable =
             JsonObject(
-                wire("snapshotRemote").jsonObject +
+                fixture.wire("snapshotRemote").jsonObject +
                     mapOf("latestEventId" to JsonNull, "latestSeqId" to JsonNull),
             )
         assertNull(
@@ -77,7 +113,7 @@ class ChatReadBindingsTest {
 
     @Test
     fun lifecycleDiscriminatorPreservesOptionalVsRequiredNullableProjectAndMergedEfforts() {
-        val page = json.decodeFromJsonElement<ChatEvents>(wire("events"))
+        val page = json.decodeFromJsonElement<ChatEvents>(fixture.wire("events"))
         assertFalse(page.hasMore)
         val created = page.events[0] as ChatEventsEventsItemVariant1
         val moved = page.events[1] as ChatEventsEventsItemVariant2
@@ -93,11 +129,11 @@ class ChatReadBindingsTest {
             JsonPrimitive("ultra"),
             json.encodeToJsonElement(created.modelSettings.getValue("codex/test").effort),
         )
-        assertEquals(wire("events"), json.encodeToJsonElement(page))
+        assertEquals(fixture.wire("events"), json.encodeToJsonElement(page))
 
-        val events = wire("events").jsonObject.getValue("events").jsonArray
+        val events = fixture.wire("events").jsonObject.getValue("events").jsonArray
         val missingProject = JsonObject(events[1].jsonObject - "projectId")
-        assertDecodeFails<ChatEvents>(
+        fixture.assertDecodeFails<ChatEvents>(
             JsonObject(
                 mapOf(
                     "events" to JsonArray(listOf(missingProject)),
@@ -109,22 +145,24 @@ class ChatReadBindingsTest {
 
     @Test
     fun mapsRootArraysAndArchiveInputDefaultsCompileAndDecodeThroughRealSerializers() {
-        val indicators = json.decodeFromJsonElement<Indicators>(wire("indicators"))
+        val indicators = json.decodeFromJsonElement<Indicators>(fixture.wire("indicators"))
         assertEquals(
             JsonPrimitive("unread"),
             json.encodeToJsonElement(indicators.threads.values.single()),
         )
         val map =
             json.decodeFromJsonElement<Map<String, IndicatorsThreadsValue>>(
-                wire("indicators").jsonObject.getValue("threads"),
+                fixture.wire("indicators").jsonObject.getValue("threads"),
             )
         assertEquals(indicators.threads.keys, map.keys)
 
-        val projectArchive = json.decodeFromJsonElement<ProjectArchive>(wire("projectArchive"))
+        val projectArchive =
+            json.decodeFromJsonElement<ProjectArchive>(fixture.wire("projectArchive"))
         assertEquals("A project", projectArchive.projects.single().name)
         assertEquals(17L, projectArchive.latestSeqId)
 
-        val thread = json.decodeFromJsonElement<ChatArchive>(wire("archive")).chatThreads.single()
+        val thread =
+            json.decodeFromJsonElement<ChatArchive>(fixture.wire("archive")).chatThreads.single()
         assertNull(thread.selectedModel)
         assertNull(thread.computerUseHostId)
         // Canonical input accepts historical wire before its semantic/domain normalization.
@@ -137,8 +175,8 @@ class ChatReadBindingsTest {
 
     @Test
     fun invalidUnionShapesAndExplicitEmptyOrNullValuesFailClosed() {
-        val remote = wire("snapshotRemote").jsonObject
-        val empty = wire("snapshotEmpty").jsonObject
+        val remote = fixture.wire("snapshotRemote").jsonObject
+        val empty = fixture.wire("snapshotEmpty").jsonObject
         for (invalid in
             listOf(
                 JsonObject(remote + ("chatThreads" to JsonArray(emptyList()))),
@@ -148,19 +186,19 @@ class ChatReadBindingsTest {
                 JsonObject(empty + ("latestSeqId" to JsonPrimitive(1))),
                 JsonObject(remote - "latestEventId"),
                 JsonArray(emptyList()),
-            )) assertDecodeFails<ChatSnapshot>(invalid)
+            )) fixture.assertDecodeFails<ChatSnapshot>(invalid)
 
         val privateValue = "private-wire-value"
         val unknown =
-            assertDecodeFails<ChatSnapshot>(
+            fixture.assertDecodeFails<ChatSnapshot>(
                 JsonObject(mapOf("private" to JsonPrimitive(privateValue))),
             )
         assertFalse(unknown.message.orEmpty().contains(privateValue))
-        val first = wire("events").jsonObject.getValue("events").jsonArray[0].jsonObject
+        val first = fixture.wire("events").jsonObject.getValue("events").jsonArray[0].jsonObject
         for (tag in listOf(JsonPrimitive(privateValue), JsonNull, JsonObject(emptyMap()))) {
             val invalid = JsonObject(first + ("kind" to tag))
             val error =
-                assertDecodeFails<ChatEvents>(
+                fixture.assertDecodeFails<ChatEvents>(
                     JsonObject(
                         mapOf(
                             "events" to JsonArray(listOf(invalid)),
@@ -173,37 +211,14 @@ class ChatReadBindingsTest {
     }
 
     @Test
-    fun generatedRetrofitQueriesOmitAbsentCursorAndDecodeRootArrays() = runTest {
-        val http = OkHttpClient()
-        try {
-            MockWebServer().use { server ->
-                server.start()
-                val api =
-                    Retrofit.Builder()
-                        .baseUrl(server.url("/"))
-                        .client(http)
-                        .addConverterFactory(
-                            json.asConverterFactory("application/json".toMediaType()),
-                        )
-                        .build()
-                        .create(FixtureApi::class.java)
-                repeat(2) { server.enqueue(MockResponse().setBody(wire("events").toString())) }
-                assertEquals(2, api.chatEvents("Bearer fixture").body()!!.events.size)
-                assertEquals("/api/chat-threads/events", server.requireRequest().path)
-                api.chatEvents("Bearer fixture", querySinceSeqId = 17)
-                val request = server.requireRequest()
-                assertEquals("/api/chat-threads/events?sinceSeqId=17", request.path)
-                assertEquals("Bearer fixture", request.getHeader("Authorization"))
-            }
-        } finally {
-            http.closeTransport()
-        }
-    }
-
-    private fun wire(name: String): JsonElement = wires.getValue(name)
-
-    private inline fun <reified T> assertDecodeFails(value: JsonElement): SerializationException =
-        assertThrows(SerializationException::class.java) {
-            val _ = json.decodeFromJsonElement<T>(value)
+    fun generatedRetrofitQueriesOmitAbsentCursorAndDecodeRootArrays() =
+        fixture.withRetrofit { server, api ->
+            repeat(2) { server.enqueue(MockResponse().setBody(fixture.wire("events").toString())) }
+            assertEquals(2, api.chatEvents("Bearer fixture").body()!!.events.size)
+            assertEquals("/api/chat-threads/events", server.requireRequest().path)
+            api.chatEvents("Bearer fixture", querySinceSeqId = 17)
+            val request = server.requireRequest()
+            assertEquals("/api/chat-threads/events?sinceSeqId=17", request.path)
+            assertEquals("Bearer fixture", request.getHeader("Authorization"))
         }
 }

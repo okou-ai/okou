@@ -649,7 +649,7 @@ test.each([
   async ({ state, result }) => {
     const request = browserRequest([account], { state: "applying" });
     const subscription = context.mocks.ably.deferSubscribeOnChannel(
-      "user:test-user-123",
+      "user-org:test-user-123:org_default:member",
       "browserUserActionChanged:" + threadId,
     );
     await request.open();
@@ -666,7 +666,7 @@ test.each([
 test("browser-user-action-page-053 the target thread signals an uncertain outcome while its page is checking status", async () => {
   const request = browserRequest([account], { state: "applying" });
   const subscription = context.mocks.ably.deferSubscribeOnChannel(
-    "user:test-user-123",
+    "user-org:test-user-123:org_default:member",
     "browserUserActionChanged:" + threadId,
   );
   await request.open();
@@ -731,7 +731,7 @@ test("A pending standalone field is withdrawn when preflight finds changed field
   await waitFor(() => {
     return expect(
       context.mocks.ably.hasSubscriptionOnChannel(
-        "user:test-user-123",
+        "user-org:test-user-123:org_default:member",
         "browserUserActionChanged:" + threadId,
       ),
     ).toBeTruthy();

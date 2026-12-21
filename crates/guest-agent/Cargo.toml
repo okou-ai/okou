@@ -1,6 +1,6 @@
 [package]
 name = "guest-agent"
-version = "0.137.1"
+version = "0.141.0"
 edition.workspace = true
 
 [features]
@@ -20,7 +20,7 @@ http-body = { workspace = true }
 libc = { workspace = true, features = ["std"] }
 pin-project-lite = { workspace = true }
 process-control-ipc.workspace = true
-reqwest = { workspace = true, features = ["json", "rustls"] }
+reqwest = { workspace = true, features = ["http2", "json", "rustls"] }
 runner-rpc-client.workspace = true
 runner-rpc-proto.workspace = true
 rustix = { workspace = true, features = ["fs", "linux_4_11", "process", "std"] }
@@ -41,10 +41,16 @@ guest-control-client.workspace = true
 guest-control-proto.workspace = true
 guest-control-server = { workspace = true, features = ["test-support"] }
 guest-telemetry = { workspace = true, features = ["test-support"] }
+http-body-util = { workspace = true }
 httpmock = { workspace = true, features = ["cookies"] }
+hyper = { workspace = true, features = ["server", "http1", "http2"] }
+hyper-util = { workspace = true, features = ["tokio"] }
 raw-http-test-support = { workspace = true, features = ["test-support"] }
+rcgen = { workspace = true, features = ["aws_lc_rs", "crypto"] }
 rustix = { workspace = true, features = ["event"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 tokio = { workspace = true, features = ["test-util"] }
+tokio-rustls = { workspace = true, features = ["aws_lc_rs", "tls12"] }
 
 [[test]]
 name = "integration"
@@ -54,12 +60,15 @@ path = "tests/integration.rs"
 nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rusqlite = { workspace = true, features = ["bundled"] }
-struson.workspace = true
-zstd.workspace = true
+guest-contracts = { workspace = true, features = ["session-files"] }
+ureq = { workspace = true, features = ["platform-verifier", "rustls"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true, features = ["inotify", "resource"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rusqlite = { workspace = true, features = ["bundled"] }
+zstd.workspace = true
 
 [lints]
 workspace = true

@@ -11,17 +11,11 @@ import {
 } from "../external/connectors.ts";
 import { resetSignal } from "../utils.ts";
 import {
-  builtinAccountConnectDialog$,
-  customAccountConnectDialog$,
-  connectorAccountNamePrompt$,
   openBuiltinAccountManager$,
   openCustomAccountManager$,
   resetConnectorAccountDialogs$,
 } from "./settings/connector-account-dialogs.ts";
-import {
-  builtinConnectorScopeReviewSelection$,
-  setBuiltinConnectorScopeReviewSelection$,
-} from "./settings/connectors.ts";
+import { setBuiltinConnectorScopeReviewSelection$ } from "./settings/connectors.ts";
 
 // The account dialogs are shared, so opening from another composer transfers
 // their lifetime and releases the previous composer's dialog host.
@@ -29,13 +23,12 @@ const resetActiveAccountManager$ = resetSignal();
 
 /** Account management stays on the Chat and shares its composer's lifetime. */
 export function createChatConnectorAccountManagerSignals() {
-  const active$ = state<{ trigger?: HTMLElement } | null>(null);
+  const active$ = state(false);
   const resetOwner$ = resetSignal();
   const open$ = command(
     async (
       { get, set },
       target: ConnectorAccountTarget,
-      trigger: HTMLElement | undefined,
       parentSignal: AbortSignal,
     ) => {
       parentSignal.throwIfAborted();
@@ -48,7 +41,7 @@ export function createChatConnectorAccountManagerSignals() {
         () => {
           set(resetConnectorAccountDialogs$);
           set(setBuiltinConnectorScopeReviewSelection$, null);
-          set(active$, null);
+          set(active$, false);
         },
         { once: true },
       );
@@ -79,28 +72,12 @@ export function createChatConnectorAccountManagerSignals() {
         set(openCustomAccountManager$, result.body, signal);
       }
       set(subscribeBuiltinConnectorChanges$, signal);
-      set(active$, { trigger });
+      set(active$, true);
       return true;
     },
   );
   return {
     open$,
-    finalFocus$: command(({ get }, element: HTMLElement | null) => {
-      // A connection or scope-review dialog owns focus during an account handoff.
-      if (
-        get(builtinAccountConnectDialog$) ||
-        get(customAccountConnectDialog$) ||
-        get(builtinConnectorScopeReviewSelection$) ||
-        get(connectorAccountNamePrompt$)
-      ) {
-        return false;
-      }
-      const trigger = get(active$)?.trigger;
-      if (trigger?.isConnected) {
-        return trigger;
-      }
-      return element?.isConnected ? element : false;
-    }),
     close$: command(({ set }) => {
       set(resetOwner$);
     }),

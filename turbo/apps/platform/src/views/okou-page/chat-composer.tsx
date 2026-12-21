@@ -42,7 +42,7 @@ import {
   useComposerProjectMenuItem,
 } from "../projects/composer-project.tsx";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
-import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
+import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import type {
@@ -183,17 +183,21 @@ import type { ConnectorConnectHandlers } from "./components/settings/launch-conn
 
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
-import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import {
-  CATEGORY_FILTER_BODY,
+  TemplateCategoryBody,
+  type TemplatePage,
   TemplateCategoryFilter,
+  TemplateSearchResults,
+  templatePageQuery,
 } from "./template-category-filter.tsx";
-import { TemplateCoverImage } from "./website-motion-preview.tsx";
-import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
+import { matchesTemplateQuery } from "./template-search.ts";
+import {
+  TemplateCoverImage,
+  useAmbientClipEvents,
+} from "./website-motion-preview.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
-  TemplateCard,
   TemplateCardFace,
   templateCardSkeletons,
 } from "./template-card.tsx";
@@ -222,6 +226,7 @@ import {
   TEMPLATE_DETAIL_FOOTER,
   TEMPLATE_DETAIL_GRID,
   TEMPLATE_DETAIL_GRID_SINGLE_COLUMN,
+  TemplatePictureGallery,
   TEMPLATE_DETAIL_STAGE,
   TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN,
   TemplateDetailFilmstrip,
@@ -1734,49 +1739,10 @@ export function TemplateImportCard({
 }
 
 /**
- * On the shelf a card selects its template and its corner previews it. On the
- * template page a card opens its preview, and its corner offers Use instead.
- */
-function ComposerPresentationSuggestion({
-  title,
-  previewTone,
-  children,
-  onSelect,
-  onPreview,
-  page,
-}: {
-  readonly previewTone?: "light" | "dark";
-  readonly title: string;
-  readonly children: ReactNode;
-  readonly onSelect: () => void;
-  readonly onPreview: () => void;
-  readonly page: boolean;
-}) {
-  return (
-    <ComposerTemplateSuggestion
-      title={title}
-      onPreview={page ? undefined : onPreview}
-      onUse={page ? onSelect : undefined}
-      previewTone={previewTone}
-    >
-      <TemplateCard
-        title={title}
-        label={title}
-        ratio="aspect-video"
-        opensDialog={page}
-        onSelect={page ? onPreview : onSelect}
-      >
-        {children}
-      </TemplateCard>
-    </ComposerTemplateSuggestion>
-  );
-}
-
-/**
  * The presentation catalog as the shelf and the template page both offer it,
  * grouped into its category tabs.
  */
-export function usePresentationTemplatePanels() {
+function usePresentationTemplatePanels() {
   const { t } = useTranslation();
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const items = catalog?.presentations ?? [];
@@ -1825,11 +1791,19 @@ export function usePresentationTemplatePanels() {
 
 export function ComposerPresentationRecommendations({
   signals,
+  page,
 }: {
+  readonly page?: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const custom = useCustomTemplateRecommendations(signals, "presentation");
+  const query = templatePageQuery(page);
+  const custom = useCustomTemplateRecommendations(
+    signals,
+    "presentation",
+  ).filter((template) => {
+    return matchesTemplateQuery(query, template.title);
+  });
   const { isLoading, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
@@ -1842,6 +1816,7 @@ export function ComposerPresentationRecommendations({
       aria-busy={isLoading || undefined}
     >
       <TemplateCategoryFilter
+        page={page}
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
@@ -1850,21 +1825,32 @@ export function ComposerPresentationRecommendations({
       >
         {panels.map((panel) => {
           const all = panel.value === "all";
+          const items = panel.items.filter((item) => {
+            return matchesTemplateQuery(query, item.title, [item.slug]);
+          });
           return (
             <TabsContent
               key={panel.value}
               value={panel.value}
               className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
             >
-              <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
-                <PresentationRail
-                  signals={signals}
-                  items={panel.items}
-                  custom={custom}
-                  all={all}
+              <TemplateCategoryBody page={page}>
+                <TemplateSearchResults
+                  page={page}
                   isLoading={isLoading}
-                />
-              </CapabilityTrayBody>
+                  count={items.length + (all ? custom.length : 0)}
+                >
+                  <PresentationRail
+                    page={!!page}
+                    signals={signals}
+                    items={items}
+                    custom={custom}
+                    all={all}
+                    isLoading={isLoading}
+                    searching={query !== ""}
+                  />
+                </TemplateSearchResults>
+              </TemplateCategoryBody>
             </TabsContent>
           );
         })}
@@ -1873,30 +1859,23 @@ export function ComposerPresentationRecommendations({
   );
 }
 
-/**
- * The template page's grid: the same columns the tray's window wraps the
- * shelf into. Covers paint immediately without the rail's opacity-0 stagger so
- * opening the full page never flashes blank.
- */
-const TEMPLATE_PAGE_GRID =
-  "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2";
-
-export function PresentationRail({
+function PresentationRail({
   signals,
   items,
   custom,
   all,
   isLoading,
-  layout = "rail",
+  page,
+  searching,
 }: {
   readonly signals: ComposerSignals;
   readonly items: readonly PresentationTemplateItem[];
   readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
   readonly all: boolean;
   readonly isLoading: boolean;
-  readonly layout?: "rail" | "page";
+  readonly page: boolean;
+  readonly searching: boolean;
 }) {
-  const page = layout === "page";
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -1904,19 +1883,24 @@ export function PresentationRail({
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
   const setMode = useSet(signals.create.setMode$);
-  const bindClip = useSet(bindAmbientClip$);
+  const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
-        <TemplateImportCard
-          key="import"
-          signals={signals}
-          onImported={() => {
-            setMode(null);
-          }}
-        />,
+        // Importing answers no search, so a search sets it aside.
+        ...(searching
+          ? []
+          : [
+              <TemplateImportCard
+                key="import"
+                signals={signals}
+                onImported={() => {
+                  setMode(null);
+                }}
+              />,
+            ]),
         ...custom.map((template) => {
           return (
-            <ComposerPresentationSuggestion
+            <TemplateSuggestionCard
               key={template.id}
               title={template.title}
               page={page}
@@ -1946,7 +1930,7 @@ export function PresentationRail({
                   <ImageIcon size={24} aria-hidden />
                 </span>
               )}
-            </ComposerPresentationSuggestion>
+            </TemplateSuggestionCard>
           );
         }),
       ]
@@ -1962,10 +1946,11 @@ export function PresentationRail({
       : items.map((item) => {
           const showcase = ambientShowcase(item);
           return (
-            <ComposerPresentationSuggestion
+            <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
               page={page}
+              previewEvents={showcase && !previewOpen ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
@@ -1982,7 +1967,7 @@ export function PresentationRail({
               <TemplateCoverImage
                 coverUrl={presentationTemplateCoverImage(item)}
                 previewVideoUrl={previewOpen ? undefined : showcase?.clip}
-                hoverVideoRef={bindClip}
+                ambient
               />
               {showcase && all && (
                 <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">
@@ -1991,28 +1976,57 @@ export function PresentationRail({
                   })}
                 </span>
               )}
-            </ComposerPresentationSuggestion>
+            </TemplateSuggestionCard>
           );
         })),
   ];
-  if (page) {
-    return (
-      <div data-slot="template-page-grid" className={TEMPLATE_PAGE_GRID}>
-        {cards.map((card, index) => {
-          return (
-            <div
-              key={`template-page-item-${String(index)}`}
-              className="min-w-0"
-            >
-              {card}
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
   return (
-    <ComposerRail rail="templates:presentation" itemWidth={200} items={cards} />
+    <ComposerRail
+      page={page}
+      rail="templates:presentation"
+      itemWidth={200}
+      items={cards}
+    />
+  );
+}
+
+function BrandGuideGallery({
+  signals,
+  title,
+  pages,
+}: {
+  readonly signals: ComposerSignals;
+  readonly title: string;
+  readonly pages: readonly string[];
+}) {
+  const index = useGet(signals.template.imagePage$);
+  const select = useSet(signals.template.imagePage$);
+  const startSwipe = useSet(signals.template.swipeStart$);
+  const endSwipe = useSet(signals.template.swipeImagePage$);
+  const focus = useSet(signals.template.focusTemplatePreviewRef$);
+  return (
+    <div className={TEMPLATE_DETAIL_BODY}>
+      <div className={TEMPLATE_DETAIL_GRID_SINGLE_COLUMN}>
+        <TemplatePictureGallery
+          title={title}
+          pictures={pages}
+          singleColumn
+          requestedIndex={index}
+          selectPage={select}
+          focusRef={focus}
+          onTouchStart={(event) => {
+            startSwipe(
+              event.touches.length === 1 ? event.touches.item(0) : null,
+            );
+          }}
+          onTouchEnd={(event) => {
+            endSwipe(
+              event.touches.length === 0 ? event.changedTouches.item(0) : null,
+            );
+          }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -2030,6 +2044,11 @@ function BuiltInTemplatePreviewDialog({
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
   const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
+  const image = useGet(signals.template.imagePreview$);
+  const confirmImagePreview = useSet(
+    signals.template.confirmImageTemplatePreview$,
+  );
+  const lifetime = useGet(pageSignal$);
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
     <Dialog
@@ -2055,7 +2074,54 @@ function BuiltInTemplatePreviewDialog({
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
         aria-describedby={undefined}
       >
-        {documentPreview ? (
+        {image ? (
+          <>
+            <DialogHeader className="shrink-0 px-6 py-5 pr-14">
+              <DialogTitle className="truncate">
+                {image.attachment.title}
+              </DialogTitle>
+            </DialogHeader>
+            {image.pages ? (
+              <BrandGuideGallery
+                signals={signals}
+                title={image.attachment.title}
+                pages={image.pages}
+              />
+            ) : (
+              <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
+                {image.url ? (
+                  <img
+                    src={image.url}
+                    alt={image.attachment.title}
+                    className="size-full object-contain"
+                  />
+                ) : (
+                  <ImageIcon aria-hidden />
+                )}
+              </div>
+            )}
+            <div
+              className={
+                image.pages
+                  ? TEMPLATE_DETAIL_FOOTER
+                  : "flex shrink-0 justify-end p-4"
+              }
+            >
+              <Button
+                onClick={() => {
+                  detach(
+                    confirmImagePreview(image, lifetime),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                {t(($) => {
+                  return $.artifacts.templates.useThisTemplate;
+                })}
+              </Button>
+            </div>
+          </>
+        ) : documentPreview ? (
           <DocumentTemplatePreviewPage
             signals={signals}
             item={documentPreview}
@@ -2157,14 +2223,21 @@ function MountedComposerTemplatePreviewSlot({
   signals: ComposerSignals;
 }) {
   const kind = useGet(signals.template.templatePreviewKind$);
-  const close = useSet(signals.template.closeTemplatePreview$);
-  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
-  const selection = useComposerTemplateSelection(signals);
+  const confirmTemplatePreview = useSet(
+    signals.template.confirmTemplatePreviewSelection$,
+  );
+  const pageSignal = useGet(pageSignal$);
+  const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   const select = (value: GenerationTemplateRequest) => {
     // The dialog restores focus after its exit animation, later than insertion.
-    setFinalFocus(signals.editor.editor.view.dom);
-    selection.onChange(value);
-    close();
+    detach(
+      confirmTemplatePreview(
+        value,
+        selectedComposerTemplateAttachment(value, builtinCatalog),
+        pageSignal,
+      ),
+      Reason.DomCallback,
+    );
   };
   if (kind === "custom") {
     return (
@@ -2209,33 +2282,14 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(computersEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
-  const setTriggerRef = useSet(signals.connector.setTriggerRef$);
-  const triggerElement = useGet(signals.connector.triggerElement$);
-  const downloadDialogOpen = useGet(
-    signals.computer.computerUseDownloadDialogOpen$,
-  );
-  const setDownloadDialogOpen = useSet(
-    signals.computer.setComputerUseDownloadDialogOpen$,
-  );
-  if (sidebar && signals.threadId && !signals.editor.forwardComposer) {
-    return downloadDialogOpen ? (
-      <ComputerUseDownloadDialog
-        downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-        open={downloadDialogOpen}
-        onOpenChange={setDownloadDialogOpen}
-      />
-    ) : null;
-  }
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <TooltipProvider delay={300}>
         <Tooltip>
           <PopoverTrigger
-            ref={setTriggerRef}
             render={
               <TooltipTrigger
                 render={
@@ -2280,16 +2334,6 @@ function ConnectorsPopoverButton({
           />
         )}
       </PopoverContent>
-      {downloadDialogOpen && (
-        <ComputerUseDownloadDialog
-          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-          open={downloadDialogOpen}
-          onOpenChange={setDownloadDialogOpen}
-          finalFocus={() => {
-            return triggerElement;
-          }}
-        />
-      )}
     </Popover>
   );
 }
@@ -3139,17 +3183,13 @@ function ComposerInputSlot({
     const { files, skippedFolders } = readComposerTransfer(clipboardData);
     const plainText =
       clipboardData.getData("text/plain") || clipboardData.getData("text");
-    const textFile = pastedTextFile(
-      plainText,
-      skippedFolders || files.length > 0,
-    );
-    if (textFile && uploadFile(textFile)) {
-      // The attachment owns this paste; leave the editor and its selection intact.
-      event.preventDefault();
-      notifyDraftChanged();
-      return;
-    }
     if (!files.length && !skippedFolders) {
+      const textFile = pastedTextFile(plainText, false);
+      if (textFile && uploadFile(textFile)) {
+        // The attachment owns this paste; leave the editor and its selection intact.
+        event.preventDefault();
+        notifyDraftChanged();
+      }
       return;
     }
     // Consume folder-only pastes too, so the editor cannot insert a local path.
@@ -3823,15 +3863,21 @@ function composerDirectoryBrowseData(
   };
 }
 
-function ComposerConnectorsSlot({
-  signals,
-  actions,
-}: {
-  signals: ComposerSignals;
-  actions: ComposerConnectorActions;
-}) {
+function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
+  const open = useGet(signals.computer.computerUseDownloadDialogOpen$);
+  const setOpen = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
+  return open ? (
+    <ComputerUseDownloadDialog
+      downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+      open={open}
+      onOpenChange={setOpen}
+    />
+  ) : null;
+}
+
+function ComposerConnectorsSlot({ signals }: { signals: ComposerSignals }) {
+  const actions = useComposerConnectorActions();
   const dialogsOpen = useGet(signals.connector.dialogsOpen$);
-  const triggerElement = useGet(signals.connector.triggerElement$);
   const permissions = useGet(signals.connector.chatAccess.permissions$);
   const permissionSignals = useGet(
     signals.connector.chatAccess.permissionSignals$,
@@ -3848,7 +3894,6 @@ function ComposerConnectorsSlot({
       <ChatConnectorAccountDialogs signals={signals} />
       {permissions && permissionSignals && (
         <ConnectorPermissionsDialog
-          finalFocus={permissions.trigger ?? triggerElement}
           entry={permissions}
           signals={permissionSignals}
         />
@@ -3891,7 +3936,6 @@ function ComposerConnectorDialogsSlot({
   const openConnectorPermissions = useSet(
     signals.connector.openConnectorPermissions$,
   );
-  const directoryFinalFocus = useSet(signals.connector.directoryFinalFocus$);
 
   const pageSignal = useGet(pageSignal$);
   const selectedCustomConnectorId = connectorUi.selectedCustomConnectorId;
@@ -4012,7 +4056,6 @@ function ComposerConnectorDialogsSlot({
       />
       {connectorUi.showAddDialog && (
         <ConnectorDirectoryDialog
-          finalFocus={directoryFinalFocus}
           state={connectorUi}
           onUpdateState={updateConnectorUi}
           categoryCounts={directoryBrowse.categoryCounts}
@@ -4035,8 +4078,6 @@ function ComposerConnectorDialogsSlot({
             openConnectorPermissions({
               slug: connector.slug,
               label: connector.label,
-              icon: connector.icon,
-              hasPermissions: connector.permissionSummary.hasPermissions,
             });
           }}
           onClose={() => {
@@ -4053,13 +4094,12 @@ function ComposerConnectorDialogsSlot({
 function ComposerIdleControls({
   signals,
   actions,
-  connectorActions,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
-  connectorActions: ComposerConnectorActions;
 }) {
-  const picker = useLastResolved(computersEnabled$) === true;
+  const computers = useLastResolved(computersEnabled$);
+  const picker = computers === true;
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
   return (
@@ -4069,7 +4109,8 @@ function ComposerIdleControls({
       <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
-        <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
+        {computers === false && <ComposerConnectorsSlot signals={signals} />}
+        <ComposerComputerDialog signals={signals} />
         {picker ? (
           <ComposerProjectRow project={active} signals={signals} />
         ) : (
@@ -4200,7 +4241,6 @@ function ComposerCard({
   layout: ComposerLayout;
 }) {
   const actions = useComposerActions(signals);
-  const connectorActions = useComposerConnectorActions();
   const hasTemplateAttachment = useGet(signals.template.hasTemplateAttachment$);
   const dragOver = useGet(signals.draft.dragOver$);
   const setDragOver = useSet(signals.draft.setDragOver$);
@@ -4268,11 +4308,7 @@ function ComposerCard({
               aligned through handoff; the live tray's discard button sits in
               its own 4px start padding. */}
           <ComposerFooter key={signals.voice.key} signals={signals}>
-            <ComposerIdleControls
-              signals={signals}
-              actions={actions}
-              connectorActions={connectorActions}
-            />
+            <ComposerIdleControls signals={signals} actions={actions} />
           </ComposerFooter>
         </div>
       </CardContent>

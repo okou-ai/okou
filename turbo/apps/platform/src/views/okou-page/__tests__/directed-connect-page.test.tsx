@@ -1,4 +1,5 @@
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   connectorAccountsContract,
   type ConnectorAccountConnection,
@@ -18,6 +19,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
+  customConnector,
   mockSavedConnectorAccounts,
   getConnectorAction,
   publicStatusItem,
@@ -451,4 +453,41 @@ test("The expired GitHub OAuth account offers reconnection without switching to 
     return expect(dialog).not.toBeInTheDocument();
   });
   authWindow.close();
+});
+
+test("Reopening a manual custom directed-connect dialog clears unsaved credential input", async () => {
+  const connector = customConnector({
+    slug: "_acme-search",
+    displayName: "Acme Search",
+  });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [connector] });
+  });
+  accounts(() => {
+    return [];
+  });
+  await enter("/connectors/_acme-search/connect");
+  await action("Connect");
+  const firstDialog = await screen.findByRole("dialog");
+  const firstInput = firstDialog.querySelector<HTMLInputElement>(
+    'input[type="password"]',
+  );
+  if (!firstInput) {
+    throw new Error("Missing custom connector secret input");
+  }
+  await userEvent.type(firstInput, "stale-secret");
+  expect(firstInput).toHaveValue("stale-secret");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    return expect(firstDialog).not.toBeInTheDocument();
+  });
+  await action("Connect");
+  const secondDialog = await screen.findByRole("dialog");
+  const secondInput = secondDialog.querySelector<HTMLInputElement>(
+    'input[type="password"]',
+  );
+  if (!secondInput) {
+    throw new Error("Missing reopened custom connector secret input");
+  }
+  expect(secondInput).toHaveValue("");
 });

@@ -23,6 +23,8 @@ data class EditableComposerDraft(
     val mentions: List<ComposerInlineMention> = emptyList(),
     val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
     val textGaps: List<ComposerTextGap> = emptyList(),
+    val sync: JsonObject? = null,
+    val resetAfterSend: Boolean = false,
 )
 
 internal fun EditableComposerDraft.editedText(

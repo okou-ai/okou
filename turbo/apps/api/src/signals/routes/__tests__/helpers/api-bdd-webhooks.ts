@@ -13,7 +13,6 @@ import {
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
   webhookStripeContract,
-  webhookTelemetryContract,
   webhookUsageEventContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import type StripeSDK from "stripe";
@@ -30,7 +29,7 @@ import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 
 import { webhooksAgentCompleteRoutes } from "../../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../../webhooks-agent-storage";
 import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -43,7 +42,7 @@ import { integrationsHeartbeatRoutes } from "../../integrations-heartbeat";
 const TEST_APP_ROUTES = Object.freeze([
   ...webhooksAgentCompleteRoutes,
   ...webhooksAgentEventsRoutes,
-  ...webhooksAgentHealthUsageTelemetryRoutes,
+  ...webhooksAgentHealthUsageRoutes,
   ...webhooksAgentStorageRoutes,
   ...webhooksBuiltInGenerationRoutes,
   ...webhooksClerkRoutes,
@@ -58,9 +57,6 @@ type AgentCompleteBody = zInfer<
 >;
 type AgentHeartbeatBody = zInfer<
   (typeof webhookHeartbeatContract.send)["body"]
->;
-type AgentTelemetryBody = zInfer<
-  (typeof webhookTelemetryContract.send)["body"]
 >;
 type AgentUsageEventBody = zInfer<
   (typeof webhookUsageEventContract.send)["body"]
@@ -512,7 +508,7 @@ export function createWebhookCallbackApi(context: TestContext) {
       statuses: readonly (200 | 400 | 401 | 404 | 500)[],
     ) {
       return await accept(
-        setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
+        setupApp({ context, routes: webhooksAgentHealthUsageRoutes })(
           webhookHeartbeatContract,
         ).send({
           headers,
@@ -540,38 +536,6 @@ export function createWebhookCallbackApi(context: TestContext) {
       );
     },
 
-    async requestAgentTelemetry(
-      body: AgentTelemetryBody,
-      headers: SandboxWebhookHeaders,
-      statuses: readonly (200 | 400 | 401 | 404 | 500)[],
-      signal?: AbortSignal,
-    ) {
-      return await accept(
-        setupApp({
-          context,
-          routes: webhooksAgentHealthUsageTelemetryRoutes,
-          signal,
-        })(runWebhookContract).telemetry({ headers, body }),
-        statuses,
-      );
-    },
-
-    async requestAgentTelemetryUnchecked(
-      body: unknown,
-      headers: SandboxWebhookHeaders,
-      statuses: readonly (200 | 400 | 401 | 404 | 500)[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
-          webhookTelemetryContract,
-        ).send({
-          headers,
-          body: body as AgentTelemetryBody,
-        }),
-        statuses,
-      );
-    },
-
     async requestAgentUsageEvent(
       body: AgentUsageEventBody,
       headers: SandboxWebhookHeaders,
@@ -580,7 +544,7 @@ export function createWebhookCallbackApi(context: TestContext) {
       return await accept(
         setupApp({
           context,
-          routes: webhooksAgentHealthUsageTelemetryRoutes,
+          routes: webhooksAgentHealthUsageRoutes,
         })(webhookUsageEventContract).send({ headers, body }),
         statuses,
       );

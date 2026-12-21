@@ -246,6 +246,7 @@ export const clientDescriptorManifest = [
       "builtinConnectorOpenIdStartContract",
       "builtinConnectorsMainContract",
       "builtinConnectorsSearchContract",
+      "connectorSkillContract",
     ],
   },
   {
@@ -286,7 +287,6 @@ export const clientDescriptorManifest = [
       "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
-      "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
     ],
   },
@@ -571,7 +571,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "node-tunnel",
-    contracts: ["nodeTunnelContract"],
+    contracts: ["nodeTunnelContract", "threadNodeContract"],
   },
   {
     module: "notifications",
@@ -677,6 +677,10 @@ export const clientDescriptorManifest = [
     contracts: ["runPhaseTimingContract"],
   },
   {
+    module: "run-resources",
+    contracts: ["runResourcesContract"],
+  },
+  {
     module: "run-routes",
     contracts: ["runsCancelContract", "runsQueueContract"],
   },
@@ -689,8 +693,8 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
-    module: "runner-home-backups",
-    contracts: ["runnerHomeBackupsContract"],
+    module: "runner-session-backups",
+    contracts: ["runnerSessionBackupsContract"],
   },
   {
     module: "runner-startup",
@@ -699,6 +703,7 @@ export const clientDescriptorManifest = [
   {
     module: "runners",
     contracts: [
+      "runInnerVoiceContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",
@@ -865,7 +870,6 @@ export const clientDescriptorManifest = [
       "webhookStripeConnectContract",
       "webhookStripeContract",
       "webhookSubscriptionUsageContract",
-      "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",
     ],

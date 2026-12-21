@@ -1,5 +1,181 @@
 # Changelog
 
+## [0.277.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.1...runner-rs-v0.277.2) (2026-12-21)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.277.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.0...runner-rs-v0.277.1) (2026-12-21)
+
+## [0.277.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.22...runner-rs-v0.277.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.21...runner-rs-v0.276.22) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.20...runner-rs-v0.276.21) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.19...runner-rs-v0.276.20) (2026-12-20)
+
+
+### Bug Fixes
+
+* **runner:** pass through tls connections without sni ([#57952](https://github.com/okou-ai/okou/issues/57952)) ([1f7ee28](https://github.com/okou-ai/okou/commit/1f7ee286b19b7ad921f7e5e4a158b34a753f529b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.18...runner-rs-v0.276.19) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.17...runner-rs-v0.276.18) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.16...runner-rs-v0.276.17) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.15...runner-rs-v0.276.16) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.14...runner-rs-v0.276.15) (2026-12-19)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.13...runner-rs-v0.276.14) (2026-12-19)
+
+
+### Bug Fixes
+
+* deliver connector Inner Voice hints without steering the agent ([#57805](https://github.com/okou-ai/okou/issues/57805)) ([a043b27](https://github.com/okou-ai/okou/commit/a043b274fbe1247177fa5942108c29ed377f57eb))
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.12...runner-rs-v0.276.13) (2026-12-19)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.11...runner-rs-v0.276.12) (2026-12-19)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.10...runner-rs-v0.276.11) (2026-12-19)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.9...runner-rs-v0.276.10) (2026-12-19)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.8...runner-rs-v0.276.9) (2026-12-19)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.7...runner-rs-v0.276.8) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.6...runner-rs-v0.276.7) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.5...runner-rs-v0.276.6) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.4...runner-rs-v0.276.5) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runner:** harden http/1.1 and http/2 across guest builds, guest-agent, and mitm-addon ([#57541](https://github.com/okou-ai/okou/issues/57541)) ([0c02cfd](https://github.com/okou-ai/okou/commit/0c02cfde9d46f72c2b986f6db33ef67a895c91c4))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.3...runner-rs-v0.276.4) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.2...runner-rs-v0.276.3) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.1...runner-rs-v0.276.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **connectors:** fix custom connector manual oauth follow-up issues ([#57573](https://github.com/okou-ai/okou/issues/57573)) ([4b782c3](https://github.com/okou-ai/okou/commit/4b782c311e8b1d6f822c06b84e47706c48a2c95b))
+* **runner:** validate mcp endpoints against the trusted request authority ([#57571](https://github.com/okou-ai/okou/issues/57571)) ([a2b92f0](https://github.com/okou-ai/okou/commit/a2b92f0a8de36b096cc0b983f27cf61f22d43866))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.0...runner-rs-v0.276.1) (2026-12-18)
 
 ### Release Dependencies

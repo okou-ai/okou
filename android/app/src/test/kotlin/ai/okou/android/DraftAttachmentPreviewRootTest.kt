@@ -11,7 +11,6 @@ import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -28,15 +27,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -44,7 +40,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -96,7 +91,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
             compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
-            val openLabel = app.getString(R.string.chat_attachment_open)
+            val openLabel = app.getString(MediaR.string.artifact_open_with)
             compose.onNodeWithText(openLabel).assertDoesNotExist()
             val moreControl =
                 hasContentDescription(app.getString(UiR.string.chat_more_actions)) and
@@ -106,18 +101,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             val saveLabel = app.getString(MediaR.string.artifact_save)
             compose.waitUntilExactlyOneExists(hasText(saveLabel) and isEnabled(), 10_000)
             compose.onNodeWithText(saveLabel).performClick()
-            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-            assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
-            compose.activityRule.scenario.onActivity { activity ->
-                assertTrue(
-                    activity.activityResultRegistry.dispatchResult(
-                        launch.requestCode,
-                        Activity.RESULT_OK,
-                        Intent().setData(destination),
-                    ),
-                )
-            }
+            dispatchDocumentSave(fileName, destination)
             compose.waitUntilExactlyOneExists(hasText("File saved"), 10_000)
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
         }
@@ -129,7 +113,8 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
         val fileName = "wide-draft.txt"
         val contents = "Wide route preview body"
         withStagedDraftFile(fileName, contents) { app, _, _ ->
-            compose.waitUntilExactlyOneExists(hasTestTag("chat_list"), 10_000)
+            val personalChat = hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list"))
+            compose.waitUntilExactlyOneExists(personalChat, 10_000)
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
@@ -151,27 +136,15 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 10_000)
             compose.onNodeWithTag("chat_list").assertIsDisplayed()
 
-            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodes(hasTestTag("artifact_preview_title"))
-                    .fetchSemanticsNodes()
-                    .isEmpty()
-            }
+            compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back)).performClick()
+            awaitPreviewClosed()
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
 
             // Reopen preview and switch chats directly from the live list pane.
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
-            compose
-                .onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
-                .performClick()
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodes(hasTestTag("artifact_preview_title"))
-                    .fetchSemanticsNodes()
-                    .isEmpty()
-            }
+            compose.onNode(personalChat).performClick()
+            awaitPreviewClosed()
         }
     }
 
@@ -194,7 +167,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 hasText(settingsLabel) and hasClickAction().not(),
                 10_000,
             )
-            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+            compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back)).performClick()
             compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
             compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
 
@@ -203,13 +176,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(draftKey = "superseded-draft"))
             }
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodes(hasTestTag("artifact_preview_title"))
-                    .fetchSemanticsNodes()
-                    .isEmpty() && composer.draftPreviewVisit == null
-            }
-            compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
+            awaitPreviewClosed(verifyVisitNull = true)
 
             // Reopen and verify a visit targeting another route is also retired immediately.
             compose.onNodeWithContentDescription(fileName).performClick()
@@ -218,13 +185,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
             }
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodes(hasTestTag("artifact_preview_title"))
-                    .fetchSemanticsNodes()
-                    .isEmpty() && composer.draftPreviewVisit == null
-            }
-            compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
+            awaitPreviewClosed(verifyVisitNull = true)
         }
     }
 
@@ -278,14 +239,37 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun withLargeText(check: () -> Unit) {
-        val originalScale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
-            check()
-        } finally {
-            RuntimeEnvironment.setFontScale(originalScale)
+        withTestFontScale(
+            2f,
+            recreate = { compose.activityRule.scenario.recreate() },
+            block = check,
+        )
+    }
+
+    private fun dispatchDocumentSave(fileName: String, destination: Uri) {
+        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+        assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
+        compose.activityRule.scenario.onActivity { activity ->
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    launch.requestCode,
+                    Activity.RESULT_OK,
+                    Intent().setData(destination),
+                ),
+            )
         }
+    }
+
+    private fun awaitPreviewClosed(verifyVisitNull: Boolean = false) {
+        compose.waitUntil(10_000) {
+            compose
+                .onAllNodes(hasTestTag("artifact_preview_title"))
+                .fetchSemanticsNodes()
+                .isEmpty() && (!verifyVisitNull || editor?.draftPreviewVisit == null)
+        }
+        if (verifyVisitNull)
+            compose.runOnIdle { assertNull(checkNotNull(editor).draftPreviewVisit) }
     }
 
     private fun checkSaveConfirmation(
@@ -305,29 +289,18 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasText("Save"), 10_000)
 
             val title = compose.onNodeWithText(fileName)
-            assertEquals(1, title.textLayout().lineCount)
+            assertEquals(1, title.textLayoutResult().lineCount)
             val titleBounds = title.screenBounds()
             val buttons =
                 listOf(
-                        R.string.chat_attachment_save,
-                        R.string.chat_attachment_open,
+                        UiR.string.instructions_save,
+                        MediaR.string.artifact_open_with,
                         UiR.string.updates_close,
                     )
                     .map { compose.onNodeWithText(app.getString(it)).assertIsDisplayed() }
             val buttonBounds = buttons.map { it.screenBounds() }
             buttons.first().performTouchInput { click() }
-            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-            assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
-            compose.activityRule.scenario.onActivity { activity ->
-                assertTrue(
-                    activity.activityResultRegistry.dispatchResult(
-                        launch.requestCode,
-                        Activity.RESULT_OK,
-                        Intent().setData(destination),
-                    ),
-                )
-            }
+            dispatchDocumentSave(fileName, destination)
             compose.waitUntilExactlyOneExists(hasText("File saved"), 10_000)
             compose.mainClock.advanceTimeBy(200)
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
@@ -336,7 +309,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             val label = compose.onNodeWithText("File saved").assertIsDisplayed()
             val feedback =
                 compose.onNode(isPopup() and hasAnyDescendant(hasText("File saved"))).screenBounds()
-            val layout = label.textLayout()
+            val layout = label.textLayoutResult()
             assertTrue(
                 "The save confirmation clips the bottom of its text: $feedback",
                 layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
@@ -365,7 +338,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             if (request.requestUrl?.encodedPath == "/api/uploads/prepare") {
                 uploadStarted.countDown()
                 check(releaseUpload.await(10, TimeUnit.SECONDS))
-                MockResponse().setResponseCode(400)
+                httpStatusResponse(400)
             } else respond(request)
         }
         app.contextGate.countDown()
@@ -391,12 +364,6 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             releaseUpload.countDown()
             file.delete()
         }
-    }
-
-    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-        return layouts.single()
     }
 
     private fun SemanticsNodeInteraction.screenBounds(): Rect {

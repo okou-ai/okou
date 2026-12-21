@@ -1,6 +1,6 @@
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -41,18 +41,6 @@ pub fn validate_https_or_loopback(raw: &str, label: &str) -> Result<Url, String>
         "http" if is_loopback_host(&parsed) => Ok(parsed),
         scheme => Err(format!(
             "{label} URL must use https:// (got {scheme}:// for non-loopback host)"
-        )),
-    }
-}
-
-/// Require WSS for remote pipe relays; permit plaintext WS only on loopback for local dev/tests.
-pub fn validate_wss_or_loopback(raw: &str) -> Result<Url, String> {
-    let parsed = Url::parse(raw).map_err(|err| format!("Invalid pipe URL: {err}"))?;
-    match parsed.scheme() {
-        "wss" => Ok(parsed),
-        "ws" if is_loopback_host(&parsed) => Ok(parsed),
-        scheme => Err(format!(
-            "Pipe relay URL must use wss:// (got {scheme}:// for non-loopback host)"
         )),
     }
 }
@@ -115,6 +103,13 @@ impl Default for NodeConfig {
 
 impl NodeConfig {
     pub fn load_or_default(path: &Path) -> io::Result<Self> {
+        // Status and a service under the old updater can still read the
+        // pre-migration file. Validate the same descriptor we deserialize.
+        if path.ends_with("gateway.json") && env_non_empty("OKOU_NODE_CONFIG").is_none() {
+            return Ok(open_private_config(path)?
+                .map(|(_, config)| config)
+                .unwrap_or_default());
+        }
         match fs::read_to_string(path) {
             Ok(raw) => serde_json::from_str(&raw).map_err(|err| {
                 io::Error::new(
@@ -201,6 +196,17 @@ impl NodeConfig {
 }
 
 pub fn config_path() -> io::Result<PathBuf> {
+    resolve_config_path(false)
+}
+
+pub fn migrate_config_path() -> io::Result<PathBuf> {
+    resolve_config_path(true)
+}
+
+fn resolve_config_path(migrate: bool) -> io::Result<PathBuf> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use rustix::io::Errno;
+
     if let Some(override_path) = env_non_empty("OKOU_NODE_CONFIG") {
         return Ok(PathBuf::from(override_path));
     }
@@ -209,14 +215,65 @@ pub fn config_path() -> io::Result<PathBuf> {
         None => home_dir()?.join(".config"),
     }
     .join("okou");
-    Ok(dir.join("node.json"))
+    let current = dir.join("node.json");
+    // Persisted enrollments can outlive the binary that wrote them. Retire
+    // this migration only once supported upgrades cannot start with the old file alone.
+    let previous = dir.join("gateway.json");
+    if current.try_exists()? || !previous.try_exists()? {
+        return Ok(current);
+    }
+    if !migrate {
+        return Ok(previous);
+    }
+    let Some((file, _)) = open_private_config(&previous)? else {
+        return Ok(current);
+    };
+    // The old updater waits for gateway.json.run while holding the lifecycle
+    // lock. Keep that runtime path until the next independent start.
+    let locks = [
+        open_optional(&previous.with_added_extension("lifecycle.lock"))?,
+        open_optional(&previous.with_added_extension("run.lock"))?,
+    ];
+    for lock in locks.iter().flatten() {
+        match lock.try_lock_shared() {
+            Ok(()) => (),
+            Err(TryLockError::WouldBlock) => return Ok(previous),
+            Err(TryLockError::Error(err)) => return Err(err),
+        }
+    }
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    // A concurrent login may have already published a new enrollment.
+    match renameat_with(CWD, &previous, CWD, &current, RenameFlags::NOREPLACE) {
+        Ok(()) | Err(Errno::EXIST) => Ok(current),
+        Err(Errno::NOENT) if current.try_exists()? => Ok(current),
+        Err(err) => Err(err.into()),
+    }
 }
 
-pub fn config_dir() -> io::Result<PathBuf> {
-    let path = config_path()?;
-    path.parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Config path has no parent"))
+fn open_optional(path: &Path) -> io::Result<Option<File>> {
+    match File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        result => result.map(Some),
+    }
+}
+
+pub(crate) fn open_private_config(path: &Path) -> io::Result<Option<(File, NodeConfig)>> {
+    let Some(file) = open_optional(path)? else {
+        return Ok(None);
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.uid() != nix::unistd::getuid().as_raw() || meta.nlink() != 1 {
+        return Err(io::Error::other(
+            "Expected a private, user-owned configuration file without links",
+        ));
+    }
+    let config = serde_json::from_reader(&file)
+        .map_err(|_| io::Error::other("Invalid Node configuration. Check the JSON file."))?;
+    Ok(Some((file, config)))
 }
 
 #[cfg(target_os = "macos")]
@@ -396,11 +453,6 @@ mod tests {
         assert!(validate_https_or_loopback("https://api.okou.ai", "API").is_ok());
         assert!(validate_https_or_loopback("http://127.0.0.1:3000", "API").is_ok());
         assert!(validate_https_or_loopback("http://api.okou.ai", "API").is_err());
-
-        assert!(validate_wss_or_loopback("wss://pipe.okou.site/v1/pipes/x").is_ok());
-        assert!(validate_wss_or_loopback("ws://127.0.0.1:9999/v1/pipes/x").is_ok());
-        let insecure_remote = format!("{}://pipe.okou.site/v1/pipes/x", "ws");
-        assert!(validate_wss_or_loopback(&insecure_remote).is_err());
     }
 
     #[test]

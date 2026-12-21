@@ -330,7 +330,7 @@ test.each([
     await screen.findByText(status);
     await click(await findFastControl("button", "View usage"));
     await expect(
-      findFastControl("link", "View computers"),
+      findFastControl("link", "View computers and devices"),
     ).resolves.toHaveAttribute("href", "/computers");
   },
 );

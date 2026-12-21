@@ -10,7 +10,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
@@ -18,7 +17,9 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.historyEventWire
+import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,7 +63,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -78,7 +80,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,6 +88,74 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
+    .renderConnectorConversation(
+    service: ConnectorService,
+    send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
+    invalidations: Flow<ChatChanges> = emptyFlow(),
+    history: StateFlow<ConversationUiState>? = null,
+    dark: Boolean = false,
+    lifecycleOwner: LifecycleOwner = activity,
+    content: @Composable () -> Unit,
+) {
+    val composer =
+        object : ChatComposerService by TestChatComposerService() {
+            override suspend fun sendInput(request: SendRequestVariant1) = send(request)
+        }
+    setContent {
+        val auth = viewModel {
+            ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+        }
+        val cards = viewModel {
+            val overlays = ConversationCardOverlaySlot()
+            val overlay = ConversationConnectorAuthorization(auth, overlays)
+            ConversationActionCards.forTesting(invalidations, overlays) { scope ->
+                ConversationActionCardStores(
+                    connectors =
+                        ConnectorCardStores(
+                            service,
+                            composer,
+                            overlay,
+                            {},
+                            { throw it },
+                            scope,
+                            history = history,
+                        ),
+                )
+            }
+        }
+        CompositionLocalProvider(
+            LocalLifecycleOwner provides lifecycleOwner,
+            LocalConversationActionCards provides cards,
+        ) {
+            OkouTheme(dark = dark) {
+                content()
+                ConversationCardOverlayHost(cards)
+            }
+        }
+    }
+}
+
+internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
+    .renderConnectorActionCard(
+    service: ConnectorService,
+    block: ConversationActionBlock.Connector,
+    invalidations: Flow<ChatChanges> = emptyFlow(),
+    history: StateFlow<ConversationUiState>? = null,
+    dark: Boolean = false,
+    send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
+) {
+    renderConnectorConversation(
+        service = service,
+        send = send,
+        invalidations = invalidations,
+        history = history,
+        dark = dark,
+    ) {
+        ConnectorConversationCard(block, "assistant-message", Modifier)
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -231,8 +300,7 @@ class ConnectorConversationCardTest {
             waitText("Resynced calendar")
 
             fixture.setAccountName(CONNECTOR_CALENDAR_PRIMARY, "Foreground calendar")
-            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.reenterForeground()
             waitText("Foreground calendar")
             compose.onNodeWithText("Continue").assertDoesNotExist()
             assertEquals(
@@ -241,51 +309,6 @@ class ConnectorConversationCardTest {
                     it.first == "/api/connector-accounts/connections"
                 },
             )
-        }
-    }
-
-    @Test
-    fun customConnectAndReconnectShowTheirOwnHandoffTitles() {
-        val connectorId = "44444444-4444-4444-8444-444444444444"
-        val connectionId = "33333333-3333-4333-8333-333333333333"
-        val links =
-            listOf(
-                "/connectors/_example/connect?threadId=$threadId",
-                "/connectors/custom:$connectorId/reconnect/$connectionId?threadId=$threadId",
-            )
-        val dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    when (checkNotNull(request.requestUrl).encodedPath) {
-                        "/api/custom-connectors" ->
-                            jsonResponse(
-                                """{"connectors":[{"id":"$connectorId","slug":"_example","displayName":"Example CRM","authMode":"manual","fields":[{"key":"api_token","label":"API Token","kind":"secret","required":true}]}]}""",
-                            )
-                        "/api/connector-accounts/connections" ->
-                            jsonResponse(
-                                """{"connections":[],"nextCursor":null,"defaultConnection":null}""",
-                            )
-                        "/api/connector-accounts/$connectionId" ->
-                            jsonResponse(
-                                """{"id":"$connectionId","target":{"kind":"custom","customConnectorId":"$connectorId"},"authMethod":"manual","displayName":"CRM Account","isDefault":false,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"reconnect-required","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":["api_token"],"configuredFieldKeys":[]}""",
-                            )
-                        else -> MockResponse().setResponseCode(404)
-                    }
-            }
-        withMockService(dispatcher) { service ->
-            renderConversation(service, send = { error("No callback") }) {
-                Column {
-                    for (url in links) {
-                        val block =
-                            classifyConversationActionUrl(url, ConversationActionContext(threadId))
-                                as ConversationActionBlock.Connector
-                        ConnectorConversationCard(block, "assistant-message", Modifier)
-                    }
-                }
-            }
-            waitNode(connectAction, 5_000)
-            waitNode(hasText("Reauthorize") and hasClickAction(), 5_000)
-            compose.onNodeWithText("CRM Account").assertIsDisplayed()
         }
     }
 
@@ -458,11 +481,8 @@ class ConnectorConversationCardTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() {
-        val keyboard = InstrumentationRegistry.getInstrumentation()
-        keyboard.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() =
+        compose.withKeyboardInput {
             val apiFixture = PermissionApi()
             apiFixture.setGrant("github", "repo:read")
             apiFixture.setGrant("slack", "messages:read")
@@ -507,10 +527,7 @@ class ConnectorConversationCardTest {
                 assertEquals(listOf("github:7d"), apiFixture.writes.toList())
                 assertEquals(1, sent.size)
             }
-        } finally {
-            keyboard.resetInTouchMode()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
@@ -981,20 +998,8 @@ class ConnectorConversationCardTest {
         return sent
     }
 
-    private fun withMockService(dispatcher: Dispatcher, verify: (ConnectorService) -> Unit) {
-        MockWebServer().use { server ->
-            server.dispatcher = dispatcher
-            server.start()
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-            transport.use { verify(ConnectorService(transport) {}) }
-        }
-    }
+    private fun withMockService(dispatcher: Dispatcher, verify: (ConnectorService) -> Unit) =
+        withMockConnectorService({ it.dispatcher = dispatcher }) { _, service -> verify(service) }
 
     private fun renderActionCard(
         service: ConnectorService,
@@ -1002,11 +1007,7 @@ class ConnectorConversationCardTest {
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-    ) {
-        renderConversation(service, send, invalidations = invalidations, history = history) {
-            ConnectorConversationCard(block, "assistant-message", Modifier)
-        }
-    }
+    ) = compose.renderConnectorActionCard(service, block, invalidations, history, send = send)
 
     private fun renderConversation(
         service: ConnectorService,
@@ -1015,47 +1016,15 @@ class ConnectorConversationCardTest {
         history: StateFlow<ConversationUiState>? = null,
         lifecycleOwner: LifecycleOwner = compose.activity,
         content: @Composable () -> Unit,
-    ) {
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1) = send(request)
-            }
-        compose.setContent {
-            val auth = viewModel {
-                ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
-            }
-            val cards = viewModel {
-                val overlays = ConversationCardOverlaySlot()
-                val overlay = ConversationConnectorAuthorization(auth, overlays)
-                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                    ConversationActionCardStores(
-                        connectors =
-                            ConnectorCardStores(
-                                service,
-                                composer,
-                                overlay,
-                                {},
-                                { throw it },
-                                scope,
-                                history = history,
-                            ),
-                    )
-                }
-            }
-            CompositionLocalProvider(
-                LocalLifecycleOwner provides lifecycleOwner,
-                LocalConversationActionCards provides cards,
-            ) {
-                OkouTheme(dark = false) {
-                    content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
-    }
-
-    private fun jsonResponse(body: String) =
-        MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+    ) =
+        compose.renderConnectorConversation(
+            service = service,
+            send = send,
+            invalidations = invalidations,
+            history = history,
+            lifecycleOwner = lifecycleOwner,
+            content = content,
+        )
 
     private inner class PermissionApi(
         private val failFirstSlackWrite: Boolean = false,

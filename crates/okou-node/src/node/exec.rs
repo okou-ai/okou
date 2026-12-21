@@ -24,7 +24,8 @@ use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
 use crate::node::exec_job;
 use crate::node::http::{self, Request, Response, UpgradeSlot};
 use crate::node::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
-use crate::node::ticket::TicketClaims;
+
+pub(super) type Peer = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
 
 pub const UPGRADE_PROTOCOL: &str = "okou-exec/1";
 pub(crate) const KILL_GRACE: Duration = Duration::from_secs(2);
@@ -197,11 +198,11 @@ impl Drop for RunningExec {
     }
 }
 
-pub(crate) async fn handle(
+pub(super) async fn handle(
     mut req: Request,
     upgrade: UpgradeSlot,
     ctx: &NodeContext,
-    _claims: &TicketClaims,
+    peer: Peer,
     labels: ActivityLabels,
 ) -> Response {
     if req.version() != Version::HTTP_11 || !http::has_upgrade(req.headers(), UPGRADE_PROTOCOL) {
@@ -250,7 +251,15 @@ pub(crate) async fn handle(
                 );
             };
             upgrade.arm(on_upgrade, move |io| {
-                run_argv(io, command, argv, cwd, exec_request.timeout_ms, labels)
+                run_argv(
+                    io,
+                    command,
+                    argv,
+                    cwd,
+                    exec_request.timeout_ms,
+                    labels,
+                    peer,
+                )
             });
             http::upgrade_response(UPGRADE_PROTOCOL, &[])
         }
@@ -269,6 +278,7 @@ async fn run_argv<S>(
     cwd: std::path::PathBuf,
     timeout_ms: Option<u64>,
     labels: ActivityLabels,
+    peer: Peer,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -375,6 +385,7 @@ where
         &mut active.group,
         timeout_ms,
         &mut active.running.output,
+        peer,
     )
     .await;
     match outcome {
@@ -399,14 +410,6 @@ where
 }
 
 pub(crate) const STDIN_BUFFER_BYTES: usize = 1024 * 1024;
-
-pub(crate) struct AbortOnDrop(pub(crate) tokio::task::JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
 
 pub(crate) async fn write_stdin(
     mut stdin: tokio::process::ChildStdin,
@@ -448,6 +451,7 @@ async fn run<S>(
     group: &mut ManagedProcessGroup,
     timeout_ms: Option<u64>,
     output: &mut Output,
+    mut peer: Peer,
 ) -> RunOutcome
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -469,7 +473,7 @@ where
         pending.clone(),
         drained.clone(),
     ));
-    let _abort_writer = AbortOnDrop(writer);
+    let _abort_writer = tokio_util::task::AbortOnDropHandle::new(writer);
     let mut stdin_open = true;
     let mut deadline = timeout_ms.map(|ms| tokio::time::Instant::now() + Duration::from_millis(ms));
     let mut timed_out = false;
@@ -500,15 +504,12 @@ where
         tokio::pin!(drained_notified);
         drained_notified.as_mut().enable();
         let stdin_full = status.is_none() && pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
-        // Yamux 0.14.1 registers a reader for FIN/RST even with zero
-        // capacity and unread data. By 1 MiB the HTTP upgrade prefix is
-        // exhausted. Generic AsyncRead does not guarantee this behavior.
-        let input: &mut [u8] = if stdin_full { &mut [] } else { &mut in_buf };
         // After reap, finish an in-flight frame before a client EOF can end the drain.
-        let read_client = status.is_none() || !writing;
+        let read_client = (status.is_none() || !writing) && !stdin_full;
         tokio::select! {
+            () = &mut peer => return RunOutcome::Cancelled,
             () = &mut drained_notified, if stdin_full => {}
-            read = reader.read(input), if read_client => {
+            read = reader.read(&mut in_buf), if read_client => {
                 // After reap only a disconnect matters. Keep the leader's result.
                 let read = match read {
                     Ok(0) | Err(_) if status.is_some() => break,
@@ -657,7 +658,14 @@ mod tests {
         let (server, mut client) = tokio::io::duplex(1);
         let mut server = tokio::io::BufWriter::with_capacity(capacity, server);
         let task = tokio::spawn(async move {
-            run(&mut server, &mut group, Some(500), &mut Output::new(false)).await
+            run(
+                &mut server,
+                &mut group,
+                Some(500),
+                &mut Output::new(false),
+                Box::pin(std::future::pending()),
+            )
+            .await
         });
         tokio::time::timeout(Duration::from_secs(5), async {
             let mut frame = vec![client.read_u8().await.unwrap()];
@@ -699,7 +707,13 @@ mod tests {
 
         let (mut server_io, client_io) = tokio::io::duplex(4096);
         let mut output = Output::new(false);
-        let mut running = std::pin::pin!(run(&mut server_io, &mut group, None, &mut output));
+        let mut running = std::pin::pin!(run(
+            &mut server_io,
+            &mut group,
+            None,
+            &mut output,
+            Box::pin(std::future::pending())
+        ));
         // Drive the loop up to the first wait for inherited pipes, without
         // racing a wall-clock sleep against the drain deadline.
         std::future::poll_fn(|cx| {

@@ -2,61 +2,28 @@ package ai.okou.android
 
 import android.graphics.Insets
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
+
+private const val POPUP_TAG = "composer-workflow-popup"
+private const val SEARCH_TAG = "composer-workflow-search"
+private const val OPTIONS_BTN = "chat-options-button"
+private const val OPTIONS_WF = "chat-options-workflows"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -66,22 +33,87 @@ import org.robolectric.shadows.ShadowDialog
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
+    private fun text(label: String) = compose.onNodeWithText(label)
+
+    private fun tag(name: String) = compose.onNodeWithTag(name)
+
+    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
+
+    private fun absentTags(vararg names: String) = names.forEach { tag(it).assertDoesNotExist() }
+
+    private fun await(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 8_000)
+
+    private fun awaitNode(matcher: SemanticsMatcher) =
+        compose.waitUntilExactlyOneExists(matcher, 8_000)
+
+    private fun awaitClick(label: String) {
+        await(label)
+        text(label).performClick()
+    }
+
+    private fun inDialog(matcher: SemanticsMatcher) = matcher and hasAnyAncestor(isDialog())
+
+    private fun latestDialog() = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+
+    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+    private fun SemanticsNodeInteraction.selectionRange() =
+        fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    private fun startWorkflows(
+        releaseContext: Boolean = true,
+        releaseSend: Boolean = false,
+        configure: (ComposerWorkflowApiFixture) -> Unit = {},
+    ): Pair<ComposerRootApplication, ComposerWorkflowApiFixture> {
+        val app = compose.activity.application as ComposerRootApplication
+        val workflows = ComposerWorkflowApiFixture(app.fixture)
+        configure(workflows)
+        if (releaseContext) app.contextGate.countDown()
+        if (releaseSend) app.sendGate.countDown()
+        return app to workflows
+    }
+
+    private fun openChat(personal: Boolean = false): SemanticsNodeInteraction {
+        if (personal) awaitClick("Personal chat") else text("New chat").performClick()
+        val input = hasTestTag("message_input") and isEnabled()
+        awaitNode(input)
+        return compose.onNode(input)
+    }
+
+    private fun awaitRecentLoaded() {
+        captureOwners()
+        awaitConversation {
+            editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
+        }
+    }
+
+    private fun dispatchImeInset(visibleHeightDp: Int, decorView: () -> View) {
+        compose.runOnIdle {
+            val decor = decorView()
+            val height = decor.height - with(compose.density) { visibleHeightDp.dp.roundToPx() }
+            val ime = WindowInsets.Type.ime()
+            val _ =
+                decor.dispatchApplyWindowInsets(
+                    WindowInsets.Builder()
+                        .setInsets(ime, Insets.of(0, 0, 0, height))
+                        .setVisible(ime, true)
+                        .build(),
+                )
+        }
+    }
+
     @Test
     fun composerWorkflowSuggestionsTakeBackBeforeTheConversation() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
-        compose.onNodeWithText("Personal chat").performClick()
-        val input = readyInput()
+        val _ = startWorkflows()
+        val input = openChat(personal = true)
         input.performClick().performTextInput("/rel")
-        val popup = compose.onNodeWithTag("composer-workflow-popup")
-        compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
-        val conversation = compose.onNodeWithTag("conversation")
-        val bounds = conversation.getUnclippedBoundsInRoot()
+        val popup = tag(POPUP_TAG)
+        await("/release-check")
+        val conversation = tag("conversation")
+        val bounds = conversation.bounds()
         val back = PredictiveBackGesture(compose)
         back.start()
-        assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
+        assertEquals(bounds, conversation.bounds())
         compose.onNodeWithTag("chat_list", useUnmergedTree = true).assertDoesNotExist()
         popup.assertIsDisplayed()
         back.commit()
@@ -91,37 +123,30 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun composerTouchKeepsSuggestionsAndTranscriptTouchDismissesThem() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        val _ = startWorkflows()
+        awaitClick("Personal chat")
         val emptyTranscript = "No messages yet"
-        compose.waitUntilExactlyOneExists(hasText(emptyTranscript), 8_000)
-        val input = readyInput()
+        await(emptyTranscript)
+        val inputMatcher = hasTestTag("message_input") and isEnabled()
+        awaitNode(inputMatcher)
+        val input = compose.onNode(inputMatcher)
         input.performClick().performTextInput("/rel")
-        compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
-        compose.onNodeWithTag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
-        compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
-
-        compose.onNodeWithText(emptyTranscript).performTouchInput { click() }
-        compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
+        await("/release-check")
+        tag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
+        tag(POPUP_TAG).assertIsDisplayed()
+        text(emptyTranscript).performTouchInput { click() }
+        absentTags(POPUP_TAG)
         input.assertTextContains("/rel")
     }
 
     @Test
     fun catalogFailureLeavesTheDraftAndNormalSendAvailable() {
-        val app = compose.activity.application as ComposerRootApplication
-        val workflows = ComposerWorkflowApiFixture(app.fixture)
-        workflows.catalogStatus = 403
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        compose.onNodeWithText("New chat").performClick()
-        val input = readyInput()
+        val (app, workflows) = startWorkflows(releaseSend = true) { it.catalogStatus = 403 }
+        val input = openChat()
         input.performTextInput("/missing")
-        compose.waitUntilExactlyOneExists(hasText("Workflows are temporarily unavailable"), 8_000)
+        await("Workflows are temporarily unavailable")
         input.assertTextContains("/missing").performTextReplacement("Ordinary message")
-        compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
+        absentTags(POPUP_TAG)
         compose.onNodeWithContentDescription("Send").performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
         assertEquals(
@@ -133,28 +158,26 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun completionEditsTheDraftAndOnlyAcceptedSendChangesRecency() {
-        val app = compose.activity.application as ComposerRootApplication
-        val workflows = ComposerWorkflowApiFixture(app.fixture)
         val catalog = CountDownLatch(1)
-        workflows.beforeCatalog = { catalog.await() }
-        // History can confirm a published input before the send response arrives.
+        val (app, workflows) =
+            startWorkflows(releaseContext = false) { it.beforeCatalog = { catalog.await() } }
         val sendStarted = CountDownLatch(1)
+        val sendGate = app.sendGate
         app.fixture.beforeCreateReturn = {
             sendStarted.countDown()
-            app.sendGate.await()
+            sendGate.await()
         }
-        try {
+        releaseLatches(catalog) {
             app.contextGate.countDown()
-            compose.onNodeWithText("New chat").performClick()
-            val input = readyInput()
+            val input = openChat()
             input.performClick().performTextInput("Please run /release-c")
-            compose.waitUntilExactlyOneExists(hasText("Loading workflows"), 8_000)
+            await("Loading workflows")
             catalog.countDown()
-            compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
+            await("/release-check")
             assertEquals(1, workflows.catalogReads.size)
-            compose.onNodeWithText("/release-check").performClick()
+            text("/release-check").performClick()
             input.assertIsFocused().assertTextContains("Please run /release-check ")
-            compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
+            absentTags(POPUP_TAG)
             assertTrue(app.fixture.inputs.isEmpty())
             assertTrue(workflows.recentWrites.isEmpty())
             compose.onNodeWithContentDescription("Send").performClick()
@@ -171,199 +194,142 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)),
                 workflows.recentWrites,
             )
-        } finally {
-            catalog.countDown()
         }
     }
 
     @Test
     fun choosingACommandBeforeANewlineClosesSuggestionsUntilTheCaretReturns() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        compose.onNodeWithText("New chat").performClick()
-        val input = readyInput()
+        val _ = startWorkflows()
+        val input = openChat()
         input.performTextInput("/rel\nKeep this line")
         input.performTextInputSelection(TextRange(4))
-        compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
-        compose.onNodeWithText("/release-check").performClick()
+        awaitClick("/release-check")
         input.assertIsFocused().assertTextContains("/release-check\nKeep this line")
-        compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
-
-        val commandEnd = "/release-check".length
-        input.performTextInputSelection(TextRange(commandEnd + 1))
-        compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
-        input.performTextInputSelection(TextRange(commandEnd))
-        compose.onNodeWithText("/release-check").assertIsDisplayed()
-
+        absentTags(POPUP_TAG)
+        val end = "/release-check".length
+        input.performTextInputSelection(TextRange(end + 1))
+        absentTags(POPUP_TAG)
+        input.performTextInputSelection(TextRange(end))
+        shown("/release-check")
         input.performTextInput("s")
         input.assertTextContains("/release-checks\nKeep this line")
-        compose.onNodeWithText("No matching workflows").assertIsDisplayed()
+        shown("No matching workflows")
     }
 
     @Test
-    fun keyboardCompletionAndExplicitPickerShareTheCatalogInAnExistingChat() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val recent = CountDownLatch(1)
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            val app = compose.activity.application as ComposerRootApplication
-            val workflows = ComposerWorkflowApiFixture(app.fixture)
-            workflows.beforeRecent = { recent.await() }
-            app.contextGate.countDown()
-            app.sendGate.countDown()
-            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
-            compose.onNodeWithText("Personal chat").performClick()
-            val input = readyInput()
-            input.performClick().performTextInput("/")
-            compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
-            val initialBounds = compose.onNodeWithText("/daily-digest").getUnclippedBoundsInRoot()
-            captureOwners()
-            recent.countDown()
-            awaitConversation {
-                editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
+    fun keyboardCompletionAndExplicitPickerShareTheCatalogInAnExistingChat() =
+        compose.withKeyboardInput {
+            val recent = CountDownLatch(1)
+            releaseLatches(recent) {
+                val (app, _) =
+                    startWorkflows(releaseSend = true) { it.beforeRecent = { recent.await() } }
+                val input = openChat(personal = true)
+                input.performClick().performTextInput("/")
+                await("/daily-digest")
+                val initialBounds = text("/daily-digest").bounds()
+                recent.countDown()
+                awaitRecentLoaded()
+                text("Recently used").assertDoesNotExist()
+                assertEquals(initialBounds, text("/daily-digest").bounds())
+                input.performTextInput("r")
+                input.performTextReplacement("/")
+                await("Recently used")
+                input.performKeyInput {
+                    pressKey(Key.DirectionDown)
+                    pressKey(Key.Enter)
+                }
+                input.assertTextContains("/review-changes ").assertIsFocused()
+                input.performTextInput("Keep this text")
+                val start = "/review-changes Keep ".length
+                input.performTextInputSelection(TextRange(start + "this".length, start))
+                tag(OPTIONS_BTN).performClick()
+                tag(OPTIONS_WF).performClick()
+                val query = tag(SEARCH_TAG)
+                query.performClick().assertIsFocused().performTextInput("release")
+                shown("/release-check")
+                text("/daily-digest").assertDoesNotExist()
+                compose
+                    .onNodeWithContentDescription("Clear search")
+                    .assertWidthIsEqualTo(40.dp)
+                    .assertHeightIsEqualTo(40.dp)
+                    .assertTouchWidthIsEqualTo(48.dp)
+                    .assertTouchHeightIsEqualTo(48.dp)
+                    .performClick()
+                query.assertIsFocused()
+                shown("Recently used")
+                query.performTextInput("daily")
+                await("/daily-digest")
+                text("/daily-digest").assertIsDisplayed().performClick()
+                input
+                    .assertTextContains("/review-changes Keep this /daily-digest text")
+                    .assertIsFocused()
+                assertTrue(app.fixture.inputs.isEmpty())
             }
-            compose.onNodeWithText("Recently used").assertDoesNotExist()
-            assertEquals(
-                initialBounds,
-                compose.onNodeWithText("/daily-digest").getUnclippedBoundsInRoot(),
-            )
-            input.performTextInput("r")
-            input.performTextReplacement("/")
-            compose.waitUntilExactlyOneExists(hasText("Recently used"), 8_000)
-            input.performKeyInput {
-                pressKey(Key.DirectionDown)
-                pressKey(Key.Enter)
-            }
-            input.assertTextContains("/review-changes ").assertIsFocused()
-            input.performTextInput("Keep this text")
-            val selectedStart = "/review-changes Keep ".length
-            input.performTextInputSelection(TextRange(selectedStart + "this".length, selectedStart))
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-workflows").performClick()
-            val query = compose.onNodeWithTag("composer-workflow-search")
-            query.performClick().assertIsFocused().performTextInput("release")
-            compose.onNodeWithText("/release-check").assertIsDisplayed()
-            compose.onNodeWithText("/daily-digest").assertDoesNotExist()
-            compose
-                .onNodeWithContentDescription("Clear search")
-                .assertWidthIsEqualTo(40.dp)
-                .assertHeightIsEqualTo(40.dp)
-                .assertTouchWidthIsEqualTo(48.dp)
-                .assertTouchHeightIsEqualTo(48.dp)
-                .performClick()
-            query.assertIsFocused()
-            compose.onNodeWithText("Recently used").assertIsDisplayed()
-            query.performTextInput("daily")
-            compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
-            compose.onNodeWithText("/daily-digest").assertIsDisplayed().performClick()
-            input
-                .assertTextContains("/review-changes Keep this /daily-digest text")
-                .assertIsFocused()
-            assertTrue(app.fixture.inputs.isEmpty())
-        } finally {
-            recent.countDown()
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
     fun workflowCanBeSelectedWithLittleSpaceAboveTheKeyboard() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        compose.onNodeWithText("New chat").performClick()
-        val input = readyInput()
-        compose.onNodeWithTag("chat-options-button").performClick()
-        compose.onNodeWithTag("chat-options-workflows").performScrollTo().performClick()
-        val search = compose.onNodeWithTag("composer-workflow-search")
-        captureOwners()
-        awaitConversation {
-            editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
-        }
-        // This journey needs grouped rows. Start a new query after the initial read completes.
+        val _ = startWorkflows()
+        val input = openChat()
+        tag(OPTIONS_BTN).performClick()
+        tag(OPTIONS_WF).performScrollTo().performClick()
+        val search = tag(SEARCH_TAG)
+        awaitRecentLoaded()
+        // Grouped rows require a new query after the initial read completes.
         search.performClick().performTextInput("d")
         search.performTextReplacement("")
-        compose.waitUntilExactlyOneExists(hasText("Recently used"), 8_000)
-        val searchBounds = search.getUnclippedBoundsInRoot()
+        await("Recently used")
+        val searchBounds = search.bounds()
         compose
-            .onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .onNode(inDialog(hasScrollToIndexAction()))
             .performScrollToNode(hasText("/weekly-plan"))
-        compose.onNodeWithText("/weekly-plan").assertIsDisplayed()
-        assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
-
+        shown("/weekly-plan")
+        assertEquals(searchBounds, search.bounds())
         search.performClick().performTextInput("daily")
-        compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
-        compose.runOnIdle {
-            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
-            val keyboardHeight = decor.height - with(compose.density) { 132.dp.roundToPx() }
-            val ime = WindowInsets.Type.ime()
-            decor.dispatchApplyWindowInsets(
-                WindowInsets.Builder()
-                    .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
-                    .setVisible(ime, true)
-                    .build(),
-            )
-        }
+        await("/daily-digest")
+        dispatchImeInset(132) { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
         search.performTouchInput { swipeUp() }
-        compose.onNodeWithText("/daily-digest").assertIsDisplayed().performTouchInput { click() }
+        text("/daily-digest").assertIsDisplayed().performTouchInput { click() }
         input.assertTextContains("/daily-digest ")
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun slashOpensTheFullScreenPickerWhenInlineRowsCannotFit() {
-        val app = compose.activity.application as ComposerRootApplication
-        val workflows = ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        compose.onNodeWithText("New chat").performClick()
-        val input = readyInput()
+        val (_, workflows) = startWorkflows()
+        val input = openChat()
         val draft = "Run /rel later"
         val caret = TextRange(draft.lastIndexOf(' '))
         input.performClick().performTextInput(draft)
         input.performTextInputSelection(caret)
-        val searchTag = hasTestTag("composer-workflow-search")
-        val inlineTag = hasTestTag("composer-workflow-popup")
-        compose.waitUntilExactlyOneExists(searchTag or inlineTag, 8_000)
+        val searchTag = hasTestTag(SEARCH_TAG)
+        val inlineTag = hasTestTag(POPUP_TAG)
+        awaitNode(searchTag or inlineTag)
         compose.onNode(inlineTag).assertDoesNotExist()
         compose.onNode(searchTag).assertIsDisplayed().assertTextContains("rel")
-        compose.waitUntilExactlyOneExists(
-            hasText("/release-check") and hasAnyAncestor(isDialog()),
-            8_000,
-        )
+        awaitNode(inDialog(hasText("/release-check")))
         compose.runOnIdle {
             val dialog = ShadowDialog.getLatestDialog()
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
         }
-        compose.onNode(searchTag).assertDoesNotExist()
+        absentTags(SEARCH_TAG)
         input.assertIsFocused().assertTextContains(draft)
-        assertEquals(
-            caret,
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(caret, input.selectionRange())
         assertEquals(1, workflows.catalogReads.size)
-
         input.performTextReplacement("Run /dai")
-        compose.waitUntilExactlyOneExists(
-            hasText("/daily-digest") and hasAnyAncestor(isDialog()),
-            8_000,
-        )
-        compose.onNode(hasText("/daily-digest") and hasAnyAncestor(isDialog())).performClick()
-        compose.onNode(searchTag).assertDoesNotExist()
+        val daily = inDialog(hasText("/daily-digest"))
+        awaitNode(daily)
+        compose.onNode(daily).performClick()
+        absentTags(SEARCH_TAG)
         input.assertTextContains("Run /daily-digest ")
     }
 
     @Test
     fun fullScreenSlashPickerShowsConversationFeedbackThatArrivesAfterOpening() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
-        compose.onNodeWithText("Personal chat").performClick()
-        val input = readyInput()
+        val (app, _) = startWorkflows()
+        val input = openChat(personal = true)
         val requested = CountDownLatch(1)
         val release = CountDownLatch(1)
         val api = app.fixture.chats
@@ -374,74 +340,47 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 "/api/chat-threads/$CHAT_PERSONAL/mark-unread" -> {
                     requested.countDown()
                     check(release.await(10, TimeUnit.SECONDS))
-                    MockResponse().setResponseCode(400)
+                    httpStatusResponse(400)
                 }
                 else -> respond(request)
             }
         }
-        try {
+        releaseLatches(release) {
             compose.onNodeWithContentDescription("Chat actions").performClick()
             compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
-
             input.performClick().assertIsFocused()
-            compose.runOnIdle {
-                val decor = compose.activity.window.decorView
-                val keyboardHeight = decor.height - with(compose.density) { 200.dp.roundToPx() }
-                val ime = WindowInsets.Type.ime()
-                decor.dispatchApplyWindowInsets(
-                    WindowInsets.Builder()
-                        .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
-                        .setVisible(ime, true)
-                        .build(),
-                )
-            }
+            dispatchImeInset(200) { compose.activity.window.decorView }
             input.performTextInput("Run /rel")
-            val search = hasTestTag("composer-workflow-search") and hasAnyAncestor(isDialog())
-            compose.waitUntilExactlyOneExists(search, 8_000)
-
+            val search = inDialog(hasTestTag(SEARCH_TAG))
+            awaitNode(search)
             release.countDown()
             val feedback = hasText("Couldn’t update the read status.")
-            compose.waitUntilExactlyOneExists(feedback, 8_000)
-            compose.onNode(feedback and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            awaitNode(feedback)
+            compose.onNode(inDialog(feedback)).assertIsDisplayed()
             compose.onNode(search).assertExists()
-
-            compose
-                .onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
-                .performClick()
+            compose.onNode(inDialog(hasContentDescription("Back"))).performClick()
             compose.onNode(search).assertDoesNotExist()
-            val conversationFeedback =
-                feedback and hasAnyAncestor(hasTestTag("conversation_feedback"))
-            compose.waitUntilExactlyOneExists(conversationFeedback, 8_000)
-            compose.onNode(conversationFeedback).assertIsDisplayed()
+            val convFeedback = feedback and hasAnyAncestor(hasTestTag("conversation_feedback"))
+            awaitNode(convFeedback)
+            compose.onNode(convFeedback).assertIsDisplayed()
             input.assertTextContains("Run /rel").assertIsFocused()
-        } finally {
-            release.countDown()
         }
     }
 
     @Test
     fun workflowBackReturnsToChatOptionsInSameWindowAndDismissClosesToEditor() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
-            compose.onNodeWithText("Personal chat").performClick()
-            val input = readyInput()
+        val _ = startWorkflows()
+        compose.withKeyboardInput {
+            val input = openChat(personal = true)
             input.performClick().assertIsFocused().performTextInput("Draft note")
             input.performTextInputSelection(TextRange(5))
-
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("chat-options-workflows"), 8_000)
-            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-            compose.onNodeWithTag("chat-options-workflows").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
-            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
+            tag(OPTIONS_BTN).performClick()
+            awaitNode(hasTestTag(OPTIONS_WF))
+            val dialog = latestDialog()
+            tag(OPTIONS_WF).performClick()
+            awaitNode(hasTestTag(SEARCH_TAG))
+            assertSame(dialog, latestDialog())
             compose
                 .onNode(
                     hasContentDescription("Back") and hasAnyAncestor(hasTestTag("connector-sheet")),
@@ -449,36 +388,23 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 .performClick()
             compose.waitUntil(8_000) {
                 compose
-                    .onAllNodes(hasTestTag("chat-options-workflows") and isFocused())
+                    .onAllNodes(hasTestTag(OPTIONS_WF) and isFocused())
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithTag("chat-options-workflows").assertIsDisplayed().assertIsFocused()
-            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
-            compose.onNodeWithTag("chat-options-workflows").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
+            tag(OPTIONS_WF).assertIsDisplayed().assertIsFocused()
+            assertSame(dialog, latestDialog())
+            tag(OPTIONS_WF).performClick()
+            awaitNode(hasTestTag(SEARCH_TAG))
             compose
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                 .performSemanticsAction(SemanticsActions.Dismiss)
             compose.waitUntil(8_000) {
                 compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
             }
-            compose.onNodeWithTag("composer-workflow-search").assertDoesNotExist()
-            compose.onNodeWithTag("chat-options-workflows").assertDoesNotExist()
+            absentTags(SEARCH_TAG, OPTIONS_WF)
             input.assertTextContains("Draft note").assertIsFocused()
-            assertEquals(
-                TextRange(5),
-                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
-        } finally {
-            instrumentation.resetInTouchMode()
+            assertEquals(TextRange(5), input.selectionRange())
         }
-    }
-
-    private fun readyInput(): SemanticsNodeInteraction {
-        val input = hasTestTag("message_input") and isEnabled()
-        compose.waitUntilExactlyOneExists(input, 8_000)
-        return compose.onNode(input)
     }
 }

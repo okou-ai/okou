@@ -480,9 +480,10 @@ function InlineMarkEditor({
   const { t } = useTranslation();
   const setNote = useSet(signals.setAnnotationMarkNote$);
   const bindNoteField = useSet(signals.bindAnnotationNoteField$);
-  const removeMark = useSet(signals.removeAnnotationMark$);
-  const deselect = useSet(signals.selectAnnotationMark$);
-  const focusPanel = useSet(signals.focusAnnotationPanel$);
+  const removeMarkAndFocusPanel = useSet(
+    signals.removeAnnotationMarkAndFocusPanel$,
+  );
+  const dismiss = useSet(signals.dismissAnnotationMark$);
 
   // Neither shape carries words, so neither has anything to open here.
   if (mark.shape === "highlight" || mark.shape === "redact") {
@@ -502,14 +503,6 @@ function InlineMarkEditor({
     : t(($) => {
         return $.artifacts.annotation.notePlaceholder;
       });
-  // Dismissing the field hands the keyboard back to the editor. Letting focus
-  // fall to the document body instead left the panel out of the tab order for
-  // the rest of the session.
-  const dismiss = () => {
-    deselect(null);
-    focusPanel();
-  };
-
   return (
     <span
       style={{
@@ -625,8 +618,7 @@ function InlineMarkEditor({
             value.length === 0
           ) {
             event.preventDefault();
-            removeMark(mark.id);
-            focusPanel();
+            removeMarkAndFocusPanel(mark.id);
           }
         }}
         className={cn(
@@ -779,8 +771,8 @@ function useStrokeHandlers(signals: ImageAnnotationSignals): StrokeHandlers {
   const surface = useGet(signals.annotationSurface$);
   const setStroke = useSet(signals.setAnnotationStroke$);
   const setDrag = useSet(signals.setAnnotationDrag$);
-  const addMark = useSet(signals.addAnnotationMark$);
-  const selectMark = useSet(signals.selectAnnotationMark$);
+  const startStroke = useSet(signals.startAnnotationStroke$);
+  const finishStroke = useSet(signals.finishAnnotationStroke$);
 
   const pointAt = (event: ReactPointerEvent<HTMLDivElement>) => {
     const rect = surface?.getBoundingClientRect();
@@ -804,9 +796,8 @@ function useStrokeHandlers(signals: ImageAnnotationSignals): StrokeHandlers {
       // handles and note of the previous mark do not linger over a new one.
       // One call is enough: a null selection has no kind, and clearing it
       // through both commands only read as if it did.
-      selectMark(null);
       event.currentTarget.setPointerCapture(event.pointerId);
-      setStroke({ tool, from: point, to: point, points: [point] });
+      startStroke({ tool, from: point, to: point, points: [point] });
     },
     onPointerMove: (event, applyDrag) => {
       const point = pointAt(event);
@@ -835,14 +826,10 @@ function useStrokeHandlers(signals: ImageAnnotationSignals): StrokeHandlers {
       if (!stroke) {
         return;
       }
-      const mark = buildMark(stroke, ink);
-      if (mark) {
-        // Adding selects the mark, so its note opens straight away — a shape
-        // and the sentence explaining it are one gesture. The tool stays put,
-        // so several boxes in a row do not need it re-picked.
-        addMark(mark);
-      }
-      setStroke(null);
+      // Adding selects the mark, so its note opens straight away — a shape
+      // and the sentence explaining it are one gesture. The tool stays put,
+      // so several boxes in a row do not need it re-picked.
+      finishStroke(buildMark(stroke, ink));
     },
   };
 }

@@ -9,6 +9,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 
+// Keep absent metadata out of the Activity Bundle, especially in nested return histories.
+fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
+    HashMap<String, Any>().apply {
+        for ((key, value) in fields) {
+            if (value != null) put(key, value)
+        }
+    }
+
 const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
 
 @Composable
@@ -16,6 +24,11 @@ fun rememberSettingsFlag(): MutableState<Boolean> = rememberSaveable { mutableSt
 
 @Composable
 fun rememberSettingsChoiceFocus(): MutableState<String?> = rememberSaveable { mutableStateOf(null) }
+
+@Composable
+fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
+    mutableStateOf(null)
+}
 
 data class DirectoryOpeningRow(val index: Int, val offset: Int?)
 

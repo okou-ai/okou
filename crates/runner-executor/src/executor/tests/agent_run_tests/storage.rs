@@ -1133,12 +1133,6 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
     )
     .await;
     instruction_entry.name = "instructions".into();
-    let (mut template_entry, _template_server) = storage_archive_fixture(
-        "template-guidance",
-        "/home/user/workspace/generated/presentation-template/tpl-1",
-    )
-    .await;
-    template_entry.name = "presentation-template/tpl-1".into();
     let mut reused_skill = api_storage(
         "workflow",
         "/home/user/.gemini/skills/github",
@@ -1176,7 +1170,7 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
         storage_mount: "/home/user/.vm0/agent-instructions/antigravity".into(),
     });
     ctx.storage_manifest = Some(StorageManifest {
-        storages: vec![reused_skill, slack_entry, instruction_entry, template_entry],
+        storages: vec![reused_skill, slack_entry, instruction_entry],
         artifacts: vec![memory],
     });
     let mut telemetry = test_telemetry(&config, &ctx);
@@ -1215,7 +1209,7 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
         serde_json::json!(["/home/user/.gemini/skills/old-skill"])
     );
     let mounts = record["storageMounts"].as_array().unwrap();
-    assert_eq!(mounts.len(), 5);
+    assert_eq!(mounts.len(), 4);
     let find = |kind: &str, name: &str| {
         mounts
             .iter()
@@ -1239,13 +1233,6 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
     let slack = find("skill", "slack");
     assert_eq!(slack["mountPath"], "/home/user/.gemini/skills/slack");
     assert_eq!(slack["outcome"], "applied");
-
-    let template = find("template", "presentation-template/tpl-1");
-    assert_eq!(
-        template["mountPath"],
-        "/home/user/workspace/generated/presentation-template/tpl-1"
-    );
-    assert_eq!(template["outcome"], "applied");
 }
 
 #[tokio::test]

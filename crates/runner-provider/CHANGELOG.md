@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.30.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.10...runner-provider-v0.30.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.29.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.9...runner-provider-v0.29.10) (2026-12-20)
+
+## [0.29.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.8...runner-provider-v0.29.9) (2026-12-20)
+
+## [0.29.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.7...runner-provider-v0.29.8) (2026-12-20)
+
+## [0.29.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.6...runner-provider-v0.29.7) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.29.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.5...runner-provider-v0.29.6) (2026-12-19)
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
+## [0.29.5](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.4...runner-provider-v0.29.5) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
+## [0.29.4](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.3...runner-provider-v0.29.4) (2026-12-18)
+
 ## [0.29.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.2...runner-provider-v0.29.3) (2026-12-18)
 
 ## [0.29.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.1...runner-provider-v0.29.2) (2026-12-18)

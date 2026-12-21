@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createConnection, createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
-import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
+import { localChannel } from "@okouai/core/node-tunnel/local-channel";
 import { onTestFinished } from "vitest";
 import { object } from "zod";
 
@@ -21,7 +21,9 @@ export async function agentContextFixture() {
     JSON.stringify({ scope: "okou", capabilities: [], runId }),
   ).toString("base64url");
   const path = "/tmp/okou-context-" + runId + ".sock";
+  const activity = path + ".json";
   onTestFinished(async () => {
+    await rm(activity, { force: true });
     await rm(path, { force: true });
   });
   return {
@@ -30,6 +32,21 @@ export async function agentContextFixture() {
       OKOU_RUN_ID: runId,
       OKOU_TOKEN: "vm0_sandbox_header." + payload + ".signature",
       OKOU_SANDBOX_NODE: "1",
+    },
+    activity,
+    async record(revision: string) {
+      const entries = [
+        {
+          sequence: 1,
+          index: 0,
+          kind: "message",
+          name: "",
+          callId: "",
+          excerpt: revision,
+        },
+      ];
+      await writeFile(activity, JSON.stringify({ revision, entries }));
+      return entries;
     },
     async register() {
       const socket: Socket = (await connected)[0];

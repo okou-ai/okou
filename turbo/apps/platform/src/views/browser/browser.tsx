@@ -743,7 +743,6 @@ function BrowserAddress({
             return blur();
           }}
           onChange={(event) => {
-            notifySubmission(null);
             return edit(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
@@ -773,7 +772,6 @@ function BrowserAddress({
               // Select the reset value after React commits the controlled input.
               flushSync(() => {
                 reset();
-                beginEdit("interaction");
               });
               event.currentTarget.select();
             } else if (event.key !== "Enter") {

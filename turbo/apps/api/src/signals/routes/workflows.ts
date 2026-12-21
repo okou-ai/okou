@@ -28,7 +28,7 @@ import {
   type WorkflowCreateRequest,
   type WorkflowImportSource,
 } from "@okouai/api-contracts/contracts/workflows";
-import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
+import { RESERVED_WORKFLOW_NAMES } from "@okouai/core/reserved-workflow-names";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   workflowUserAutomationThreads,
@@ -64,7 +64,7 @@ import {
 } from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
@@ -200,13 +200,13 @@ const requireWorkflowSlugAvailable$ = command(
 );
 
 async function publishCreatedWorkflow(
-  userId: string,
+  owner: { readonly userId: string; readonly orgId: string },
   chatThreadId: string | null,
   signal: AbortSignal,
 ): Promise<void> {
   if (chatThreadId) {
-    await publishUserSignal(
-      [userId],
+    await publishMemberSignal(
+      owner,
       `chatThreadWorkflowsChanged:${chatThreadId}`,
     );
     signal.throwIfAborted();
@@ -617,7 +617,7 @@ type WorkflowCreationOutcome =
     };
 
 /**
- * Shared creation path for a validated workflow body: the built-in name guard,
+ * Shared creation path for a validated workflow body: the reserved name guard,
  * workspace slug validation, volume preparation, and the publication
  * statement. Callers own request parsing, their own admission rules, and how
  * they render the created workflow.
@@ -628,12 +628,10 @@ export const createWorkflowRecord$ = command(
     args: WorkflowCreationInput,
     signal: AbortSignal,
   ): Promise<WorkflowCreationOutcome> => {
-    if (BUILT_IN_SKILLS.includes(args.body.name)) {
+    if (RESERVED_WORKFLOW_NAMES.includes(args.body.name)) {
       return {
         kind: "error",
-        response: conflict(
-          `Workflow name "${args.body.name}" conflicts with a built-in workflow`,
-        ),
+        response: conflict(`Workflow name "${args.body.name}" is reserved`),
       };
     }
     const error = await set(
@@ -712,7 +710,7 @@ const createWorkflowInner$ = command(
     if (recapTarget) {
       await set(publishChatThreadMessageCreated$, recapTarget, signal);
     }
-    await publishCreatedWorkflow(auth.userId, inserted.chatThreadId, signal);
+    await publishCreatedWorkflow(auth, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
 );
@@ -830,10 +828,8 @@ const updateWorkflowInner$ = command(
       bodyResult.data.name !== undefined &&
       bodyResult.data.name !== visible.workflow.name
     ) {
-      if (BUILT_IN_SKILLS.includes(bodyResult.data.name)) {
-        return conflict(
-          `Workflow name "${bodyResult.data.name}" conflicts with a built-in workflow`,
-        );
+      if (RESERVED_WORKFLOW_NAMES.includes(bodyResult.data.name)) {
+        return conflict(`Workflow name "${bodyResult.data.name}" is reserved`);
       }
 
       const slugConflict = await set(

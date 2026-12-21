@@ -2,257 +2,193 @@
 
 ## Window and pane rules
 
-Use Android `WindowSizeClass` with width breakpoints at 600dp and 840dp and
-compact height below 480dp. Choose pane structure from the application window
-before the IME opens. Use one pane in narrow or short windows and two panes at
-840dp wide and 480dp high or above. In two panes, the list is 320dp wide,
-increasing to 344dp at 1100dp. Separate panes with a 1dp divider.
+Use Android `WindowSizeClass` with width breakpoints at `600dp` and `840dp` and
+compact height below `480dp`. Determine pane structure from the application
+window **before the IME opens**: use one pane in narrow or compact-height
+windows, and two panes at `>= 840dp` wide and `>= 480dp` high. In two panes,
+the list pane is `320dp` wide (`344dp` at `>= 1100dp`), separated from the
+detail pane by a `1dp` `OutlineVariant` divider.
 
-- In one pane, opening a chat replaces the list. In two panes, keep the same
-  list on the start side, highlight the selected chat, and show the current
-  conversation or a new chat on the detail side.
-- At a resize boundary, keep the current conversation, scroll anchor, draft,
-  filter, expanded Projects, and focus. Widening while on the list opens new
-  chat beside it. Narrowing with a conversation open shows that conversation.
-- Extend the page background to the window edges. Apply system bar, cutout,
-  keyboard, and gesture insets to content and actions. Keep the pane count
-  when the keyboard opens or closes. Panes share the bottom baseline after
-  IME avoidance. Compose text, attachments, and adjacent controls move with
-  Android's reported inset animation. See [short conversation windows](../features/composer.md#short-windows-and-keyboard).
-- Phones, tablets, split-screen and continuous foldable windows use the same
-  size rules. Use action and placement rules from the owning feature at
-  compact height and large text sizes.
-
-[Android window size classes](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes)
+- In one pane, opening a chat replaces the list. In two panes, keep the list
+  visible on the start side with the active chat highlighted, and show the
+  conversation or New Chat on the detail side.
+- Across resize boundaries, preserve the active conversation, scroll anchor,
+  draft, filter, expanded Projects, and focus. Widening from the list opens New
+  Chat beside it; narrowing with a conversation open keeps that conversation
+  visible.
+- Extend page backgrounds edge-to-edge and apply system bar, display cutout,
+  keyboard, and gesture insets to content and actions. Keep pane count stable
+  while the keyboard opens or closes, align both panes to the same bottom
+  baseline after IME avoidance, and move input controls smoothly with system
+  IME inset animation. See
+  [short conversation windows](../features/composer.md#short-windows-and-keyboard).
+- Phones, tablets, split-screen, and continuous foldable windows follow these
+  same size rules.
 
 ## App bars
 
-Use the small Material 3 `TopAppBar` with a 64dp baseline height, excluding
-system insets. Use 12dp standard horizontal page padding. The home toolbar uses
-8dp below 360dp in a phone window, 10dp in the 320dp list pane, and 16dp in a
-wider single pane. Use the default `TopAppBar` `titleLarge` (22/28sp, weight 400) for Settings, For You, tool, and full-code titles; preview
-toolbars center their browsing scope using `labelLarge` (14/20sp, weight 500) in [artifacts and sharing](../features/artifacts-and-sharing.md#continuous-browsing); conversation
-titles use the documented compact 18/24sp (`Medium`, weight 500, `0sp`
-tracking) exception in [conversation](../features/conversation.md#transcript-and-app-bar). A
-standalone `IconButton` has a 48 × 48dp minimum target with a
-centered 40dp visible and interactive state layer. Separate adjacent toolbar
-actions by 4dp. See [home search](../features/inbox.md#home-toolbar) and
-[update entry](../features/app-updates.md#entry-and-presentation).
+Use the small Material 3 `TopAppBar` (`64dp` baseline height excluding system
+insets) with `12dp` standard horizontal page padding (`8dp` below `360dp` phone
+width on Home, `10dp` in the `320dp` two-pane list, and `16dp` in wider single
+panes).
+
+- **Titles:** Default `titleLarge` for Settings, For You, tool details, and
+  Full Code; centered `labelLarge` browsing scope on media/preview toolbars
+  ([continuous browsing](../features/artifacts-and-viewers.md#continuous-browsing));
+  compact `18/24sp` Medium exception on
+  [conversation titles](../features/conversation.md#transcript-and-app-bar).
+- **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum touch
+  target with a centered `40dp` visual state layer and `4dp` gaps between
+  adjacent toolbar actions.
 
 ## Full-screen entry screens
 
-Sign-in, verification, workspace preparation and selection, no workspace,
-access recovery, signing out, and required updates share the entry layout.
-Measure from system safe bounds. Use the compact layout below 480dp of
-pre-IME window height.
+Sign-in, verification, workspace preparation and selection, empty workspace
+access, access recovery, signing out, and required updates share one centered
+entry layout measured inside system safe bounds. Switch to the compact layout
+when pre-IME window height is below `480dp`.
 
-| Element         | Specification                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Column          | Center the brand, heading, explanation, and main action on a common axis. Cap content at 360dp and leave 18dp on each side when usable width is under 396dp. Brand top offset is 8% of window height clamped to 32–80dp, or 12dp at compact height. Group spacing and bottom padding are 24dp, or 12dp at compact height.                                                                                |
-| Brand           | Transparent `#FFA500` Okou vector, preserving its original frame and silhouette. Standard layout stacks a 64dp mark and `headlineLarge` name (32/40sp), 12dp apart. Compact layout uses a 40dp mark beside a `titleLarge` name (22/28sp), 8dp apart in a row at least 48dp high. The mark is decorative and TalkBack reads the name once.                                                                |
-| Titles and body | Okou title uses `headlineMedium` (28/36sp) at weight 600 (`SemiBold`), or `titleLarge` (22/28sp) at weight 600 in compact height. Description and status use `bodyMedium` (14/20sp), 8dp below the title. Wrap at the system font size, scroll the body as needed, and keep the main action reachable. Required update pins the main action at the bottom.                                               |
-| Theme           | `Background` page, `OnBackground` brand text and title, `OnSurfaceVariant` description and temporary state, `Error` with text for semantic errors. Workspace list uses the default Settings group (`SurfaceContainerLow`, 1dp `OutlineVariant` boundary and dividers, and 16dp corners).                                                                                                                 |
-| Actions         | Use full-width filled Material 3 `Button` with its default pill shape, `Primary` container, and `OnPrimary` label. Use `labelLarge` (14/20sp) and at least 48dp touch height. Secondary checks and sign-out use `TextButton`, 8dp apart, wrapping if necessary. The disabled workspace check uses `TextButton` defaults and disabled access check uses `Button` defaults. Keep progress copy below both. |
-| Waiting         | While preparing the workspace or signing out, show a 20dp indeterminate Material 3 circular indicator after 250ms. Reserve equal space on both sides of the title to preserve centering. Use a static arc at reduced motion. Workspace check status is 8dp below the operation group.                                                                                                                    |
+| Element         | Specification                                                                                                                                                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Column          | Center brand, heading, copy, and primary action along one axis. Cap width at `360dp` with `18dp` side margins under `396dp`. Brand top offset is `8%` of window height clamped to `32–80dp` (`12dp` compact); group and bottom padding `24dp` (`12dp` compact). |
+| Brand           | Transparent `#FFA500` Okou mark preserving its silhouette. Standard: `64dp` mark stacked `12dp` above `headlineLarge` name. Compact: `40dp` mark beside `titleLarge` name (`8dp` gap, `>= 48dp` row height). Mark is decorative; TalkBack reads the name once. |
+| Titles and body | `headlineMedium` SemiBold (`600`), or `titleLarge` SemiBold in compact height. Supporting copy uses `bodyMedium`, `8dp` below. Wrap at scaled text, scroll the body if needed, and keep the primary action reachable (pinned on required updates). |
+| Theme           | `Background` page, `OnBackground` brand/title, `OnSurfaceVariant` supporting/temporary status, `Error` for semantic errors. Workspace picker uses the Settings group container (`SurfaceContainerLow`, `1dp` `OutlineVariant`, `16dp` radius). |
+| Actions         | Full-width filled Material 3 `Button` (`>= 48dp` touch height). Secondary checks and sign-out use `TextButton` (`8dp` gap, wrapping as needed). Keep progress copy below the action group.                                               |
+| Waiting         | Show a `20dp` indeterminate Material 3 circular indicator after `250ms` (static arc at reduced motion), balancing space on both sides of the title so centering stays fixed. Status copy sits `8dp` below the action group.                 |
 
-Use SDK defaults for Clerk steps and fields. Use Android's launch, Back, and
-IME transitions. In-window entry steps keep their alignment without additional
-translation. Announce the current step and material status changes.
+Authentication steps use the sign-in SDK's native fields, transitions, and
+platform Back/IME behavior. Announce step changes and material status updates.
 
 ## External links
 
-Use Custom Tabs (`openWebLink`) for web transitions from the app, including
-conversation links and action cards, provider and platform authorization,
-account management, Claude terms, and workspace setup on Web. Preserve the
-destination and its parameters. Android resolves App Links and can open
-a full browser when Custom Tabs are unavailable. The browser owns page
-loading and errors. Verify authorization outcomes against the original attempt.
+Open external web transitions from the app in Android Custom Tabs, including
+conversation links and external action cards, provider and platform
+authorization, account management, terms links, and Web workspace setup.
+Preserve the destination URL and parameters. Android resolves App Links and
+falls back to a full browser when Custom Tabs are unavailable; the browser owns
+loading and page errors. Always verify authorization outcomes against the
+original attempt on return.
 
-The website artifact preview's explicit `Open in browser` action hands off
-the published site to the system browser.
+- **Published website previews:** The explicit `Open in browser` action hands
+  off directly to the system browser.
+- **Email links:** Open `mailto:` links via Android's email send-to intent. If
+  no email app is available, show `Couldn’t open an email app.` in the
+  originating conversation Snackbar.
+- **Launch failures:** If Android cannot open a browser link, show
+  `Couldn’t open a browser.` ([shared error copy](state-and-feedback.md#error-copy-and-formatting))
+  in the originating Snackbar for conversations, Settings (including child
+  pages), and previews. On full-screen entry screens and the connector
+  authorization panel (which have no Snackbar host), display the message inline
+  in their operation status area using `Error`. Android product UI never uses
+  Toasts.
 
-Conversation email links use Android's `ACTION_SENDTO` with the `mailto:`
-destination. If Android cannot open an email app, show
-`Couldn’t open an email app.` in the originating conversation Snackbar.
+### Authenticated first-party in-app WebView
 
-If Android cannot launch the link, use the
-[shared browser error copy](state-and-feedback.md#error-copy-and-formatting).
-Show it in the [originating Snackbar](state-and-feedback.md#snackbar-and-undo)
-in conversations, Settings (including child pages), and artifact previews.
-The full-screen workspace setup and connector authorization panel have no
-Snackbar host. Show the message in their existing operation status area
-using the `Error` role. Android product feedback does not use Toasts.
+Approved first-party interactive web surfaces that require the active Okou
+session and workspace (such as Cloud Browser sessions at `/browsers/<threadId>`)
+open in a private full-screen authenticated WebView activity
+(`AuthenticatedWebActivity`) above the workspace when Android WebView supports
+`MULTI_PROFILE` and Chromium `>= 138`. Devices that do not meet both checks fall
+back directly to [External links](#external-links) (Custom Tabs). The activity
+is transient: it does not restore after process death (returning to the
+underlying conversation instead).
+
+- **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
+  WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
+  clearing the profile's cookies and web storage before each fresh Clerk Native
+  to Web SSO handoff (`Clerk.auth.loadInWebView`) and on sign-out or account
+  reset.
+- **Navigation safety:** Permit in-WebView top-level navigation only for
+  `WEB_ORIGIN` (blocking `/sign-in*` and `/sign-up*` forms) and the configured
+  Clerk Frontend API host during SSO handoff. Fail closed to the shared error
+  illustration with `Try again` on session-transfer failure, auth-form redirect,
+  main-frame HTTP/network/TLS error, or renderer crash without ever exposing
+  Web login forms or logging/persisting transfer URLs. Route external links and
+  popups to Custom Tabs (and `mailto:` to email apps).
+- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
+  page title, `more_horiz` overflow menu with `Open in browser` using only an
+  allowed destination URL), an overlay `LinearProgressIndicator` while loading
+  with no layout shift, and a theme-matched WebView background to avoid white
+  flashes. Honor `safeDrawing`/IME `adjustResize`, file chooser intents,
+  render-process crash recovery, and Back precedence `IME → WebView history →
+  close activity`. Sign-out, workspace switch, or required updates close the
+  activity immediately.
 
 ## Back and restoration
 
-Use system Back and predictive back. The IME, text selection, and topmost
-popover, panel, or system surface take precedence over page navigation. With
-those dismissed, take the user back to the source of the current destination.
-The toolbar Back action has the same page target. Back from the workspace root
-leaves the app. Keep screen edge gestures available to Android.
+Honor system Back and predictive Back everywhere. Dismissal precedence is:
+IME → text selection → topmost menu, dialog, sheet, or system overlay →
+in-app page navigation. Toolbar Back matches system Back's page target. Back
+from workspace root leaves the app. Keep system edge gestures unobstructed.
 
-| Source                         | What Back restores                                                                                                                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat list                      | Workspace, filter, expanded Projects, list position, and available source focus                                                                                                             |
-| Workspace search hub           | Query, category, secondary filter, scroll position, and row focus. Direct chat opening in a wide window follows the [workspace search return rule](../features/inbox.md#workspace-search).  |
-| Find in conversation           | Query, result position, and focus after revisiting a hit. Leaving Find restores the chat, draft, and reading anchor.                                                                        |
-| Tool details and editors       | Completing editing, authorization, or preview returns to the omnibox hub (preserving query, category, secondary filter, and scroll) or to the contextual origin (chat, resources, or rule). |
-| Settings                       | Child page returns to Settings. Leaving Settings restores the previous chat, new draft, or list.                                                                                            |
-| Preview or system confirmation | Restore the source control or a surviving control in the same scope.                                                                                                                        |
+| Origin                         | What Back restores                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat list                      | Workspace, filter, expanded Projects, scroll position, and originating row focus                                                                                    |
+| Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../features/workspace-search.md#navigation-and-return)) |
+| Find in conversation           | Query, match list position, and focus after visiting a hit; exiting Find restores conversation, draft, and reading anchor                                           |
+| Tool details and editors       | Returns to the omnibox hub (preserving query, category, filter, and scroll) or to the contextual origin (chat, resources, or automation rule)                       |
+| Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                            |
+| Preview or system confirmation | Restores the originating control or a surviving control in the same scope                                                                                           |
 
-On reopening, restore the conversation, new-chat draft, or Settings page the
-user left. If the previous chat is unavailable, explain the reason and return
-to the list. A notification or chat link opens the target workspace and chat
-and applies its message target. A notification dismisses transient panels even
-when its target is the open chat. A system share dismisses transient panels
-and opens the active workspace's New Chat draft in the main task. When either
-entry hides an in-progress authorization panel, keep verification attached to
-the original request and accessible from its source.
-Back on a phone returns to that workspace's list, and Back from workspace root
-returns to the originating app. An unavailable target explains the failure and
-retains Back.
+- **Reopening & deep entries:** Reopening the app restores the last open
+  conversation, new-chat draft, or Settings destination; if a restored chat is
+  no longer accessible, explain why and return to the list. Notification taps,
+  chat links, and system shares dismiss transient panels and route to their
+  target workspace/chat (or New Chat draft for system share). If a deep entry
+  covers an in-progress authorization panel, keep verification attached to the
+  original attempt and reachable from its source.
+- **Nested adaptive panels:** In multi-level adaptive panels (such as Chat
+  options and batch mail review), Back returns one level within the panel and
+  restores originating focus (after dismissing IME and honoring any discard
+  guard). At the panel root, Back dismisses the modal natively (including
+  Android 14+ predictive sheet dismiss); active write locks hold the panel open.
 
-[Predictive back](https://developer.android.com/design/ui/mobile/guides/patterns/predictive-back)
+### Back stack and live predictive previews
 
-### Adaptive panel Back
+On phones, the chat list and search hub push to conversations, New Chat, For
+You, or selected tool/artifact details; Settings and its child pages push in
+both single- and two-pane layouts. Within the detail pane, a multi-entry back
+stack supports returning from Conversation Resources, Full Code, inline
+artifacts, Find results, opened Find matches, and cross-chat links back to their
+origin—preserving repeated cyclic routes by stack position and failing closed if
+a source thread becomes unavailable.
 
-In Chat Options and batch mail review, system Back from a child level returns
-one level within the same panel using its compact pop transition and restores
-the originating control. This applies to the phone bottom sheet, centered dialog
-and short-window full-screen dialog. The keyboard has first claim on Back, and
-any discard confirmation still guards Back. At the root, Back uses the native
-modal dismissal path (including native sheet predictive Back on Android 14 and
-later) and any discard confirmation. A write lock keeps the panel open.
-See [adaptive panel motion](components.md#adaptive-panel-transitions).
+- During a physical edge-swipe predictive Back gesture, reveal the **live**
+  underlying destination (keeping the revealed underlay non-interactive and
+  hidden from input, keyboard traversal, and accessibility until Back commits).
+- **Defer side effects until commit:** Show already available content and
+  cached thumbnails/posters during the drag, but wait until Back commits before
+  loading hosted presentations, preparing media, fetching another resource page,
+  fetching a mail batch, or retrying missing images. Pause active video as the
+  drag begins, keeping its surface clipped to the moving pane.
+- **Guarded and non-previewed Back actions:** Dirty workflow editors, pending
+  connector-permission edits, active write locks, share-selection mode,
+  same-chat anchor jumps, and composer workflow pickers handle Back on release
+  without a page-slide preview. IME insets pause page previews.
+- **Workspace Search:** When Workspace Search owns Back (including wide layouts
+  where Conversation Find is also open), dragging Back smoothly contracts the
+  shared toolbar to reveal live Home, cancelling back to the intact query and
+  selection if released early.
 
-### Primary page transitions
-
-On a phone, the chat list and search hub push to a conversation, New Chat,
-For You, or a selected search detail and pop back to their source. The
-workspace pushes to Settings in either pane layout. Settings uses the same
-motion for its child pages, including the Feature Switches page under
-Developer Options. Each destination moves with its own toolbar in one
-clipped viewport. Only the destination can take input, handle Back, expose
-accessibility controls, or present feedback during the transition.
-
-Home and Workspace Search keep their shared toolbar and fade-through. Wide
-workspace panes reflow directly and keep the start pane steady when changing
-the selected chat or tool. Resizing and promoting the first-send draft to a
-conversation update in place. With animations disabled, show the destination
-immediately and preserve the same focus, query, scroll and draft behavior.
-
-On a phone, swiping Back from a conversation opened from the list, New Chat,
-For You, or a selected search artifact, connector, or workflow reveals the
-source pane. The
-gesture also previews the parent of a Settings page or the workspace behind
-Settings.
-
-Within the detail pane, a real multi-entry Navigation 3 back stack drives
-predictive Back from Chat resources, Full-screen code, an inline artifact,
-Find results, and cross-chat linked detours back to their origin
-(`Chat A <-> Chat B`, `Resources(A) <-> Chat B`, `InlineArtifact(A) <-> Chat B`).
-It also returns from a resource preview to the resource list, from a document
-image sequence to the document, and from a chat detour to For You, an
-artifact, or a recovery source. Cyclic chat links deduplicate by route key so
-back stacks stay unique, and revoked or hidden source threads fail closed by
-omitting the unavailable underlay. Direct workflow and connector
-details preview their source. Connector permissions without pending changes
-preview Connector Detail. A clean workflow editor previews its detail page, and a chat
-started from a direct workflow can preview that workflow on return.
-In a wide layout, clip detail motion to the detail pane and keep the start
-pane stationary. Closing expanded Full Code finishes its exit across the
-window as the split layout returns. Wide For You and search detail deselection
-keep their existing Back behavior on release.
-
-The workspace, its detail and expanded-code panes, Settings, tool subpages
-and artifact viewers reveal the live source during predictive Back.
-Keep the revealed page out of input, keyboard navigation and accessibility.
-Only the current page can handle Back. Show available content during the
-gesture, but wait until it commits to load a hosted presentation, prepare
-media, or fetch a mail batch for the revealed page.
-
-If a resource list gains another page while a file is open, dragging Back
-shows the loaded rows. Cancelling keeps the file open without fetching that
-page. Once Back commits, resume paging when the last loaded row is visible.
-Use only cached thumbnails, video posters, and chat inline images on a page
-revealed by Back. Cancelling must not retry a missing image or poster, and
-cache invalidation drops the revealed image immediately. Committing Back
-resumes normal loading.
-
-From a document image, reveal the document at its reading position, even
-in a mixed gallery. Pause video when the drag starts and keep its surface
-inside the moving pane. Only a resumed, interactive page may activate
-hosted web content. Keep the current page interactive until the gesture
-completes. On release, finish from the current position.
-On cancellation, return to the original position with the same content,
-focus and scroll state. Retire the gesture when either route changes or the
-active page is covered. A page revealed again handles a fresh Back action.
-
-When Workspace Search owns Back, contract the toolbar and reveal Home as the
-gesture progresses. Compose Home live on demand, including after reopening
-or a layout or appearance change. Keep Home hidden from accessibility and
-input until the gesture commits. Cancelling keeps the search field, selection,
-query and result position. Completing closes Search using the same return behavior
-as its toolbar Back button. In a wide layout Search keeps this priority when
-Conversation Find shows results or a selected match. Returning from a selected
-Find match to results, same-chat anchor jumps,
-share selection, and the composer's workflow picker keep their Back behavior
-on release. A dirty workflow editor asks to discard changes on release. A
-workflow write or handoff keeps its existing Back guard. Connector permissions
-with pending changes ask to discard on release. While saving, Back keeps the
-page open. These guarded actions show no page preview.
-The IME, menus, dialogs, full-screen image viewer and sheets, including
-Personal Instructions, take precedence. IME insets
-pause the page preview. Once Android delivers Back to the page, complete the
-navigation even if insets from the previous window are still present. At zero
-animation scale, apply the same Back action immediately on completion.
+See [Motion](motion.md) for the exact page slide-over, parallax, and
+reduced-motion rules.
 
 ## Stable layout and gestures
 
-- Keep the same scroll container and visible anchor when data refreshes. For
-  prepend pagination use a stable message ID and its current viewport offset.
-  Skeletons, empty and failure states, and resolved content share the same
-  content region. Loading and Snackbar overlays leave the scroll range intact.
-- Measure a variable panel from its normal content, current window and font.
-  Queue and reference-search panels keep the frame measured when opened.
-  Align short and empty results to the body start and scroll excess inside.
-  Reduce an illustration first when the available space shrinks.
-- When the user adds attachments, expands Projects, changes a filter, or
-  resizes, move only the affected region. Preserve reachable controls, focus,
-  and reading anchor. Apply reduced motion as defined in [components](components.md#motion).
-- During a drag or predictive Back, keep moving content continuous and clip it
-  to the same viewport. Keep adjacent items or same-size placeholders present.
-  Reversing follows the same path. Complete or cancel from the current offset.
-  Check tracking, target availability, and commitment separately.
-
-## Foldable research
-
-Continuous-window behavior above is the approved implementation scope. The
-hinge and half-fold layouts below are a research reference for a future native
-implementation and acceptance pass.
-
-Use Android's `FoldingFeature` bounds, orientation, occlusion, and separating
-state to identify available continuous areas. A separating zero-width fold
-still defines a boundary. Keep controls and overlays within their originating
-area and outside the obstruction.
-
-- Book posture or a vertical divider can separate list and detail at the
-  reported divider with at least 320dp for the list, 360dp for details, and
-  480dp of height. Otherwise use one continuous area that fits the current
-  page. Without a current page, prefer the wider area, then the start side.
-- Tabletop or a horizontal divider can place conversation bar, messages, and
-  read jump above and the composer and controls below. The research thresholds
-  after system insets and before IME are 240dp above, 160dp below and 320dp of
-  continuous width on both. If the keyboard leaves less than a complete
-  action row, use the scrollable short-window input in one area.
-- Keep search and its results together. In book posture a chat, workflow,
-  connector, or artifact result from the omnibox hub can use the detail side,
-  and pane previews can expand across the area. Keep Find and conversation
-  resources within their pane. In tabletop, show one tool page at
-  a time. Keep settings, entry screens and required updates within one area.
-- Preserve selection, cursor, focus, draft, attachments, and the reading
-  anchor through folds and rotation. A chat already at the bottom keeps
-  following. For future acceptance exercise asymmetry, zero-width folds,
-  and large text using a device or supported posture simulation.
-
-[Android foldables](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables)
+- **Anchor stability:** Keep the same scroll container and visible anchor on
+  refreshes (using a stable message ID and viewport offset across history
+  updates). Skeletons, empty/error states, and resolved content share the same
+  content bounds; progress bars and Snackbars overlay without shifting scroll
+  ranges.
+- **Variable panels:** Measure panels like Queue and reference search from
+  normal content at the current window and font scale, retaining their frame
+  while open. Align short or empty results to body start, scroll overflow
+  internally, and shrink decorative illustrations first when vertical space
+  tightens.
+- **Localized reflow:** Adding attachments, expanding Projects, changing
+  filters, or resizing moves only the affected region while keeping controls
+  reachable and preserving reading anchor and focus.
+- **Gesture continuity:** Keep moving content continuous and clipped to its
+  viewport during drags and predictive Back, keeping neighbors or equal-size
+  placeholders present and reversing cleanly from the current offset.

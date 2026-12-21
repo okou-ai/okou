@@ -114,7 +114,7 @@ export function toPresentationGenerationTemplate(
 }
 
 function toIllustrationGenerationTemplate(
-  item: BuiltinIllustrationTemplateItem,
+  item: Pick<BuiltinIllustrationTemplateItem, "illustrationStyleId">,
 ): GenerationTemplateRequest {
   return {
     type: "illustration",
@@ -144,17 +144,23 @@ export function toDocumentGenerationTemplate(
 
 export type ComposerTemplatePreviewCategory = "illustration" | "website";
 
-export interface ComposerTemplatePreview {
+export type ComposerTemplatePreview = {
+  readonly pages?: readonly string[];
   readonly slug: string;
   readonly title: string;
   readonly coverUrl: string;
   readonly template: GenerationTemplateRequest;
   readonly attachment: ComposerTemplateAttachment;
-  readonly websiteItem?: BuiltinWebsiteTemplateItem;
-}
+} & (
+  | { readonly imageUrl: string; readonly websiteItem?: never }
+  | { readonly websiteItem: BuiltinWebsiteTemplateItem }
+);
 
 export function illustrationPreview(
-  item: BuiltinIllustrationTemplateItem,
+  item: Pick<
+    BuiltinIllustrationTemplateItem,
+    "slug" | "title" | "illustrationStyleId" | "cardPreviewImage"
+  >,
 ): ComposerTemplatePreview {
   // Width-only preserves portrait artwork before the recommendation tile crops it.
   const cover = r2ImageTransformUrl(item.cardPreviewImage, { width: 416 });
@@ -162,6 +168,7 @@ export function illustrationPreview(
     slug: item.slug,
     title: item.title,
     coverUrl: cover,
+    imageUrl: item.cardPreviewImage,
     template: toIllustrationGenerationTemplate(item),
     attachment: {
       type: "illustration",

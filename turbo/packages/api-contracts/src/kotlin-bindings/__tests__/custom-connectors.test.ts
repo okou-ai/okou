@@ -1,11 +1,13 @@
 import {
   customConnectorListResponseSchema,
+  customConnectorResponseSchema,
   setCustomConnectorValuesResponseSchema,
   startCustomConnectorOAuth2ResponseSchema,
 } from "../../validators/custom-connectors";
 import { androidRouteBindings } from "../../runtime-api-schema/android-routes";
 import { kotlinTypeBindings } from "../bindings";
 import {
+  generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinRelativeDirectory,
   renderKotlinProductionFiles,
@@ -70,6 +72,7 @@ const ALL_CANONICAL_CONNECTOR_VARIANTS = [
     ...BASE_CONNECTOR,
     kind: "http",
     prefixTemplates: ["https://api.example.com"],
+    access: { mode: "editor", owner: true },
     authMode: "manual",
   },
   {
@@ -136,6 +139,7 @@ const ALL_CANONICAL_CONNECTOR_VARIANTS = [
     endpoint: "https://mcp.example.com/sse",
     transport: "streamable-http",
     prefixTemplates: [],
+    access: { mode: "viewer", owner: false },
     headerInjections: [],
     fields: [],
     iconDataUrl: null,
@@ -157,8 +161,23 @@ describe("custom connector Kotlin bindings", () => {
     const canonical = customConnectorListResponseSchema.parse(payload);
     const projected = readSchemaFor("CustomConnectors").parse(canonical) as {
       connectors: Array<{
+        kind: string;
+        endpoint?: string;
+        prefixTemplates: string[];
+        access?: { mode: string; owner: boolean };
+        headerInjections: Array<{ name: string; valueTemplate: string }>;
+        queryInjections: Array<{ name: string; valueTemplate: string }>;
         authMode: string;
-        oauthConfig?: { providerAdapter: string };
+        oauthConfig?: {
+          providerAdapter: string;
+          clientId: string;
+          authorizationUrl: string;
+          tokenUrl: string;
+          tokenEndpointAuthMethod: string;
+          pkceMethod: string;
+          scopes: string[];
+          authorizationParams: Record<string, string>;
+        };
         connected?: boolean;
       }>;
     };
@@ -170,8 +189,41 @@ describe("custom connector Kotlin bindings", () => {
         return c.oauthConfig?.providerAdapter === "feishu";
       }),
     ).toHaveLength(2);
+    expect(projected.connectors[1]?.kind).toBe("http");
+    expect(projected.connectors[1]?.prefixTemplates).toEqual([
+      "https://api.example.com",
+    ]);
+    expect(projected.connectors[1]?.access).toEqual({
+      mode: "editor",
+      owner: true,
+    });
+    expect(projected.connectors[1]?.headerInjections).toEqual([
+      { name: "Authorization", valueTemplate: "Bearer {{api_key}}" },
+    ]);
+    expect(projected.connectors[1]?.queryInjections).toEqual([]);
+    expect(projected.connectors[2]?.oauthConfig).toEqual({
+      ...OAUTH_CONFIG_BASE,
+      providerAdapter: "standard",
+    });
     expect(projected.connectors[3]?.connected).toBe(true);
     expect(projected.connectors[7]?.connected).toBe(false);
+    expect(projected.connectors[8]?.kind).toBe("mcp");
+    expect(projected.connectors[8]?.endpoint).toBe(
+      "https://mcp.example.com/sse",
+    );
+    expect(projected.connectors[8]?.access).toEqual({
+      mode: "viewer",
+      owner: false,
+    });
+
+    const singleCanonical = customConnectorResponseSchema.parse(
+      ALL_CANONICAL_CONNECTOR_VARIANTS[1],
+    );
+    const singleProjected = readSchemaFor("CustomConnector").parse(
+      singleCanonical,
+    ) as { kind: string; access?: { mode: string; owner: boolean } };
+    expect(singleProjected.kind).toBe("http");
+    expect(singleProjected.access).toEqual({ mode: "editor", owner: true });
   });
 
   it("projects both authorization and connected OAuth start variants and values responses", () => {
@@ -217,20 +269,47 @@ describe("custom connector Kotlin bindings", () => {
     expect(projectedValues.authMode).toBe("manual");
   });
 
-  it("omits the iOS-only callback header and registers all three routes in ConnectorsApi and androidRoutes", () => {
+  it("emits the optional native callback header and registers all eight routes in ConnectorsApi and androidRoutes", () => {
     const production = renderKotlinProductionFiles();
     const apiSource = production.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
     )!;
+    const modelsSource = production.get(
+      `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsModels.kt`,
+    )!;
     const coreApiSource = production.get(
       `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`,
     )!;
+    const headersSource = production.get(
+      `${generatedKotlinCommonRelativeDirectory}/ApiHeaders.kt`,
+    )!;
     expect(apiSource).toContain('@GET("/api/custom-connectors")');
+    expect(apiSource).toContain('@POST("/api/custom-connectors")');
+    expect(apiSource).toContain('@GET("/api/custom-connectors/{id}")');
+    expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}")');
+    expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}/access")');
+    expect(apiSource).toContain('@DELETE("/api/custom-connectors/{id}")');
     expect(apiSource).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
     expect(apiSource).toContain('@PUT("/api/custom-connectors/{id}/values")');
-    expect(apiSource).not.toContain("x-okou-native-connector-callback");
+    expect(apiSource).toContain(
+      '@Header("x-okou-native-connector-callback") `headerXOkouNativeConnectorCallback`: String? = null',
+    );
+    expect(modelsSource).toContain("class CustomConnectorShareRequest(");
+    expect(modelsSource).toContain(
+      "sealed interface CustomConnectorCreateRequest",
+    );
+    expect(modelsSource).toContain(
+      "sealed interface CustomConnectorUpdateRequest",
+    );
+    expect(modelsSource).toContain(
+      "data class CustomConnectorOauthConfigInput(",
+    );
+    expect(modelsSource).toContain("data class CustomConnectorQueryInjection(");
+    expect(headersSource).toContain(
+      'const val NATIVE_CONNECTOR_CALLBACK_ANDROID = "android-https"',
+    );
     expect(coreApiSource).not.toContain("/api/custom-connectors");
 
     const routeKeys = new Set(
@@ -239,6 +318,11 @@ describe("custom connector Kotlin bindings", () => {
       }),
     );
     expect(routeKeys.has("GET /api/custom-connectors")).toBe(true);
+    expect(routeKeys.has("POST /api/custom-connectors")).toBe(true);
+    expect(routeKeys.has("GET /api/custom-connectors/:id")).toBe(true);
+    expect(routeKeys.has("PUT /api/custom-connectors/:id")).toBe(true);
+    expect(routeKeys.has("PUT /api/custom-connectors/:id/access")).toBe(true);
+    expect(routeKeys.has("DELETE /api/custom-connectors/:id")).toBe(true);
     expect(routeKeys.has("POST /api/custom-connectors/:id/oauth2/start")).toBe(
       true,
     );

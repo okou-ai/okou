@@ -23,7 +23,6 @@
     <string name="conversation_work_hours">%1$d घं॰</string>
     <string name="conversation_work_minutes_seconds">%1$d मि॰ %2$d से॰</string>
     <string name="conversation_work_hours_minutes">%1$d घं॰ %2$d मि॰</string>
-    <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d चरण</item>
         <item quantity="other">%d चरण</item>
@@ -44,6 +43,7 @@
     <string name="conversation_queue_automation">वर्कफ़्लो ऑटोमेशन</string>
     <string name="conversation_skip_automation">इस ऑटोमेशन को छोड़ें</string>
     <string name="conversation_skip_failed">ऑटोमेशन छोड़ा नहीं जा सका</string>
+    <string name="conversation_open_browser">ब्राउज़र खोलें</string>
     <string name="conversation_find">मैसेज खोजें</string>
     <string name="conversation_find_date_unavailable">तारीख उपलब्ध नहीं है</string>
     <string name="conversation_find_empty">खोजने के लिए कोई मैसेज नहीं है</string>
@@ -57,22 +57,6 @@
     </plurals>
     <string name="conversation_link_unavailable">यह बातचीत लिंक उपलब्ध नहीं है</string>
     <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
-    <string name="conversation_code_generic">कोड</string>
-    <string name="conversation_table">टेबल</string>
-    <string name="conversation_mermaid_show_source">सोर्स देखें</string>
-    <string name="conversation_mermaid_hide_source">सोर्स छिपाएं</string>
-    <string name="conversation_mermaid_unavailable">इस डायग्राम को दिखाया नहीं जा सका</string>
-    <string name="conversation_mermaid_diagram">Mermaid डायग्राम</string>
-    <string name="conversation_mermaid_open">Mermaid डायग्राम खोलें</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="one">%2$d में से %1$d लाइन दिख रही है</item>
-        <item quantity="other">%2$d में से %1$d लाइनें दिख रही हैं</item>
-    </plurals>
-    <string name="conversation_code_view">पूरा कोड देखें</string>
-    <string name="conversation_code_full">पूरा कोड</string>
-    <string name="conversation_code_loading">कोड लोड हो रहा है…</string>
-    <string name="conversation_code_expand">कोड व्यूअर बड़ा करें</string>
-    <string name="conversation_code_collapse">कोड व्यूअर छोटा करें</string>
     <string name="conversation_feedback_suggestion">सुझाव</string>
     <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
     <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>
@@ -91,8 +75,6 @@
         <item quantity="one">“%2$s” से %1$d भाग फ़ॉरवर्ड किया गया</item>
         <item quantity="other">“%2$s” से %1$d भाग फ़ॉरवर्ड किए गए</item>
     </plurals>
-    <string name="conversation_task_completed">पूरा हुआ</string>
-    <string name="conversation_task_incomplete">पूरा नहीं हुआ</string>
     <string name="conversation_selection_quote">उद्धृत करें</string>
     <string name="conversation_selection_fork">शाखा बनाएँ</string>
     <string name="composer_quote_note_hint">इस उद्धरण पर पूछें या टिप्पणी करें</string>

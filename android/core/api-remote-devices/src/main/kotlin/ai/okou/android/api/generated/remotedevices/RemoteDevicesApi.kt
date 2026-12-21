@@ -4,8 +4,10 @@ package ai.okou.android.api.generated.remotedevices
 
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -16,6 +18,38 @@ interface RemoteDevicesApi {
         @Header("Authorization") token: String,
     ): Response<RemoteDeviceDirectory>
 
+    @GET("/api/remote-devices/releases")
+    suspend fun `remoteDeviceReleases`(
+        @Header("Authorization") token: String,
+    ): Response<RemoteDeviceReleases>
+
+    @POST("/api/remote-devices/{deviceId}/update")
+    suspend fun `updateRemoteDevice`(
+        @Header("Authorization") token: String,
+        @Path("deviceId") `pathDeviceId`: String,
+        @Body body: UpdateRemoteDeviceRequest,
+    ): Response<Unit>
+
+    @PATCH("/api/remote-devices/{deviceId}")
+    suspend fun `renameRemoteDevice`(
+        @Header("Authorization") token: String,
+        @Path("deviceId") `pathDeviceId`: String,
+        @Body body: RenameRemoteDeviceRequest,
+    ): Response<RemoteDevice>
+
+    @DELETE("/api/remote-devices/{deviceId}")
+    suspend fun `deleteRemoteDevice`(
+        @Header("Authorization") token: String,
+        @Path("deviceId") `pathDeviceId`: String,
+    ): Response<Unit>
+
+    @PUT("/api/remote-devices/{deviceId}/sharing")
+    suspend fun `setRemoteDeviceSharing`(
+        @Header("Authorization") token: String,
+        @Path("deviceId") `pathDeviceId`: String,
+        @Body body: SetRemoteDeviceSharingRequest,
+    ): Response<Unit>
+
     @POST("/api/chat-threads/{threadId}/remote-connection-approval")
     suspend fun `approveRemoteConnection`(
         @Header("Authorization") token: String,
@@ -23,10 +57,22 @@ interface RemoteDevicesApi {
         @Body body: ApproveRemoteConnectionRequest,
     ): Response<RemoteDevice>
 
+    @POST("/api/remote-devices/batch-approval")
+    suspend fun `approveRemoteBatch`(
+        @Header("Authorization") token: String,
+        @Body body: ApproveRemoteBatchRequest,
+    ): Response<Unit>
+
     @PUT("/api/remote-devices/{deviceId}/service-access")
     suspend fun `setRemoteDeviceServiceAccess`(
         @Header("Authorization") token: String,
         @Path("deviceId") `pathDeviceId`: String,
         @Body body: SetRemoteDeviceServiceAccessRequest,
     ): Response<Unit>
+
+    @GET("/api/computer-use/hosts/{hostId}")
+    suspend fun `computerUseHost`(
+        @Header("Authorization") token: String,
+        @Path("hostId") `pathHostId`: String,
+    ): Response<ComputerUseHostStatus>
 }

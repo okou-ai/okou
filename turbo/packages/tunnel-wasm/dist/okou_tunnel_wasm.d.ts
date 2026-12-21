@@ -73,6 +73,10 @@ export class WasmIrohConnection {
      */
     close(reason: string): Promise<void>;
     /**
+     * Read the selected path afresh, including after relay changes.
+     */
+    networkStats(): WasmNetworkStats;
+    /**
      * Opens a new native QUIC bidirectional stream.
      */
     openBiStream(): Promise<WasmIrohBiStream>;
@@ -81,13 +85,22 @@ export class WasmIrohConnection {
      */
     remoteEndpointId(): string;
     /**
-     * Sends an unreliable QUIC datagram over the connection.
-     */
-    sendDatagram(payload: Uint8Array): void;
-    /**
      * Resolves with a reason string once the QUIC connection closes.
      */
     waitClosed(): Promise<string>;
+}
+
+/**
+ * A point-in-time view. Never export credentials, full URLs or direct peer IPs.
+ */
+export class WasmNetworkStats {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    readonly direct: boolean;
+    readonly homeRelay: string | undefined;
+    readonly pathRelay: string | undefined;
+    readonly rttMs: number | undefined;
 }
 
 /**
@@ -103,11 +116,16 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_get_wasmnetworkstats_direct: (a: number) => number;
+    readonly __wbg_get_wasmnetworkstats_homeRelay: (a: number, b: number) => void;
+    readonly __wbg_get_wasmnetworkstats_pathRelay: (a: number, b: number) => void;
+    readonly __wbg_get_wasmnetworkstats_rttMs: (a: number, b: number) => void;
     readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
     readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void;
     readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
     readonly __wbg_wasmirohbistream_free: (a: number, b: number) => void;
     readonly __wbg_wasmirohconnection_free: (a: number, b: number) => void;
+    readonly __wbg_wasmnetworkstats_free: (a: number, b: number) => void;
     readonly connectIrohTunnel: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
     readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
     readonly intounderlyingbytesource_cancel: (a: number) => void;
@@ -124,20 +142,20 @@ export interface InitOutput {
     readonly wasmirohbistream_reset: (a: number, b: number) => any;
     readonly wasmirohbistream_writeBytes: (a: number, b: any) => any;
     readonly wasmirohconnection_close: (a: number, b: number, c: number) => any;
+    readonly wasmirohconnection_networkStats: (a: number) => number;
     readonly wasmirohconnection_openBiStream: (a: number) => any;
     readonly wasmirohconnection_remoteEndpointId: (a: number, b: number) => void;
-    readonly wasmirohconnection_sendDatagram: (a: number, b: number, c: any) => void;
     readonly wasmirohconnection_waitClosed: (a: number) => any;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_12930: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_12932: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2263: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_4667: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_5767: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_12773: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_4447: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_4940: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_5014: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_12984: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_12986: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2292: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_4712: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_5826: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_12828: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4492: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4991: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_5064: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

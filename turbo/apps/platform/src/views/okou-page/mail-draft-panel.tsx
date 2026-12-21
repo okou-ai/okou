@@ -19,7 +19,6 @@ import type {
   MailAttachment,
   MailBounce,
   MailDraft,
-  MailProvider,
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
 import { Button, buttonVariants, cn } from "@okouai/ui";
@@ -183,18 +182,10 @@ function UnavailableMailDraftSidebar({
   );
 }
 
-function MailReconnectButton({
-  connectionId,
-  provider,
-}: {
-  readonly connectionId: string | undefined;
-  readonly provider: MailProvider;
-}) {
+function MailReconnectButton({ draft }: { readonly draft: MailDraft }) {
   const { t } = useTranslation();
-  const { reconnect, reconnectDisabled, reconnecting } = useMailReconnect(
-    provider,
-    connectionId,
-  );
+  const { reconnect, reconnectDisabled, reconnecting } =
+    useMailReconnect(draft);
   return (
     <Button
       type="button"
@@ -211,7 +202,7 @@ function MailReconnectButton({
             ($) => {
               return $.chat.mail.reconnectProvider;
             },
-            { provider: provider === "gmail" ? "Gmail" : "Outlook" },
+            { provider: draft.provider === "gmail" ? "Gmail" : "Outlook" },
           )}
     </Button>
   );
@@ -1485,12 +1476,7 @@ export function MailDraftPanel({
               draftLoadable.data.provider === "gmail" ? "Gmail" : "Outlook",
           },
         )}
-        action={
-          <MailReconnectButton
-            provider={draftLoadable.data.provider}
-            connectionId={draftLoadable.data.reconnectConnectionId}
-          />
-        }
+        action={<MailReconnectButton draft={draftLoadable.data} />}
       />
     );
   }

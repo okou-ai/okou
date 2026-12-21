@@ -2,10 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
 import {
-  toolNameSchema,
-  productAllowsTool,
-} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import {
   type CallToolResult,
   type JSONObject,
 } from "@modelcontextprotocol/client";
@@ -62,6 +58,7 @@ import {
   resolveMcpToolInput,
   parseJsonObjectArg,
 } from "./input";
+import { listConnectorTools, printCleanupWarning } from "./list-tools";
 import { resolveRunMcpConnectors } from "./run-connectors";
 
 const CHAT_THREAD_ID_SCHEMA = uuid();
@@ -144,14 +141,6 @@ function commandFailure(error: McpCallFailure): McpJsonFailure {
       httpStatus: error.httpStatus,
     },
   };
-}
-
-function printCleanupWarning(cleanupWarning: boolean): void {
-  if (cleanupWarning) {
-    console.error(
-      chalk.yellow("Warning: MCP session cleanup did not complete"),
-    );
-  }
 }
 
 function resolveCurrentChatThreadId(): string {
@@ -689,30 +678,7 @@ const listToolsCommand = new Command()
         connectorSlug,
         options.server,
       );
-      const tools = [];
-      for (const route of routes) {
-        const { deadline, signal } = createMcpDeadline(DEFAULT_TIMEOUT_SECONDS);
-        const result = await listMcpTools(route, deadline, signal);
-        printCleanupWarning(result.cleanupWarning);
-        if (route.toolPermissions && route.server) {
-          const allowed = new Set(route.toolPermissions.allowed);
-          for (const tool of result.value) {
-            if (
-              !toolNameSchema.safeParse(tool.name).success ||
-              !productAllowsTool(route.slug, tool.name)
-            )
-              continue;
-            tools.push({
-              ...tool,
-              server: route.server,
-              permission: allowed.has(tool.name) ? "allowed" : "requestable",
-            });
-          }
-        } else {
-          for (const tool of result.value)
-            tools.push({ ...tool, server: route.server });
-        }
-      }
+      const tools = await listConnectorTools(routes);
       const slug = routes[0]?.slug;
       if (
         options.json ||

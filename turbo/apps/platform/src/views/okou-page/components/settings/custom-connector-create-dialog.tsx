@@ -849,10 +849,6 @@ function OAuth2AuthenticationFields({
         value={form.oauthClientAuthentication}
         onSelect={(value) => {
           setField("oauthClientAuthentication", value);
-          if (value === "none") {
-            setField("oauthPkceMethod", "S256");
-            setField("oauthClientSecret", "");
-          }
         }}
       />
       <OAuth2RedirectUrlField />
@@ -983,21 +979,30 @@ function oauthAuthorizationParamsFromForm(
   form: CustomConnectorCreateForm,
   connector?: CustomConnectorResponse,
 ): Readonly<Record<string, string>> {
-  const authorizationParams = {
-    ...connector?.oauthConfig?.authorizationParams,
-  };
+  const knownParamNames = new Set([
+    "access_type",
+    "audience",
+    "prompt",
+    "resource",
+  ]);
+  const authorizationParams: Record<string, string> = {};
+  for (const [name, value] of Object.entries(
+    connector?.oauthConfig?.authorizationParams ?? {},
+  )) {
+    if (!knownParamNames.has(name)) {
+      authorizationParams[name] = value;
+    }
+  }
   const formParams = [
-    ["resource", form.oauthResource],
-    ["audience", form.oauthAudience],
     ["access_type", form.oauthAccessType],
+    ["audience", form.oauthAudience],
     ["prompt", form.oauthPrompt],
+    ["resource", form.oauthResource],
   ] as const;
   for (const [name, rawValue] of formParams) {
     const value = rawValue.trim();
     if (value) {
       authorizationParams[name] = value;
-    } else {
-      delete authorizationParams[name];
     }
   }
   return authorizationParams;
@@ -1090,6 +1095,31 @@ function buildCreateBody(
   };
 }
 
+function stringArraysEqual(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      return item === right[index];
+    })
+  );
+}
+
+function stringRecordsEqual(
+  left: Readonly<Record<string, string>>,
+  right: Readonly<Record<string, string>>,
+): boolean {
+  const leftKeys = Object.keys(left);
+  if (leftKeys.length !== Object.keys(right).length) {
+    return false;
+  }
+  return leftKeys.every((key) => {
+    return Object.hasOwn(right, key) && left[key] === right[key];
+  });
+}
+
 function oauthConfigChanged(
   current: CustomConnectorResponse["oauthConfig"],
   next: UpdateCustomConnectorBody["oauthConfig"],
@@ -1104,9 +1134,8 @@ function oauthConfigChanged(
     current.tokenUrl !== next.tokenUrl ||
     current.tokenEndpointAuthMethod !== next.tokenEndpointAuthMethod ||
     current.pkceMethod !== next.pkceMethod ||
-    JSON.stringify(current.scopes) !== JSON.stringify(next.scopes) ||
-    JSON.stringify(current.authorizationParams) !==
-      JSON.stringify(next.authorizationParams)
+    !stringArraysEqual(current.scopes, next.scopes) ||
+    !stringRecordsEqual(current.authorizationParams, next.authorizationParams)
   );
 }
 
@@ -1117,9 +1146,31 @@ function updateDisconnectsOAuthConnections(
   if (connector.authMode !== "oauth") {
     return false;
   }
+  const routingChanged =
+    connector.kind === "mcp"
+      ? body.kind !== "mcp" || connector.endpoint !== body.endpoint
+      : body.kind === "mcp" ||
+        !stringArraysEqual(connector.prefixTemplates, body.prefixTemplates);
   return (
     body.authMode !== "oauth" ||
+    routingChanged ||
     oauthConfigChanged(connector.oauthConfig, body.oauthConfig)
+  );
+}
+
+function canKeepStoredClientSecret(
+  form: CustomConnectorCreateForm,
+  connector: CustomConnectorResponse | undefined,
+): boolean {
+  const current = connector?.oauthConfig;
+  return (
+    current !== undefined &&
+    current.tokenEndpointAuthMethod !== "none" &&
+    form.oauthClientAuthentication !== "none" &&
+    current.clientId === form.oauthClientId.trim() &&
+    current.authorizationUrl === form.oauthAuthorizationUrl.trim() &&
+    current.tokenUrl === form.oauthTokenUrl.trim() &&
+    current.tokenEndpointAuthMethod === form.oauthClientAuthentication
   );
 }
 
@@ -1158,9 +1209,7 @@ function formCanSubmit(
         !hasDuplicateInjections(form.injections))
     );
   }
-  const hasStoredClientSecret =
-    connector?.oauthConfig !== undefined &&
-    connector.oauthConfig.tokenEndpointAuthMethod !== "none";
+  const hasStoredClientSecret = canKeepStoredClientSecret(form, connector);
   return (
     form.oauthAuthorizationUrl.trim().length > 0 &&
     form.oauthTokenUrl.trim().length > 0 &&
@@ -1337,10 +1386,7 @@ function CustomConnectorFormBody({
         form={form}
         setField={setField}
         editing={editing}
-        hasStoredClientSecret={
-          connector?.oauthConfig !== undefined &&
-          connector.oauthConfig.tokenEndpointAuthMethod !== "none"
-        }
+        hasStoredClientSecret={canKeepStoredClientSecret(form, connector)}
         advancedApiDefinition={connectorHasAdvancedApiDefinition(connector)}
         selectAuthMethod={selectAuthMethod}
         addInjection={addInjection}

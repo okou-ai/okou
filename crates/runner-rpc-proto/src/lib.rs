@@ -13,6 +13,20 @@ use serde_json::value::RawValue;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const VERSION: u16 = 1;
+pub const SESSION_OUTPUT_METHOD: &str = "session.output";
+pub const SESSION_OUTPUT_DELTA_MAX_BYTES: usize = 4096;
+pub const SESSION_OUTPUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The assignment owns all routing, including the Run and Thread identities.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionOutputDelta {
+    pub run_event_id: String,
+    pub chunk_index: u32,
+    pub delta: String,
+}
+
+pub const TELEMETRY_METHOD: &str = "run.telemetry";
 pub const VSOCK_PORT: u32 = 52001;
 /// Dedicated Guest-to-Runner byte stream for the Browser CDP proxy.
 pub const BROWSER_CDP_VSOCK_PORT: u32 = 52002;

@@ -91,5 +91,7 @@ declare module "hast" {
   interface Data {
     /** Resource signals for an action slot, artifact link, or artifact image. */
     card?: MarkdownCardRef;
+    /** The last question is rendered by the thread's status tail, outside the body. */
+    question?: ElicitationActionSignals;
   }
 }

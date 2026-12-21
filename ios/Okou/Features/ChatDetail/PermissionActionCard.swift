@@ -190,16 +190,9 @@ private struct PermissionActionDetailsContent: View {
             && (current.isSaving ? !current.isContinuing : !needsContinuation)
         {
           Section {
-            Picker(
-              "Allow for",
+            PermissionDurationPicker(
               selection: Binding(get: { current.duration }, set: { store.duration = $0 })
-            ) {
-              Text("1 hour").tag(ChatPermissionAction.Duration.hour)
-              Text("24 hours").tag(ChatPermissionAction.Duration.day)
-              Text("7 days").tag(ChatPermissionAction.Duration.week)
-              Text("Always").tag(ChatPermissionAction.Duration.always)
-            }
-            .okouValuePicker()
+            )
             .disabled(current.isSaving || isLoading)
             .accessibilityIdentifier("permission-duration")
           } header: {
@@ -293,5 +286,19 @@ private struct PermissionActionDetailsContent: View {
     }
     if needsContinuation { return "Continue chat" }
     return store.action.action == .allow ? "Allow permission" : "Deny permission"
+  }
+}
+
+struct PermissionDurationPicker: View {
+  @Binding var selection: ChatPermissionAction.Duration
+
+  var body: some View {
+    Picker("Allow for", selection: $selection) {
+      Text("1 hour").tag(ChatPermissionAction.Duration.hour)
+      Text("24 hours").tag(ChatPermissionAction.Duration.day)
+      Text("\(7) days").tag(ChatPermissionAction.Duration.week)
+      Text("Always").tag(ChatPermissionAction.Duration.always)
+    }
+    .okouValuePicker()
   }
 }

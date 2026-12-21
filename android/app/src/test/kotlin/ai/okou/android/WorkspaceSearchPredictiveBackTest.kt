@@ -86,62 +86,48 @@ internal class WorkspaceSearchPredictiveBackTest {
 
     @Test
     fun cancelKeepsSelectionFocusAndScrollWhileHomeFadesInAsPixels() {
-        render()
+        render(open = false)
         val collapsed = compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
         open()
         query.performTextReplacement("launch agenda")
         query.performTextInputSelection(TextRange(2, 6))
-        val results = compose.onNodeWithTag("results")
-        results.performScrollToIndex(18)
+        compose.onNodeWithTag("results").performScrollToIndex(18)
         val row = compose.onNodeWithTag("item-18")
         val rowTop = row.getUnclippedBoundsInRoot().top
-        val expanded = query.getUnclippedBoundsInRoot()
+        val expanded = queryBounds()
         assertEquals(Color.Blue, bodyPixel())
-        compose.mainClock.autoAdvance = false
 
-        drag(0.26f)
-        val midpoint = query.getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected width between $collapsed and $expanded, saw $midpoint",
-            midpoint.width < expanded.width && midpoint.width > collapsed.width,
-        )
-        progress(0.55f)
-        assertTrue(
-            "Expected live Home content during drag, saw ${bodyPixel()}",
-            bodyPixel().green < 0.9f && bodyPixel().red > 0.95f,
-        )
-        compose.onNodeWithTag("home").assertDoesNotExist()
-        query.assertIsFocused().assertTextContains("launch agenda")
-        query.assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(2, 6)),
-        )
+        compose.runWithManualClock {
+            drag(0.26f)
+            val mid = queryBounds()
+            assertTrue(
+                "Expected width between $collapsed and $expanded, saw $mid",
+                mid.width < expanded.width && mid.width > collapsed.width,
+            )
+            drag(0.55f, start = false)
+            assertLiveHome()
+            compose.onNodeWithTag("home").assertDoesNotExist()
+            assertQueryState("launch agenda", TextRange(2, 6))
 
-        compose.runOnIdle { input.backCancelled() }
-        compose.mainClock.advanceTimeBy(320)
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
-        assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
-        query.assertIsFocused().assertTextContains("launch agenda")
-        query.assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(2, 6)),
-        )
-        assertEquals(0, closes)
+            back { backCancelled() }
+            step(320)
+            assertEquals(expanded, queryBounds())
+            assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
+            assertQueryState("launch agenda", TextRange(2, 6))
+            assertEquals(0, closes)
+        }
     }
 
     @Test
     fun cancellingBackKeepsTheSearchFieldTouchableDuringRewind() {
         render()
-        open()
         query.assertIsNotFocused()
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             drag(0.26f)
-            compose.runOnIdle { input.backCancelled() }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            back { backCancelled() }
+            step()
             compose.onNodeWithTag("entry", useUnmergedTree = true).assertExists()
             query.performTouchInput { click() }
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         query.assertIsFocused()
     }
@@ -149,34 +135,33 @@ internal class WorkspaceSearchPredictiveBackTest {
     @Test
     fun releaseCompletesTheInFlightSearchTransitionWithoutResettingItsWidth() {
         render()
-        open()
-        compose.mainClock.autoAdvance = false
-        drag(0.55f)
-        val release = query.getUnclippedBoundsInRoot()
-        compose.runOnIdle { input.backCompleted() }
-        val home = awaitHomeAfterRelease()
-        assertTrue("Release $release moved to $home", home.width <= release.width + 1.dp)
-        assertEquals(1, closes)
-        compose.onNodeWithTag("entry").performTouchInput { click() }
-        compose.runOnIdle { assertEquals(1, homePresses) }
-        compose.mainClock.advanceTimeBy(280)
-        assertEquals(Color.Red, bodyPixel())
-        query.assertDoesNotExist()
+        compose.runWithManualClock {
+            drag(0.55f)
+            val release = queryBounds()
+            back { backCompleted() }
+            val home = awaitHomeAfterRelease()
+            assertTrue("Release $release moved to $home", home.width <= release.width + 1.dp)
+            assertEquals(1, closes)
+            compose.onNodeWithTag("entry").performTouchInput { click() }
+            compose.runOnIdle { assertEquals(1, homePresses) }
+            step(280)
+            assertEquals(Color.Red, bodyPixel())
+            query.assertDoesNotExist()
+        }
     }
 
     @Test
     fun initiallyRestoredSearchRevealsHomeDuringBack() {
         searching = true
-        render()
+        render(open = false)
         query.performTextReplacement("restored query")
-        val expanded = query.getUnclippedBoundsInRoot()
+        val expanded = queryBounds()
         drag(0.70f)
-        val revealed = bodyPixel()
-        assertTrue(revealed.red > 0.95f && revealed.green < 0.9f)
-        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+        assertLiveHome()
+        assertTrue(queryBounds().width < expanded.width)
         compose.onNodeWithTag("home").assertDoesNotExist()
-        query.assertIsFocused().assertTextContains("restored query")
-        compose.runOnIdle { input.backCompleted() }
+        assertQueryState("restored query")
+        back { backCompleted() }
         assertEquals(Color.Red, bodyPixel())
         assertEquals(1, closes)
     }
@@ -184,62 +169,56 @@ internal class WorkspaceSearchPredictiveBackTest {
     @Test
     fun resizedSearchRevealsHomeAndKeepsSelectionOnCancel() {
         render()
-        open()
         query.performTextReplacement("launch agenda")
         query.performTextInputSelection(TextRange(2, 6))
         compose.runOnIdle { viewport = IntSize(399, 320) }
-        val expanded = query.getUnclippedBoundsInRoot()
+        val expanded = queryBounds()
         drag(0.70f)
-        val revealed = bodyPixel()
-        assertTrue(revealed.red > 0.95f && revealed.green < 0.9f)
-        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
-        compose.runOnIdle { input.backCancelled() }
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
-        query.assertIsFocused().assertTextContains("launch agenda")
-        query.assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(2, 6)),
-        )
+        assertLiveHome()
+        assertTrue(queryBounds().width < expanded.width)
+        back { backCancelled() }
+        assertEquals(expanded, queryBounds())
         assertEquals(0, closes)
+        assertQueryState("launch agenda", TextRange(2, 6))
     }
 
     @Test
     fun programmaticOpenAndCloseKeepThePriorFrameUntilTheFadeBegins() {
-        render()
+        render(open = false)
         assertEquals(Color.Red, bodyPixel())
-        compose.mainClock.autoAdvance = false
-        compose.runOnIdle { searching = true }
-        compose.mainClock.advanceTimeByFrame()
-        assertEquals(Color.Red, bodyPixel())
-        compose.mainClock.advanceTimeBy(300)
-        assertEquals(Color.Blue, bodyPixel())
-        compose.runOnIdle { searching = false }
-        compose.mainClock.advanceTimeByFrame()
-        assertEquals(Color.Blue, bodyPixel())
-        compose.mainClock.advanceTimeBy(300)
-        assertEquals(Color.Red, bodyPixel())
+        compose.runWithManualClock {
+            compose.runOnIdle { searching = true }
+            step()
+            assertEquals(Color.Red, bodyPixel())
+            step(300)
+            assertEquals(Color.Blue, bodyPixel())
+            compose.runOnIdle { searching = false }
+            step()
+            assertEquals(Color.Blue, bodyPixel())
+            step(300)
+            assertEquals(Color.Red, bodyPixel())
+        }
     }
 
     @Test
     fun rtlContractionKeepsTheLogicalStartEdgeInPlace() {
         render(direction = LayoutDirection.Rtl)
-        open()
-        val expanded = query.getUnclippedBoundsInRoot()
+        val expanded = queryBounds()
         drag(0.45f)
-        val dragged = query.getUnclippedBoundsInRoot()
+        val dragged = queryBounds()
         assertEquals(expanded.right, dragged.right)
         assertTrue(dragged.left > expanded.left)
-        compose.runOnIdle { input.backCancelled() }
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        back { backCancelled() }
+        assertEquals(expanded, queryBounds())
     }
 
     @Test
     fun anExcludedHubLetsTheExistingBackOwnerHandleTheGesture() {
         render(searchOwnsBack = false)
-        open()
-        val expanded = query.getUnclippedBoundsInRoot()
+        val expanded = queryBounds()
         drag(0.65f)
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
-        compose.runOnIdle { input.backCompleted() }
+        assertEquals(expanded, queryBounds())
+        back { backCompleted() }
         assertEquals(0, closes)
         assertEquals(1, otherBacks)
     }
@@ -247,48 +226,38 @@ internal class WorkspaceSearchPredictiveBackTest {
     @Test
     fun aCoveredSearchPageCannotCompleteItsOldBackGesture() {
         render()
-        open()
-        val expanded = query.getUnclippedBoundsInRoot()
+        val expanded = queryBounds()
         drag(0.55f)
-        assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+        assertTrue(queryBounds().width < expanded.width)
 
         compose.runOnIdle { covered = true }
         compose.waitForIdle()
-        compose.runOnIdle { input.backCompleted() }
+        back { backCompleted() }
         compose.runOnIdle { covered = false }
         query.assertIsDisplayed()
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        assertEquals(expanded, queryBounds())
         assertEquals(0, otherBacks)
 
         drag(0.55f)
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("entry").assertIsDisplayed()
-        assertEquals(1, closes)
+        completeAndAssertClosed()
     }
 
     @Test
     fun coveringSearchDiscardsItsInProgressRewind() {
         render()
-        open()
-        val expanded = query.getUnclippedBoundsInRoot()
-        compose.mainClock.autoAdvance = false
-        try {
+        val expanded = queryBounds()
+        compose.runWithManualClock {
             drag(0.82f)
-            assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
-            compose.runOnIdle { input.backCancelled() }
-            compose.mainClock.advanceTimeBy(32)
-            compose.waitForIdle()
-            assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+            assertTrue(queryBounds().width < expanded.width)
+            back { backCancelled() }
+            step(32)
+            assertTrue(queryBounds().width < expanded.width)
 
             compose.runOnIdle { covered = true }
-            compose.mainClock.advanceTimeBy(32)
-            compose.waitForIdle()
+            step(32)
             compose.runOnIdle { covered = false }
-            compose.mainClock.advanceTimeBy(32)
-            compose.waitForIdle()
-            assertEquals(expanded, query.getUnclippedBoundsInRoot())
-        } finally {
-            compose.mainClock.autoAdvance = true
+            step(32)
+            assertEquals(expanded, queryBounds())
         }
     }
 
@@ -296,96 +265,103 @@ internal class WorkspaceSearchPredictiveBackTest {
     fun zeroScaleClosesSearchOnlyWhenTheGestureCompletes() {
         reduced = true
         render()
-        open()
         drag(0.75f)
         assertEquals(Color.Blue, bodyPixel())
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("entry").assertIsDisplayed()
+        completeAndAssertClosed()
         assertEquals(Color.Red, bodyPixel())
-        assertEquals(1, closes)
     }
 
     @Test
     fun staleImeInsetsSuppressSeekingAndDeliveredBackClosesSearch() {
         render()
-        open()
-        compose.runOnIdle {
-            val ime = WindowInsets.Type.ime()
-            compose.activity.window.decorView.dispatchApplyWindowInsets(
-                WindowInsets.Builder()
-                    .setVisible(ime, true)
-                    .setInsets(ime, Insets.of(0, 0, 0, 240))
-                    .build(),
-            )
-        }
-        val expanded = query.getUnclippedBoundsInRoot()
+        dispatchImeVisibility(true)
+        val expanded = queryBounds()
         drag(0.65f)
-        assertEquals(expanded, query.getUnclippedBoundsInRoot())
-        compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("entry").assertIsDisplayed()
-        assertEquals(1, closes)
+        assertEquals(expanded, queryBounds())
+        completeAndAssertClosed()
     }
 
     @Test
     fun imeVisibilityChangeDuringSearchEntryCompletesOnScheduleAndRewindsActiveBackDrag() {
-        render()
-        compose.mainClock.autoAdvance = false
-        try {
+        render(open = false)
+        compose.runWithManualClock {
             compose.runOnIdle { searching = true }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(80)
-            compose.waitForIdle()
+            step()
+            step(80)
             assertFalse(checkNotNull(latestTransition).currentState)
 
-            dispatchImeVisibility(visible = true)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(WorkspaceSearchMotionMillis - 80L + 32L)
-            compose.waitForIdle()
+            dispatchImeVisibility(true)
+            step()
+            step(WorkspaceSearchMotionMillis - 80L + 32L)
             assertTrue(
-                "IME visibility change restarted the in-flight search entry transition",
+                "IME visibility change restarted search entry",
                 checkNotNull(latestTransition).currentState,
             )
             assertEquals(Color.Blue, bodyPixel())
 
-            dispatchImeVisibility(visible = false)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            val expanded = query.getUnclippedBoundsInRoot()
+            dispatchImeVisibility(false)
+            step()
+            val expanded = queryBounds()
             drag(0.55f)
-            assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
+            assertTrue(queryBounds().width < expanded.width)
 
-            dispatchImeVisibility(visible = true)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(320)
-            compose.waitForIdle()
-            assertEquals(expanded, query.getUnclippedBoundsInRoot())
+            dispatchImeVisibility(true)
+            step()
+            step(320)
+            assertEquals(expanded, queryBounds())
             assertEquals(0, closes)
-            compose.runOnIdle { input.backCancelled() }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-        } finally {
-            compose.mainClock.autoAdvance = true
+            back { backCancelled() }
+            step()
         }
     }
 
-    private fun dispatchImeVisibility(visible: Boolean) {
-        compose.runOnIdle {
-            val ime = WindowInsets.Type.ime()
-            compose.activity.window.decorView.dispatchApplyWindowInsets(
-                WindowInsets.Builder()
-                    .setVisible(ime, visible)
-                    .setInsets(ime, if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE)
-                    .build(),
+    private fun step(millis: Long? = null) {
+        if (millis == null) compose.mainClock.advanceTimeByFrame()
+        else compose.mainClock.advanceTimeBy(millis)
+        compose.waitForIdle()
+    }
+
+    private fun queryBounds() = query.getUnclippedBoundsInRoot()
+
+    private fun back(action: DirectNavigationEventInput.() -> Unit) = compose.runOnIdle {
+        input.action()
+    }
+
+    private fun completeAndAssertClosed() {
+        back { backCompleted() }
+        compose.onNodeWithTag("entry").assertIsDisplayed()
+        assertEquals(1, closes)
+    }
+
+    private fun assertLiveHome() {
+        val px = bodyPixel()
+        assertTrue(
+            "Expected live Home content during drag, saw $px",
+            px.red > 0.95f && px.green < 0.9f,
+        )
+    }
+
+    private fun assertQueryState(text: String, selection: TextRange? = null) {
+        query.assertIsFocused().assertTextContains(text)
+        if (selection != null) {
+            query.assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection),
             )
         }
+    }
+
+    private fun dispatchImeVisibility(visible: Boolean) = compose.runOnIdle {
+        val ime = WindowInsets.Type.ime()
+        val insets = if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE
+        compose.activity.window.decorView.dispatchApplyWindowInsets(
+            WindowInsets.Builder().setVisible(ime, visible).setInsets(ime, insets).build(),
+        )
     }
 
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         searchOwnsBack: Boolean = true,
+        open: Boolean = true,
     ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
@@ -404,11 +380,13 @@ internal class WorkspaceSearchPredictiveBackTest {
                             searching = false
                         }
                     latestTransition = transition
-                    WorkspaceSearchPane(
-                        transition,
+                    val paneMod =
                         Modifier.size(viewport.width.dp, viewport.height.dp)
                             .background(Color.White)
-                            .testTag("pane"),
+                            .testTag("pane")
+                    WorkspaceSearchPane(
+                        transition,
+                        paneMod,
                         toolbar = {
                             WorkspaceListSearchToolbar(
                                 widthDp = viewport.width,
@@ -416,18 +394,18 @@ internal class WorkspaceSearchPredictiveBackTest {
                                 transition = it,
                                 avatar = null,
                                 searchBack = {},
-                                field = { modifier, live ->
-                                    if (live) {
-                                        val text = remember { TextFieldState() }
-                                        BasicTextField(text, modifier.testTag("query"))
-                                    } else {
+                                field = { mod, live ->
+                                    if (live)
+                                        BasicTextField(
+                                            remember { TextFieldState() },
+                                            mod.testTag("query"),
+                                        )
+                                    else
                                         Box(
-                                            modifier
-                                                .height(24.dp)
+                                            mod.height(24.dp)
                                                 .clickable { homePresses++ }
                                                 .testTag("entry"),
                                         )
-                                    }
                                 },
                                 actions = {},
                                 liveSearch = searching,
@@ -446,6 +424,7 @@ internal class WorkspaceSearchPredictiveBackTest {
                 }
             }
         }
+        if (open) open()
     }
 
     private fun open() {
@@ -454,14 +433,12 @@ internal class WorkspaceSearchPredictiveBackTest {
         query.assertIsDisplayed()
     }
 
-    private fun drag(progress: Float) {
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+    private fun drag(progress: Float, start: Boolean = true) {
+        if (start) {
+            compose.runOnIdle {
+                input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            }
         }
-        progress(progress)
-    }
-
-    private fun progress(progress: Float) {
         compose.runOnIdle {
             input.backProgressed(
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress),
@@ -478,8 +455,7 @@ internal class WorkspaceSearchPredictiveBackTest {
 
     private fun awaitHomeAfterRelease(): DpRect {
         repeat(5) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            step()
             if (compose.onAllNodesWithTag("entry").fetchSemanticsNodes().isNotEmpty()) {
                 return compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
             }

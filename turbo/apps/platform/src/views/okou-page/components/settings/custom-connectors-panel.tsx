@@ -55,18 +55,13 @@ function useCustomConnectorAccountConnect() {
     connectCustomConnectorAuthorizationAndContinue$,
   );
   const openAccountConnect = useSet(openCustomAccountConnectDialog$);
-  const closeAccountManager = useSet(closeCustomAccountManager$);
   const signal = useGet(pageSignal$);
 
   const launch = (
     connector: CustomConnectorResponse,
     mode: ConnectorAccountConnectMode,
-    options?: { readonly closeManager?: boolean },
   ) => {
     if (connector.authMode === "oauth" || connector.authMode === "automatic") {
-      if (options?.closeManager) {
-        closeAccountManager();
-      }
       detach(
         connectAuthorization(
           {
@@ -312,11 +307,7 @@ export function CustomConnectorGrid({
   );
 }
 
-export function CustomAccountDialogs({
-  finalFocus,
-}: {
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+export function CustomAccountDialogs() {
   const managedAccounts = useGet(customAccountManager$);
   const accountConnect = useGet(customAccountConnectDialog$);
   const closeAccountManager = useSet(closeCustomAccountManager$);
@@ -335,7 +326,6 @@ export function CustomAccountDialogs({
       ) : null}
       {managedAccounts ? (
         <ConnectorAccountManagerDialog
-          finalFocus={finalFocus}
           target={{ kind: "custom", customConnectorId: managedAccounts.id }}
           connectorLabel={managedAccounts.displayName}
           icon={
@@ -348,14 +338,14 @@ export function CustomAccountDialogs({
           }
           onClose={closeAccountManager}
           onAdd={() => {
-            launch(managedAccounts, { kind: "add" }, { closeManager: true });
+            launch(managedAccounts, { kind: "add" });
           }}
           onReconnect={(account) => {
-            launch(
-              managedAccounts,
-              { kind: "reconnect", connectionId: account.id, account },
-              { closeManager: true },
-            );
+            launch(managedAccounts, {
+              kind: "reconnect",
+              connectionId: account.id,
+              account,
+            });
           }}
         />
       ) : null}

@@ -96,6 +96,8 @@ export function mockTeams(
     isAdmin: true,
     linkedAccounts: [],
     pendingInstallation: false,
+    tenantId: null,
+    tenantName: null,
     installUrl:
       "/api/teams/oauth/connect?flow=install&orgId=org_1&userId=user_1",
     connectUrl: "/api/teams/oauth/connect?orgId=org_1&userId=user_1",

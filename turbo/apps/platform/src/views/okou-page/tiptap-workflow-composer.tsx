@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { computersEnabled$ } from "../../signals/computers.ts";
+import { EditorSocialImages } from "./composer-social-image.tsx";
 import { EditorDeviceReferences } from "./device-reference.tsx";
 import { useEditorState } from "@tiptap/react";
 import {
@@ -482,7 +483,7 @@ function useSlashTemplatePanelActions(
   close: ComposerSuggestionMenuState["close"],
 ) {
   const clearSlashRange = useSet(composer.suggestion.clearSlashRange$);
-  const insertText = useSet(composer.editor.insertText$);
+  const insertSlashText = useSet(composer.suggestion.insertSlashText$);
   const navigate = useSet(detachedNavigateTo$);
   return {
     /**
@@ -490,9 +491,7 @@ function useSlashTemplatePanelActions(
      * written where the token was so the user can still edit it before sending.
      */
     newWorkflow(): void {
-      clearSlashRange();
-      close();
-      insertText(CREATE_WORKFLOW_WITH_CHAT_PROMPT);
+      insertSlashText(CREATE_WORKFLOW_WITH_CHAT_PROMPT);
     },
     /**
      * Leaves the draft as typed. Its debounced save belongs to this page, so
@@ -1217,6 +1216,7 @@ function ComposerSuggestionMenu({
   return (
     <>
       <EditorDeviceReferences composer={composer} />
+      <EditorSocialImages composer={composer} />
       <div
         ref={placeholderRef}
         className="relative flex min-h-full flex-col [&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none"

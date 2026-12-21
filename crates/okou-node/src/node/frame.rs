@@ -37,10 +37,17 @@ pub async fn write_json(
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub enum StreamAuthorization {
+    Ticket(String),
+    Desktop(uuid::Uuid),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenPayload {
     pub target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pair_id: Option<uuid::Uuid>,
+    pub authorization: Option<StreamAuthorization>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +84,15 @@ pub enum Control {
         versions: [u32; 2],
         ticket: String,
         client: ClientInfo,
+        #[serde(
+            default,
+            rename = "watchRelay",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        watch_relay: bool,
+    },
+    HomeRelay {
+        host: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     Welcome {
@@ -87,6 +103,10 @@ pub enum Control {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         screen_features: Vec<String>,
         services: Vec<String>,
+        #[serde(default)]
+        session_http: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stream_grants: bool,
         limits: Limits,
         session_id: String,
         ticket_exp: u64,

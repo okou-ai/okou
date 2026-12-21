@@ -119,12 +119,6 @@ async fn run_event_failure_case(
         when.method(POST).path("/api/webhooks/run/events");
         then.status(http_status);
     });
-    let _telemetry = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
 
     let complete = server.mock(|when, then| {
         let when = when

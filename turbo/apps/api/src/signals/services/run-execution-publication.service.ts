@@ -6,6 +6,7 @@ import type {
 import { command } from "ccstate";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
+import { createSessionOutputPublisher } from "../external/realtime";
 import type { ExecutionContextRun } from "./execution-runtime-context";
 import type { ExecutionNetworkPolicyInputs } from "./admitted-execution-facts";
 import {
@@ -81,7 +82,7 @@ export const prepareExecutionNetworkPolicy$ = command(
   },
 );
 
-export function buildExecutionContext(args: {
+export async function buildExecutionContext(args: {
   readonly run: ExecutionPublicationRun;
   readonly reuseKey: string;
   readonly preparedContext: PreparedExecutionContext;
@@ -92,19 +93,41 @@ export function buildExecutionContext(args: {
     readonly accountId: string;
   };
 }) {
-  const refreshes = args.networkPolicyInputs
-    ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
-    : [];
   const {
     memory,
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
+  const { agentLiveProgress, onDemandConnectorSkills, sessionOutputRpc } =
+    preparedFeatureFlags;
+  const publisher =
+    sessionOutputRpc && !args.run.threadHidden
+      ? await createSessionOutputPublisher(
+          args.run.userId,
+          args.run.orgId,
+          args.run.id,
+          args.run.chatThreadId,
+        )
+      : undefined;
+  const refreshes = args.networkPolicyInputs
+    ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
+    : [];
+  const forYouInnerVoice =
+    preparedFeatureFlags.forYouInnerVoice &&
+    !args.run.threadHidden &&
+    args.run.triggerSource !== "proactive";
+  const featureFlags = {
+    ...(publisher ? { sessionOutputRpc: true } : {}),
+    ...(sessionOutputRpc && !publisher ? { skipSessionOutput: true } : {}),
+    ...(preparedFeatureFlags.sessionRestore ? { sessionRestore: true } : {}),
+    ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
+    ...(onDemandConnectorSkills ? { onDemandConnectorSkills: true } : {}),
+    ...(forYouInnerVoice ? { forYouInnerVoice: true } : {}),
+  };
   return {
     ...runnerContext,
-    ...(preparedFeatureFlags.agentLiveProgress
-      ? { featureFlags: { agentLiveProgress: true } }
-      : {}),
+    ...(publisher ? { sessionOutputPublisher: publisher } : {}),
+    ...(Object.keys(featureFlags).length > 0 ? { featureFlags } : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,
@@ -133,7 +156,6 @@ export function buildExecutionContext(args: {
       {
         threadId: args.run.chatThreadId,
         threadHidden: args.run.threadHidden,
-        launchFramework: args.run.framework,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,
       },

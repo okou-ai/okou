@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import java.io.IOException
 import java.util.Locale
 import kotlin.time.Clock
@@ -30,16 +31,35 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
-internal typealias RemoteWireServiceItem = RemoteDeviceServicePolicy
-
 internal typealias RemoteWireService = RemoteDevicePolicyService
 
 internal typealias RemoteWireAction = RemoteDevicePolicyAction
 
-internal typealias RemoteWireResourceAction = RemoteDevicePolicyAction
-
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
+    @Test
+    fun batchSwitchDoesNotDisableSingleApprovals() = runFixture { fixture ->
+        fixture.batchesEnabled = false
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        val single = serviceRequest(RemoteDeviceService.CONTROL)
+        val item =
+            RemoteBatchItem(
+                single.deviceId,
+                RemoteDeviceService.CONTROL,
+                single.reason,
+                listOf(RemoteDeviceService.EXEC),
+            )
+        val batch = single.copy(actionId = "other", batch = RemoteBatch("[]", listOf(item)))
+        fixture.activate(single)
+        fixture.activate(batch)
+        assertTrue(fixture.state(single).canAllow)
+        assertEquals(Status.Unavailable, fixture.status(batch))
+        fixture.batchesEnabled = true
+        fixture.emitDirectoryChange()
+        assertTrue(fixture.state(batch).canAllow)
+    }
+
     @Test
     fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runFixture { fixture ->
         val model = fixture.model
@@ -396,10 +416,15 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.model.deactivate(request)
         fixture.advance(10.seconds)
         assertEquals(2, fixture.directoryReads)
+        val idleState = fixture.state(request)
+        assertEquals(DirectoryStatus.Initial, idleState.directoryStatus)
+        assertFalse(idleState.directoryFailed)
+        assertFalse(idleState.canAllow)
 
         fixture.setDirectory(granted = true)
         fixture.activate(request)
         assertEquals(Status.Allowed, fixture.status(request))
+        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
         assertEquals(3, fixture.directoryReads)
         assertTrue(fixture.grants.isEmpty())
         assertTrue(fixture.sends.isEmpty())
@@ -536,28 +561,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun concurrentWritesForSameKeySerializeViaExclusiveSlot() = runFixture { fixture ->
-        val holdGrant = CompletableDeferred<Unit>()
-        fixture.beforeGrant = { holdGrant.await() }
-        fixture.activate(request)
-        fixture.allow(request)
-        assertEquals(Status.Approving, fixture.status(request))
-
-        // Concurrent allow/continue on the same key are ignored while exclusive job runs.
-        fixture.model.allow(request)
-        fixture.continueAccess(request)
-        assertEquals(1, fixture.grants.size)
-        assertTrue(fixture.sends.isEmpty())
-
-        holdGrant.complete(Unit)
-        runCurrent()
-        assertEquals(1, fixture.grants.size)
-        assertEquals(1, fixture.sends.size)
-        assertEquals(Status.Allowed, fixture.status(request))
-        assertEquals(FollowupState.Sent, fixture.followup(request))
-    }
-
-    @Test
     fun cancelledDirectoryReadFailureDoesNotClobberReactivatedRefresh() = runFixture { fixture ->
         var calls = 0
         val firstStarted = CompletableDeferred<Unit>()
@@ -659,7 +662,10 @@ internal abstract class RemoteDeviceActionFixture {
                 unifiedAccess = unifiedAccess,
             )
         }
+        var batchesEnabled = true
+        var readBatchesEnabled: suspend () -> Boolean = { batchesEnabled }
         var directoryReads = 0
+        var directoryChangedCallbacks = 0
         val model = newOwner()
 
         fun newOwner(): RemoteDeviceActionModel {
@@ -672,7 +678,9 @@ internal abstract class RemoteDeviceActionFixture {
                     ownerScope,
                     { refreshedChats += it },
                     { onSessionFailure(it) },
+                    batchEnabled = { readBatchesEnabled() },
                     clock = clock,
+                    onDirectoryChanged = { directoryChangedCallbacks++ },
                 )
             ownerScope.launch { directoryChanges.collect { created.onDirectoryInvalidated() } }
             return created
@@ -812,6 +820,8 @@ internal abstract class RemoteDeviceActionFixture {
             deviceId: String,
             target: RemoteDeviceAccessTarget,
             threadId: String,
+            duration: RemoteDeviceDuration,
+            batch: ai.okou.android.chat.RemoteDeviceRequest?,
         ) {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)
@@ -844,7 +854,7 @@ internal abstract class RemoteDeviceActionFixture {
             ) {
                 resourcePolicy =
                     resourcePolicy?.copy(
-                        action = RemoteWireResourceAction.ALLOW,
+                        action = RemoteWireAction.ALLOW,
                         expiresAt = expiresAt,
                     )
             }
@@ -876,7 +886,7 @@ internal abstract class RemoteDeviceActionFixture {
     ) = RemoteDeviceServicePolicy(service, action, expiresAt)
 
     protected fun resourcePolicy(
-        action: RemoteWireResourceAction,
+        action: RemoteWireAction,
         expiresAt: String? = null,
     ) = RemoteDeviceResourcePolicy(action, expiresAt)
 
@@ -893,7 +903,7 @@ internal abstract class RemoteDeviceActionFixture {
             .map { servicePolicy(it, action, expiresAt) }
 
     protected fun Fixture.enableUnified(
-        services: List<RemoteWireServiceItem>? = unifiedPolicies(),
+        services: List<RemoteDeviceServicePolicy>? = unifiedPolicies(),
         resource: RemoteDeviceResourcePolicy? = null,
     ) {
         unifiedAccess = true

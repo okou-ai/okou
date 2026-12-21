@@ -9,6 +9,7 @@ fn payload_uses_the_generated_failure_reason_contract() {
         last_event_sequence: None,
         sandbox_id: None,
         diagnostics: None,
+        final_activity_follows: None,
         completion: None,
     };
 
@@ -232,8 +233,10 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(r#"{"exitCode":1,"failureReason":"usage_limit","completion":{}}"#);
-        then.status(200);
+            .json_body_includes(r#"{"exitCode":1,"failureReason":"usage_limit","completion":{},"finalActivityFollows":true}"#);
+        then.status(200).json_body(serde_json::json!({
+            "provisionalActivity":{"panel":{"tasks":[],"connections":[],"connectors":["github"]}}
+        }));
     });
 
     let dir = tempfile::tempdir().unwrap();
@@ -246,7 +249,7 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
         serde_json::to_vec(&guest_contracts::env::RunPayload::default()).unwrap(),
     )
     .unwrap();
-    let config = crate::env::GuestConfig::from_raw(crate::env::GuestConfigRaw {
+    let mut config = crate::env::GuestConfig::from_raw(crate::env::GuestConfigRaw {
         run_id: "host-classify-direct".to_string(),
         api_url: server.base_url(),
         api_token: "test-token".to_string(),
@@ -256,6 +259,9 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
         ..crate::env::GuestConfigRaw::default()
     })
     .unwrap();
+    config
+        .user_env
+        .insert("OKOU_RUN_ACTIVITY".to_string(), "1".to_string());
     let http = crate::http::HttpClient::with_api_config(
         server.base_url(),
         "test-token",
@@ -270,6 +276,26 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
         workload_containment: None,
         process_control_endpoint: None,
     };
+    let mut evidence = crate::activity_snapshot::ActivitySnapshotStore::new(Some(
+        runtime.paths.activity_snapshot_file().into(),
+    ));
+    evidence.record_event(1, &serde_json::json!({
+        "type": "assistant", "message": {"content": [{"type": "text", "text": "Checked release"}]}
+    }));
+    let received = std::sync::Arc::new(tokio::sync::Notify::new());
+    let notify = received.clone();
+    let activity = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/webhooks/run/activity")
+            .header("authorization", "Bearer test-token")
+            .json_body_includes(
+                r#"{"runId":"host-classify-direct","entries":[{"excerpt":"Checked release"}],"provisionalActivity":{"panel":{"connectors":["github"]}}}"#,
+            );
+        then.respond_with(move |_| {
+            notify.notify_one();
+            HttpMockResponse::builder().status(503).build()
+        });
+    });
     let prepared = crate::finalization::prepare_recovery_finalization_for_runtime(&runtime).await;
     let stage_dir = dir.path().join("shm");
     std::fs::create_dir_all(&stage_dir).unwrap();
@@ -292,4 +318,8 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
     assert_eq!(owner, None);
     assert!(!stage_dir.join(RESULT_FILE).exists());
     complete_mock.assert_calls_async(1).await;
+    tokio::time::timeout(Duration::from_secs(3), received.notified())
+        .await
+        .unwrap();
+    activity.assert_calls_async(1).await;
 }

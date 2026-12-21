@@ -5,6 +5,8 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactsTestApplication
+import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,7 +72,7 @@ class ArtifactsSavedStateTest {
     }
 
     @Test
-    fun artifactPageStateDropsOversizedSearchKeywordAndOpeningRowOnSave() {
+    fun artifactPageStateDropsOversizedSearchAndInMemoryOnlyLinksOnSave() {
         val restoration = StateRestorationTester(compose)
         lateinit var page: ArtifactPageState
         restoration.setContent { page = rememberArtifactPageState() }
@@ -85,6 +87,9 @@ class ArtifactsSavedStateTest {
                         ),
                     mode = ArtifactPreviewMode.Image,
                 )
+            page.selectedId = "${ExternalImagePreviewPrefix}https://cdn.example/secret.png"
+            page.restoreSourceArtifactId = "https://pv-capability-slug.okou.app/"
+            page.pickerArtifactId = "a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1)
         }
 
         restoration.emulateSavedInstanceStateRestore()
@@ -98,35 +103,10 @@ class ArtifactsSavedStateTest {
                 ),
                 page.catalogOpening,
             )
+            assertNull(page.selectedId)
+            assertNull(page.restoreSourceArtifactId)
+            assertNull(page.pickerArtifactId)
         }
-    }
-
-    @Test
-    fun restoreArtifactPreviewModeSupportsExplicitNameAndLegacyFlags() {
-        assertEquals(
-            ArtifactPreviewMode.Presentation,
-            restoreArtifactPreviewMode("Presentation", null, null, null, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Image,
-            restoreArtifactPreviewMode(null, isImage = true, null, null, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Video,
-            restoreArtifactPreviewMode(null, null, isVideo = true, null, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Pdf,
-            restoreArtifactPreviewMode(null, null, null, isPdf = true, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Presentation,
-            restoreArtifactPreviewMode(null, null, null, null, isPresentation = true),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Standard,
-            restoreArtifactPreviewMode("Unknown", null, null, null, null),
-        )
     }
 
     @Test
@@ -166,5 +146,20 @@ class ArtifactsSavedStateTest {
             assertEquals(42, firstValue)
             assertEquals(emptyMap<String, List<Any?>>(), parentRegistry.performSave())
         }
+    }
+}
+
+class ArtifactsSavedStateRestoreModeTest {
+    @Test
+    fun restoreArtifactPreviewModeMapsKnownNamesAndDefaultsToStandard() {
+        assertEquals(
+            ArtifactPreviewMode.Presentation,
+            restoreArtifactPreviewMode("Presentation"),
+        )
+        assertEquals(ArtifactPreviewMode.Image, restoreArtifactPreviewMode("Image"))
+        assertEquals(ArtifactPreviewMode.Video, restoreArtifactPreviewMode("Video"))
+        assertEquals(ArtifactPreviewMode.Pdf, restoreArtifactPreviewMode("Pdf"))
+        assertEquals(ArtifactPreviewMode.Standard, restoreArtifactPreviewMode(null))
+        assertEquals(ArtifactPreviewMode.Standard, restoreArtifactPreviewMode("Unknown"))
     }
 }

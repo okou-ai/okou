@@ -39,7 +39,7 @@ in `android/scripts/check.sh` and CI):
 | --- | --- | --- |
 | `app` | `:app` | `:core:*`, `:feature:*` |
 | `feature` | `:feature:<name>` | `:core:*` only (no feature-to-feature edges) |
-| `core` | `:core:<name>` | `:core:*` only |
+| `core` | `:core:<name>` | `:core:*` only (within `:core:api*`, `:core:api-common` declares none, `:core:api-<domain>` may depend only on `:core:api-common`, and `:core:api` must not depend directly or transitively on `:core:api-<domain>`) |
 | `checks` | `:checks` | None (isolated build/test check module) |
 
 All declared `project(...)` dependencies—across main, test, androidTest, and KSP
@@ -216,7 +216,9 @@ Choose the symbol named in the Android design, such as `filter_list` for Filter
 and `more_horiz` for More. Use the 24dp Android XML with the default weight 400,
 grade 0 and fill 0. The bundled vectors come from
 [Google's Material Symbols sources](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/android).
-Keep one `res/drawable/ic_<symbol>.xml` per symbol and preserve its path and
+Keep one `res/drawable/ic_<symbol>.xml` per symbol (`okou_ic_<symbol>.xml` in shared library
+modules such as `:core:ui` and `:core:media` so flat Android resource merging cannot collide with
+third-party AAR drawables) and preserve its path and
 viewport. Remove the exported vector's `android:tint` so the Compose control
 supplies the tint. Set `android:autoMirrored` for directional navigation such
 as Back and end chevrons.
@@ -237,15 +239,32 @@ scroll positions, there. Documents and pending business operations retain their
 own private persistent owner; a Bundle budget must not become a document limit.
 
 First-party saveable APIs belong in reviewed per-module `ai.okou.android.state`
-boundary files:
+boundary files listed in `BOUNDARIES` in
+[`check-saved-state.py`](../../android/scripts/check-saved-state.py):
 [`SavedUiState.kt`](../../android/app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt)
-in `:app` and
+in `:app`,
+[`MediaSavedState.kt`](../../android/core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt)
+in `:core:media`,
 [`CoreUiSavedState.kt`](../../android/core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt)
-in `:core:ui` (with future `:feature:*` modules adding a single reviewed
-`<Feature>SavedState.kt` path to `BOUNDARIES` in
-[`check-saved-state.py`](../../android/scripts/check-saved-state.py)).
+in `:core:ui`,
+[`ArtifactsSavedState.kt`](../../android/feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt)
+in `:feature:artifacts`,
+[`ConnectorsSavedState.kt`](../../android/feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt)
+in `:feature:connectors`,
+[`RemoteDevicesSavedState.kt`](../../android/feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt)
+in `:feature:remote-devices`,
+[`SettingsSavedState.kt`](../../android/feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt)
+in `:feature:settings`,
+[`UpdatesSavedState.kt`](../../android/feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt)
+in `:feature:updates`, and
+[`WorkflowsSavedState.kt`](../../android/feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt)
+in `:feature:workflows` (with future `:feature:*` modules adding a single reviewed
+`<Feature>SavedState.kt` path to `BOUNDARIES`).
 Use those native metadata/editor adapters and explicit collection retention policy.
-The source audit rejects direct saved-state API imports, handle creation factories,
+The source audit rejects direct saved-state API imports (`androidx.compose.runtime.saveable`,
+`androidx.savedstate.compose`, `androidx.savedstate.serialization`, `SavedStateHandle`,
+`rememberSerializable`, `LocalSavedStateRegistryOwner`, `encodeToSavedState`/`decodeFromSavedState`),
+handle creation factories,
 aliases, wildcard imports, qualified references and provider registration outside
 that allowlisted boundary. This is an architectural source boundary, not a general
 Kotlin data-flow or third-party SDK audit.
@@ -286,9 +305,13 @@ deep links and sensitive actions at their actual authorization boundary.
 
 The source-manifest audit in `.github/scripts/checks/android_launcher.py`
 recognizes only the app's reviewed `.MainActivity` (single MAIN/LAUNCHER
-filter) and `.ShareEntryActivity` (`ACTION_SEND` and `ACTION_SEND_MULTIPLE`
-with `CATEGORY_DEFAULT` and `mimeType="*/*"`). It rejects additional public
-components, extra data filters, and extra routes in Android source manifests.
+filter), `.ConnectorAuthorizationCallbackActivity` (strictly
+`https://app.okou.ai/native/connector-authorization` with `autoVerify="true"` and
+`ai.okou.android://connector-authorization`), and `.ShareEntryActivity`
+(`ACTION_SEND` and `ACTION_SEND_MULTIPLE` with `CATEGORY_DEFAULT` and
+`mimeType="*/*"`), plus reviewed Quick Settings tiles and AppWidget providers.
+It rejects additional public components, extra data filters, and extra routes in
+Android source manifests.
 Semgrep still scans the source; result handling exempts only its
 `exported_activity` audit finding inside those validated components, in both
 JSON gating and SARIF publication. Other rules, files, locations and malformed

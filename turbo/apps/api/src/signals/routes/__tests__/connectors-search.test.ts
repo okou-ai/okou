@@ -61,16 +61,72 @@ describe("GET /api/connectors/search", () => {
     expect(connectors.length).toBeLessThanOrEqual(100);
   });
 
-  it("connectors-search-003 filters connectors by a keyword matching slug or label", async () => {
-    const connectors = await search(newMember(), "GitHub");
-
-    expect(connectors.length).toBeGreaterThanOrEqual(1);
-    for (const connector of connectors) {
-      const matches =
-        connector.slug.toLowerCase().includes("github") ||
-        connector.label.toLowerCase().includes("github");
-      expect(matches).toBeTruthy();
+  it("keeps slug and label search with the original response when disabled", async () => {
+    const member = newMember();
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+    });
+    const matches = await search(member, "GitHub");
+    expect(matches.length).toBeGreaterThan(0);
+    for (const match of matches) {
+      expect(match).toStrictEqual({
+        slug: expect.any(String),
+        label: expect.any(String),
+        description: expect.any(String),
+        authMethods: expect.any(Array),
+      });
+      expect(`${match.slug} ${match.label}`.toLowerCase()).toContain("github");
     }
+    await expect(search(member, "permission behavior")).resolves.toStrictEqual(
+      [],
+    );
+  });
+
+  it("connectors-search-003 ranks exact names and finds descriptions and tags", async () => {
+    const member = newMember();
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+    });
+    expect((await search(member, "GitHub"))[0]?.slug).toBe("github");
+    expect((await search(member, "LLM"))[0]?.slug).toBe("openai");
+    await expect(search(member, "permission behavior")).resolves.toContainEqual(
+      expect.objectContaining({ slug: "slack" }),
+    );
+  });
+
+  it.each(["GH_TOKEN", "GH_API_KEY"])(
+    "does not find GitHub by the private identifier %s",
+    async (keyword) => {
+      const member = newMember();
+      await updateFeatureSwitchesForUser(context, member, {
+        [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+      });
+      const matches = await search(member, keyword);
+      expect(authMethodsOf(matches, "github")).toBeUndefined();
+    },
+  );
+
+  it("limits matches after ranking and reports the visible total", async () => {
+    const member = newMember();
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+    });
+    const matches = await search(member, "google");
+    const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorsSearchContract,
+    );
+    const response = await accept(
+      client.search({
+        headers: { authorization: "Bearer clerk-session" },
+        query: { keyword: "google", limit: 1 },
+      }),
+      [200],
+    );
+    expect(matches.length).toBeGreaterThan(1);
+    expect(response.body).toStrictEqual({
+      total: matches.length,
+      connectors: [matches[0]],
+    });
   });
 
   it("connectors-search-008 shows the test OAuth device connector once the member enables it", async () => {

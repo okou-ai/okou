@@ -424,6 +424,75 @@ class DebugSymbolsDMGTests(DebugSymbolsTestCase):
             "hdiutil", "create", "-format", "UDZO", "-srcfolder", staging, cls.other_dmg
         )
 
+    def package_with_verify_failures(self, reason, failures):
+        # Reuse the real image from setUpClass. Once the injected failures run
+        # out, verification succeeds, so an extra retry changes the CLI result.
+        hdiutil = self.bin / "hdiutil"
+        hdiutil.write_text(
+            """#!/bin/bash
+set -eu
+if [[ "$1" == create ]]; then
+    cp "$FIXTURE_DMG" "${!#}"
+    exit 0
+fi
+[[ "$1" == verify ]]
+cmp "$FIXTURE_DMG" "$2"
+if [[ -s "$FAILURES" ]]; then
+    head -n 1 "$FAILURES" >&2
+    tail -n +2 "$FAILURES" > "$FAILURES.next"
+    mv "$FAILURES.next" "$FAILURES"
+    exit 1
+fi
+"""
+        )
+        hdiutil.chmod(0o755)
+        errors = self.case / "failures"
+        errors.write_text(f"hdiutil: verify failed - {reason}\n" * failures)
+        return subprocess.run(
+            [
+                sys.executable,
+                BUILD,
+                "--app",
+                self.app,
+                "--version",
+                "1.2.3",
+                "--verify-only",
+                "--package",
+                "--output",
+                self.case,
+            ],
+            env={
+                **os.environ,
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "FIXTURE_DMG": str(self.dmg),
+                "FAILURES": str(errors),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+    def test_packaging_recovers_from_transient_verification_errors(self):
+        result = self.package_with_verify_failures(
+            "Resource temporarily unavailable", 2
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Resource temporarily unavailable", result.stderr)
+        self.assertIn(str((self.case / self.dmg.name).resolve()), result.stdout)
+
+    def test_persistent_unavailability_blocks_packaging(self):
+        result = self.package_with_verify_failures(
+            "Resource temporarily unavailable", 3
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Resource temporarily unavailable", result.stderr)
+
+    def test_checksum_failure_stops_packaging_immediately(self):
+        result = self.package_with_verify_failures("checksum mismatch", 1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch", result.stderr)
+
     def assert_dmg_detached(self, dmg):
         output = run("hdiutil", "info", "-plist").stdout
         images = plistlib.loads(output.encode())["images"]

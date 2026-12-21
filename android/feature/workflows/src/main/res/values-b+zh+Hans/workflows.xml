@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">添加自动化</string>
-    <string name="workflow_all">全部</string>
     <string name="workflow_automations">自动化</string>
+    <string name="workflow_last_run">上次运行 · %1$s</string>
+    <string name="workflow_view_rule">查看规则</string>
+    <string name="workflow_run_now">立即运行</string>
+    <string name="workflow_queueing">正在加入队列</string>
+    <string name="workflow_queued">已加入队列</string>
+    <string name="workflow_run_rejected">无法运行此自动化。</string>
+    <string name="workflow_run_unconfirmed">无法确认是否已提交。请先查看聊天，再决定是否重试。</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">日历 ID</string>
-    <string name="workflow_cancel">取消</string>
     <string name="workflow_chat">聊天</string>
     <string name="workflow_chat_finished">聊天运行结束</string>
     <string name="workflow_connect_provider">连接 %1$s 后才能启用。</string>
     <string name="workflow_create_uncertain">未能确认是否已添加。请退出编辑并查看现有规则。</string>
     <string name="workflow_daily">每天</string>
     <string name="workflow_daily_schedule">每天 %1$s</string>
-    <string name="workflow_edit">编辑</string>
     <string name="workflow_edit_automation">编辑自动化</string>
     <string name="workflow_edit_instructions">编辑说明</string>
     <string name="workflow_empty">还没有工作流</string>
@@ -86,14 +90,12 @@
     <string name="workflow_notion_updated">Notion 页面内容已更新</string>
     <string name="workflow_pause">暂停</string>
     <string name="workflow_paused">自动化已暂停</string>
-    <string name="workflow_private">仅自己</string>
     <string name="workflow_purpose">用途</string>
     <string name="workflow_resume_provider">连接 %1$s 后恢复触发。</string>
     <string name="workflow_refresh_failed">未能刷新，继续显示已加载内容。</string>
     <string name="workflow_rule_paused">已暂停</string>
     <string name="workflow_rule_stays_paused">保存后保持暂停，可以再启用。</string>
     <string name="workflow_rule_timezone">时区 · %1$s</string>
-    <string name="workflow_save">保存</string>
     <string name="workflow_schedule">定时</string>
     <string name="workflow_scope_filter">按工作流范围筛选</string>
     <string name="workflow_select">选择工作流查看详情</string>
@@ -104,7 +106,6 @@
     <string name="workflow_show_all">查看全部</string>
     <string name="workflow_status_connection">%1$s · 需连接</string>
     <string name="workflow_time">时间</string>
-    <string name="workflow_timezone">时区</string>
     <string name="workflow_transcript">Google Meet 转录已完成</string>
     <string name="workflow_trigger">触发方式</string>
     <string name="workflow_trigger_rules">触发规则</string>

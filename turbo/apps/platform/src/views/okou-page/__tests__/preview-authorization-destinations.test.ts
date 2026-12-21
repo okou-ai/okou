@@ -11,17 +11,17 @@ const queryName = "x-vercel-protection-bypass";
 test.each([
   [
     "preview-bypass-cookie-004",
-    "https://pr-22085-api.vm6.ai/api/chat/events",
+    "https://okou-api-preview-pr-22085.vm0.workers.dev/api/chat/events",
     "preview secret",
   ],
   [
     "preview-bypass-cookie-005",
-    "https://pr-22085-api.vm6.ai.evil.example/api/chat/events",
+    "https://okou-api-preview-pr-22085.vm0.workers.dev.evil.example/api/chat/events",
     null,
   ],
   [
     "preview-bypass-cookie-006",
-    "https://pr-22086-api.vm6.ai/api/chat/events",
+    "https://okou-api-preview-pr-22086.vm0.workers.dev/api/chat/events",
     null,
   ],
   [

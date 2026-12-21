@@ -1,5 +1,5 @@
-import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
-import { computerDurationLabel } from "../computer-access-duration.ts";
+import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
   RemoteDeviceDirectoryItem,
@@ -33,10 +33,7 @@ import {
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  permissionDurationLabel,
-  allowDurationMenuLabel,
-} from "./components/settings/permissions-dialog.tsx";
+import { permissionDurationLabel } from "./components/settings/permissions-dialog.tsx";
 
 export function serviceLabel(service: RemoteServicePolicy["service"]) {
   switch (service) {
@@ -120,7 +117,6 @@ export function ServiceChoices({
     return null;
   }
   const { action } = policy;
-  const service = device.unifiedAccess ? "mac" : "control";
   async function change(body: RemoteServiceChange) {
     const [outcome] = await Promise.allSettled([save(device.id, body, signal)]);
     if (outcome.status === "rejected" && !signal.aborted) {
@@ -135,22 +131,10 @@ export function ServiceChoices({
       );
     }
   }
-  const durations = computerAccessDurationSchema.options.filter((option) => {
-    return (
-      device.accessDurations?.includes(option) ??
-      (option !== "14d" && option !== "30d")
-    );
-  });
+  const durations = accessDurations(device.accessDurations);
   const choices = ["ask", ...durations, "deny"] as const;
   return (
     <>
-      {device.unifiedAccess && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.macAccessScope;
-          })}
-        </p>
-      )}
       {choices.map((value) => {
         const selected =
           value === "always"
@@ -167,14 +151,7 @@ export function ServiceChoices({
               ? t(($) => {
                   return $.remoteDevices.blockAccess;
                 })
-              : value === "14d" || value === "30d"
-                ? t(
-                    ($) => {
-                      return $.remoteDevices.allowDuration;
-                    },
-                    { duration: computerDurationLabel(value) },
-                  )
-                : allowDurationMenuLabel(value);
+              : allowDurationMenuLabel(value);
         const label = (
           <>
             {text}
@@ -188,8 +165,8 @@ export function ServiceChoices({
         function select() {
           const body: RemoteServiceChange =
             value === "ask" || value === "deny"
-              ? { service, action: value }
-              : { service, action: "allow", expiresIn: value };
+              ? { service: "control", action: value }
+              : { service: "control", action: "allow", expiresIn: value };
           detach(change(body), Reason.DomCallback);
         }
         return inline ? (

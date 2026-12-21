@@ -1,37 +1,52 @@
 //! Run-owned, outbound-only node. The CLI registers local services over a
-//! Unix socket. It never handles relay credentials, tickets or Yamux frames.
+//! Unix socket. Thread nodes share a single endpoint for the entire Run.
+mod thread;
 use super::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     frame::{Control, OpenPayload, read_json, write_json},
     iroh::{
         endpoint::{
             IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-            is_home_relay_connected, ordered_host_relay_urls, wait_relay_online,
+            ordered_host_relay_urls, relay_auth_denied, wait_relay_online,
         },
         identity::IrohIdentity,
         server::spawn_server_sandbox,
     },
-    link_relay,
     policy::SessionPolicy,
-    session::LinkKind,
     ticket::{PublicKeySet, TicketKeys, now_unix, parse_key_set},
 };
-use crate::{directories::DirectoryBrowser, pipe_host::parse_pipe_wake_payload};
+use crate::directories::DirectoryBrowser;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io, sync::Arc, time::Duration};
+pub(super) use thread::Services;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpStream, UnixListener, UnixStream},
-    sync::{mpsc, oneshot},
+    sync::mpsc,
     task::JoinSet,
     time::{Instant, timeout, timeout_at},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+/// The owning future can be dropped while waiting for the first offer,
+/// between listener generations, or during a dial. A listener alone cannot
+/// own cleanup. Never share this guard across publications.
+pub(super) struct GuestEndpoint(pub(super) iroh::Endpoint);
+
+impl Drop for GuestEndpoint {
+    fn drop(&mut self) {
+        if !self.0.is_closed() {
+            let endpoint = self.0.clone();
+            tokio::spawn(async move { endpoint.close().await });
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publication {
+    run_id: Option<Uuid>,
     subject: String,
     targets: Vec<String>,
     agent_port: Option<u16>,
@@ -57,7 +72,17 @@ async fn reject(
     Ok(())
 }
 
+pub(super) fn published_port(target: &str) -> Option<u16> {
+    let digits = target.strip_prefix("tcp://127.0.0.1:")?;
+    let port = digits.parse::<u16>().ok()?;
+    (port != 0 && port.to_string() == digits).then_some(port)
+}
+
 impl Publication {
+    pub(super) fn run_id(&self) -> Option<Uuid> {
+        self.run_id
+    }
+
     pub(crate) fn subject(&self) -> &str {
         &self.subject
     }
@@ -82,18 +107,6 @@ impl Publication {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_test(subject: impl Into<String>, targets: Vec<String>) -> Self {
-        Self {
-            subject: subject.into(),
-            targets,
-            agent_port: None,
-            context: None,
-            endpoint_id: None,
-            transport_path: None,
-        }
-    }
-
     pub(super) async fn serve<S>(
         self: Arc<Self>,
         mut stream: S,
@@ -105,27 +118,52 @@ impl Publication {
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
         let open: OpenPayload = timeout(Duration::from_secs(10), read_json(&mut stream)).await??;
-        if let Err(err) = policy.authorize_stream(&open.target, draining, now()) {
+        if let Err(err) = policy.check_open(draining, now()) {
             return reject(&mut stream, err.code, &err.message).await;
         }
-        if open.target == "svc:agent"
-            && let Some(path) = &self.context
+        if !policy.claims().allows(&open.target)
+            || !self.allows_target(&open.target)
+            || open.operation.is_some()
+            || open.address.is_some()
+            || open.authorization.is_some()
         {
+            return reject(&mut stream, "policy_denied", "Target not authorized").await;
+        }
+        if let Some(path) = &self.context {
             let Ok(Ok(mut local)) =
                 timeout(Duration::from_secs(10), UnixStream::connect(path)).await
             else {
                 return reject(&mut stream, "refused", "Local service unavailable").await;
             };
             write_json(&mut stream, &Control::Opened).await?;
-            tokio::io::copy_bidirectional(&mut stream, &mut local).await?;
+            if self.run_id.is_some() {
+                // Context is output-only except for a single diagnostics selector.
+                let (mut input, mut output) = tokio::io::split(stream);
+                let (mut snapshots, mut selector) = local.split();
+                let select = async {
+                    if let Ok(byte @ (0x53 | 0x54)) = input.read_u8().await {
+                        selector.write_u8(byte).await?;
+                    }
+                    io::Result::Ok(())
+                };
+                let send = async {
+                    tokio::io::copy(&mut snapshots, &mut output).await?;
+                    output.shutdown().await
+                };
+                tokio::pin!(send);
+                tokio::select! {
+                    result = &mut send => result?,
+                    result = select => { result?; send.await?; }
+                }
+            } else {
+                tokio::io::copy_bidirectional(&mut stream, &mut local).await?;
+            }
             return Ok(());
         }
         let port = if open.target == "svc:agent" {
             self.agent_port
         } else {
-            open.target
-                .strip_prefix("tcp://127.0.0.1:")
-                .and_then(|p| p.parse().ok())
+            published_port(&open.target)
         };
         let Some(port) = port else {
             return reject(&mut stream, "refused", "Unknown target").await;
@@ -188,7 +226,8 @@ struct Offer {
     run_id: Uuid,
     node_id: Uuid,
     lease_seconds: u64,
-    grant: Value,
+    lease_id: Option<Uuid>,
+    subject: Option<String>,
     #[serde(flatten)]
     keys: PublicKeySet,
     #[serde(default)]
@@ -209,9 +248,6 @@ enum Request {
         #[serde(default)]
         direct_addrs: Vec<String>,
     },
-    Dial {
-        relay: String,
-    },
     Publish(Registration),
 }
 struct Node {
@@ -220,8 +256,8 @@ struct Node {
     base: String,
     token: String,
     run_id: Uuid,
-    tunnel_v3: bool,
     iroh_relay_urls: Vec<String>,
+    services: Option<Arc<Services>>,
 }
 impl Node {
     fn post(&self, endpoint: &str, body: &Value) -> reqwest::RequestBuilder {
@@ -259,18 +295,26 @@ impl Node {
                     ) => result,
                 };
             }
-            Request::Dial { relay } => {
-                return tokio::select! {
-                    _ = self.shutdown.cancelled() => Ok(()),
-                    result = super::sandbox_client::dial(control, &relay) => result,
-                };
-            }
             Request::Publish(value) => value,
         };
         let targets = registration_targets(&registration)?;
         let _permit = publisher
             .try_acquire_many(targets.len() as u32)
             .map_err(|_| "Too many published targets")?;
+        if let Some(services) = &self.services {
+            let _owner = services.publish(&registration, &targets)?;
+            write_json(
+                &mut control,
+                &json!({"runId":self.run_id,"threadId":services.dispatch.chat_thread_id,"targets":targets}),
+            )
+            .await
+            .map_err(|_| "Publisher closed")?;
+            tokio::select! {
+                _ = self.shutdown.cancelled() => (),
+                _ = control.read_u8() => (),
+            }
+            return Ok(());
+        }
         // A registration owns only its leases and sessions. Dropping a renew
         // future also drops its JoinSet, closing that target's active links.
         let node_id = Uuid::new_v4();
@@ -291,7 +335,6 @@ impl Node {
         };
         let result = tokio::select! {
             _ = self.shutdown.cancelled() => Ok(()),
-            // A CLI may disconnect while one of its relays is still pairing.
             _ = read.read_u8() => Ok(()),
             result = async { tokio::try_join!(announce, renewals) } => result.map(|_| ()),
         };
@@ -308,12 +351,12 @@ impl Node {
         target: &str,
         registered: mpsc::Sender<()>,
     ) -> Result<(), String> {
-        let mut sessions = JoinSet::new();
         let mut lease = Instant::now() + Duration::from_secs(15);
         let mut previous: Option<String> = None;
         let mut v3_relay_urls = self.iroh_relay_urls.clone();
-        let v3_identity = self.tunnel_v3.then(IrohIdentity::ephemeral);
-        let mut v3_endpoint = if let Some(identity) = &v3_identity {
+        let mut v3_relay_token = None;
+        let identity = &IrohIdentity::ephemeral();
+        let mut v3_endpoint = {
             let ep = build_endpoint(
                 identity,
                 &IrohEndpointConfig {
@@ -325,35 +368,37 @@ impl Node {
                 },
             )
             .await?;
+            let ep = GuestEndpoint(ep);
             if !v3_relay_urls.is_empty() {
-                let _ = wait_relay_online(&ep, Duration::from_secs(5)).await;
+                let _ = wait_relay_online(&ep.0, Duration::from_secs(5)).await;
             }
-            Some(ep)
-        } else {
-            None
+            ep
         };
+        // Rotation replaces only the accept loop. Releasing the publication
+        // must stop every generation and its accepted QUIC connections.
+        let publication_lifetime = self.shutdown.child_token();
+        let _release = publication_lifetime.clone().drop_guard();
         let mut v3_server = Option::<super::iroh::server::IrohServerHandle>::None;
         let v3_proof_binding = format!("sandbox:{}:{node_id}", self.run_id);
         loop {
-            let mut body = json!({"nodeId":node_id,"targets":[target]});
-            if let Some(pipe_id) = previous.as_ref() {
+            let endpoint = &mut v3_endpoint.0;
+            let proof_ts = now_unix();
+            let proof = identity.sign_endpoint_proof(&v3_proof_binding, proof_ts);
+            let mut body = json!({
+                "nodeId": node_id,
+                "targets": [target],
+                "irohTransport": {
+                    "endpointId": identity.endpoint_id_hex(),
+                    "endpointProof": proof,
+                    "proofTimestamp": proof_ts,
+                    "relayUrls": ordered_host_relay_urls(endpoint, &v3_relay_urls),
+                    "directAddrs": endpoint_direct_addrs(endpoint),
+                },
+            });
+            if let Some(id) = previous.as_ref() {
                 body.as_object_mut()
                     .ok_or("Invalid registration")?
-                    .insert("previousPipeId".into(), json!(pipe_id));
-            }
-            if let (Some(identity), Some(endpoint)) = (&v3_identity, &v3_endpoint) {
-                let proof_ts = now_unix();
-                let proof = identity.sign_endpoint_proof(&v3_proof_binding, proof_ts);
-                body.as_object_mut().ok_or("Invalid registration")?.insert(
-                    "irohTransport".into(),
-                    json!({
-                        "endpointId": identity.endpoint_id_hex(),
-                        "endpointProof": proof,
-                        "proofTimestamp": proof_ts,
-                        "relayUrls": ordered_host_relay_urls(endpoint, &v3_relay_urls),
-                        "directAddrs": endpoint_direct_addrs(endpoint),
-                    }),
-                );
+                    .insert("previousLeaseId".into(), json!(id));
             }
             let start = Instant::now();
             let offer: Offer = timeout_at(lease, async {
@@ -374,9 +419,13 @@ impl Node {
                 return Err("Wrong Sandbox assignment".into());
             }
             lease = start + Duration::from_secs(offer.lease_seconds);
-            let wake = parse_pipe_wake_payload(&offer.grant)?;
+            if offer.iroh_relays.is_empty() || offer.iroh_relay_token.is_none() {
+                return Err("Missing Sandbox iroh credentials".into());
+            }
+            let lease_id = offer.lease_id.ok_or("Missing Sandbox lease")?.to_string();
+            let subject = offer.subject.ok_or("Missing Sandbox subject")?;
             let id = if registration.context {
-                format!("context:{}:{}:{}", self.run_id, node_id, wake.pipe_id)
+                format!("context:{}:{}:{}", self.run_id, node_id, lease_id)
             } else {
                 format!("sandbox:{}:{}", self.run_id, node_id)
             };
@@ -387,16 +436,10 @@ impl Node {
                 directories: Arc::new(DirectoryBrowser::new("/".into())),
                 node_id: Some(id),
             });
-            if let Some(identity) = &v3_identity {
-                ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
-            }
+            ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
             let publication = Publication {
-                subject: offer
-                    .grant
-                    .get("sub")
-                    .and_then(Value::as_str)
-                    .ok_or("Missing subject")?
-                    .into(),
+                run_id: None,
+                subject,
                 targets: if registration.context {
                     vec!["svc:agent".into()]
                 } else {
@@ -410,100 +453,60 @@ impl Node {
                 transport_path: None,
             };
             let first = previous.is_none();
-            previous = Some(wake.pipe_id);
-            while sessions.try_join_next().is_some() {}
-            if let (Some(identity), Some(endpoint)) = (&v3_identity, v3_endpoint.as_mut()) {
-                if !offer.iroh_relays.is_empty() {
-                    if v3_relay_urls.is_empty() {
-                        if let Ok(applied) = apply_relay_urls(
-                            endpoint,
-                            &offer.iroh_relays,
-                            offer.iroh_relay_token.as_deref(),
-                        )
-                        .await
-                        {
-                            v3_relay_urls = applied;
-                            let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
-                        }
-                    } else if !is_home_relay_connected(endpoint)
-                        && let Ok(rebound) = build_endpoint(
-                            identity,
-                            &IrohEndpointConfig {
-                                relay_urls: offer.iroh_relays.clone(),
-                                relay_auth_token: offer.iroh_relay_token.clone(),
-                                relay_only: false,
-                                bind_addr: None,
-                                accept_inbound: true,
-                            },
-                        )
-                        .await
-                    {
-                        if let Some(old_server) = v3_server.take() {
-                            old_server.shutdown().await;
-                        }
-                        let old_ep = std::mem::replace(endpoint, rebound);
-                        let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
-                        v3_relay_urls = offer.iroh_relays.clone();
-                        let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
-                    }
-                }
+            previous = Some(lease_id);
+            if v3_relay_urls.is_empty() {
+                v3_relay_urls = apply_relay_urls(
+                    endpoint,
+                    &offer.iroh_relays,
+                    offer.iroh_relay_token.as_deref(),
+                )
+                .await
+                .map_err(|_| "Invalid Sandbox relay configuration")?;
+                v3_relay_token = offer.iroh_relay_token;
+                let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
+            } else if offer.iroh_relay_token.is_some()
+                && offer.iroh_relay_token != v3_relay_token
+                && relay_auth_denied(endpoint)
+                && let Ok(rebound) = build_endpoint(
+                    identity,
+                    &IrohEndpointConfig {
+                        relay_urls: offer.iroh_relays.clone(),
+                        relay_auth_token: offer.iroh_relay_token.clone(),
+                        relay_only: false,
+                        bind_addr: None,
+                        accept_inbound: true,
+                    },
+                )
+                .await
+            {
+                let old_ep = GuestEndpoint(std::mem::replace(endpoint, rebound));
                 if let Some(old_server) = v3_server.take() {
                     old_server.shutdown().await;
                 }
-                v3_server = Some(spawn_server_sandbox(
-                    endpoint.clone(),
-                    ctx.clone(),
-                    Arc::new(publication),
-                    self.shutdown.child_token(),
-                ));
-                if first {
-                    registered.send(()).await.map_err(|_| "Publisher closed")?;
-                }
-                let refresh = start + Duration::from_secs(offer.lease_seconds * 2 / 3);
-                tokio::time::sleep_until(refresh).await;
-                continue;
+                drop(old_ep);
+                v3_relay_urls = offer.iroh_relays.clone();
+                v3_relay_token = offer.iroh_relay_token;
+                let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
             }
-            let (tx, rx) = oneshot::channel();
-            let (ready, connected) = oneshot::channel();
-            let waiting = sessions.spawn(async move {
-                let url = format!("{}&mode=tunnel", wake.host_url);
-                let (ws, _) = match link_relay::pair(&url, Some(ready)).await {
-                    Ok(ws) => ws,
-                    Err(err) => return err,
-                };
-                let _ = tx.send(());
-                super::link_ws::run_ws_link(
-                    ws,
-                    ctx,
-                    CancellationToken::new(),
-                    LinkKind::Sandbox(Arc::new(publication)),
-                )
-                .await
-            });
+            if let Some(old_server) = v3_server.take() {
+                old_server.shutdown().await;
+            }
+            if Instant::now() >= lease {
+                return Err("Sandbox lease expired".into());
+            }
+            v3_server = Some(spawn_server_sandbox(
+                endpoint.clone(),
+                ctx.clone(),
+                Arc::new(publication),
+                publication_lifetime.clone(),
+            ));
             if first {
-                timeout_at(lease, connected)
-                    .await
-                    .map_err(|_| "Registration expired")?
-                    .map_err(|_| "Relay unavailable")?;
                 registered.send(()).await.map_err(|_| "Publisher closed")?;
             }
             let refresh = start + Duration::from_secs(offer.lease_seconds * 2 / 3);
-            match timeout_at(refresh, rx).await {
-                Ok(Ok(())) if sessions.len() <= 8 => {}
-                Ok(Ok(())) => waiting.abort(),
-                Ok(Err(_)) => return Err("Relay connection failed".into()),
-                Err(_) => waiting.abort(),
-            }
+            tokio::time::sleep_until(refresh).await;
         }
     }
-}
-
-/// Sandbox Tunnel v3 skips V2 relay pairing when enabled, so it remains
-/// opt-in via `OKOU_TUNNEL_V3` until sandbox traffic is cut over.
-fn sandbox_tunnel_v3_enabled() -> bool {
-    std::env::var("OKOU_TUNNEL_V3")
-        .ok()
-        .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true"))
 }
 
 pub async fn run(run_id: Uuid) -> Result<(), String> {
@@ -521,14 +524,19 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| "HTTP client unavailable")?;
+    let services = if std::env::var("OKOU_THREAD_NODE").as_deref() == Ok("1") {
+        Some(Services::from_token(run_id, &token).ok_or("Missing Thread assignment")?)
+    } else {
+        None
+    };
     let node = Node {
         shutdown: CancellationToken::new(),
         client,
         base,
         token,
         run_id,
-        tunnel_v3: sandbox_tunnel_v3_enabled(),
         iroh_relay_urls: Vec::new(),
+        services,
     };
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;
@@ -538,10 +546,21 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
     let mut stdin = tokio::io::stdin();
     let node = Arc::new(node);
     let mut clients = JoinSet::new();
+    if let Some(services) = &node.services {
+        let services = services.clone();
+        let node = node.clone();
+        clients.spawn(async move {
+            if let Err(message) = node.host_thread(services).await {
+                tracing::warn!(%message, "Thread host stopped");
+                node.shutdown.cancel();
+            }
+        });
+    }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));
     loop {
         tokio::select! {
             _=stdin.read_u8()=>break,
+            _=node.shutdown.cancelled()=>break,
             Some(_)=clients.join_next()=>{},
             result=listener.accept(),if clients.len()<64=>{
                 let Ok((control,_))=result else {break;};
@@ -554,7 +573,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         }
     }
     node.shutdown.cancel();
-    // The Guest waits two seconds. A Run deletion also cascades all leases.
+    // The Guest waits two seconds. Run finalization clears any remaining transport.
     let _ = timeout(Duration::from_secs(1), async {
         while clients.join_next().await.is_some() {}
     })
@@ -568,10 +587,8 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::node::frame::ClientInfo;
-    use crate::node::session::PROTOCOL_VERSION;
     use crate::node::ticket::TicketClaims;
-    use std::future::poll_fn;
-    use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
+    use crate::node::{iroh::CONTROL_VERSION, session::LinkKind};
 
     async fn run_open(
         publication: Arc<Publication>,
@@ -581,7 +598,7 @@ mod tests {
     ) -> Control {
         let policy = SessionPolicy::admit(
             LinkKind::Sandbox(publication.clone()),
-            [PROTOCOL_VERSION; 2],
+            [CONTROL_VERSION; 2],
             claims,
             ClientInfo {
                 kind: "web".into(),
@@ -589,85 +606,45 @@ mod tests {
             },
         )
         .unwrap();
-        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
-        let mut client_mux = yamux::Connection::new(
-            client_io.compat(),
-            yamux::Config::default(),
-            yamux::Mode::Client,
-        );
-        let mut server_mux = yamux::Connection::new(
-            server_io.compat(),
-            yamux::Config::default(),
-            yamux::Mode::Server,
-        );
-
+        let (mut stream, server_io) = tokio::io::duplex(64 * 1024);
         let server_task = tokio::spawn(async move {
-            let stream = poll_fn(|cx| server_mux.poll_next_inbound(cx))
+            publication
+                .serve(server_io, policy, draining, now_unix)
                 .await
-                .unwrap()
-                .unwrap()
-                .compat();
-            let serve = publication.serve(stream, policy, draining, now_unix);
-            tokio::pin!(serve);
-            let res = loop {
-                tokio::select! {
-                    res = &mut serve => break res,
-                    _ = poll_fn(|cx| server_mux.poll_next_inbound(cx)) => {}
-                }
-            };
-            while let Some(Ok(_)) = poll_fn(|cx| server_mux.poll_next_inbound(cx)).await {}
-            res
         });
-
-        let mut stream = poll_fn(|cx| client_mux.poll_new_outbound(cx))
-            .await
-            .unwrap()
-            .compat();
         let target = target.to_string();
-        let reply = {
-            let client_drive = async {
-                write_json(
-                    &mut stream,
-                    &OpenPayload {
-                        pair_id: None,
-                        operation: None,
-                        address: None,
-                        target,
-                        reason: None,
-                        thread_id: None,
-                        thread_title: None,
-                    },
-                )
-                .await
-                .unwrap();
-                read_json::<Control>(&mut stream).await.unwrap()
-            };
-            tokio::pin!(client_drive);
-            loop {
-                tokio::select! {
-                    reply = &mut client_drive => break reply,
-                    _ = poll_fn(|cx| client_mux.poll_next_inbound(cx)) => {}
-                }
-            }
-        };
+        write_json(
+            &mut stream,
+            &OpenPayload {
+                authorization: None,
+                operation: None,
+                address: None,
+                target,
+                reason: None,
+                thread_id: None,
+                thread_title: None,
+            },
+        )
+        .await
+        .unwrap();
+        let reply = read_json::<Control>(&mut stream).await.unwrap();
         drop(stream);
-        drop(client_mux);
         server_task.await.unwrap().unwrap();
         reply
     }
 
     fn test_claims(scope: &str, exp: u64) -> TicketClaims {
         TicketClaims {
+            thread: None,
             service: None,
             owner: false,
             sub: "org_1:user_1".into(),
             scope: vec![scope.into()],
             exp,
+            access_version: None,
             access_exp: None,
-            jti: "jti-1".into(),
-            loopback_only: false,
-            managed_link: None,
-            endpoint_id: None,
+            bridge: None,
+            endpoint_id: Some("host".into()),
         }
     }
 
@@ -675,11 +652,12 @@ mod tests {
     async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets() {
         let missing_sock = format!("/tmp/okou-missing-{}.sock", Uuid::new_v4());
         let pub_ctx = Arc::new(Publication {
+            run_id: None,
             subject: "org_1:user_1".into(),
             targets: vec!["svc:agent".into()],
             agent_port: None,
             context: Some(missing_sock),
-            endpoint_id: None,
+            endpoint_id: Some("host".into()),
             transport_path: None,
         });
 
@@ -732,11 +710,12 @@ mod tests {
         );
 
         let pub_no_port = Arc::new(Publication {
+            run_id: None,
             subject: "org_1:user_1".into(),
             targets: vec!["svc:agent".into()],
             agent_port: None,
             context: None,
-            endpoint_id: None,
+            endpoint_id: Some("host".into()),
             transport_path: None,
         });
         let reply = run_open(
@@ -750,101 +729,6 @@ mod tests {
             matches!(&reply, Control::Error { code, .. } if code == "refused"),
             "{reply:?}"
         );
-    }
-
-    #[tokio::test]
-    async fn context_and_tcp_registrations_hold_independent_relays() {
-        use httpmock::prelude::*;
-        use tokio::net::TcpListener;
-
-        let api = MockServer::start_async().await;
-        let run_id = Uuid::new_v4();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let relay = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        let offers = api
-            .mock_async(move |when, then| {
-                when.method(POST).path("/api/node-tunnel/sandbox/offer");
-                then.respond_with(move |req: &HttpMockRequest| {
-                    let body: Value = serde_json::from_slice(req.body_ref()).unwrap();
-                    let grant = json!({
-                        "pipeId": "a".repeat(43), "port": 1, "sub": "org:user",
-                        "hostSig": "b".repeat(43), "exp": now_unix()+300,
-                        "mode": "tunnel", "relayUrl": relay
-                    });
-                    HttpMockResponse::builder()
-                        .status(200)
-                        .body(
-                            json!({
-                                "runId":run_id, "nodeId":body["nodeId"], "keys":[],
-                                "grant":grant, "leaseSeconds":60
-                            })
-                            .to_string(),
-                        )
-                        .build()
-                });
-            })
-            .await;
-        let releases = api
-            .mock_async(|when, then| {
-                when.method(POST).path("/api/node-tunnel/sandbox/release");
-                then.status(200);
-            })
-            .await;
-        let node = Arc::new(Node {
-            shutdown: CancellationToken::new(),
-            client: reqwest::Client::new(),
-            base: api.base_url(),
-            token: "test".into(),
-            run_id,
-            iroh_relay_urls: Vec::new(),
-            tunnel_v3: false,
-        });
-        let permits = Arc::new(tokio::sync::Semaphore::new(32));
-        let publish = |body: Value| {
-            let (mut cli, control) = UnixStream::pair().unwrap();
-            let node = node.clone();
-            let permits = permits.clone();
-            async move {
-                let task = tokio::spawn(async move { node.handle(control, permits).await });
-                write_json(&mut cli, &body).await.unwrap();
-                let ready: Value = read_json(&mut cli).await.unwrap();
-                assert_eq!(ready["runId"], run_id.to_string());
-                (cli, task, ready["targets"].clone())
-            }
-        };
-        let relay = async {
-            let mut sockets = Vec::new();
-            for _ in 0..3 {
-                let (tcp, _) = listener.accept().await.unwrap();
-                sockets.push(tokio_tungstenite::accept_async(tcp).await.unwrap());
-            }
-            sockets
-        };
-        let register = async {
-            let context = publish(json!({"ports":[], "context":true})).await;
-            let tcp = publish(json!({"ports":[3000,8080], "context":false})).await;
-            (context, tcp)
-        };
-        let (_sockets, ((context, context_task, agent), (tcp, tcp_task, ports))) =
-            timeout(Duration::from_secs(5), async {
-                tokio::join!(relay, register)
-            })
-            .await
-            .unwrap();
-        assert_eq!(agent, json!(["svc:agent:context"]));
-        assert_eq!(
-            ports,
-            json!(["tcp://127.0.0.1:3000", "tcp://127.0.0.1:8080"])
-        );
-        offers.assert_calls_async(3).await;
-        drop(tcp);
-        tcp_task.await.unwrap().unwrap();
-        releases.assert_calls_async(1).await;
-        assert!(!context_task.is_finished());
-        node.shutdown.cancel();
-        context_task.await.unwrap().unwrap();
-        releases.assert_calls_async(2).await;
-        drop(context);
     }
 
     #[test]

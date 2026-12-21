@@ -38,17 +38,20 @@ import {
 import {
   closeBuiltinAccountConnectDialog$,
   closeCustomAccountConnectDialog$,
+  closeCustomAccountManager$,
   finishConnectorAccountConnection$,
   type ConnectorAccountConnectMode,
 } from "./connector-account-dialogs.ts";
 import {
   cancelCustomConnectorConnection$,
+  cancelCustomConnectorDirectoryConnection$,
   connectCustomConnectorAuthorization$,
   submitCustomConnectorConnection$,
   resetCustomConnectorConnectInput$,
 } from "./custom-connectors.ts";
 import {
   type ConfirmedConnectorConnection,
+  cancelBuiltinConnectorConnection$,
   clearBuiltinConnectorExternalCode$,
   clearBuiltinConnectorOAuthDeviceAuth$,
   completeBuiltinConnectorExternalCode$,
@@ -414,6 +417,29 @@ export const connectBuiltinConnectorNoAuthAndContinue$ =
   createConnectorContinuation(connectBuiltinConnectorNoAuth$);
 export const connectBuiltinConnectorOAuthAuthCodeAndContinue$ =
   createConnectorContinuation(connectBuiltinConnectorOAuthAuthCode$);
+
+export const connectArtifactGoogleDrive$ = command(
+  async (
+    { set },
+    args: {
+      readonly connect: CommandArgs<
+        typeof connectBuiltinConnectorOAuthAuthCodeAndContinue$
+      >[0];
+      readonly readOwner$?: Command<AbortSignal | undefined, []>;
+    },
+    signal: AbortSignal,
+  ) => {
+    const authorizationSignal = args.readOwner$ ? set(args.readOwner$) : signal;
+    if (!authorizationSignal) {
+      return;
+    }
+    await set(
+      connectBuiltinConnectorOAuthAuthCodeAndContinue$,
+      args.connect,
+      authorizationSignal,
+    );
+  },
+);
 export const connectBuiltinConnectorOAuthDeviceAuthAndContinue$ =
   createConnectorContinuation(connectBuiltinConnectorOAuthDeviceAuth$);
 export const completeBuiltinConnectorExternalCodeAndContinue$ =
@@ -501,6 +527,11 @@ export const submitCustomConnectorConnectionAndContinue$ = command(
   },
 );
 
+export const cancelConnectorDirectoryConnection$ = command(({ set }) => {
+  set(cancelBuiltinConnectorConnection$);
+  set(cancelCustomConnectorDirectoryConnection$);
+});
+
 export const cancelCustomConnectorConnectionFrom$ = command(
   ({ set }, origin: CustomConnectorConnectOrigin, signal: AbortSignal) => {
     set(cancelCustomConnectorConnection$);
@@ -521,6 +552,9 @@ export const connectCustomConnectorAuthorizationAndContinue$ = command(
     },
     parentSignal: AbortSignal,
   ) => {
+    if (args.origin.kind === "account") {
+      set(closeCustomAccountManager$);
+    }
     const plan = set(
       resolveConnectorConnectPlan$,
       args.origin,

@@ -1,9 +1,15 @@
 import type { ChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import type { SuggestionContext } from "@okouai/api-contracts/contracts/suggestion-context";
 import type { Root } from "hast";
+import type { ChatQuestionAnswer } from "./chat-question-answer.ts";
+import type { ElicitationActionSignals } from "./elicitation-action-block.ts";
 import { command } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
+import {
+  pendingDeleteThreadId$,
+  setPendingDeleteThreadId$,
+} from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
   chatThreadArchiveContract,
@@ -48,6 +54,7 @@ type UserMessageExternalSourcePart =
     };
 
 export type UserMessageRenderPart =
+  | ChatQuestionAnswer
   | {
       readonly type: "inline";
       // Feedback notes use the same inline content as the message body.
@@ -110,6 +117,8 @@ export interface ChatEventGroup {
   beginEventId: string;
   role: "user" | "assistant";
   events: EnrichedChatEvent[];
+  /** Only the current response can ask for input. */
+  question?: ElicitationActionSignals;
   /** Only the last eligible assistant group in a run shows its usage chip. */
   showRunUsage?: boolean;
   /** Feedback belongs to the last message action group of a persisted run. */
@@ -120,7 +129,7 @@ export interface ChatEventGroup {
 // Delete thread
 // ---------------------------------------------------------------------------
 
-export const deleteChatThread$ = command(
+const deleteChatThread$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
@@ -155,6 +164,18 @@ export const deleteChatThread$ = command(
     if (get(currentChatThreadId$) === threadId) {
       await set(navigateToNewChat$, signal);
     }
+  },
+);
+
+export const confirmPendingDeleteChatThread$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const threadId = get(pendingDeleteThreadId$);
+    if (!threadId) {
+      return;
+    }
+    set(setPendingDeleteThreadId$, null);
+    await set(deleteChatThread$, threadId, signal);
   },
 );
 

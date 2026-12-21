@@ -25,7 +25,9 @@
 		000000000000000000000082 /* CCState in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000081 /* CCState */; };
 		000000000000000000000084 /* CCStateSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000083 /* CCStateSwiftUI */; };
 		0000000000000000000000A1 /* OkouWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000A5 /* OkouWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0000000000000000000000D1 /* OkouShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D5 /* OkouShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		0000000000000000000000A2 /* ChatData in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000002D /* ChatData */; };
+		0000000000000000000000D2 /* ChatData in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000002D /* ChatData */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -50,6 +52,13 @@
 			remoteGlobalIDString = 0000000000000000000000AB;
 			remoteInfo = OkouWidgets;
 		};
+		0000000000000000000000D3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0000000000000000000000DB;
+			remoteInfo = OkouShare;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -61,6 +70,7 @@
 			files = (
 				000000000000000000000053 /* OkouNotificationService.appex in Embed App Extensions */,
 				0000000000000000000000A1 /* OkouWidgets.appex in Embed App Extensions */,
+				0000000000000000000000D1 /* OkouShare.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -72,12 +82,14 @@
 		00000000000000000000000A /* OkouTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OkouTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000049 /* OkouNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OkouNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0000000000000000000000A5 /* OkouWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OkouWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0000000000000000000000D5 /* OkouShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OkouShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		00000000000000000000000B /* Exceptions for "Okou" folder in "Okou" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Resources/ComputerTunnel.wasm.gz,
 				Resources/Info.plist,
 			);
 			target = 000000000000000000000002 /* Okou */;
@@ -96,6 +108,13 @@
 			);
 			target = 0000000000000000000000AB /* OkouWidgets */;
 		};
+		0000000000000000000000D6 /* Exceptions for "Share" folder in "OkouShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0000000000000000000000DB /* OkouShare */;
+		};
 		0000000000000000000000B0 /* Exceptions for "Okou" folder in "OkouWidgets" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -103,6 +122,13 @@
 				DesignSystem/Foundations/OkouPlatformColor.swift,
 			);
 			target = 0000000000000000000000AB /* OkouWidgets */;
+		};
+		0000000000000000000000E0 /* Exceptions for "Okou" folder in "OkouShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Features/ChatDetail/ShareInbox.swift,
+			);
+			target = 0000000000000000000000DB /* OkouShare */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -117,6 +143,7 @@
 			exceptions = (
 				00000000000000000000000B /* Exceptions for "Okou" folder in "Okou" target */,
 				0000000000000000000000B0 /* Exceptions for "Okou" folder in "OkouWidgets" target */,
+				0000000000000000000000E0 /* Exceptions for "Okou" folder in "OkouShare" target */,
 			);
 			path = Okou;
 			sourceTree = "<group>";
@@ -145,6 +172,14 @@
 				0000000000000000000000A6 /* Exceptions for "Widgets" folder in "OkouWidgets" target */,
 			);
 			path = Widgets;
+			sourceTree = "<group>";
+		};
+		0000000000000000000000D7 /* Share */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0000000000000000000000D6 /* Exceptions for "Share" folder in "OkouShare" target */,
+			);
+			path = Share;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -195,6 +230,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0000000000000000000000D8 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0000000000000000000000D2 /* ChatData in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -205,6 +248,7 @@
 				00000000000000000000000A /* OkouTests.xctest */,
 				000000000000000000000049 /* OkouNotificationService.appex */,
 				0000000000000000000000A5 /* OkouWidgets.appex */,
+				0000000000000000000000D5 /* OkouShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -218,6 +262,7 @@
 				000000000000000000000044 /* NotificationExtension */,
 				000000000000000000000055 /* Push */,
 				0000000000000000000000A7 /* Widgets */,
+				0000000000000000000000D7 /* Share */,
 				000000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -232,6 +277,7 @@
 				000000000000000000000014 /* Sources */,
 				000000000000000000000015 /* Frameworks */,
 				000000000000000000000016 /* Resources */,
+				0000000000000000000000F0 /* Expand computer tunnel module */,
 				000000000000000000000054 /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -239,6 +285,7 @@
 			dependencies = (
 				00000000000000000000005B /* PBXTargetDependency */,
 				0000000000000000000000A4 /* PBXTargetDependency */,
+				0000000000000000000000D4 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				000000000000000000000005 /* Okou */,
@@ -336,6 +383,29 @@
 			productReference = 0000000000000000000000A5 /* OkouWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		0000000000000000000000DB /* OkouShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0000000000000000000000DC /* Build configuration list for PBXNativeTarget "OkouShare" */;
+			buildPhases = (
+				0000000000000000000000DA /* Sources */,
+				0000000000000000000000D8 /* Frameworks */,
+				0000000000000000000000D9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0000000000000000000000D7 /* Share */,
+			);
+			name = OkouShare;
+			packageProductDependencies = (
+				00000000000000000000002D /* ChatData */,
+			);
+			productName = OkouShare;
+			productReference = 0000000000000000000000D5 /* OkouShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -394,6 +464,7 @@
 				000000000000000000000003 /* OkouTests */,
 				000000000000000000000040 /* OkouNotificationService */,
 				0000000000000000000000AB /* OkouWidgets */,
+				0000000000000000000000DB /* OkouShare */,
 			);
 		};
 /* End PBXProject section */
@@ -427,7 +498,33 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0000000000000000000000D9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0000000000000000000000F0 /* Expand computer tunnel module */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Okou/Resources/ComputerTunnel.wasm.gz",
+			);
+			name = "Expand computer tunnel module";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ComputerTunnel.wasm",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/usr/bin/gzip -dc \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		000000000000000000000014 /* Sources */ = {
@@ -458,6 +555,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0000000000000000000000DA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -475,6 +579,11 @@
 			isa = PBXTargetDependency;
 			target = 0000000000000000000000AB /* OkouWidgets */;
 			targetProxy = 0000000000000000000000A3 /* PBXContainerItemProxy */;
+		};
+		0000000000000000000000D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0000000000000000000000DB /* OkouShare */;
+			targetProxy = 0000000000000000000000D3 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -694,6 +803,25 @@
 			};
 			name = Debug;
 		};
+		0000000000000000000000DD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/OkouShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ai.okou.ios.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Debug;
+		};
 		0000000000000000000000AE /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -713,6 +841,25 @@
 			};
 			name = Release;
 		};
+		0000000000000000000000DE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/OkouShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ai.okou.ios.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
 		0000000000000000000000AF /* Staging */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -726,6 +873,25 @@
 					"@executable_path/../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = ai.okou.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Staging;
+		};
+		0000000000000000000000DF /* Staging */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/OkouShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = ai.okou.ios.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -785,6 +951,16 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		0000000000000000000000DC /* Build configuration list for PBXNativeTarget "OkouShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0000000000000000000000DD /* Debug */,
+				0000000000000000000000DE /* Release */,
+				0000000000000000000000DF /* Staging */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -804,7 +980,7 @@
 			repositoryURL = "https://github.com/clerk/clerk-ios.git";
 			requirement = {
 				kind = exactVersion;
-				version = 1.8.1;
+				version = 1.8.2;
 			};
 		};
 		00000000000000000000000D /* XCRemoteSwiftPackageReference "ably-cocoa" */ = {

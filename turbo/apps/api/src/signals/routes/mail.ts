@@ -118,7 +118,14 @@ const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return bodyResult.response;
   }
   const input = bodyResult.data;
-  if (input.provider !== "outlook" && /\s/u.test(input.gmailDraftId)) {
+  const provider = input.provider ?? "gmail";
+  const draftId =
+    input.provider === "outlook"
+      ? input.outlookMessageId
+      : "draftId" in input
+        ? input.draftId
+        : input.gmailDraftId;
+  if (provider === "gmail" && /\s/u.test(draftId)) {
     return badRequestMessage(
       "Invalid Gmail draft ID. Pass only the top-level id returned by Gmail when creating the draft.",
     );
@@ -128,7 +135,10 @@ const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       orgId: auth.orgId,
       userId: auth.userId,
-      ...input,
+      threadId: input.threadId,
+      provider,
+      draftId,
+      connectionId: "connectionId" in input ? input.connectionId : undefined,
       ...(auth.tokenType === "agent" ? { runId: auth.runId } : {}),
     },
     signal,

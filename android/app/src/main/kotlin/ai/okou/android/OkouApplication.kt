@@ -1,9 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.initialLocale
 import ai.okou.android.artifacts.ArtifactMediaCache
 import ai.okou.android.artifacts.ArtifactMediaHost
+import ai.okou.android.artifacts.configureAnimatedImageDecoding
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
@@ -23,6 +23,7 @@ import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.preferences.initialLocale
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidNotificationTray
 import ai.okou.android.push.AndroidPushPayload
@@ -43,6 +44,11 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.web.AuthenticatedWebPolicy
+import ai.okou.android.web.AuthenticatedWebProfileStore
+import ai.okou.android.web.AuthenticatedWebSessionTransfer
+import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
+import ai.okou.android.web.canOpenInAppAuthWeb
 import ai.okou.android.widget.DataStoreWidgetSnapshotStore
 import ai.okou.android.widget.StatusChatsWidgetProvider
 import ai.okou.android.widget.StatusChatsWidgetPublisher
@@ -52,6 +58,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
+import android.webkit.WebView
 import androidx.core.app.LocaleManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -62,6 +69,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.serviceLoaderEnabled
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
@@ -82,7 +90,7 @@ open class OkouApplication :
 
     protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
-    private val applicationScope by lazy {
+    internal val applicationScope by lazy {
         CoroutineScope(SupervisorJob() + applicationDispatcher())
     }
     private val homeScreenSyncLazy = lazy {
@@ -143,9 +151,13 @@ open class OkouApplication :
         if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
     }
 
+    protected open val animatedImageDecodingEnabled: Boolean = true
+
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
+                    .serviceLoaderEnabled(false)
+                    .configureAnimatedImageDecoding { animatedImageDecodingEnabled }
                     .components {
                         add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
                         add(SvgDecoder.Factory())
@@ -200,6 +212,11 @@ open class OkouApplication :
 
     override fun createZipExtractDir(layerId: Long): File = File(zipRunDirectory, "layer-$layerId")
 
+    override fun deleteZipExtractDirs(dirs: List<File>) {
+        if (dirs.isEmpty()) return
+        applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
+    }
+
     open val updates by lazy {
         AppUpdates(
             AndroidUpdateClient(
@@ -207,6 +224,7 @@ open class OkouApplication :
                 BuildConfig.API_ORIGIN.toHttpUrl(),
                 installedVersion.name,
                 File(cacheDir, "updates"),
+                allowLoopbackCleartext = BuildConfig.DEBUG,
             ),
             FileUpdateStore(
                 File(noBackupFilesDir, "updates"),
@@ -236,8 +254,22 @@ open class OkouApplication :
             noBackupFilesDir.resolve("workspace-settings.preferences_pb")
         }
     }
+    internal val authenticatedWebLaunchToken: String = UUID.randomUUID().toString()
+    internal open val authenticatedWebSupported: Boolean by lazy { canOpenInAppAuthWeb(this) }
+    internal open val authenticatedWebPolicy: AuthenticatedWebPolicy by lazy {
+        AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY)
+    }
+    internal open val authenticatedWebProfileStore by lazy {
+        AuthenticatedWebProfileStore(scope = applicationScope)
+    }
+    internal open val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer
+        get() = ClerkAuthenticatedWebSessionTransfer
+
+    internal open fun createAuthenticatedWebView(context: Context): WebView = WebView(context)
+
     open val composerJournal by lazy { ComposerJournalStore(this) }
     val incomingShares = IncomingShareInbox()
+    val connectorAuthorizationReturns = ConnectorAuthorizationReturnInbox()
     val notificationTaps = NotificationTapInbox()
     val appEntries = AppEntryInbox()
     open val dynamicShortcuts: OkouDynamicShortcutPublisher by lazy {

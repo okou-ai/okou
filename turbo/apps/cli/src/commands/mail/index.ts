@@ -1,5 +1,6 @@
 import { Command } from "commander";
 
+import { workspaceMcpOnly } from "../../lib/okou-env";
 import { batchSendCommand } from "./batch-send";
 import { connectCommand } from "./connect";
 import { linkCommand } from "./link";
@@ -8,15 +9,17 @@ import { listCommand } from "./list";
 export const mailCommand = new Command()
   .name("mail")
   .description("Review linked email drafts")
-  .addHelpText(
-    "after",
-    `
+  .addHelpText("after", () => {
+    const accounts = workspaceMcpOnly()
+      ? "Check okou mcp list --json for Gmail and okou mail list for Outlook. Keep the connectionId used for create_draft and run okou mail link <draft-id> --connection-id <connectionId>."
+      : "Check okou mail list if unclear.";
+    return `
 Web chat delivery:
   - Web email is draft-only. The user sends after review. Never call provider send endpoints.
-  - Use the sender requested or selected in the thread. Check okou mail list if unclear. If Gmail and Outlook are both available and the sender is ambiguous, ask which to use.
+  - Use the sender requested or selected in the thread. ${accounts} If Gmail and Outlook are both available and the sender is ambiguous, ask which to use.
   - Before creating or revising a provider draft read okou mail link --help. Update an existing draft in place and reuse its review link.
-  - When the Run offers batch review, prepare all drafts before linking. Use the advertised batch command for one review card instead of separate links.`,
-  )
+  - When the Run offers batch review, prepare all drafts before linking. Use the advertised batch command for one review card instead of separate links.`;
+  })
   .addCommand(listCommand)
   .addCommand(connectCommand)
   .addCommand(linkCommand)

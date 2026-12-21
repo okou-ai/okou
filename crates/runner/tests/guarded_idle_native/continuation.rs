@@ -174,6 +174,7 @@ impl Fixture {
             network_log_upload_health: NetworkLogUploadHealthTracker::new(),
             mitm_jsonl_flush: None,
             connector_runtime_sync: None,
+            session_backup_reader: None,
             guest_rpc: None,
             run_context_mounts: None,
             active_runs: None,

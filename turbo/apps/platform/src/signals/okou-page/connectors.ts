@@ -5,7 +5,7 @@ import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/cu
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { BuiltinConnectorBrief } from "@okouai/api-contracts/contracts/connected-connectors";
 import { pageSignal$ } from "../page-signal.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import {
   createDebouncedConnectorKeyword,
@@ -60,18 +60,16 @@ export interface ComposerConnectorSignals {
   readonly dialogsOpen$: Computed<boolean>;
   readonly openAccountManager$: Command<
     Promise<void>,
-    [ConnectorAccountTarget, HTMLElement | undefined, AbortSignal]
+    [ConnectorAccountTarget, AbortSignal]
   >;
   readonly openAddConnectorsDialog$: Command<void, []>;
-  readonly openConnectorPermissions$: Command<void, [BuiltinConnectorBrief]>;
-  readonly directoryFinalFocus$: Command<HTMLElement | boolean, []>;
+  readonly openConnectorPermissions$: Command<
+    void,
+    [Pick<BuiltinConnectorBrief, "slug" | "label">]
+  >;
+  readonly openDevicesPane$: Command<void, []>;
   readonly setPopoverOpen$: Command<void, [boolean]>;
   readonly searchConnectors$: Command<void, [string]>;
-  readonly triggerElement$: Computed<HTMLElement | null>;
-  readonly setTriggerRef$: Command<
-    (() => void) | undefined,
-    [HTMLElement | null]
-  >;
   readonly updateConnectorUiState$: Command<
     void,
     [Partial<ComposerConnectorUiState>]
@@ -104,41 +102,40 @@ function initialComposerConnectorUiState(): ComposerConnectorUiState {
 
 function createConnectorNavigation(
   chatAccess: ReturnType<typeof createChatConnectorAccessSignals>,
-  ui: Pick<
-    ComposerConnectorSignals,
-    "connectorUiState$" | "updateConnectorUiState$" | "triggerElement$"
-  >,
+  connectorUiState$: Computed<ComposerConnectorUiState>,
+  updateConnectorUiState$: ComposerConnectorSignals["updateConnectorUiState$"],
+  setPopoverOpen$: ComposerConnectorSignals["setPopoverOpen$"],
 ) {
   const openConnectorPermissions$ = command(
-    ({ set }, connector: BuiltinConnectorBrief) => {
+    (
+      { get, set },
+      connector: Pick<BuiltinConnectorBrief, "slug" | "label">,
+    ) => {
       set(chatAccess.setPermissions$, {
         target: { kind: "builtin", connectorSlug: connector.slug },
         label: connector.label,
       });
-      set(ui.updateConnectorUiState$, {
-        showAddDialog: false,
-      });
+      if (get(connectorUiState$).popoverOpen) {
+        set(setPopoverOpen$, false);
+      }
+      if (get(connectorUiState$).showAddDialog) {
+        set(updateConnectorUiState$, {
+          showAddDialog: false,
+        });
+      }
     },
   );
-  const directoryFinalFocus$ = command(({ get }) => {
-    const state = get(ui.connectorUiState$);
-    if (
-      get(chatAccess.permissions$) ||
-      state.selectedConnectorSlug ||
-      state.selectedCustomConnectorId
-    ) {
-      return false;
-    }
-    return get(ui.triggerElement$) ?? true;
-  });
   return {
     openConnectorPermissions$,
-    directoryFinalFocus$,
+    openDevicesPane$: command(({ set }) => {
+      set(chatAccess.closeTarget$);
+      set(updateConnectorUiState$, { popoverPane: "devices" });
+    }),
     searchConnectors$: command(({ get, set }, search: string) => {
       if (get(chatAccess.target$)) {
         set(chatAccess.closeTarget$);
       }
-      set(ui.updateConnectorUiState$, { popoverSearch: search });
+      set(updateConnectorUiState$, { popoverSearch: search });
     }),
   };
 }
@@ -159,25 +156,6 @@ function createConnectorUiSelectors(
       );
     }),
   };
-}
-
-function createConnectorTriggerSignals(
-  chatAccess: ReturnType<typeof createChatConnectorAccessSignals>,
-) {
-  const internalTriggerElement$ = state<HTMLElement | null>(null);
-  const triggerElement$ = computed((get) => {
-    return get(internalTriggerElement$);
-  });
-  const setTriggerRef$ = onRef(
-    command(({ set }, element: HTMLElement, signal: AbortSignal) => {
-      set(internalTriggerElement$, element);
-      signal.addEventListener("abort", () => {
-        set(internalTriggerElement$, null);
-        set(chatAccess.accountManager.close$);
-      });
-    }),
-  );
-  return { triggerElement$, setTriggerRef$ };
 }
 
 function createAddDialogSearchSync(
@@ -219,15 +197,11 @@ function createConnectorUiSignals(
   | "openAddConnectorsDialog$"
   | "openAccountManager$"
   | "openConnectorPermissions$"
-  | "directoryFinalFocus$"
+  | "openDevicesPane$"
   | "setPopoverOpen$"
   | "searchConnectors$"
-  | "triggerElement$"
-  | "setTriggerRef$"
 > {
   const internalUiState$ = state(initialComposerConnectorUiState());
-  const { triggerElement$, setTriggerRef$ } =
-    createConnectorTriggerSignals(chatAccess);
   const syncAddDialogSearch$ = createAddDialogSearchSync(addDialogSearch);
   const resetBuiltinSubscription$ = resetSignal();
   const connectorUiState$ = computed((get): ComposerConnectorUiState => {
@@ -282,13 +256,8 @@ function createConnectorUiSignals(
     }
   });
   const openAccountManager$ = command(
-    async (
-      { set },
-      target: ConnectorAccountTarget,
-      trigger: HTMLElement | undefined,
-      signal: AbortSignal,
-    ) => {
-      if (await set(chatAccess.accountManager.open$, target, trigger, signal)) {
+    async ({ set }, target: ConnectorAccountTarget, signal: AbortSignal) => {
+      if (await set(chatAccess.accountManager.open$, target, signal)) {
         set(setPopoverOpen$, false);
       }
     },
@@ -297,15 +266,14 @@ function createConnectorUiSignals(
     connectorUiState$,
     updateConnectorUiState$,
     openAddConnectorsDialog$,
-    ...createConnectorNavigation(chatAccess, {
+    ...createConnectorNavigation(
+      chatAccess,
       connectorUiState$,
       updateConnectorUiState$,
-      triggerElement$,
-    }),
+      setPopoverOpen$,
+    ),
     setPopoverOpen$,
     openAccountManager$,
-    triggerElement$,
-    setTriggerRef$,
   };
 }
 

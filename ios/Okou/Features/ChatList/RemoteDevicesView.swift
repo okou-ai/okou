@@ -25,7 +25,7 @@ struct RemoteDevicesView: View {
   }
 }
 
-struct RemoteDeviceRows: View {
+private struct RemoteDeviceRows: View {
   let resources: RemoteDeviceResources
   let webURL: URL
   @LoadableValue private var directory: Loadable<[ChatRemoteDevice]>
@@ -129,7 +129,9 @@ private struct RemoteDevicePolicyMenu: View {
     case .always: "Allow always"
     case .oneHour: "Allow for 1 hour"
     case .twentyFourHours: "Allow for 24 hours"
-    case .sevenDays: "Allow for 7 days"
+    case .sevenDays: "Allow for \(7) days"
+    case .fourteenDays: "Allow for \(14) days"
+    case .thirtyDays: "Allow for \(30) days"
     case .denied: "Deny"
     }
   }
@@ -229,7 +231,7 @@ private struct RemoteDeviceDetailView: View {
 }
 
 /// The API trims a device name and accepts one to 120 UTF-16 code units.
-private func isValidDeviceName(_ name: String) -> Bool {
+func isValidDeviceName(_ name: String) -> Bool {
   let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
   return !trimmed.isEmpty && trimmed.utf16.count <= 120
 }

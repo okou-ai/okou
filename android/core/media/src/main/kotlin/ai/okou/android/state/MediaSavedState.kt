@@ -1,10 +1,12 @@
 package ai.okou.android.state
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,12 @@ fun rememberArtifactMediaOpened(): MutableState<Boolean> = rememberSaveable {
 fun rememberArtifactMediaPosition(): MutableLongState = rememberSaveable { mutableLongStateOf(0L) }
 
 @Composable
+fun rememberArtifactMediaSpeed(): MutableFloatState = rememberSaveable { mutableFloatStateOf(1f) }
+
+@Composable
+fun rememberArtifactMediaMuted(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+
+@Composable
 fun rememberImageViewerExpanded(initiallyExpanded: Boolean = false): MutableState<Boolean> =
     rememberSaveable {
         mutableStateOf(initiallyExpanded)
@@ -45,28 +53,19 @@ fun rememberArtifactImageViewerState(
                 },
                 restore = { values ->
                     val point =
-                        when {
+                        if (
                             values.size == 3 &&
                                 values[0] is Float &&
                                 values[1] is Float &&
-                                values[2] is Float ->
-                                ArtifactImageViewpoint(
-                                    values[0] as Float,
-                                    values[1] as Float,
-                                    values[2] as Float,
-                                )
-                            // Earlier builds prefixed the saved viewpoint with an expanded flag.
-                            values.size == 4 &&
-                                values[0] is Boolean &&
-                                values[1] is Float &&
-                                values[2] is Float &&
-                                values[3] is Float ->
-                                ArtifactImageViewpoint(
-                                    values[1] as Float,
-                                    values[2] as Float,
-                                    values[3] as Float,
-                                )
-                            else -> null
+                                values[2] is Float
+                        ) {
+                            ArtifactImageViewpoint(
+                                values[0] as Float,
+                                values[1] as Float,
+                                values[2] as Float,
+                            )
+                        } else {
+                            null
                         }
                     ArtifactImageViewerState(point)
                 },

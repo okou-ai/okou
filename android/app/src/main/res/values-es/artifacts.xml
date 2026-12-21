@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_resources_empty">Aún no hay recursos del chat</string>
-    <string name="chat_resources">Recursos del chat</string>
-    <string name="chat_resources_back">Volver a los recursos del chat</string>
-    <string name="artifact_title">Artefactos</string>
     <string name="artifact_scope_reply_content">Contenido de la respuesta</string>
     <string name="artifact_scope_message_attachments">Adjuntos del mensaje</string>
     <string name="artifact_scope_unsent_images">Imágenes sin enviar</string>
@@ -12,11 +8,6 @@
     <string name="artifact_return_preview">Volver a la vista previa</string>
     <string name="artifact_select_prompt">Selecciona un artefacto para previsualizarlo</string>
     <string name="artifact_preview_loading_more">Cargando más resultados…</string>
-    <string name="chat_resources_syncing">Sincronizando recursos del chat</string>
-    <string name="chat_resources_related">Chats relacionados</string>
-    <string name="chat_resources_related_access_lost">Los chats relacionados ya no están disponibles</string>
-    <string name="chat_resources_origin">Origen</string>
-    <string name="chat_resources_workflows">Flujos de trabajo y automatizaciones</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Mensajes</string>
@@ -24,5 +15,5 @@
     <string name="artifact_zip_entry_too_large">Este archivo es demasiado grande para previsualizarlo</string>
     <string name="artifact_zip_entry_unsafe">Este archivo no se puede previsualizar de forma segura</string>
     <string name="artifact_zip_entry_load_failed">No se pudo abrir este archivo</string>
-    <string name="artifact_zip_back">Volver al archivo ZIP</string>
+    <string name="artifact_zip_back">Volver al archivo comprimido</string>
 </resources>

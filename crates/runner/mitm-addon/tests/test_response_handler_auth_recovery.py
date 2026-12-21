@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+from mitmproxy import flow as mitmflow
 from mitmproxy import http
 from mitmproxy.test import tutils
 
@@ -279,3 +280,69 @@ def test_401_without_auth_cache_key_does_not_synthesize_state(real_flow, mitm_ct
         mitm_addon.response(flow)
 
     assert auth_state_is_empty()
+
+
+def test_401_responseheaders_invalidates_cache_before_streaming_and_survives_error(
+    real_flow, mitm_ctx
+):
+    """401 responseheaders invalidates cache before streaming and survives aborted stream error."""
+    flow = real_flow(with_response=False, host="api.github.com")
+    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-conn-stream-401"
+    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = ""
+    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
+    flow.metadata[metadata_keys.FIREWALL_BASE] = "https://api.github.com"
+    flow.metadata[metadata_keys.FIREWALL_API_ID] = "run-conn-stream-401:0"
+    flow.metadata[metadata_keys.ORIGINAL_URL] = "https://api.github.com/repos"
+    flow.response = tutils.tresp(status_code=401, headers=http.Headers())
+
+    cache_key = auth_cache_key(run_id="run-conn-stream-401", api_id="run-conn-stream-401:0")
+    flow.metadata[metadata_keys.FIREWALL_AUTH_CACHE_KEY] = cache_key
+    cache_entry_identity = set_cached_headers(
+        cache_key, headers={"Authorization": "Bearer stale-token"}
+    )
+    flow.metadata[metadata_keys.FIREWALL_AUTH_CACHE_ENTRY_IDENTITY] = cache_entry_identity
+
+    with mitm_ctx():
+        mitm_addon.responseheaders(flow)
+
+        assert cached_headers(cache_key) is None
+        assert force_refresh_pending(cache_key)
+
+        flow.error = mitmflow.Error("client disconnected")
+        mitm_addon.error(flow)
+
+    assert cached_headers(cache_key) is None
+    assert force_refresh_pending(cache_key)
+
+
+def test_401_terminal_response_does_not_evict_refreshed_entry_after_responseheaders(
+    real_flow, mitm_ctx
+):
+    """Late terminal response() on a 401 must not evict a newer token cached by a fast retry."""
+    flow = real_flow(with_response=False, host="api.github.com")
+    flow.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-conn-retry-401"
+    flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = ""
+    flow.metadata[metadata_keys.FIREWALL_ACTION] = "ALLOW"
+    flow.metadata[metadata_keys.FIREWALL_BASE] = "https://api.github.com"
+    flow.metadata[metadata_keys.FIREWALL_API_ID] = "run-conn-retry-401:0"
+    flow.metadata[metadata_keys.ORIGINAL_URL] = "https://api.github.com/repos"
+    flow.response = tutils.tresp(status_code=401, headers=http.Headers())
+
+    cache_key = auth_cache_key(run_id="run-conn-retry-401", api_id="run-conn-retry-401:0")
+    flow.metadata[metadata_keys.FIREWALL_AUTH_CACHE_KEY] = cache_key
+    stale_identity = set_cached_headers(cache_key, headers={"Authorization": "Bearer stale-token"})
+    flow.metadata[metadata_keys.FIREWALL_AUTH_CACHE_ENTRY_IDENTITY] = stale_identity
+
+    with mitm_ctx():
+        mitm_addon.responseheaders(flow)
+        assert cached_headers(cache_key) is None
+        assert force_refresh_pending(cache_key)
+
+        # Simulate the immediate client retry refreshing and caching a new token.
+        set_cached_headers(cache_key, headers={"Authorization": "Bearer fresh-token"})
+
+        mitm_addon.response(flow)
+
+    refreshed = cached_headers(cache_key)
+    assert refreshed is not None
+    assert refreshed.headers == {"Authorization": "Bearer fresh-token"}

@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Brouillon d’e-mail</string>
+    <string name="mail_review_batch">Lot d’e-mails</string>
+    <string name="mail_review_no_subject">(Sans objet)</string>
+    <string name="mail_review_loading">Chargement du brouillon…</string>
+    <string name="mail_review_draft_status">Brouillon</string>
+    <string name="mail_review_queued">En file d’attente</string>
+    <string name="mail_review_queued_detail">En file d’attente pour envoi prochain. Le statut se mettra à jour automatiquement une fois envoyé.</string>
+    <string name="mail_review_sent">Envoyé</string>
+    <string name="mail_review_bounced">Non remis</string>
+    <string name="mail_review_bounce_address_not_found">Adresse introuvable</string>
+    <string name="mail_review_bounce_domain_not_found">Domaine introuvable</string>
+    <string name="mail_review_bounce_mailbox_full">Boîte de réception pleine</string>
+    <string name="mail_review_bounce_rejected">Refusé par le serveur du destinataire</string>
+    <string name="mail_review_bounce_sending_limit">Limite d’envoi atteinte</string>
+    <string name="mail_review_bounce_undeliverable">Impossible à remettre</string>
+    <string name="mail_review_bounce_show_addresses">Afficher les adresses</string>
+    <string name="mail_review_bounce_show_less">Afficher moins</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d non remis</item>
+        <item quantity="many">%d non remis</item>
+        <item quantity="other">%d non remis</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">Non remis à %d destinataire</item>
+        <item quantity="many">Non remis aux %d destinataires</item>
+        <item quantity="other">Non remis aux %d destinataires</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d autre adresse non remise</item>
+        <item quantity="many">%d autres adresses non remises</item>
+        <item quantity="other">%d autres adresses non remises</item>
+    </plurals>
+    <string name="mail_review_deleted">Supprimé</string>
+    <string name="mail_review_unavailable">Brouillon indisponible</string>
+    <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>
+    <string name="mail_review_load_failed">Impossible de charger le brouillon</string>
+    <string name="mail_review_gmail_timeout">Gmail a mis trop de temps à répondre.</string>
+    <string name="mail_review_batch_read_failed">Impossible de charger ce lot d’e-mails.</string>
+    <string name="mail_review_rate_limited">Votre fournisseur de messagerie limite les requêtes. Réessayez plus tard.</string>
+    <string name="mail_review_write_rejected">Impossible de terminer l’action. Vérifiez le brouillon et réessayez.</string>
+    <string name="mail_review_changed">Ce brouillon a changé. Vérifiez la dernière version avant de continuer.</string>
+    <string name="mail_review_send_unconfirmed">Impossible de confirmer si cet e-mail a été envoyé. Vérifiez l’état avant de continuer.</string>
+    <string name="mail_review_delete_unconfirmed">Impossible de confirmer si ce brouillon a été supprimé. Vérifiez l’état avant de continuer.</string>
+    <string name="mail_review_no_recipients">Aucun destinataire</string>
+    <string name="mail_review_to_summary">À %1$s</string>
+    <string name="mail_review_to_more">À %1$s et %2$d autres</string>
+    <string name="mail_review_from">De</string>
+    <string name="mail_review_to">À</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Cci</string>
+    <string name="mail_review_subject">Objet</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d sur %2$d envoyé</item>
+        <item quantity="many">%1$d sur %2$d envoyés</item>
+        <item quantity="other">%1$d sur %2$d envoyés</item>
+    </plurals>
+    <string name="mail_review_delete_title">Supprimer le brouillon d’e-mail ?</string>
+    <string name="mail_review_delete_description">Le brouillon sera supprimé de votre compte de messagerie.</string>
+    <string name="mail_review_detail_unavailable">Les détails du brouillon sont indisponibles.</string>
+    <string name="mail_review_inline_image">Image de l’e-mail</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d e-mail</item>
+        <item quantity="many">%d d’e-mails</item>
+        <item quantity="other">%d e-mails</item>
+    </plurals>
+    <string name="mail_review_sent_email">E-mail envoyé</string>
+    <string name="mail_review_sent_detail_unavailable">Les détails de l’e-mail sont indisponibles.</string>
+    <string name="mail_review_open_provider">Ouvrir dans %1$s</string>
+    <string name="mail_review_previous_page">Précédent</string>
+    <string name="mail_review_next_page">Suivant</string>
+    <string name="mail_review_batch_page">Page %1$d sur %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">Votre fournisseur de messagerie n’a pas pu envoyer cet e-mail pour le moment. Réessayez plus tard.</string>
+    <string name="mail_review_dialer_unavailable">Impossible d’ouvrir une application de téléphone.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="one">%d en file d’attente</item>
+        <item quantity="many">%d en file d’attente</item>
+        <item quantity="other">%d en file d’attente</item>
+    </plurals>
+    <string name="mail_review_filter_all">Tous</string>
+    <string name="mail_review_filter_drafts">Brouillons</string>
+    <string name="mail_review_filter_sent">Envoyés</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">Aucun e-mail correspondant</string>
+    <string name="mail_review_filter_no_drafts">Plus aucun brouillon</string>
+    <string name="mail_review_select_all_ready">Tout sélectionner (prêts)</string>
+    <string name="mail_review_select_email">Sélectionner %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d sélectionné</item>
+        <item quantity="many">%d sélectionnés</item>
+        <item quantity="other">%d sélectionnés</item>
+    </plurals>
+    <string name="mail_review_discard">Supprimer</string>
+    <string name="mail_review_discarding">Suppression…</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">Envoyer %d</item>
+        <item quantity="many">Envoyer %d</item>
+        <item quantity="other">Envoyer %d</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">Envoyer %d e-mail&#160;?</item>
+        <item quantity="many">Envoyer %d e-mails&#160;?</item>
+        <item quantity="other">Envoyer %d e-mails&#160;?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Chaque e-mail sera envoyé séparément.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d autre e-mail</item>
+        <item quantity="many">+%d autres e-mails</item>
+        <item quantity="other">+%d autres e-mails</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">Supprimer %d brouillon&#160;?</item>
+        <item quantity="many">Supprimer %d brouillons&#160;?</item>
+        <item quantity="other">Supprimer %d brouillons&#160;?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">Les brouillons sélectionnés seront supprimés de votre compte de messagerie. Les e-mails envoyés ne sont pas concernés.</string>
+    <string name="mail_review_batch_switch_check_failed">Impossible de vérifier la disponibilité de l’envoi groupé. Réessayez.</string>
+    <string name="mail_review_batch_discarding_progress">Suppression de %1$d sur %2$d…</string>
+    <string name="mail_review_batch_row_failed">Échec</string>
+    <string name="mail_review_batch_row_unconfirmed">Résultat inconnu</string>
+    <string name="mail_review_batch_row_rate_limited">Limite atteinte</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d envoyé</item>
+        <item quantity="many">%d envoyés</item>
+        <item quantity="other">%d envoyés</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d supprimé</item>
+        <item quantity="many">%d supprimés</item>
+        <item quantity="other">%d supprimés</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d déjà supprimé</item>
+        <item quantity="many">%d déjà supprimés</item>
+        <item quantity="other">%d déjà supprimés</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d échec</item>
+        <item quantity="many">%d échecs</item>
+        <item quantity="other">%d échecs</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d non confirmé</item>
+        <item quantity="many">%d non confirmés</item>
+        <item quantity="other">%d non confirmés</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d non envoyé</item>
+        <item quantity="many">%d non envoyés</item>
+        <item quantity="other">%d non envoyés</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d non supprimé</item>
+        <item quantity="many">%d non supprimés</item>
+        <item quantity="other">%d non supprimés</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d ignoré</item>
+        <item quantity="many">%d ignorés</item>
+        <item quantity="other">%d ignorés</item>
+    </plurals>
+</resources>

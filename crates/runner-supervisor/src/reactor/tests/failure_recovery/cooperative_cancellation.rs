@@ -30,24 +30,6 @@ fn guest_status(status: ProcessControlGuestStatus) -> ProcessControlOutcome {
 #[tokio::test]
 async fn cooperative_failure_classification_preserves_completion_and_retirement() {
     let server = MockServer::start_async().await;
-    let telemetry = server
-        .mock_async(|when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/telemetry")
-                .body_includes("runner_host_finalization_started");
-            then.status(200)
-                .json_body(serde_json::json!({"success": true, "id": "ok"}));
-        })
-        .await;
-    let startup_telemetry = server
-        .mock_async(|when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/telemetry")
-                .body_includes("runner_sandbox_startup");
-            then.status(200)
-                .json_body(serde_json::json!({"success": true, "id": "ok"}));
-        })
-        .await;
     for (control, forced, expected_level) in [
         (
             guest_status(ProcessControlGuestStatus::SinkClosed),
@@ -201,6 +183,4 @@ async fn cooperative_failure_classification_preserves_completion_and_retirement(
             );
         }
     }
-    startup_telemetry.assert_calls_async(10).await;
-    telemetry.assert_calls_async(10).await;
 }

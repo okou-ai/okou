@@ -24,10 +24,21 @@ unrelated historical blobs. No matching executed tests retains the full native
 path.
 A main merge group with changed iOS inputs also builds an **unsigned device
 Release archive**, with locked Swift packages and no production credentials.
-Standalone Swift package tests, simulator validation, and device compilation run
-in **parallel macOS jobs** on the existing standard runners. Simulator build/tests
-retain a 30-minute limit; package tests and device compilation retain 15-minute
-limits. Measure the complete required iOS path, including staging, publication,
+GitHub normally runs Swift package tests, simulator validation and device
+compilation in separate parallel jobs. Eligible team PRs on main may
+dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
+The default offloads only simulator tests for a single PR. Full native mode
+also accepts up to two verified predecessors under the
+[queue policy](../ops/ios-simulator-runner/README.md#queue-verification).
+The worker runs SwiftLint, builds test products, runs both packages and
+creates the unsigned archive for the exact queue commit.
+The parent grants one matching child on runner 21 up to 20 seconds to accept.
+Missing pickup or verified infrastructure failure permits one hosted attempt.
+Compiler, lint and test failures block publication. Release evidence resolution,
+signing and release delivery stay on GitHub.
+Hosted simulator build/tests retain a 30-minute limit. Package tests and device
+compilation retain 15-minute limits. Measure the complete required iOS path,
+including staging, publication,
 and the final gate. The merge queue has a 30-minute check-response window. The
 simulator checkout retains bounded queue ancestry (32 commits; the current squash queue
 merges at most five entries); the
@@ -37,7 +48,7 @@ Cheap change detection selects the native jobs while the existing script
 regressions run independently on Linux. Both archive publication and the required
 gate still require those script checks to succeed. Detection and gate checkouts
 contain only their executed scripts; detection retains the bounded Git ancestry.
-The simulator job captures its actual toolchain once and checks historical
+The hosted simulator job captures its actual toolchain once and checks historical
 evidence before downloading build caches or source artifacts. A verified hit
 skips those downloads, compilation, simulator startup, and App tests within the
 same job. A miss continues normally in that job; package tests and device
@@ -45,13 +56,14 @@ archive builds retain their independent parallel paths. Native execution resolve
 locked dependencies and compiles before booting the explicit simulator, waits
 for `simctl bootstatus`, and then runs the built tests.
 
-All three native jobs must succeed before the Ubuntu publisher writes canonical
-objects. The publisher compares their independently captured **complete input
-fingerprints and toolchains**, rejecting a missing or mismatched package/simulator
-record. It verifies the tar checksum produced on macOS before transfer and
-checks archive provenance against `build-archive` and test provenance against
-`build-test` and `test-packages`, using each producer's exact run attempt. The
-required `ci-gate-ios` includes all three native jobs and publication.
+The Ubuntu publisher requires either a verified `build-native-mini` receipt
+for lint, both test suites and the archive or successful Linux lint and the
+separate native producers, including exactly one simulator result.
+It verifies job and step success, exact producer attempts,
+complete source and toolchain fingerprints, and the archive checksum.
+The full worker importer also validates the unsigned archive in isolation
+before exposing it to the publisher. The same provenance checks apply when
+a later release consumes stored inputs.
 
 A release-only merge group performs no native work when a published archive and
 its test record already match its complete input fingerprint. A queued commit
@@ -90,9 +102,10 @@ archive of the release that follows it.
 Dirty or untracked promotion inputs and `Local.xcconfig` are rejected.
 
 Test records preserve repository, builder commit, run ID, and **run attempt**.
-Readers consult GitHub's exact run-attempt API and require the iOS workflow's
-`build-test` and `test-packages` jobs and their actual test steps to have succeeded
-in a main merge group. They fetch the builder commit when necessary and recompute
+Readers consult GitHub's exact run-attempt API. Both the selected simulator
+job and `test-packages` must have succeeded in a main merge group, including
+their actual test steps. Historical runs with only `build-test` remain valid.
+Readers fetch the builder commit when necessary and recompute
 its fingerprint; claimed JSON hashes alone are insufficient. Missing test evidence
 selects full tests; corrupt evidence, permission errors, or unverifiable
 provenance stop the pipeline rather than masquerading as a cache miss.

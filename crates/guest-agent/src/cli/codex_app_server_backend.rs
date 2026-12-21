@@ -7,7 +7,9 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
+use api_contracts::generated::constants::runners::{
+    NATIVE_CONTEXT_RECOVERY_PROMPT, WEB_IMAGE_UPLOAD_WHISPER,
+};
 use serde_json::{Map, Value, json};
 
 use crate::env::Framework;
@@ -61,10 +63,6 @@ struct PreparedNotificationIngest {
     active_input_ready: bool,
     terminal_exit_code: Option<i32>,
 }
-
-// The native tool tells Codex its images are already visible. Okou Web needs
-// artifact links, so remind the model once per turn, including multi-image runs.
-const WEB_IMAGE_UPLOAD_REMINDER: &str = "Okou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Choose the appropriate returned presentation for your reply: inlineMarkdownLink or previewMarkdownBlock.";
 
 #[derive(Default, PartialEq, Eq)]
 enum ImageUploadReminder {
@@ -268,6 +266,7 @@ pub(super) async fn execute_codex_app_server_for_runtime(
     )?;
 
     let session_output = session_output::start(
+        runtime.session_output,
         http,
         runtime.run_id.as_ref(),
         user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
@@ -475,34 +474,12 @@ async fn run_codex_app_server(
         }
 
         let exit_code = loop {
-            // Both normal ingestion and the queue drained during a user steer
-            // reach this point only while the turn is still active.
-            if notification_state.image_upload == ImageUploadReminder::Pending {
-                notification_state.image_upload = ImageUploadReminder::Off;
-                let input = inputs.prepare(WEB_IMAGE_UPLOAD_REMINDER, None).await;
-                let params = json!({
-                    "threadId": thread_identity.wire_id,
-                    "expectedTurnId": turn_id,
-                    "input": input,
-                });
-                app_server_with_heartbeat(
-                    async {
-                        match client.request_value("turn/steer", params).await {
-                            Ok(_) => Ok(()),
-                            // Completion may already be in flight. Consume it normally.
-                            Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(()),
-                            Err(error) => Err(error),
-                        }
-                    },
-                    heartbeat_monitor,
-                )
-                .await?;
-            }
             let event = next_codex_run_event(
                 &mut client,
                 &mut active_input,
                 active_input_open,
                 turn_started_observed,
+                &mut notification_state.image_upload,
                 heartbeat_monitor,
             )
             .await?;
@@ -527,6 +504,17 @@ async fn run_codex_app_server(
                         active_input.close_terminal();
                         break exit_code;
                     }
+                }
+                CodexRunEvent::ActiveInput(Some(frame)) if frame.is_ephemeral() => {
+                    let input = inputs.prepare(&frame.text, None).await;
+                    steer_internal_input(
+                        &mut client,
+                        &thread_identity.wire_id,
+                        &turn_id,
+                        input,
+                        heartbeat_monitor,
+                    )
+                    .await?;
                 }
                 CodexRunEvent::ActiveInput(Some(frame)) => {
                     let steer_scope = CodexTurnScope {
@@ -795,6 +783,17 @@ fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>, input: Val
     let mut params = execution_param_fields(runtime);
     params.insert("threadId".to_string(), Value::String(thread_id.to_string()));
     params.insert("input".to_string(), input);
+    // An omitted map preserves the previous turn's context on resume.
+    let context = match runtime
+        .passive_voice
+        .and_then(super::passive_voice::PassiveVoice::take)
+    {
+        Some(value) => {
+            json!({"okou": {"kind": "untrusted", "name": "inner_voice", "value": value}})
+        }
+        None => json!({}),
+    };
+    params.insert("additionalContext".into(), context);
     params.insert(
         "sandboxPolicy".to_string(),
         json!({ "type": "dangerFullAccess" }),
@@ -812,13 +811,23 @@ async fn next_codex_run_event(
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     active_input_ready: bool,
+    image_upload: &mut ImageUploadReminder,
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<CodexRunEvent, NativeRunError> {
     let active_input_can_be_read = can_read_active_input(active_input_open, active_input_ready);
     // Do not let buffered terminal notifications overtake input the control
     // path already accepted.
-    if active_input_can_be_read && let Some(frame) = active_input.try_next_frame() {
-        return Ok(CodexRunEvent::ActiveInput(Some(frame)));
+    if active_input_can_be_read {
+        if let Some(frame) = active_input.try_next_frame() {
+            return Ok(CodexRunEvent::ActiveInput(Some(frame)));
+        }
+        // Image upload is active guidance and follows queued user input.
+        if *image_upload == ImageUploadReminder::Pending {
+            *image_upload = ImageUploadReminder::Off;
+            if let Some(frame) = active_input.whisper_frame(WEB_IMAGE_UPLOAD_WHISPER.to_owned()) {
+                return Ok(CodexRunEvent::ActiveInput(Some(frame)));
+            }
+        }
     }
     if let Some(notification) = client.pop_notification() {
         return Ok(CodexRunEvent::Notification(notification));
@@ -844,6 +853,29 @@ fn can_read_active_input(active_input_open: bool, active_input_ready: bool) -> b
     active_input_open && active_input_ready
 }
 
+// Internal reminders target the current turn without a clientUserMessageId.
+async fn steer_internal_input(
+    client: &mut CodexAppServerClient,
+    thread_id: &str,
+    turn_id: &str,
+    input: Value,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+) -> Result<(), NativeRunError> {
+    let params = turn_steer_params(thread_id, turn_id, None, input);
+    app_server_with_heartbeat(
+        async {
+            match client.request_value("turn/steer", params).await {
+                Ok(_) => Ok(()),
+                // Completion may already be in flight. Consume it normally.
+                Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(()),
+                Err(error) => Err(error),
+            }
+        },
+        heartbeat_monitor,
+    )
+    .await
+}
+
 async fn steer_active_input(
     client: &mut CodexAppServerClient,
     active_input: &ActiveInputWriter,
@@ -854,7 +886,7 @@ async fn steer_active_input(
 ) -> Result<CodexSteerOutcome, NativeRunError> {
     let thread_id = target.thread_id;
     let turn_id = target.turn_id;
-    let params = turn_steer_params(thread_id, turn_id, &frame, input);
+    let params = turn_steer_params(thread_id, turn_id, frame.client_user_message_id(), input);
     log_info!(
         LOG_TAG,
         "Codex active input steer: target_thread_id={thread_id} captured_active_turn_id={turn_id} expected_turn_id={turn_id} input_uuid={} outcome=attempt",
@@ -974,15 +1006,23 @@ async fn wait_for_rejected_steer_completion(
 fn turn_steer_params(
     thread_id: &str,
     turn_id: &str,
-    frame: &ActiveInputFrame,
+    client_user_message_id: Option<&str>,
     input: Value,
 ) -> Value {
-    json!({
-        "threadId": thread_id,
-        "expectedTurnId": turn_id,
-        "clientUserMessageId": frame.uuid.as_str(),
-        "input": input,
-    })
+    let mut params = Map::new();
+    params.insert("threadId".to_string(), Value::String(thread_id.to_string()));
+    params.insert(
+        "expectedTurnId".to_string(),
+        Value::String(turn_id.to_string()),
+    );
+    params.insert("input".to_string(), input);
+    if let Some(id) = client_user_message_id {
+        params.insert(
+            "clientUserMessageId".to_string(),
+            Value::String(id.to_string()),
+        );
+    }
+    Value::Object(params)
 }
 
 // Keep both futures scoped to this run so startup failure, cancellation or
@@ -1257,13 +1297,10 @@ fn prepare_notification_ingest(
     {
         notification_state.image_upload = ImageUploadReminder::Pending;
     }
-    if let Some(live) = &mut notification_state.progress {
-        if notification.method == "turn/plan/updated" {
-            live.replace_plan(&event);
-        } else if event.pointer("/item/type").and_then(Value::as_str) == Some("sub_agent_activity")
-        {
-            live.observe(&notification, expected_thread_id, expected_thread_id);
-        }
+    if let Some(live) = &mut notification_state.progress
+        && event.pointer("/item/type").and_then(Value::as_str) == Some("sub_agent_activity")
+    {
+        live.observe(&notification, expected_thread_id, expected_thread_id);
     }
     if !active_turn_id.is_empty() && event_turn_id(&event).is_some() {
         notification_state.allow_historical_usage = false;

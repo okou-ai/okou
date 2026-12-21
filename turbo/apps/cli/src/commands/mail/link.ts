@@ -10,7 +10,13 @@ import {
   finalizeActionUrl,
 } from "../connector/action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
-import { currentChatThreadId, parseMailProvider } from "./shared";
+import {
+  currentChatThreadId,
+  GMAIL_CONNECTION_HELP,
+  gmailLinkConnectionId,
+  mailLinkInput,
+  parseMailProvider,
+} from "./shared";
 
 const callbackPromptOption = new Option(
   "--callback-prompt <prompt>",
@@ -31,6 +37,7 @@ export const linkCommand = new Command()
   )
   .argument("<draft-id>", "Gmail draft ID or Outlook message ID")
   .option("--provider <provider>", "Mail provider: gmail or outlook", "gmail")
+  .option("--connection-id <uuid>", GMAIL_CONNECTION_HELP)
   .addOption(callbackPromptOption)
   .addHelpText("after", () => {
     return `
@@ -39,6 +46,7 @@ Examples:
   okou mail link <outlook-message-id> --provider outlook
 
 Notes:
+  - With multiple Gmail connections, pass --connection-id for the account that created the draft. Use its connectionId from ${workspaceMcpOnly() ? "okou mcp list --json for the connector used for create_draft" : "okou mail connect gmail --json for legacy Gmail or okou mcp list --json for Gmail MCP"}. Never guess or try another account.
   - Gmail: ${workspaceMcpOnly() ? "Use the official Gmail MCP tool create_draft with all attachments. For revisions, provide the revised text and ask the user to edit the same draft in Gmail to preserve attachments. Do not recreate it. If a file cannot be accessed, ask the user to attach it here or finish editing in Gmail. Wait for user confirmation before continuing. Never send directly or use REST." : "use the Gmail skill and GMAIL_TOKEN. Read GET /gmail/v1/users/me/settings/sendAs before composing. Match From or use the default. Append its HTML signature exactly once with a readable plain-text equivalent. Use multipart/alternative, HTML paragraphs and one logical line per plain-text paragraph. Use RFC822 media upload for attachments. Revise via PUT on the same draft."}
   - Outlook: use outlook-mail (OUTLOOK_MAIL_TOKEN), never microsoft-365. Send X-Okou-Connector-Intent: outlook-mail and Prefer: IdType="ImmutableId" on every Graph v1.0 request. Create via /me/messages or createReply/createReplyAll, then PATCH the same draft. Use HTML paragraphs. Attachments under 3 MB use /attachments, larger ones use upload sessions. Never import Gmail signatures.
   - Web chat users send their own email. Never send directly, including via batch requests. A 202 response does not prove delivery.
@@ -47,21 +55,24 @@ Notes:
   - For the standard web email handoff, do not add a mail callback prompt
 ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its link instead of creating a second draft
   - Never assume the user sent it; verify the provider reports the email as sent (Gmail: the SENT label on the message in the original thread. Outlook: isDraft=false and sentDateTime on the immutable ID).
-  - For Gmail reply tracking check for existing automations first. Only after user agreement use workflow-setup for a gmail-new-message trigger scoped to the correspondent and subject. Follow-ups remain drafts. This trigger does not monitor Outlook.`;
+  - For Gmail reply tracking check for existing automations first. Read okou workflow guide. Only after user agreement add a gmail-new-message trigger scoped to the correspondent and subject. Follow-ups remain drafts. This trigger does not monitor Outlook.`;
   })
   .action(
     withErrorHandler(
       async (
         draftId: string,
-        opts: { callbackPrompt?: string; provider: string },
+        opts: {
+          callbackPrompt?: string;
+          provider: string;
+          connectionId?: string;
+        },
       ) => {
         const threadId = currentChatThreadId();
-        const result = await linkMailDraft({
-          threadId,
-          ...(parseMailProvider(opts.provider) === "outlook"
-            ? { provider: "outlook" as const, outlookMessageId: draftId }
-            : { gmailDraftId: draftId }),
-        });
+        const provider = parseMailProvider(opts.provider);
+        const connectionId = gmailLinkConnectionId(provider, opts.connectionId);
+        const result = await linkMailDraft(
+          mailLinkInput(threadId, provider, draftId, connectionId),
+        );
         const reviewUrl =
           opts.callbackPrompt === undefined
             ? result.mailDraftUrl

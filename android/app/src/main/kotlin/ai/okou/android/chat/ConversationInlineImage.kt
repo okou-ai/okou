@@ -5,6 +5,7 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
@@ -19,6 +20,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -144,6 +146,7 @@ internal fun ConversationInlineImage(
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
+        val isAnimated = state?.result?.isAnimated == true && !isVideo
         val reducedMotion = rememberReducedMotion()
         val targetOpacity = if (bitmap != null) 1f else 0f
         val shouldAnimate =
@@ -209,6 +212,11 @@ internal fun ConversationInlineImage(
                         else MediaR.string.artifact_image_unavailable,
                     )
             }
+        val animatedStateDescription =
+            if (isAnimated && bitmap != null && status == InlineImageStatus.Ready) {
+                stringResource(MediaR.string.artifact_image_animated_state)
+            } else null
+        val tileStateDescription = statusLabel ?: animatedStateDescription
         val actionLabel =
             when {
                 opensLink -> stringResource(R.string.inline_image_open_link)
@@ -218,34 +226,22 @@ internal fun ConversationInlineImage(
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
         val playableVideo = isVideo && !opensLink && action != null
         val focus = remember { FocusRequester() }
-        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        val inputMode = LocalInputModeManager.current
+        val keyboardMode = inputMode.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
         val restore = artifacts.restoreKey == focusKey || links?.restoreKey == focusKey
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
-        val reveal = find?.reveal
-        val currentReveal by rememberUpdatedState(reveal)
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        if (find != null && reveal != null) {
-            LaunchedWhileInteractive(find.target) {
-                val bounds = snapshotFlow {
-                    coordinates?.takeIf { it.isAttached }
-                }
-                    .filterNotNull()
-                    .first()
-                currentReveal?.invoke(bounds)
-                if (bounds.isAttached) focus.requestFocus()
-            }
-        }
         // The placeholder and clickable image use different focus nodes.
         val keepFindFocus = remember(action != null) { find != null && focused }
         LaunchedWhenInteractive(action != null) {
-            if (keepFindFocus) focus.requestFocus()
+            if (keepFindFocus) focus.restoreFocusIfKeyboard(inputMode)
         }
         LaunchedWhileInteractive(restore, action != null, status) {
             if (!restore) return@LaunchedWhileInteractive
             if (action != null) {
                 snapshotFlow { coordinates?.takeIf { it.isAttached } }.filterNotNull().first()
-                if (focus.requestFocus()) restored?.invoke()
+                if (focus.restoreFocusIfKeyboard(inputMode)) restored?.invoke()
             } else if (status != InlineImageStatus.Loading) {
                 artifacts.restoreReply()
             }
@@ -269,12 +265,11 @@ internal fun ConversationInlineImage(
             Modifier.fillMaxSize()
                 .then(visibility)
                 .then(
-                    if (restore || reveal != null)
-                        Modifier.onGloballyPositioned { coordinates = it }
-                    else Modifier,
+                    if (restore) Modifier.onGloballyPositioned { coordinates = it } else Modifier,
                 )
+                .revealFindHit(find, focus)
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
-                .focusProperties { canFocus = interactive }
+                .focusProperties { if (!interactive) canFocus = false }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {
@@ -294,7 +289,7 @@ internal fun ConversationInlineImage(
                 .border(1.dp, colors.outlineVariant, shape)
                 .semantics {
                     contentDescription = description
-                    if (statusLabel != null) stateDescription = statusLabel
+                    if (tileStateDescription != null) stateDescription = tileStateDescription
                 }
                 .then(activation),
             contentAlignment = Alignment.Center,
@@ -308,6 +303,14 @@ internal fun ConversationInlineImage(
                 )
                 if (playableVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))
+                } else if (isAnimated) {
+                    AnimatedImageBadge(
+                        modifier =
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .graphicsLayer { alpha = imageOpacity }
+                                .testTag("inline_image_animated_badge"),
+                    )
                 }
             } else {
                 val base = with(density) { 16.sp.toDp() }
@@ -327,7 +330,7 @@ internal fun ConversationInlineImage(
                     } else if (!narrow) {
                         Icon(
                             painterResource(
-                                if (isVideo) MediaR.drawable.ic_videocam
+                                if (isVideo) MediaR.drawable.okou_ic_videocam
                                 else UiR.drawable.okou_ic_image,
                             ),
                             null,

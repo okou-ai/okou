@@ -433,8 +433,8 @@ private struct BankingActionCardContent: View {
             Picker("Allow for", selection: $duration) {
               Text("1 hour").tag(ChatBankingGrantDuration.oneHour)
               Text("24 hours").tag(ChatBankingGrantDuration.twentyFourHours)
-              Text("7 days").tag(ChatBankingGrantDuration.sevenDays)
-              Text("30 days").tag(ChatBankingGrantDuration.thirtyDays)
+              Text("\(7) days").tag(ChatBankingGrantDuration.sevenDays)
+              Text("\(30) days").tag(ChatBankingGrantDuration.thirtyDays)
             }
             .okouValuePicker()
             .disabled(presentation.isWorking)

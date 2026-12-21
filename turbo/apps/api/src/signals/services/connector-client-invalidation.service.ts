@@ -2,17 +2,17 @@ import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-id
 import type { ConnectorChangedPayload } from "@okouai/api-contracts/contracts/realtime";
 
 import { logger } from "../../lib/log";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 
 const L = logger("ConnectorClientInvalidation");
 
 /** A member's saved accounts changed. No account details belong in the notice. */
 export function publishCustomConnectorChanged(
-  userId: string,
+  owner: { readonly userId: string; readonly orgId: string },
   customConnectorId: string,
 ) {
-  return publishUserSignal([userId], "connector:changed", {
+  return publishMemberSignal(owner, "connector:changed", {
     customConnectorId,
   } satisfies ConnectorChangedPayload);
 }
@@ -28,6 +28,7 @@ export interface CapturedConnectorClientInvalidationAbort {
 export async function publishBuiltinConnectorInvalidationAfterCommit(
   args: {
     readonly userId: string;
+    readonly orgId: string;
     readonly connectorSlug: ConnectorSlug;
     readonly previouslyCapturedAbort?: CapturedConnectorClientInvalidationAbort;
   },
@@ -37,14 +38,14 @@ export async function publishBuiltinConnectorInvalidationAfterCommit(
     args.previouslyCapturedAbort ??
     (signal.aborted ? { reason: signal.reason } : undefined);
   const outcome = await settleIncludingAbort(
-    publishUserSignal([args.userId], "connector:changed", {
+    publishMemberSignal(args, "connector:changed", {
       connectorSlug: args.connectorSlug,
     } satisfies ConnectorChangedPayload),
   );
   if (!outcome.ok) {
     L.warn("Failed to publish connector client invalidation", {
       kind: "builtin",
-      audience: "user",
+      audience: "member",
       userId: args.userId,
       connectorSlug: args.connectorSlug,
       recipientUserId: args.userId,

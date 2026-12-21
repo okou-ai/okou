@@ -623,7 +623,7 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("No linked phone number");
   }
 
-  await publishAgentPhoneUserChanged(auth.userId);
+  await publishAgentPhoneUserChanged(auth);
   signal.throwIfAborted();
 
   return { status: 204 as const, body: undefined };
@@ -700,7 +700,7 @@ const connectAgentPhone$ = command(
         set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
-    await publishAgentPhoneUserLinked(auth.userId);
+    await publishAgentPhoneUserLinked(auth);
     signal.throwIfAborted();
 
     await tapError(
@@ -1404,7 +1404,7 @@ const handleAgentPhoneConnectionCode$ = command(
           set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
         );
       }
-      await publishAgentPhoneUserLinked(result.userId);
+      await publishAgentPhoneUserLinked(result);
       signal.throwIfAborted();
     }
 

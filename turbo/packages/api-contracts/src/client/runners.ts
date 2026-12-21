@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
+  runInnerVoiceContract as OriginalRunInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
@@ -9,6 +10,33 @@ import type {
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import type { ClientDescriptor } from "./types";
+
+export const runInnerVoiceContract: ClientDescriptor<
+  typeof OriginalRunInnerVoiceContract
+> = {
+  connectors: {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/connectors",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      500: true,
+    },
+  },
+  suggestions: {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/suggestions",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      500: true,
+    },
+  },
+};
 
 export const runnersBuiltinFirewallCatalogContract: ClientDescriptor<
   typeof OriginalRunnersBuiltinFirewallCatalogContract

@@ -17,7 +17,11 @@ import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
-import { clearComposerDraft$ } from "../okou-page/workspace-draft.ts";
+import {
+  type WorkspaceDraftEntry,
+  clearComposerDraft$,
+  ensureDraft$,
+} from "../okou-page/workspace-draft.ts";
 import {
   talkDraft$,
   type DraftSignals,
@@ -37,6 +41,7 @@ import {
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { beginThreadCreation$ } from "./chat-thread-creation.ts";
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
@@ -255,6 +260,7 @@ const mintNewThreadSubmission$ = command(
     >,
     identity: Omit<PendingThreadIdentity, "intent">,
     submission: {
+      readonly waitForCreation: boolean;
       readonly modelSelection: ModelProviderSelection;
       readonly userMessage: UserMessageDocument;
     },
@@ -262,6 +268,9 @@ const mintNewThreadSubmission$ = command(
   ): void => {
     signal.throwIfAborted();
     const { modelSelection, userMessage } = submission;
+    if (submission.waitForCreation) {
+      set(beginThreadCreation$, identity.threadId);
+    }
     set(
       appendOptimisticChatEvent$,
       createOptimisticChatEventEntry(
@@ -363,6 +372,7 @@ const clearSubmittedNewThreadDraft$ = command(
     args: {
       readonly request: SendNewThreadMessageRequest;
       readonly draft: DraftSignals;
+      readonly realtime: boolean;
       readonly submittedInput: string;
       readonly submittedDocument: EditorDocumentSnapshot | null;
       readonly submittedAttachments: readonly ChatAttachment[];
@@ -379,8 +389,14 @@ const clearSubmittedNewThreadDraft$ = command(
     }
     set(draft.clear$);
     if (!request.forward && !request.preserveWorkspaceDraft) {
+      if (args.realtime) {
+        const entry = await set(ensureDraft$, signal);
+        set(entry.cancelDraftSync$);
+        return entry;
+      }
       await set(clearComposerDraft$, signal);
     }
+    return undefined;
   },
 );
 
@@ -416,6 +432,21 @@ function requiresThreadBeforeSend(
   return Boolean(request.workspace || customDirection);
 }
 
+const flushNewThreadDraft$ = command(
+  async (
+    { set },
+    cleared: Promise<WorkspaceDraftEntry | undefined>,
+    sent: Promise<void>,
+    signal: AbortSignal,
+  ) => {
+    const entry = await cleared;
+    signal.throwIfAborted();
+    if (entry) {
+      await set(entry.flushDraftClear$, sent, signal);
+    }
+  },
+);
+
 const sendNewThreadMessage$ = command(
   async (
     { get, set },
@@ -423,7 +454,7 @@ const sendNewThreadMessage$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly threadId: string;
-    readonly sendResult: Promise<void>;
+    readonly sendResult: Promise<[void, void]>;
   } | null> => {
     const { prompt } = request;
     const draft = request.draft ?? get(talkDraft$);
@@ -502,17 +533,20 @@ const sendNewThreadMessage$ = command(
       request,
       { threadId, clientEventId, chatThreadEventId },
       {
+        waitForCreation:
+          !createFirst && !!features[FeatureSwitchKey.RealtimeDrafts],
         modelSelection: resolvedModelSelection,
         userMessage: annotatedUserMessage,
       },
       signal,
     );
     request.onOptimisticSend?.(threadId);
-    const clearDraftResult = set(
+    const cleared = set(
       clearSubmittedNewThreadDraft$,
       {
         request,
         draft,
+        realtime: features[FeatureSwitchKey.RealtimeDrafts],
         submittedInput,
         submittedDocument,
         submittedAttachments,
@@ -522,12 +556,12 @@ const sendNewThreadMessage$ = command(
     if (createFirst) {
       set(draft.confirmThreadIdentity$, threadId);
     }
-    const sendResult = customDirection
-      ? clearDraftResult
+    const sent = customDirection
+      ? Promise.resolve()
       : set(
           sendRawEvent$,
           {
-            clearDraft: clearDraftResult,
+            clearDraft: cleared,
             body: sendBody,
             direction,
             creation: createFirst
@@ -536,6 +570,10 @@ const sendNewThreadMessage$ = command(
           },
           signal,
         );
+    const sendResult = Promise.all([
+      sent,
+      set(flushNewThreadDraft$, cleared, sent, signal),
+    ]);
     return { threadId, sendResult };
   },
 );
@@ -551,17 +589,19 @@ export const sendNewThread$ = command(
       return false;
     }
 
-    await set(
-      routeMainChatThread$,
-      {
-        threadId: result.threadId,
-        ...(request.routeSearchParams
-          ? { searchParams: request.routeSearchParams }
-          : {}),
-      },
-      signal,
-    );
-    await result.sendResult;
+    await Promise.all([
+      result.sendResult,
+      set(
+        routeMainChatThread$,
+        {
+          threadId: result.threadId,
+          ...(request.routeSearchParams
+            ? { searchParams: request.routeSearchParams }
+            : {}),
+        },
+        signal,
+      ),
+    ]);
     signal.throwIfAborted();
     return true;
   },

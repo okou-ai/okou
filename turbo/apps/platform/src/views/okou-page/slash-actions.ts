@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 // The chat actions the slash menu offers when the slash-actions switch is on.
@@ -365,9 +366,11 @@ function useComposerActions(
   const { t } = useTranslation();
   const openConnectors = useSet(composer.connector.openAddConnectorsDialog$);
   const insertText = useSet(composer.editor.insertText$);
-  return [
-    ...useModelActions(composer, leave),
-    {
+  const computers = useLastResolved(computersEnabled$);
+  const actions = useModelActions(composer, leave);
+  const schedule = useScheduleSubmenu(composer, leave);
+  if (computers === false) {
+    actions.push({
       id: "connect",
       Icon: Plug,
       label: t(($) => {
@@ -381,7 +384,10 @@ function useComposerActions(
         leave();
         openConnectors();
       },
-    },
+    });
+  }
+  return [
+    ...actions,
     {
       // The same request the Workflows page's automation flow starts a chat
       // with, written where the token was so it can be edited before sending.
@@ -394,7 +400,7 @@ function useComposerActions(
         return $.chat.composer.slashActions.scheduleHint;
       }),
       keywords: ["schedule", "automation"],
-      submenu: useScheduleSubmenu(composer, leave),
+      submenu: schedule,
       run: () => {
         leave();
         insertText(CREATE_AUTOMATION_CHAT_PROMPT);

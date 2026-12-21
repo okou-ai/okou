@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Email draft</string>
+    <string name="mail_review_batch">Batch email</string>
+    <string name="mail_review_no_subject">(No subject)</string>
+    <string name="mail_review_loading">Loading email draft…</string>
+    <string name="mail_review_draft_status">Draft</string>
+    <string name="mail_review_queued">Queued</string>
+    <string name="mail_review_queued_detail">Queued to send shortly. Status updates automatically once sent.</string>
+    <string name="mail_review_sent">Sent</string>
+    <string name="mail_review_bounced">Bounced</string>
+    <string name="mail_review_bounce_address_not_found">Address not found</string>
+    <string name="mail_review_bounce_domain_not_found">Domain not found</string>
+    <string name="mail_review_bounce_mailbox_full">Mailbox full</string>
+    <string name="mail_review_bounce_rejected">Rejected by the recipient’s server</string>
+    <string name="mail_review_bounce_sending_limit">Sending limit reached</string>
+    <string name="mail_review_bounce_undeliverable">Couldn’t be delivered</string>
+    <string name="mail_review_bounce_show_addresses">Show addresses</string>
+    <string name="mail_review_bounce_show_less">Show less</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d bounced</item>
+        <item quantity="other">%d bounced</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">%d recipient bounced</item>
+        <item quantity="other">All %d recipients bounced</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d more bounced address</item>
+        <item quantity="other">%d more bounced addresses</item>
+    </plurals>
+    <string name="mail_review_deleted">Deleted</string>
+    <string name="mail_review_unavailable">Email draft unavailable</string>
+    <string name="mail_review_read_failed">Couldn’t load this draft.</string>
+    <string name="mail_review_load_failed">Couldn’t load draft</string>
+    <string name="mail_review_gmail_timeout">Gmail took too long to respond.</string>
+    <string name="mail_review_batch_read_failed">Couldn’t load this mail batch.</string>
+    <string name="mail_review_rate_limited">Your email provider is limiting requests. Try again later.</string>
+    <string name="mail_review_write_rejected">Couldn’t complete the action. Check the draft and try again.</string>
+    <string name="mail_review_changed">This draft changed. Review the latest version before continuing.</string>
+    <string name="mail_review_send_unconfirmed">Couldn’t confirm whether this email was sent. Check status before taking further action.</string>
+    <string name="mail_review_delete_unconfirmed">Couldn’t confirm whether this draft was deleted. Check status before taking further action.</string>
+    <string name="mail_review_no_recipients">No recipients</string>
+    <string name="mail_review_to_summary">To %1$s</string>
+    <string name="mail_review_to_more">To %1$s +%2$d</string>
+    <string name="mail_review_from">From</string>
+    <string name="mail_review_to">To</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Bcc</string>
+    <string name="mail_review_subject">Subject</string>
+    <string name="mail_review_gmail" translatable="false">Gmail</string>
+    <string name="mail_review_outlook" translatable="false">Outlook</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d of %2$d sent</item>
+        <item quantity="other">%1$d of %2$d sent</item>
+    </plurals>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d email</item>
+        <item quantity="other">%d emails</item>
+    </plurals>
+    <string name="mail_review_delete_title">Delete email draft?</string>
+    <string name="mail_review_delete_description">This removes the draft from your mail account.</string>
+    <string name="mail_review_detail_unavailable">Draft details are unavailable.</string>
+    <string name="mail_review_inline_image">Email image</string>
+    <string name="mail_review_sent_email">Sent email</string>
+    <string name="mail_review_sent_detail_unavailable">Email details are unavailable.</string>
+    <string name="mail_review_open_provider">Open in %1$s</string>
+    <string name="mail_review_previous_page">Previous</string>
+    <string name="mail_review_next_page">Next</string>
+    <string name="mail_review_batch_page">Page %1$d of %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">Your email provider couldn’t send this email right now. Try again later.</string>
+    <string name="mail_review_dialer_unavailable">Couldn’t open a phone app.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="one">%d queued</item>
+        <item quantity="other">%d queued</item>
+    </plurals>
+    <string name="mail_review_filter_all">All</string>
+    <string name="mail_review_filter_drafts">Drafts</string>
+    <string name="mail_review_filter_sent">Sent</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">No matching emails</string>
+    <string name="mail_review_filter_no_drafts">No drafts left</string>
+    <string name="mail_review_select_all_ready">Select all ready</string>
+    <string name="mail_review_select_email">Select %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="mail_review_discard">Discard</string>
+    <string name="mail_review_discarding">Discarding…</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">Send %d</item>
+        <item quantity="other">Send %d</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">Send %d email?</item>
+        <item quantity="other">Send %d emails?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Each email will be sent separately.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d more email</item>
+        <item quantity="other">+%d more emails</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">Discard %d draft?</item>
+        <item quantity="other">Discard %d drafts?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">This removes the selected drafts from your mail account. Sent emails aren’t affected.</string>
+    <string name="mail_review_batch_switch_check_failed">Couldn’t verify batch sending availability. Try again.</string>
+    <string name="mail_review_batch_discarding_progress">Discarding %1$d of %2$d…</string>
+    <string name="mail_review_batch_row_failed">Failed</string>
+    <string name="mail_review_batch_row_unconfirmed">Outcome unknown</string>
+    <string name="mail_review_batch_row_rate_limited">Rate limited</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d sent</item>
+        <item quantity="other">%d sent</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d discarded</item>
+        <item quantity="other">%d discarded</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d already deleted</item>
+        <item quantity="other">%d already deleted</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d failed</item>
+        <item quantity="other">%d failed</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d couldn’t be confirmed</item>
+        <item quantity="other">%d couldn’t be confirmed</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d not sent</item>
+        <item quantity="other">%d not sent</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d not discarded</item>
+        <item quantity="other">%d not discarded</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d skipped</item>
+        <item quantity="other">%d skipped</item>
+    </plurals>
+</resources>

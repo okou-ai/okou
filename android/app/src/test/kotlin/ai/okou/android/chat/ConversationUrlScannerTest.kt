@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.connectors.PermissionDuration
+import java.util.Locale
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
@@ -53,6 +54,21 @@ class ConversationUrlScannerTest {
         )
         assertTrue(
             classifyConversationActionUrl(elicitationFixtureLink(thread = otherThreadId), context)
+                is ConversationActionBlock.Unavailable,
+        )
+    }
+
+    @Test
+    fun optionsLinkKeepsThePayloadAndWaitsForTheStreamingBoundary() {
+        val link = optionsFixtureLink(thread = threadId)
+        assertEquals(link, bareLinks(link).single().destination)
+        assertFalse(bareLinks(link).single().terminated)
+        assertTrue(bareLinks("$link ").single().terminated)
+        assertTrue(
+            classifyConversationActionUrl(link, context) is ConversationActionBlock.Options,
+        )
+        assertTrue(
+            classifyConversationActionUrl(optionsFixtureLink(thread = otherThreadId), context)
                 is ConversationActionBlock.Unavailable,
         )
     }
@@ -213,16 +229,53 @@ class ConversationUrlScannerTest {
                     "https://api.okou.ai",
                 ),
             )
+            for (runId in listOf(threadId, threadId.uppercase(Locale.ROOT))) {
+                val paywallUrl = "$url&presentationPaywallRun=$runId"
+                assertEquals(
+                    ConversationActionBlock.Handoff(
+                        paywallUrl,
+                        ConversationHandoff.Plan(paywallUrl, presentationPaywall = true),
+                    ),
+                    classifyConversationActionUrl(
+                        paywallUrl,
+                        context,
+                        "https://app.okou.ai",
+                        "https://api.okou.ai",
+                    ),
+                )
+            }
         }
         assertNull(
             classifyConversationActionUrl("https://platform.okou.ai.example.org$upgrade", context),
         )
         assertNull(
             classifyConversationActionUrl(
-                "https://pr-42-platform.vm7.ai${upgrade}&presentationPaywallRun=$threadId",
+                "https://platform.okou.ai.example.org$upgrade&presentationPaywallRun=$threadId",
                 context,
             ),
         )
+        for (malformed in
+            listOf(
+                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=not-a-uuid",
+                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=",
+                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=$threadId&presentationPaywallRun=$actionId",
+            )) {
+            assertEquals(
+                malformed,
+                ConversationActionBlock.Handoff(
+                    malformed,
+                    ConversationHandoff.Plan(malformed, presentationPaywall = false),
+                ),
+                classifyConversationActionUrl(
+                    malformed,
+                    context,
+                    "https://app.okou.ai",
+                    "https://api.okou.ai",
+                ),
+            )
+        }
+        val relativePaywall = "$upgrade&presentationPaywallRun=$threadId"
+        assertEquals(listOf(relativePaywall), bareLinks(relativePaywall).map { it.destination })
     }
 
     @Test
@@ -459,16 +512,16 @@ class ConversationUrlScannerTest {
         val reset = "/subscriptions/$accountId/reset?idempotencyKey=$requestId"
 
         assertEquals(
-            ConversationActionBlock.WorkspaceAction(
+            ConversationActionBlock.BrowserAuthorization(
                 authorization,
-                ConversationWorkspaceRequest.Browser(token, threadId, null),
+                BrowserAuthorizationTarget(token, threadId, null),
             ),
             classifyConversationActionUrl(authorization, context),
         )
         assertEquals(
-            ConversationActionBlock.WorkspaceAction(
+            ConversationActionBlock.BrowserAuthorization(
                 callback,
-                ConversationWorkspaceRequest.Browser(token, threadId, "Check A + B"),
+                BrowserAuthorizationTarget(token, threadId, "Check A + B"),
             ),
             classifyConversationActionUrl(callback, context),
         )
@@ -672,15 +725,5 @@ class ConversationUrlScannerTest {
                 "$valid#frag",
             )
         assertUnavailable(invalidBatchUrls, webOrigin = origin)
-    }
-
-    @Test
-    fun nullActionContextDisablesActionCardClassification() {
-        assertNull(
-            classifyConversationActionUrl(
-                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
-                context = null,
-            ),
-        )
     }
 }

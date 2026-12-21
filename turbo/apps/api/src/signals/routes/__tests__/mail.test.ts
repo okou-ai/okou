@@ -35,7 +35,10 @@ import {
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
-import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
+import {
+  createGmailDraftFixture,
+  gmailSendApproval,
+} from "./helpers/gmail-draft-fixture";
 
 const context = testContext();
 const {
@@ -3494,30 +3497,7 @@ test("binds Gmail MCP approval to the reviewed draft and consumes the Google sta
       return HttpResponse.json({
         id,
         jsonrpc: "2.0",
-        result: {
-          resultType: "input_required",
-          requestState: "google-private-state",
-          inputRequests: {
-            approval_choice: {
-              method: "elicitation/create",
-              params: {
-                mode: "form",
-                message: "Review this email",
-                requestedSchema: {
-                  type: "object",
-                  required: ["approval_choice"],
-                  properties: {
-                    approval_choice: {
-                      type: "string",
-                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                      enumNames: ["Allow once", "Deny"],
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
+        result: gmailSendApproval(),
       });
     }),
   );

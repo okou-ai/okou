@@ -48,10 +48,47 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.CloudflareApi]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Send Web API requests to Cloudflare Workers. Turn off to restore normal traffic routing.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.OnDemandConnectorSkills]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Suggest relevant connected skills in the background and load them on demand.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.ForYouInnerVoice]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Quietly remind Okou to keep For You suggestions up to date when work continues in the linked chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
       "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.SessionOutputRpc]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Stream assistant replies directly from the Runner through Ably.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.SessionRestore]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.RealtimeDrafts]: {
+    maintainer: "ethan@okou.ai",
+    description: "Sync chat drafts across devices while typing.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -83,12 +120,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.RemoteComputerUpdates]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Let agents update your own Desktop and Node installations through okou remote update.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -114,6 +145,19 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.ThreadNodes]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Allow eligible Runs to register and connect to temporary nodes by Thread.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.RemoteBatchApproval]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Review and approve remote access to multiple computer services together.",
     enabled: true,
   },
   [FeatureSwitchKey.MailBatchSend]: {
@@ -169,28 +213,21 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.PresentationTemplatePage]: {
     maintainer: "tongx@okou.ai",
     description:
-      "Open Presentation templates as a full page above the composer. Clicking a template previews it; its hover Use button adds it to the message.",
+      "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
-  [FeatureSwitchKey.EnterprisePlanCard]: {
-    maintainer: "ming@okou.ai",
-    description: "Show the Enterprise plan and sales link in the plan chooser.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  [FeatureSwitchKey.AccountSettingsDialog]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Open account settings in a Clerk dialog from the account menu and mobile Me page.",
+    enabled: true,
   },
   [FeatureSwitchKey.AuditPermissions]: {
     maintainer: "tongx@okou.ai",
     description:
       "Show current connector and device permissions in Settings under Access history.",
     enabled: true,
-  },
-  [FeatureSwitchKey.ToolsSettingsCards]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show Settings > Tools as two-column connector-style cards, with the image model as a pill on the image generation card.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
@@ -202,12 +239,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.Dummy]: {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ComputerAccessLimit]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Let Team admins limit how long members can grant computer access.",
     enabled: true,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
@@ -240,7 +271,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.OkouDebug]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Reveal activity debug surfaces, activity log navigation, appended system prompts, Debug preferences, and Desktop Developer Tools. New runs stream every agent event for diagnostics.",
+      "Reveal activity debug surfaces, activity log navigation, appended system prompts, Debug preferences, and Desktop Developer Tools. Debug preferences let members enable diagnostic logs for a limited time.",
     enabled: false,
   },
   [FeatureSwitchKey.Banking]: {
@@ -320,13 +351,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.NodeTunnelV3]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use Tunnel v3 for encrypted connections to computers running a compatible version of Okou Desktop or Okou Node.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

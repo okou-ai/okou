@@ -23,8 +23,7 @@ impl NodeKind {
         match self {
             Self::Sandbox => "sandbox",
             Self::Desktop => "desktop",
-            // Tunnel v2 clients validate this wire value before opening streams.
-            Self::Standalone => "gateway",
+            Self::Standalone => "standalone",
         }
     }
 }
@@ -51,32 +50,23 @@ pub struct NodeState {
 }
 
 pub struct NodeContext {
+    pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
     pub kind: NodeKind,
-    worker: RwLock<Option<Arc<super::worker::Worker>>>,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
-    pub(crate) desktops: super::desktop::Pairings,
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
-    pub(super) control_revocations: watch::Sender<()>,
-    pub(super) network_revocations: watch::Sender<()>,
+    v3: RwLock<Option<Arc<super::v3_presence::Client>>>,
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
     shutdown: CancellationToken,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
-}
-
-#[derive(Clone, Default)]
-pub(super) struct WorkerCaches {
-    pub fs_index: Arc<WorkspaceFileIndex>,
-    pub shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
-    pub resources: Arc<super::resources::Resources>,
 }
 
 pub struct NodeContextOptions {
@@ -89,47 +79,33 @@ pub struct NodeContextOptions {
 
 impl NodeContext {
     pub fn new(options: NodeContextOptions) -> Arc<Self> {
-        Self::with_caches(options, WorkerCaches::default())
+        Self::with_clock(options, Arc::new(now_unix))
     }
 
     pub fn with_clock(
         options: NodeContextOptions,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ) -> Arc<Self> {
-        Self::new_inner(options, WorkerCaches::default(), clock)
-    }
-
-    pub(super) fn with_caches(options: NodeContextOptions, caches: WorkerCaches) -> Arc<Self> {
-        Self::new_inner(options, caches, Arc::new(now_unix))
-    }
-
-    fn new_inner(
-        options: NodeContextOptions,
-        caches: WorkerCaches,
-        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
-    ) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
         Arc::new(Self {
+            thread_services: Default::default(),
             kind: options.kind,
-            worker: RwLock::default(),
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
-            fs_index: caches.fs_index,
+            fs_index: Default::default(),
             terminals: Default::default(),
             native_screen: watch::channel(false).0,
-            desktops: Default::default(),
-            shell_env: caches.shell_env,
+            shell_env: Default::default(),
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
-            control_revocations: watch::channel(()).0,
-            network_revocations: watch::channel(()).0,
             agent_revocations: watch::channel(()).0,
-            resources: caches.resources,
+            resources: Default::default(),
             revoke: Mutex::new(shutdown.child_token()),
+            v3: RwLock::default(),
             goaway,
             shutdown,
             clock,
@@ -174,22 +150,9 @@ impl NodeContext {
         self.state().endpoint_id
     }
 
-    pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
-        *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
-    }
-    pub(super) fn worker(&self) -> Option<Arc<super::worker::Worker>> {
-        self.worker
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
     pub fn node_version(&self) -> String {
-        self.worker().map_or_else(
-            || crate::config::NODE_VERSION.into(),
-            |worker| worker.version.clone(),
-        )
+        crate::config::NODE_VERSION.into()
     }
-
     pub async fn verify_ticket(&self, ticket: &str) -> Result<TicketClaims, TicketError> {
         let Some(node_id) = self.node_id() else {
             return Err(TicketError::Invalid);
@@ -207,7 +170,7 @@ impl NodeContext {
         }
     }
 
-    /// Why a cancelled session token ended: node shutdown or rendezvous `accessRevoked`.
+    /// Why a cancelled session token ended: node shutdown or access revocation.
     pub fn cancel_reason(&self) -> &'static str {
         if self.shutdown.is_cancelled() {
             "shutdown"
@@ -216,13 +179,25 @@ impl NodeContext {
         }
     }
 
-    /// Cancel sessions without a signed owner claim, on either transport.
+    /// Cancel sessions without a signed owner claim, on agent revocation.
     pub fn revoke_agents(&self) {
         self.agent_revocations.send_replace(());
     }
 
+    pub(crate) fn v3(&self) -> Option<Arc<super::v3_presence::Client>> {
+        self.v3.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    pub(crate) fn set_v3(&self, client: Arc<super::v3_presence::Client>) {
+        if let Some(previous) = self
+            .v3
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(client)
+        {
+            previous.disconnect();
+        }
+    }
     pub fn revoke_all(&self) {
-        self.desktops.clear();
         self.terminals.clear();
         if let Ok(mut token) = self.revoke.lock() {
             token.cancel();
@@ -248,13 +223,8 @@ impl NodeContext {
     }
 
     pub fn shutdown(&self) {
-        self.desktops.clear();
         self.terminals.clear();
         self.shutdown.cancel();
-    }
-
-    pub fn shutdown_token(&self) -> CancellationToken {
-        self.shutdown.clone()
     }
 
     pub fn services(&self) -> Vec<&'static str> {
@@ -268,28 +238,6 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    #[test]
-    fn with_caches_shares_fs_index_shell_env_and_resources() {
-        let caches = WorkerCaches::default();
-        let make = || {
-            NodeContext::with_caches(
-                NodeContextOptions {
-                    kind: NodeKind::Standalone,
-                    desktop_version: None,
-                    keys: TicketKeys::from_static(HashMap::new()),
-                    directories: Arc::new(DirectoryBrowser::new(PathBuf::from("/"))),
-                    node_id: Some("node-1".to_owned()),
-                },
-                caches.clone(),
-            )
-        };
-        let first = make();
-        let second = make();
-        assert!(Arc::ptr_eq(&first.fs_index, &second.fs_index));
-        assert!(Arc::ptr_eq(&first.shell_env, &second.shell_env));
-        assert!(Arc::ptr_eq(&first.resources, &second.resources));
-    }
-
     #[tokio::test]
     async fn with_clock_controls_ticket_expiry_checks() {
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -299,7 +247,7 @@ mod tests {
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use serde_json::json;
 
-        use crate::node::ticket::{SCOPE_META, TICKET_TYPE};
+        use crate::node::ticket::TICKET_TYPE;
 
         let pair = Ed25519KeyPair::from_seed_unchecked(&[41u8; 32]).unwrap();
         let mut keys = HashMap::new();
@@ -311,7 +259,8 @@ mod tests {
             "iss": "okou-api",
             "aud": "node-clock",
             "sub": "org_1:user_1",
-            "scope": [SCOPE_META],
+            "scope": ["svc:control"],
+            "operations": ["meta"],
             "exp": exp,
             "jti": "clock-test-jti",
         });

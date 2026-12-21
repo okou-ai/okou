@@ -1,8 +1,3 @@
-import { ConnectorsConnectedPanel } from "./connected-connectors-panel.tsx";
-import {
-  ConnectorCardAction,
-  ConnectorEntryCard,
-} from "./components/settings/connector-entry-card.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -266,7 +261,6 @@ function ChatConnectorOverviewList({
 interface ConnectorEntryProps {
   readonly signals: ComposerSignals;
   readonly entry: MemberConnectorOverviewEntry;
-  readonly inline?: boolean;
 }
 
 export function PermissionsAction({
@@ -313,9 +307,8 @@ export function PermissionsAction({
   );
 }
 
-function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
-  const permissions = useSet(signals.connector.chatAccess.setPermissions$);
-  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
+function PermissionsButton({ signals, entry }: ConnectorEntryProps) {
+  const openPermissions = useSet(signals.connector.openConnectorPermissions$);
   const { target, label } = entry;
   if (target.kind !== "builtin" || !entry.hasPermissions) {
     return null;
@@ -323,87 +316,35 @@ function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
   return (
     <PermissionsAction
       label={label}
-      inline={inline}
       disabled={!entry.accounts.length}
-      onClick={(event) => {
-        permissions({
-          target,
-          label,
-          trigger: inline ? event.currentTarget : undefined,
-        });
-        if (!inline) {
-          setPopoverOpen(false);
-        }
+      onClick={() => {
+        openPermissions({ slug: target.connectorSlug, label });
       }}
     />
   );
 }
 
-function ManageAccountsButton({ signals, entry, inline }: ConnectorEntryProps) {
+function ManageAccountsButton({ signals, entry }: ConnectorEntryProps) {
   const { t } = useTranslation();
   const [opening, open] = useLoadableSet(signals.connector.openAccountManager$);
   const signal = useGet(pageSignal$);
   const pending = opening.state === "loading";
-  function manage(trigger?: HTMLElement) {
-    detach(open(entry.target, trigger, signal), Reason.DomCallback);
-  }
-  if (!inline) {
-    return (
-      <Button
-        variant="quiet"
-        className="w-full justify-start px-2 font-normal text-foreground"
-        pending={pending}
-        onClick={() => {
-          manage();
-        }}
-      >
-        <Users aria-hidden className="text-muted-foreground" />
-        <span className="truncate">
-          {t(($) => {
-            return $.connectorChatAccess.manageAccounts;
-          })}
-        </span>
-      </Button>
-    );
-  }
-  const count = entry.accounts.length;
-  const accounts = count
-    ? t(
-        ($) => {
-          return $.connectorChatAccess.sidebarAccounts;
-        },
-        { count },
-      )
-    : t(($) => {
-        return $.chat.connectors.directory.detailAccounts;
-      });
   return (
-    <ConnectorEntryCard
-      label={entry.label}
-      icon={<OverviewIcon entry={entry} />}
-      description={null}
-      showDescription={false}
-      interactive={!pending}
-      action={
-        <ConnectorCardAction
-          aria-label={`${entry.label} ${accounts}`}
-          disabled={pending}
-          onClick={(event) => {
-            manage(event.currentTarget);
-          }}
-        />
-      }
-      status={
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {accounts}
-        </span>
-      }
-      trailingAction={
-        <div className="relative z-20">
-          <PermissionsButton inline signals={signals} entry={entry} />
-        </div>
-      }
-    />
+    <Button
+      variant="quiet"
+      className="w-full justify-start px-2 font-normal text-foreground"
+      pending={pending}
+      onClick={() => {
+        detach(open(entry.target, signal), Reason.DomCallback);
+      }}
+    >
+      <Users aria-hidden className="text-muted-foreground" />
+      <span className="truncate">
+        {t(($) => {
+          return $.connectorChatAccess.manageAccounts;
+        })}
+      </span>
+    </Button>
   );
 }
 
@@ -473,58 +414,6 @@ function useConnectorOverview(signals: ComposerSignals) {
       })
     : undefined;
   return { entries, loading, failed, error };
-}
-
-export function SidebarConnectors({
-  signals,
-  search,
-}: {
-  readonly signals: ComposerSignals;
-  readonly search: string;
-}) {
-  const { t } = useTranslation();
-  const { entries, loading, failed, error } = useConnectorOverview(signals);
-  const term = search.trim().toLocaleLowerCase();
-  const permissionMatch = t(($) => {
-    return $.connectorChatAccess.permissions;
-  })
-    .toLocaleLowerCase()
-    .includes(term);
-  const filtered = entries.filter((entry) => {
-    return (
-      entry.label.toLocaleLowerCase().includes(term) ||
-      (permissionMatch &&
-        entry.target.kind === "builtin" &&
-        entry.hasPermissions)
-    );
-  });
-  return (
-    <>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <ConnectorsConnectedPanel
-        singleColumn
-        ready={!loading}
-        empty={!failed && !filtered.length}
-        search={search.trim()}
-      >
-        <ChatConnectorOverviewRetry signals={signals} failed={failed} />
-        {filtered.map((entry) => {
-          return (
-            <ManageAccountsButton
-              key={connectorAccountTargetKey(entry.target)}
-              inline
-              signals={signals}
-              entry={entry}
-            />
-          );
-        })}
-      </ConnectorsConnectedPanel>
-    </>
-  );
 }
 
 export function ChatConnectorMenu({

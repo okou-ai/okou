@@ -43,14 +43,6 @@ impl IrohIdentity {
         }
     }
 
-    /// Reconstructs an identity from a 64-character hex-encoded 32-byte Ed25519 seed.
-    pub fn from_seed_hex(seed_hex: &str) -> Result<Self, String> {
-        let mut raw = decode_secret_hex(seed_hex.trim())?;
-        let identity = Self::from_bytes(raw);
-        raw.zeroize();
-        Ok(identity)
-    }
-
     /// Loads an identity from `path`, or generates and atomically saves one with `0600` permissions.
     pub fn load_or_create(path: &Path) -> Result<Self, String> {
         if path.exists() {
@@ -121,7 +113,7 @@ impl IrohIdentity {
         self.secret.public().to_string()
     }
 
-    /// Signs a registration/heartbeat proof-of-possession binding `installation_id` and `timestamp`.
+    /// Signs a registration/state proof-of-possession binding `installation_id` and `timestamp`.
     pub fn sign_endpoint_proof(&self, installation_id: &str, timestamp: u64) -> String {
         let message = endpoint_proof_message(installation_id, &self.endpoint_id_hex(), timestamp);
         let sig = self.secret.sign(message.as_bytes());
@@ -129,7 +121,7 @@ impl IrohIdentity {
     }
 }
 
-/// Transport registration payload sent to Okou API on host register/heartbeat/state.
+/// Transport registration payload sent to Okou API on host register/state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IrohTransportRegistration {

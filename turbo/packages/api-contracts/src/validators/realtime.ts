@@ -20,8 +20,18 @@ export function sessionOutputChannelName(
   return `run-output:${userId}:${orgId}:${runId}`;
 }
 
+// Chat OAuth grants can read the base user-org channel. Member notifications
+// require a separate, exact capability for the same user and organization.
+export function memberChannelName(userId: string, orgId: string): string {
+  return `user-org:${userId}:${orgId}:member`;
+}
+
 export function foregroundChannelName(userId: string, orgId: string): string {
   return `user-org-foreground:${userId}:${orgId}`;
+}
+
+export function threadActivityChangedEvent(threadId: string): string {
+  return `threadActivityChanged:${threadId}`;
 }
 
 export function mailDraftChangedEvent(mailDraftId: string): string {

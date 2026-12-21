@@ -49,7 +49,11 @@ import {
   type PermissionDraftContext,
   type PermissionDraftIntent,
 } from "../../../../signals/okou-page/settings/permission-draft-intent.ts";
-import { permissionGrantExpiryText } from "../../../../signals/permission-allow/permission-grant-expiration.ts";
+import { allowDurationMenuLabel } from "../../../computer-access-duration.ts";
+import {
+  permissionGrantExpiryText,
+  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
+} from "../../../../signals/permission-allow/permission-grant-expiration.ts";
 import {
   applyPermissionDrawer$,
   dismissPermissionDrawer$,
@@ -83,7 +87,6 @@ interface ConnectorPermission {
 }
 
 interface PermissionsDrawerProps {
-  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
   initialFocus?: React.ComponentProps<typeof DialogContent>["initialFocus"];
   dialogRef?: React.Ref<HTMLDivElement>;
   scopeKey: string;
@@ -94,12 +97,6 @@ interface PermissionsDrawerProps {
 }
 
 const PERMISSION_PAGE_SIZE = 100;
-const ALLOW_DURATION_MENU_OPTIONS: readonly UserPermissionGrantExpiresIn[] = [
-  "1h",
-  "24h",
-  "7d",
-  "always",
-];
 
 function splitPermName(name: string): [string, string] {
   const idx = Math.max(name.lastIndexOf(":"), name.lastIndexOf("_"));
@@ -199,33 +196,6 @@ export function permissionDurationLabel({
   );
 }
 
-export function allowDurationMenuLabel(
-  option: UserPermissionGrantExpiresIn,
-): string {
-  switch (option) {
-    case "1h": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.oneHour;
-      });
-    }
-    case "24h": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.twentyFourHours;
-      });
-    }
-    case "7d": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.sevenDays;
-      });
-    }
-    case "always": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.always;
-      });
-    }
-  }
-}
-
 function hasAllowAlwaysPolicy(
   grant: PlatformUserPermissionGrant | undefined,
   policy: FirewallPolicyValue,
@@ -275,14 +245,14 @@ export function PermissionAllowDurationDropdown({
         <span className="max-w-[90px] truncate">{label}</span>
         <ChevronDown size={12} className="shrink-0" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-40" finalFocus={false}>
+      <DropdownMenuContent align="start" className="w-40">
         <DropdownMenuRadioGroup
           value={selected ?? (allowAlwaysActive ? "always" : null)}
           onValueChange={onSelect}
           disabled={saving}
           aria-label={menuLabel}
         >
-          {ALLOW_DURATION_MENU_OPTIONS.map((option) => {
+          {USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS.map((option) => {
             return (
               <DropdownMenuRadioItem
                 key={option}
@@ -1192,7 +1162,6 @@ export function PermissionsDialog(props: PermissionsDrawerProps) {
       <DialogContent
         ref={props.dialogRef}
         initialFocus={props.initialFocus}
-        finalFocus={props.finalFocus}
         maxWidth={760}
         height={720}
         contentClassName="flex flex-col overflow-hidden"

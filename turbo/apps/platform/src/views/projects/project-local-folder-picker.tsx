@@ -2,7 +2,10 @@ import { computersEnabled$ } from "../../signals/computers.ts";
 import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
-import { formatDisplayPath } from "../../signals/projects/project-path.ts";
+import {
+  folderBasename,
+  formatDisplayPath,
+} from "../../signals/projects/project-path.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -21,7 +24,6 @@ import type {
   RemoteDeviceConnection,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
   Button,
   Input,
@@ -40,11 +42,10 @@ import type {
   WorkspaceDirectoryBrowseState,
 } from "../../signals/okou-page/thread-workspace.ts";
 import {
+  confirmProjectEditorFolder$,
   projectEditorFolder$,
   projectEditorFolderBrowser,
-  projectEditorName$,
   setProjectEditorFolder$,
-  setProjectEditorName$,
   type ProjectEditorFolder,
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -77,12 +78,6 @@ function desktopDeviceOptions(
     });
   }
   return options;
-}
-
-function folderBasename(rawPath: string): string {
-  const trimmed = rawPath.trim().replace(/\/+$/, "");
-  const parts = trimmed.split("/").filter(Boolean);
-  return parts.length > 0 ? parts[parts.length - 1]! : trimmed;
 }
 
 function activeBrowseListing(
@@ -136,15 +131,6 @@ function BrowseErrorText({
       <>
         {t(($) => {
           return $.chat.workspace.folderNotFound;
-        })}
-      </>
-    );
-  }
-  if (code === "timeout") {
-    return (
-      <>
-        {t(($) => {
-          return $.chat.workspace.browseTimeout;
         })}
       </>
     );
@@ -712,43 +698,6 @@ function SelectedLocalFolderCard({
   );
 }
 
-function DuplicateFolderAlert({
-  duplicateProject,
-  onOpenExistingProject,
-}: {
-  readonly duplicateProject: Project;
-  readonly onOpenExistingProject: (projectId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="alert"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-    >
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        {t(
-          ($) => {
-            return $.projects.folderAlreadyLinked;
-          },
-          { name: duplicateProject.name },
-        )}
-      </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          onOpenExistingProject(duplicateProject.id);
-        }}
-      >
-        {t(($) => {
-          return $.projects.openExistingProject;
-        })}
-      </Button>
-    </div>
-  );
-}
-
 function useDeviceOptions() {
   const devices = useLastResolved(remoteDeviceDirectory$);
   return desktopDeviceOptions(devices ?? []);
@@ -758,17 +707,7 @@ export function ProjectFolderPicker() {
   const options = useDeviceOptions();
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const selectedId = useGet(projectEditorFolderBrowser.selectedConnectionId$);
-  const projectName = useGet(projectEditorName$);
-  const setProjectName = useSet(setProjectEditorName$);
-  const setFolder = useSet(setProjectEditorFolder$);
-  const reset = useSet(projectEditorFolderBrowser.reset$);
-  function onConfirm(next: ProjectEditorFolder) {
-    setFolder(next);
-    if (!projectName.trim()) {
-      setProjectName(folderBasename(next.path).slice(0, 120));
-    }
-    reset();
-  }
+  const confirmFolder = useSet(confirmProjectEditorFolder$);
   return (
     <div ref={mountRemoteDirectory} className="grid min-w-0 grid-cols-1 gap-3">
       <ActiveFolderPickerStep
@@ -776,7 +715,7 @@ export function ProjectFolderPicker() {
         selectedDeviceOption={options.find((item) => {
           return item.connection.id === selectedId;
         })}
-        onConfirm={onConfirm}
+        onConfirm={confirmFolder}
       />
     </div>
   );
@@ -873,13 +812,7 @@ function ActiveFolderPickerStep({
   return null;
 }
 
-export function ProjectLocalFolderSection({
-  duplicateProject,
-  onOpenExistingProject,
-}: {
-  readonly duplicateProject: Project | null;
-  readonly onOpenExistingProject: (projectId: string) => void;
-}) {
+export function ProjectLocalFolderSection() {
   const { t } = useTranslation();
   const options = useDeviceOptions();
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
@@ -925,12 +858,6 @@ export function ProjectLocalFolderSection({
             return $.projects.localFolder;
           })}
         </Button>
-      )}
-      {duplicateProject && (
-        <DuplicateFolderAlert
-          duplicateProject={duplicateProject}
-          onOpenExistingProject={onOpenExistingProject}
-        />
       )}
     </div>
   );

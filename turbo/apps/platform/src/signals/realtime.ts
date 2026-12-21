@@ -1,6 +1,7 @@
 import { command, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
+  memberChannelName,
   sessionOutputChannelName,
 } from "@okouai/api-contracts/validators/realtime";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
@@ -58,11 +59,13 @@ interface RealtimeSession {
   readonly channels: RealtimeSessionChannels;
 }
 
-type RealtimeChannelScope = "run-output" | "credential" | "user" | "org";
+type RealtimeChannelScope =
+  "run-output" | "credential" | "member" | "user" | "org";
 
 interface RealtimeSessionChannels {
   readonly "run-output": RealtimeSubscriptionChannel;
   readonly credential: RealtimeSubscriptionChannel;
+  readonly member: RealtimeSubscriptionChannel;
   readonly user: RealtimeSubscriptionChannel;
   readonly org: RealtimeSubscriptionChannel;
 }
@@ -119,21 +122,21 @@ interface RealtimePayloadLoopArgs {
 }
 
 interface SetAblyLoopArgs {
-  readonly scope?: RealtimeChannelScope;
+  readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly loopCommand$: Command<Promise<boolean> | boolean, [AbortSignal]>;
   readonly options?: RealtimeSubscribeOptions;
 }
 
 interface SetAblyInvalidationLoopArgs {
-  readonly scope?: RealtimeChannelScope;
+  readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly invalidations: RealtimeInvalidationCommands;
   readonly options?: RealtimeSubscribeOptions;
 }
 
 interface SetAblyPayloadLoopArgs {
-  readonly scope?: RealtimeChannelScope;
+  readonly scope: RealtimeChannelScope;
   readonly topic: string | null;
   readonly loopCommand$: Command<
     Promise<boolean> | boolean,
@@ -503,6 +506,7 @@ function createSessionOutputSubscriptionChannel(
 
 interface ConnectedRealtimeChannels {
   readonly credential: RealtimeChannel;
+  readonly member: RealtimeChannel;
   readonly user: RealtimeChannel;
   readonly org: RealtimeChannel;
 }
@@ -517,6 +521,10 @@ function connectedRealtimeChannels(
       `user-org:${userId}:${orgId}`,
       realtimeChannelOptions(),
     ),
+    member: ably.channels.get(
+      memberChannelName(userId, orgId),
+      realtimeChannelOptions(),
+    ),
     user: ably.channels.get(`user:${userId}`, realtimeChannelOptions()),
     org: ably.channels.get(`org:${orgId}`, realtimeChannelOptions()),
   };
@@ -525,7 +533,7 @@ function connectedRealtimeChannels(
 function realtimeChannelList(
   channels: ConnectedRealtimeChannels,
 ): readonly RealtimeChannel[] {
-  return [channels.credential, channels.user, channels.org];
+  return [channels.credential, channels.member, channels.user, channels.org];
 }
 
 /**
@@ -709,6 +717,7 @@ const initializeRealtime$ = command(
       credential: createRealtimeSubscriptionChannel(
         connected.channels.credential,
       ),
+      member: createRealtimeSubscriptionChannel(connected.channels.member),
       user: createRealtimeSubscriptionChannel(connected.channels.user),
       org: createRealtimeSubscriptionChannel(connected.channels.org),
     };
@@ -825,7 +834,7 @@ const realtimeChannel$ = command(
 const internalSetAblyLoop$ = command(
   async (
     { set },
-    { scope = "user", topic, loopCommand$, options }: SetAblyLoopArgs,
+    { scope, topic, loopCommand$, options }: SetAblyLoopArgs,
     signal: AbortSignal,
   ) => {
     const channel = await set(realtimeChannel$, scope, topic, signal);
@@ -848,12 +857,7 @@ const internalSetAblyLoop$ = command(
 const internalSetAblyInvalidationLoop$ = command(
   async (
     { set },
-    {
-      scope = "user",
-      topic,
-      invalidations,
-      options,
-    }: SetAblyInvalidationLoopArgs,
+    { scope, topic, invalidations, options }: SetAblyInvalidationLoopArgs,
     signal: AbortSignal,
   ) => {
     const channel = await set(realtimeChannel$, scope, topic, signal);
@@ -876,7 +880,7 @@ const internalSetAblyPayloadLoop$ = command(
   async (
     { set },
     {
-      scope = "user",
+      scope,
       topic,
       loopCommand$,
       includeMessage,

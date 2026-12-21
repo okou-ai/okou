@@ -8,6 +8,7 @@ pub mod debug_events;
 mod destination;
 pub mod guest_rpc;
 pub mod run_usage;
+pub mod telemetry;
 mod tls;
 
 /// Initialization failure confined to remote authority clients.

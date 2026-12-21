@@ -74,7 +74,6 @@ def release(flow: http.HTTPFlow) -> None:
 
 
 def _label(value: object) -> str | None:
-    # Match the UTF-16 code-unit limit in the network log webhook validator.
     if (
         isinstance(value, str)
         and 0 < len(value) <= _MAX_LABEL_UTF16_BYTES // 2

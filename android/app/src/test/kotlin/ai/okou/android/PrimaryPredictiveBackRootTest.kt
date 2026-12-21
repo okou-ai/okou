@@ -27,8 +27,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -36,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -46,8 +45,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     @Config(sdk = [32])
     fun chatActionsMenuTakesBackBeforeTheConversationMoves() {
-        app.responseGate.countDown()
-        awaitText("Personal chat")
+        shadowOf(app)
+            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        startOnList()
         compose.onNodeWithText("Personal chat").performClick()
         val conversation = compose.onNodeWithTag("conversation")
         compose.onNodeWithContentDescription("Chat actions").performClick()
@@ -71,35 +71,33 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
     @Test
     fun phoneConversationPreviewsTheListAndCommitsToIt() {
-        val input = startOnList()
+        val back = startBack()
         compose.onNodeWithText("Personal chat").performClick()
         val conversation = compose.onNodeWithTag("conversation")
         val original = conversation.getUnclippedBoundsInRoot()
-        drag(input)
+        back.drag()
         assertTrue(conversation.getUnclippedBoundsInRoot().left > original.left + 5.dp)
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
-        compose.runOnIdle { input.backCancelled() }
+        back.cancel()
         assertEquals(original, conversation.getUnclippedBoundsInRoot())
 
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
         conversation.assertDoesNotExist()
     }
 
     @Test
     fun newChatReturnsToTheList() {
-        val input = startOnList()
+        val back = startBack()
         compose.onNodeWithText("New chat").performClick()
         compose.onNodeWithText("New chat").assertIsDisplayed()
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
     }
 
     @Test
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
-        val input = startOnList()
+        val back = startBack()
         val titleBounds = compose.onNodeWithText("Personal chat").fetchSemanticsNode().boundsInRoot
         val home = compose.onRoot().captureToImage().toPixelMap()
         val titleXs = titleBounds.left.toInt() until titleBounds.right.toInt()
@@ -122,7 +120,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         query.assertIsDisplayed().assertTextContains("personal")
 
         val expanded = query.getUnclippedBoundsInRoot()
-        drag(input)
+        back.drag()
         val dragging = query.getUnclippedBoundsInRoot()
         assertTrue(
             "Expected Search to contract from $expanded, saw $dragging",
@@ -135,11 +133,10 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             preview[inkX, inkY].luminance(),
             0.12f,
         )
-        compose.runOnIdle { input.backCancelled() }
+        back.cancel()
         query.assertTextContains("personal")
         assertEquals(expanded, query.getUnclippedBoundsInRoot())
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
         query.assertDoesNotExist()
     }
@@ -156,12 +153,12 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         }
         query.assertTextContains("personal")
         val expanded = query.getUnclippedBoundsInRoot()
-        val input = attachBackInput()
-        drag(input)
+        val back = PredictiveBackGesture(compose)
+        back.drag()
         assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
         query.assertTextContains("personal")
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
-        compose.runOnIdle { input.backCompleted() }
+        back.commit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
     }
 
@@ -181,32 +178,45 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         compose.activityRule.scenario.recreate()
         awaitText("License text")
-        val input = attachBackInput()
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        val back = PredictiveBackGesture(compose)
+        back.dragCommit()
         search.assertTextContains("com.google.accompanist:accompanist-drawablepainter")
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithText("Open source licenses").performScrollTo().assertIsDisplayed()
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
     }
 
     @Test
     fun findMatchReturnsToResultsAndSlidingBackCancellationKeepsTheQuery() {
-        val input = openFindMatch()
+        val back = openFindMatch()
         val find = compose.onNodeWithTag("conversation_find")
         val query = compose.onNodeWithTag("conversation_find_query")
         val conversation = compose.onNodeWithTag("conversation")
         val matchBounds = conversation.getUnclippedBoundsInRoot()
-        drag(input)
+        back.drag()
+        val draggedMatch = conversation.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch",
+            draggedMatch.left > matchBounds.left + 5.dp,
+        )
+        assertEquals(matchBounds.width.value, draggedMatch.width.value, 0.5f)
+        val revealedFind =
+            compose
+                .onNodeWithTag("conversation_find", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind",
+            revealedFind.left < matchBounds.left,
+        )
+        back.cancel()
         assertEquals(matchBounds, conversation.getUnclippedBoundsInRoot())
-        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("conversation_find", useUnmergedTree = true).assertDoesNotExist()
+        back.dragCommit()
         query.assertTextContains("checklist")
 
         val before = find.getUnclippedBoundsInRoot()
-        drag(input)
+        back.drag()
         val dragged = find.getUnclippedBoundsInRoot()
         assertTrue(
             "Expected Find results to slide right from $before, saw $dragged",
@@ -220,12 +230,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             revealedUnderlay.left < before.left,
         )
         conversation.assertDoesNotExist()
-        compose.runOnIdle { input.backCancelled() }
+        back.cancel()
         query.assertTextContains("checklist")
         assertEquals(before, find.getUnclippedBoundsInRoot())
         compose.onNodeWithTag("conversation", useUnmergedTree = true).assertDoesNotExist()
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         conversation.assertIsDisplayed()
         find.assertDoesNotExist()
     }
@@ -235,7 +244,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     fun openingSettingsCancelsPendingReplyMediaWhileTheConversationStaysMounted() {
         val fixture = InlineImageFixture(app.fixture)
         fixture.install(earlier = false)
-        val input = startOnList()
+        val back = startBack()
         compose.onNodeWithText("Personal chat").performClick()
         val image = hasContentDescription(fixture.readyAlt) and hasClickAction()
         compose.waitUntilExactlyOneExists(image, 8_000)
@@ -252,8 +261,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         awaitText("Settings")
         compose.runOnIdle { assertNull(ready.chatArtifacts.previewVisit) }
 
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.waitUntilExactlyOneExists(image, 8_000)
         compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
         compose.onNode(image).performClick()
@@ -263,71 +271,71 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun openingSettingsDuringBackFromAFindMatchRetiresTheOldGesture() {
-        val input = openFindMatch()
+        val back = openFindMatch()
         val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
 
-        drag(input)
+        back.drag()
         compose.openChatListSettings()
         val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
-        compose.runOnIdle { input.backCompleted() }
+        back.commit()
         settings.assertIsDisplayed()
 
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         hit.assertIsDisplayed()
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
     }
 
     @Test
     fun openingResourcesDuringBackFromAFindMatchKeepsTheMatchOnReturn() {
-        val input = openChatActionDuringBackFromMatch("Chat resources")
+        val back = openChatActionDuringBackFromMatch("Chat resources")
         val resources = compose.onNodeWithTag("chat_artifact_resources").assertIsDisplayed()
-        compose.runOnIdle { input.backCompleted() }
+        back.commit()
         resources.assertIsDisplayed()
 
         val initial = resources.getUnclippedBoundsInRoot()
-        drag(input)
+        back.drag()
         val dragged = resources.getUnclippedBoundsInRoot()
         assertTrue(dragged.left > initial.left)
         assertEquals(initial.width.value, dragged.width.value, 0.5f)
-        compose.runOnIdle { input.backCompleted() }
-        assertBackFromMatchReturnsToResults(input)
+        back.commit()
+        assertBackFromMatchReturnsToResults(back)
     }
 
     @Test
     fun openingShareDuringBackFromAFindMatchRetiresTheOldGesture() {
-        val input = openChatActionDuringBackFromMatch("Share conversation")
+        val back = openChatActionDuringBackFromMatch("Share conversation")
         val selection = compose.onNodeWithText("Selected: 0").assertIsDisplayed()
-        compose.runOnIdle { input.backCompleted() }
+        back.commit()
         selection.assertIsDisplayed()
 
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         selection.assertDoesNotExist()
-        assertBackFromMatchReturnsToResults(input)
+        assertBackFromMatchReturnsToResults(back)
     }
 
-    private fun openChatActionDuringBackFromMatch(action: String): DirectNavigationEventInput {
-        val input = openFindMatch()
+    private fun openChatActionDuringBackFromMatch(action: String): PredictiveBackGesture {
+        val back = openFindMatch()
         compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
-        drag(input)
-        compose.onNodeWithContentDescription("Chat actions").performClick()
+        back.drag()
+        // Predictive drag shifts the trailing actions button off-viewport on a 400dp screen;
+        // invoke its semantics action directly to test retiring an in-progress drag mid-gesture.
+        compose
+            .onNodeWithContentDescription("Chat actions")
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText(action).performClick()
-        return input
+        return back
     }
 
-    private fun assertBackFromMatchReturnsToResults(input: DirectNavigationEventInput) {
+    private fun assertBackFromMatchReturnsToResults(back: PredictiveBackGesture) {
         compose.onNodeWithTag("conversation").assertIsDisplayed()
-        drag(input)
-        compose.runOnIdle { input.backCompleted() }
+        back.dragCommit()
         compose.onNodeWithTag("conversation_find_query").assertTextContains("checklist")
     }
 
-    private fun openFindMatch(): DirectNavigationEventInput {
+    private fun openFindMatch(): PredictiveBackGesture {
         app.fixture.historyReply = "Launch checklist"
-        val input = startOnList()
+        val back = startBack()
         compose.onNodeWithText("Personal chat").performClick()
         awaitText("Launch checklist")
         compose.onNodeWithContentDescription("Chat actions").performClick()
@@ -337,26 +345,23 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose
             .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
             .performClick()
-        return input
+        return back
     }
 
-    private fun startOnList(): DirectNavigationEventInput {
+    private fun startOnList() {
         app.responseGate.countDown()
         awaitText("Personal chat")
-        return attachBackInput()
     }
 
-    private fun attachBackInput() =
-        DirectNavigationEventInput().also { input ->
-            compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
-        }
+    private fun startBack(): PredictiveBackGesture {
+        startOnList()
+        return PredictiveBackGesture(compose)
+    }
 
-    private fun drag(input: DirectNavigationEventInput) {
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.62f),
-            )
-        }
+    private fun PredictiveBackGesture.drag() = start(progress = 0.62f)
+
+    private fun PredictiveBackGesture.dragCommit() {
+        drag()
+        commit()
     }
 }

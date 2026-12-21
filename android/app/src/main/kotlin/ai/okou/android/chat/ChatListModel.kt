@@ -14,6 +14,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
+import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.settings.ModelEffort
@@ -635,6 +636,7 @@ class ChatListModel(
     private var pendingListRead: ListReadBatch? = null
     private val acceptedChatsToVerify = mutableSetOf<String>()
     private val verifyingAcceptedChats = mutableSetOf<String>()
+    internal var onDraftChanged: ((String) -> Unit)? = null
     internal var onAcceptedChatMissing: ((String) -> Unit)? = null
     // Reconciliation survives transport backoff and lasts until a read publishes successfully.
     private var completedActivityReconciliation: Any? = null
@@ -692,6 +694,7 @@ class ChatListModel(
             onFailure,
             dispatcher,
             monotonicMillis,
+            wallMillis,
             onUnavailable = history::forgetWarmedHistory,
         )
     val updates =
@@ -704,6 +707,8 @@ class ChatListModel(
             foregroundChanged = warming::foreground,
         ) { changes ->
             if (current()) {
+                changes.draftTargets.forEach { onDraftChanged?.invoke(it) }
+                if (changes.draftTargets.any { it != "new" }) refreshDraftIndex()
                 if (changes.resync || changes.forYou) invalidateForYou()
                 if (!mutableChatChanges.tryEmit(changes)) {
                     viewModelScope.launch { mutableChatChanges.emit(changes) }
@@ -1682,7 +1687,9 @@ class ChatListModel(
                 listReadFailure =
                     previous.listReadFailure?.takeIf { it == ChatListReadFailure.Retrying },
                 listReadStartedAt = previous.listReadStartedAt ?: wallMillis(),
-                listSkeletonStartedAt = previous.listSkeletonStartedAt ?: markContentReadStart(),
+                listSkeletonStartedAt =
+                    previous.listSkeletonStartedAt
+                        ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
             )
         try {
             // A normal catch-up still needs the sort event. Resume can
@@ -1985,7 +1992,7 @@ class ChatListModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
             } finally {
                 if (draftIndexRead === read) draftIndexRead = null
             }
@@ -2033,7 +2040,8 @@ class ChatListModel(
                 // Write verification can take over the active indicator read during backoff.
                 indicatorsReadStartedAt = previous.indicatorsReadStartedAt ?: wallMillis(),
                 indicatorsSkeletonStartedAt =
-                    previous.indicatorsSkeletonStartedAt ?: markContentReadStart(),
+                    previous.indicatorsSkeletonStartedAt
+                        ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
             )
         indicatorsJob = viewModelScope.launch {
             var verifyInvalidatedCursors = false

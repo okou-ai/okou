@@ -13,14 +13,7 @@
     <string name="chat_attachment_failed">अपलोड नहीं हुआ</string>
     <string name="chat_attachment_reselect">फ़ाइल फिर से चुनें</string>
     <string name="chat_attachment_too_large">फ़ाइल 512 MiB से बड़ी है</string>
-    <string name="chat_attachment_type_file">फ़ाइल</string>
     <string name="chat_attachment_type_image">इमेज</string>
-    <string name="chat_attachment_type_video">वीडियो</string>
     <string name="chat_attachment_type_text">टेक्स्ट</string>
-    <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">प्रीव्यू उपलब्ध नहीं है</string>
-    <string name="chat_attachment_save">सेव करें</string>
-    <string name="chat_attachment_open">इसमें खोलें</string>
-    <string name="chat_attachment_open_failed">यह फ़ाइल नहीं खुल सकी।</string>
-    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

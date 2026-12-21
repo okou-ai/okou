@@ -158,7 +158,7 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
 });
 
 test(
-  "worker-lifecycle-007 uses the Worker mTLS binding to impersonate GCP_FCM_SERVICE_ACCOUNT_EMAIL with firebase.messaging scope during waitUntil",
+  "worker-lifecycle-007 uses Worker mTLS credentials to deliver an FCM notification before the caller reads the webhook response",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const bdd = createBddApi(context);
@@ -319,8 +319,8 @@ test(
       }),
     });
     expect(completeRes.status).toBe(200);
-    await completeRes.text();
 
+    // The caller may leave the response unread while waitUntil work finishes.
     const rejected: PromiseRejectedResult[] = [];
     while (boundHost.background.length > 0) {
       const batch = boundHost.background.splice(0);
@@ -332,6 +332,10 @@ test(
       }
     }
     expect(rejected).toStrictEqual([]);
+    await expect(completeRes.json()).resolves.toMatchObject({
+      success: true,
+      status: "completed",
+    });
 
     expect(stsRequests).toStrictEqual([
       {

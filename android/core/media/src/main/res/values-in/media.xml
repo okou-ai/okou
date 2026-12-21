@@ -3,6 +3,7 @@
     <string name="artifact_access_denied">Anda tidak memiliki akses ke artefak ini</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_image_actions">Tindakan gambar</string>
+    <string name="artifact_image_animated_state">Gambar animasi</string>
     <string name="artifact_image_collapse">Ciutkan penampil gambar</string>
     <string name="artifact_image_expand">Perluas penampil gambar</string>
     <string name="artifact_image_fit">Sesuaikan gambar</string>
@@ -18,10 +19,15 @@
     <string name="artifact_image_unavailable">Gambar tidak tersedia</string>
     <string name="artifact_image_zoom_in">Perbesar</string>
     <string name="artifact_image_zoom_out">Perkecil</string>
+    <string name="artifact_mute">Bisukan</string>
     <string name="artifact_next_item">Item berikutnya</string>
+    <string name="artifact_no_audio_track">Tidak ada trek audio</string>
     <string name="artifact_open_denied">File ini tidak dapat dibuka.</string>
     <string name="artifact_open_failed">Tidak dapat menyiapkan file ini untuk dibuka.</string>
     <string name="artifact_open_no_app">Tidak ada aplikasi yang tersedia untuk membuka file ini.</string>
+    <string name="artifact_open_package_confirm">Tetap buka</string>
+    <string name="artifact_open_package_message">%1$s adalah paket aplikasi Android dan dapat menginstal aplikasi di perangkat Anda. Buka hanya jika Anda memercayai sumbernya.</string>
+    <string name="artifact_open_package_title">Buka paket aplikasi?</string>
     <string name="artifact_open_preparing">Menyiapkan untuk dibuka…</string>
     <string name="artifact_open_website">Buka di browser</string>
     <string name="artifact_open_with">Buka dengan</string>
@@ -29,6 +35,8 @@
     <string name="artifact_pdf_loading">Memuat PDF…</string>
     <string name="artifact_play">Putar</string>
     <string name="artifact_play_media">Pemutaran media</string>
+    <string name="artifact_playback_speed">Kecepatan pemutaran, %1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · Normal</string>
     <string name="artifact_presentation">Presentasi</string>
     <string name="artifact_preview_collapse">Perkecil pratinjau</string>
     <string name="artifact_preview_expand">Perbesar pratinjau</string>
@@ -49,8 +57,10 @@
     <string name="artifact_share_file">Bagikan file</string>
     <string name="artifact_share_image">Bagikan gambar</string>
     <string name="artifact_share_preparing">Menyiapkan untuk dibagikan…</string>
+    <string name="artifact_unmute">Bunyikan</string>
     <string name="artifact_video">Video</string>
     <string name="artifact_view_source">Lihat percakapan asal</string>
     <string name="inline_video_loading">Memuat video…</string>
     <string name="inline_video_unavailable">Video tidak tersedia</string>
+    <string name="artifact_find">Cari</string>
 </resources>

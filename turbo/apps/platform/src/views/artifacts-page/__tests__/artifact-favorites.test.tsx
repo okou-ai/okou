@@ -1,4 +1,6 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import {
   artifactFavoritesContract,
   type ArtifactFavorite,
@@ -14,7 +16,10 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { fileArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
+import {
+  fileArtifactDetail,
+  hostedSiteArtifactDetail,
+} from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   artifact,
   findArtifactAction,
@@ -278,6 +283,50 @@ test("Library shows both pages while star statuses are pending and retries a fai
     expect(getButtonByName("Remove from favorites", viewport)).toBeEnabled();
   });
   expect(documentCursors).toStrictEqual([undefined, "launch-plan-page"]);
+});
+
+test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {
+  const site = artifact({
+    id: SHARED_ID,
+    kind: "hosted-site",
+    title: "Shared dashboard",
+    thumbnail: { url: artifactReferencePath(OWN_ID, "cover.png") },
+  });
+  const requested = context.mocks.deferred<void>();
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    return respond(200, {
+      favorites: [
+        { artifactId: site.id, createdAt: site.createdAt, artifact: site },
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    requested.resolve();
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Artifact unavailable" },
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...hostedSiteArtifactDetail(site, {
+        siteId: site.id,
+        slug: "dashboard",
+        url: "https://pv-dashboard.okou.app/",
+      }),
+      isOwner: false,
+    });
+  });
+  await setupPage({ context, path: "/artifacts?collection=favorites" });
+  await requested.promise;
+  click(await findArtifactAction(site.title));
+  await expect(
+    screen.findByTestId("artifact-sidebar"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.getByTestId("artifact-catalog-kind-cover-hosted-site"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Artifact unavailable")).not.toBeInTheDocument();
 });
 
 test("Returning to Favorites shows the cached card while its cover permission is refreshed", async () => {

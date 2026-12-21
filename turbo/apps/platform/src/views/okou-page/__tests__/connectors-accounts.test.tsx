@@ -9,7 +9,12 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { waitFor, screen, within } from "@testing-library/react";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
@@ -418,16 +423,18 @@ test("Manage member-wide access and renew an expired account for one hour", asyn
     await findFastControl("button", "Personal access, Deny, Expired", manager),
   );
   const menu = await screen.findByRole("menu");
-  for (const name of [
+  expect(
+    queryAllByRoleFast("menuitem", menu).map((item) => {
+      return item.textContent;
+    }),
+  ).toStrictEqual([
+    "Allow for 1 hour",
+    "Allow for 24 hours",
+    "Allow for 7 days",
     "Allow always",
-    "Allow for 1h",
-    "Allow for 24h",
-    "Allow for 7d",
     "Deny",
-  ]) {
-    expect(within(menu).getByText(name)).toBeInTheDocument();
-  }
-  click(within(menu).getByText("Allow for 1h"));
+  ]);
+  click(within(menu).getByText("Allow for 1 hour"));
   await expect(
     findFastControl(
       "button",

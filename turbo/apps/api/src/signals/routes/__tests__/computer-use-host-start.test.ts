@@ -51,7 +51,7 @@ describe("Computer Use host START", () => {
       hostName: "Initial Desktop",
       appVersion: "1.9.1",
       osVersion: "macOS 14",
-      supportedCapabilities: ["apps.list"],
+      supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
       permissions: { accessibility: false, screenRecording: false },
     });
 
@@ -66,7 +66,11 @@ describe("Computer Use host START", () => {
       hostName: "Updated Desktop",
       appVersion: "1.9.2",
       osVersion: "macOS 15",
-      supportedCapabilities: ["apps.list", "app.state"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+      ],
       permissions: { accessibility: true, screenRecording: false },
     });
 
@@ -76,11 +80,11 @@ describe("Computer Use host START", () => {
     ).slice(notificationsBeforeRestart);
 
     const listedAfterRestart = await api.listComputerUseHosts(owner);
-    const oldHeartbeat = await api.requestComputerUseHeartbeat(
+    const oldState = await api.requestComputerUseHostState(
       first.connection,
       [409],
     );
-    const newHeartbeat = await api.requestComputerUseHeartbeat(
+    const newState = await api.requestComputerUseHostState(
       restarted.connection,
       [200],
     );
@@ -89,7 +93,9 @@ describe("Computer Use host START", () => {
     expect(restarted.connectionGeneration).toBeGreaterThan(
       first.connectionGeneration,
     );
-    expect(restartNotifications).toStrictEqual([`user:${owner.userId}`]);
+    expect(restartNotifications).toStrictEqual([
+      `user-org:${owner.userId}:${owner.orgId}:member`,
+    ]);
     expect(listedAfterRestart.hosts).toHaveLength(1);
     expect(listedAfterRestart.hosts[0]).toMatchObject({
       id: first.hostId,
@@ -97,12 +103,16 @@ describe("Computer Use host START", () => {
       displayName: "Updated Desktop",
       appVersion: "1.9.2",
       osVersion: "macOS 15",
-      supportedCapabilities: ["apps.list", "app.state"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+      ],
       permissions: { accessibility: true, screenRecording: false },
       createdAt,
     });
-    expect(oldHeartbeat.status).toBe(409);
-    expect(newHeartbeat.status).toBe(200);
+    expect(oldState.status).toBe(409);
+    expect(newState.status).toBe(200);
 
     await api.stopComputerUseHost(restarted.connection);
 
@@ -112,7 +122,7 @@ describe("Computer Use host START", () => {
       hostName: "Resumed Desktop",
       appVersion: "1.9.3",
       osVersion: "macOS 15.1",
-      supportedCapabilities: ["apps.list"],
+      supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
       permissions: { accessibility: true, screenRecording: true },
     });
     const listedAfterStopRestart = await api.listComputerUseHosts(owner);
@@ -160,18 +170,16 @@ describe("Computer Use host START", () => {
 
     expect(concurrentA.hostId).toBe(concurrentB.hostId);
 
-    const heartbeatA = await api.requestComputerUseHeartbeat(
+    const stateA = await api.requestComputerUseHostState(
       concurrentA.connection,
       [200, 409],
     );
-    const heartbeatB = await api.requestComputerUseHeartbeat(
+    const stateB = await api.requestComputerUseHostState(
       concurrentB.connection,
       [200, 409],
     );
 
-    expect([heartbeatA.status, heartbeatB.status].sort()).toStrictEqual([
-      200, 409,
-    ]);
+    expect([stateA.status, stateB.status].sort()).toStrictEqual([200, 409]);
   });
 
   it(
@@ -187,7 +195,12 @@ describe("Computer Use host START", () => {
         hostName: "  Release Desktop  ",
         appVersion: "  1.9.3 ",
         osVersion: " macOS 15.1  ",
-        supportedCapabilities: [" apps.list ", "apps.list", " app.state "],
+        supportedCapabilities: [
+          " node.tunnel.v3 ",
+          "node.tunnel.v3",
+          " node.v3.presence.v1 ",
+          "node.service.v1",
+        ],
         permissions: { accessibility: true, screenRecording: false },
       };
 
@@ -205,7 +218,11 @@ describe("Computer Use host START", () => {
           hostName: "Release Desktop",
           appVersion: "1.9.3",
           osVersion: "macOS 15.1",
-          supportedCapabilities: ["apps.list", "app.state"],
+          supportedCapabilities: [
+            "node.tunnel.v3",
+            "node.v3.presence.v1",
+            "node.service.v1",
+          ],
           permissions: expect.objectContaining(input.permissions),
         }),
       ]);

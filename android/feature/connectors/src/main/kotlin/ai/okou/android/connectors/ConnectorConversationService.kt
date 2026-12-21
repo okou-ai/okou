@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequest
+import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestExpiresIn
 import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant1
 import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant1Kind
 import ai.okou.android.api.generated.connectors.ApproveConnectorAccountRequestTargetVariant2
@@ -129,7 +130,10 @@ internal constructor(
             .firstOrNull { it.id.equals(id, ignoreCase = true) }
             ?.let { CustomConnectorBranding(it.id, it.displayName, it.iconDataUrl) }
 
-    suspend fun approve(action: ConnectorMemberApprovalTarget) {
+    suspend fun approve(
+        action: ConnectorMemberApprovalTarget,
+        duration: PermissionDuration = PermissionDuration.Hour,
+    ) {
         val target =
             if (action.custom)
                 ApproveConnectorAccountRequestTargetVariant2(
@@ -147,7 +151,18 @@ internal constructor(
                 approveConnectorAccount(
                     it,
                     action.connectionId,
-                    ApproveConnectorAccountRequest(target),
+                    ApproveConnectorAccountRequest(
+                        target,
+                        when (duration) {
+                            PermissionDuration.Hour -> null
+                            PermissionDuration.Day ->
+                                ApproveConnectorAccountRequestExpiresIn.VALUE_24H
+                            PermissionDuration.Week ->
+                                ApproveConnectorAccountRequestExpiresIn.VALUE_7D
+                            PermissionDuration.Always ->
+                                ApproveConnectorAccountRequestExpiresIn.ALWAYS
+                        },
+                    ),
                 )
             }
         if (result.connectionId != action.connectionId || !result.enabled) {

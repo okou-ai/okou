@@ -126,7 +126,7 @@ rm "$fixture/Okou/Statement.swift"
 
 # The real strict entry point must enforce total file length in every target,
 # including directories whose nested configs permit force operations.
-file_length_paths=("${production_paths[@]}" "${test_paths[@]}" Widgets)
+file_length_paths=("${production_paths[@]}" "${test_paths[@]}" Widgets Share)
 for path in "${file_length_paths[@]}"; do
   mkdir -p "$fixture/$path"
   python3 - "$fixture/$path/LengthBoundary.swift" <<'PY'

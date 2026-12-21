@@ -1,0 +1,702 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.markdown.R
+import ai.okou.android.core.ui.R as UiR
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.commonmark.ext.gfm.tables.TableBlock
+
+val MarkdownCardSpacing = 8.dp
+val MarkdownBlockSpacing = 12.dp
+private val MarkdownTableHorizontalPadding = 12.dp
+private val MarkdownTableCellPadding =
+    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 8.dp)
+
+/** Only a document reader supplies this. Paths follow block, list item and cell indices. */
+val LocalMarkdownFind = compositionLocalOf<MarkdownFind?> { null }
+
+interface MarkdownFind {
+    @Composable fun decorate(path: String, text: AnnotatedString): MarkdownFindDecoration?
+}
+
+class MarkdownFindDecoration(
+    val text: AnnotatedString,
+    val modifier: Modifier,
+    val onTextLayout: (TextLayoutResult) -> Unit,
+)
+
+class MarkdownHighlightSlots(
+    val isHighlighted: (path: String) -> Boolean = { false },
+    val applyModifier: @Composable (Modifier, path: String, padding: PaddingValues?) -> Modifier =
+        { modifier, _, _ ->
+            modifier
+        },
+)
+
+typealias MarkdownActionSlot =
+    @Composable
+    (
+        insert: MarkdownInsert.Action,
+        focusPrefix: String,
+        inlineText: @Composable () -> Unit,
+    ) -> Unit
+
+class MarkdownEmbedSlots(
+    val mermaidPreview: MermaidPreviewActions? = null,
+    val htmlImages: HtmlPreviewImageResolver? = null,
+    val renderCard: (@Composable (MarkdownInsert.Card, path: String) -> Unit)? = null,
+    val renderAction: MarkdownActionSlot? = null,
+    val renderImage: (@Composable (MarkdownInsert.Image, path: String) -> Unit)? = null,
+    val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
+)
+
+@Composable
+fun OptionsPreviewMarkdown(
+    source: String,
+    links: ConversationLinkActions?,
+    modifier: Modifier = Modifier,
+    focusPrefix: String = "options-preview",
+) {
+    val interactiveLinks = links != null
+    val blocks =
+        remember(source, interactiveLinks) {
+            markdownBlocks(
+                source = source,
+                artifactCards = false,
+                interactiveLinks = interactiveLinks,
+                inlineImages = false,
+                showCode = true,
+                htmlPreview = false,
+                disableRawHtml = true,
+                templateVariables = true,
+            )
+        }
+    MarkdownBlocks(
+        blocks = blocks,
+        style = MaterialTheme.typography.bodyMedium,
+        focusPrefix = focusPrefix,
+        modifier = modifier,
+        links = links,
+        compactReply = true,
+    )
+}
+
+@Composable
+fun MarkdownBlocks(
+    blocks: List<MarkdownBlock>,
+    style: TextStyle,
+    focusPrefix: String,
+    modifier: Modifier = Modifier,
+    embeds: MarkdownEmbedSlots = MarkdownEmbedSlots(),
+    highlights: MarkdownHighlightSlots = MarkdownHighlightSlots(),
+    links: ConversationLinkActions? = null,
+    compactReply: Boolean = false,
+    path: String = "",
+    code: ConversationCodeBody? = null,
+    parentHighlighted: Boolean = false,
+    htmlBlockScope: String = focusPrefix,
+) {
+    val showCards = embeds.renderCard != null && !compactReply
+    val showInlineImages = embeds.renderImage != null
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    Column(modifier) {
+        for ((index, block) in blocks.withIndex()) {
+            val previousEndsWithCard =
+                blocks.getOrNull(index - 1)?.endsWithVisibleCard(showCards) == true
+            val currentStartsWithCard = block.startsWithVisibleCard(showCards)
+            val spacing =
+                if (previousEndsWithCard && currentStartsWithCard) MarkdownCardSpacing
+                else MarkdownBlockSpacing
+            val blockPath = "$path$index"
+            val blockModifier =
+                highlights.applyModifier(
+                    if (index == 0) Modifier else Modifier.padding(top = spacing),
+                    blockPath,
+                    null,
+                )
+            val highlighted = highlights.isHighlighted(blockPath)
+            val blockHighlighted = parentHighlighted || highlighted
+            val contentStyle =
+                if (highlighted) style.copy(color = colors.onSecondaryContainer) else style
+            when (block) {
+                is MarkdownBlock.Math ->
+                    ConversationDisplayMath(
+                        block.formula,
+                        contentStyle,
+                        blockModifier,
+                        fenced = block.fenced,
+                    )
+                is MarkdownBlock.Code -> {
+                    val source: @Composable () -> Unit = {
+                        ConversationCodeCard(
+                            block.source,
+                            code,
+                            blockPath,
+                            blockModifier,
+                            embeds.mermaidPreview,
+                        )
+                    }
+                    if (block.htmlPreview) {
+                        ConversationHtmlPreview(
+                            block.source,
+                            "$htmlBlockScope/$blockPath",
+                            embeds.htmlImages,
+                            blockModifier,
+                            source,
+                        )
+                    } else source()
+                }
+                is MarkdownBlock.Divider ->
+                    Box(blockModifier) {
+                        HorizontalDivider(
+                            modifier = Modifier.testTag("conversation_markdown_divider"),
+                            color =
+                                if (blockHighlighted) colors.onSecondaryContainer
+                                else colors.outlineVariant,
+                        )
+                    }
+                is MarkdownBlock.Quote ->
+                    if (block.isStandaloneCardOnly(showCards, showInlineImages)) {
+                        MarkdownBlocks(
+                            block.blocks,
+                            contentStyle,
+                            "$focusPrefix/$index",
+                            blockModifier,
+                            embeds,
+                            highlights,
+                            links,
+                            compactReply,
+                            "$blockPath/",
+                            code,
+                            blockHighlighted,
+                            htmlBlockScope,
+                        )
+                    } else {
+                        val borderColor =
+                            if (blockHighlighted) colors.onSecondaryContainer
+                            else colors.outlineVariant
+                        val quoteStyle =
+                            if (blockHighlighted) contentStyle
+                            else contentStyle.copy(color = colors.onSurfaceVariant)
+                        Box(blockModifier) {
+                            Box(
+                                Modifier.testTag("conversation_markdown_quote")
+                                    .drawBehind {
+                                        val width = 2.dp.toPx()
+                                        val x =
+                                            if (layoutDirection == LayoutDirection.Ltr) width / 2f
+                                            else size.width - width / 2f
+                                        drawLine(
+                                            borderColor,
+                                            Offset(x, 0f),
+                                            Offset(x, size.height),
+                                            width,
+                                        )
+                                    }
+                                    .padding(start = 12.dp),
+                            ) {
+                                MarkdownBlocks(
+                                    block.blocks,
+                                    quoteStyle,
+                                    "$focusPrefix/$index",
+                                    embeds = embeds,
+                                    highlights = highlights,
+                                    links = links,
+                                    compactReply = compactReply,
+                                    path = "$blockPath/",
+                                    code = code,
+                                    parentHighlighted = blockHighlighted,
+                                    htmlBlockScope = htmlBlockScope,
+                                )
+                            }
+                        }
+                    }
+                is MarkdownBlock.Table ->
+                    MarkdownTable(
+                        block,
+                        blockModifier,
+                        blockHighlighted,
+                        "$focusPrefix/$index",
+                        links,
+                        embeds,
+                        showCards,
+                        highlights,
+                        blockPath,
+                    )
+                is MarkdownBlock.ListItems ->
+                    Column(blockModifier) {
+                        for ((itemIndex, item) in block.items.withIndex()) {
+                            val afterCard =
+                                block.items
+                                    .getOrNull(itemIndex - 1)
+                                    ?.endsWithVisibleCard(showCards) == true
+                            val beforeCard = item.startsWithVisibleCard(showCards)
+                            val adjacentImage =
+                                item.blocks.firstOrNull()?.startsWithImage() == true ||
+                                    block.items
+                                        .getOrNull(itemIndex - 1)
+                                        ?.blocks
+                                        ?.lastOrNull()
+                                        ?.endsWithImage() == true
+                            val itemSpacing =
+                                when {
+                                    afterCard && beforeCard -> MarkdownCardSpacing
+                                    afterCard || beforeCard || adjacentImage -> MarkdownBlockSpacing
+                                    else -> 6.dp
+                                }
+                            Row(
+                                if (itemIndex == 0) Modifier
+                                else Modifier.padding(top = itemSpacing),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                if (item.marker.isNotEmpty()) {
+                                    Text(
+                                        item.marker,
+                                        Modifier.widthIn(min = 16.dp),
+                                        style = contentStyle,
+                                    )
+                                }
+                                val taskChecked = item.taskChecked
+                                if (taskChecked != null) {
+                                    val iconBoxHeight =
+                                        with(density) {
+                                            val lineHeight =
+                                                if (contentStyle.lineHeight.isSpecified) {
+                                                    contentStyle.lineHeight
+                                                } else {
+                                                    contentStyle.fontSize
+                                                }
+                                            if (lineHeight.isSpecified) {
+                                                maxOf(20.dp, lineHeight.toDp())
+                                            } else {
+                                                24.dp
+                                            }
+                                        }
+                                    val iconTint =
+                                        when {
+                                            blockHighlighted -> colors.onSecondaryContainer
+                                            taskChecked -> colors.primary
+                                            else -> colors.onSurfaceVariant
+                                        }
+                                    Box(
+                                        Modifier.height(iconBoxHeight),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter =
+                                                painterResource(
+                                                    if (taskChecked) R.drawable.ic_check_box
+                                                    else R.drawable.ic_check_box_outline_blank,
+                                                ),
+                                            contentDescription =
+                                                stringResource(
+                                                    if (taskChecked) {
+                                                        R.string.conversation_task_completed
+                                                    } else {
+                                                        R.string.conversation_task_incomplete
+                                                    },
+                                                ),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = iconTint,
+                                        )
+                                    }
+                                }
+                                MarkdownBlocks(
+                                    item.blocks,
+                                    contentStyle,
+                                    "$focusPrefix/$index/$itemIndex",
+                                    Modifier.weight(1f),
+                                    embeds = embeds,
+                                    highlights = highlights,
+                                    links = links,
+                                    compactReply = compactReply,
+                                    path = "$blockPath/$itemIndex/",
+                                    code = code,
+                                    parentHighlighted = blockHighlighted,
+                                    htmlBlockScope = htmlBlockScope,
+                                )
+                            }
+                        }
+                    }
+                is MarkdownBlock.Paragraph -> {
+                    val blockStyle =
+                        when {
+                            block.heading == 0 -> contentStyle
+                            compactReply -> contentStyle.copy(fontWeight = FontWeight.Bold)
+                            block.heading == 1 ->
+                                MaterialTheme.typography.titleLarge.copy(
+                                    color = contentStyle.color,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            block.heading in 2..6 ->
+                                MaterialTheme.typography.titleMedium.copy(
+                                    color = contentStyle.color,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            else -> contentStyle
+                        }
+                    MarkdownContentView(
+                        block.content,
+                        blockStyle,
+                        "$focusPrefix/$index",
+                        links,
+                        blockModifier,
+                        embeds,
+                        showCards,
+                        blockPath,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownContentView(
+    content: MarkdownContent,
+    style: TextStyle,
+    focusPrefix: String,
+    links: ConversationLinkActions?,
+    modifier: Modifier,
+    embeds: MarkdownEmbedSlots,
+    showCards: Boolean,
+    path: String,
+    alignment: TextAlign? = null,
+) {
+    val text = content.text
+    val showImages = embeds.renderImage != null
+    val showActions = embeds.renderAction != null
+    val inserts =
+        remember(content, showCards, showImages, showActions) {
+            val images = content.images.takeIf { showImages }.orEmpty()
+            val cards = content.cards.takeIf { showCards }.orEmpty()
+            val actions = content.actions.takeIf { showActions }.orEmpty()
+            (images + cards + actions).sortedWith(
+                compareBy<MarkdownInsert>({ it.start }, { it.end }),
+            )
+        }
+    if (inserts.isEmpty()) {
+        ConversationLinkText(text, style, focusPrefix, links, modifier, alignment, findPath = path)
+        return
+    }
+    val omitStandaloneWrappers =
+        inserts.size == 1 &&
+            (inserts[0] is MarkdownInsert.Card || inserts[0] is MarkdownInsert.Action) &&
+            isStandaloneCardWrapper(
+                text.text.substring(0, inserts[0].start),
+                text.text.substring(inserts[0].end),
+            )
+    Column(modifier) {
+        var start = 0
+        var previous: MarkdownInsert? = null
+        for (insert in inserts) {
+            val beforeEnd =
+                if (
+                    !omitStandaloneWrappers &&
+                        insert is MarkdownInsert.Action &&
+                        insert.retainsLabel
+                ) {
+                    insert.end
+                } else insert.start
+            val before =
+                if (omitStandaloneWrappers) AnnotatedString("")
+                else text.subSequence(start, beforeEnd)
+            if (before.isNotBlank()) {
+                if (previous != null) Spacer(Modifier.height(MarkdownBlockSpacing))
+                ConversationLinkText(
+                    before,
+                    style,
+                    focusPrefix,
+                    links,
+                    alignment = alignment,
+                    findPath = "$path/$start",
+                )
+                Spacer(Modifier.height(MarkdownBlockSpacing))
+            } else if (previous != null) {
+                Spacer(
+                    Modifier.height(
+                        if (previous.isCardInsert && insert.isCardInsert) MarkdownCardSpacing
+                        else MarkdownBlockSpacing,
+                    ),
+                )
+            }
+            when (insert) {
+                is MarkdownInsert.Card -> embeds.renderCard?.invoke(insert, path)
+                is MarkdownInsert.Action ->
+                    embeds.renderAction?.invoke(insert, focusPrefix) {
+                        ConversationLinkText(
+                            text.subSequence(insert.start, insert.end),
+                            style,
+                            focusPrefix,
+                            links,
+                            alignment = alignment,
+                        )
+                    }
+                is MarkdownInsert.Image -> embeds.renderImage?.invoke(insert, path)
+            }
+            start = insert.end
+            previous = insert
+        }
+        val after =
+            if (omitStandaloneWrappers) AnnotatedString("")
+            else text.subSequence(start, text.length)
+        if (after.isNotBlank()) {
+            Spacer(Modifier.height(MarkdownBlockSpacing))
+            ConversationLinkText(
+                after,
+                style,
+                focusPrefix,
+                links,
+                alignment = alignment,
+                findPath = "$path/$start",
+            )
+        }
+    }
+}
+
+@Composable
+private fun tableColumnWidths(
+    rows: List<List<MarkdownCell>>,
+    available: Dp,
+    showCards: Boolean,
+    links: ConversationLinkActions?,
+): List<Dp> {
+    val measurer = rememberTextMeasurer()
+    val body = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    // Changes to focus and open callbacks do not affect link styling.
+    val mailOnly = links?.takeUnless { it.canOpenNonMail }?.isNativeMail
+    return remember(
+        rows,
+        measurer,
+        body,
+        density,
+        available,
+        showCards,
+        links?.canOpenNonMail,
+        mailOnly,
+    ) {
+        with(density) {
+            val maximum = 240.dp
+            val header = body.copy(fontWeight = FontWeight.SemiBold)
+            // Modifier.padding rounds each side separately.
+            val padding = MarkdownTableHorizontalPadding.roundToPx() * 2
+            val constraints = Constraints(maxWidth = maximum.roundToPx() - padding)
+            fun width(text: AnnotatedString, style: TextStyle): Dp {
+                if (text.isEmpty()) return 0.dp
+                if (text.length > 96) return maximum
+                val textWidth =
+                    measurer.conversationTextWidth(text, style, constraints, density, links)
+                return (textWidth + padding).toDp()
+            }
+            // Bound extra text layout to the header and one body sample per column.
+            val preferred =
+                rows.first().mapIndexed { column, first ->
+                    var longest = AnnotatedString("")
+                    var image = false
+                    rows.forEachIndexed { index, row ->
+                        val content = row.getOrNull(column)?.content ?: return@forEachIndexed
+                        // Leave room for both labels between the thumbnail and chevron.
+                        if (showCards && content.cards.isNotEmpty()) return@mapIndexed maximum
+                        if (content.images.isNotEmpty()) image = true
+                        val text = content.text
+                        if (index > 0 && text.length > longest.length) longest = text
+                    }
+                    maxOf(width(first.content.text, header), width(longest, body))
+                        .coerceIn(if (image) 168.dp else 64.dp, maximum)
+                }
+            // Grow proportionally until the widest column reaches its cap. Never shrink images.
+            val scale =
+                (available / preferred.fold(0.dp, Dp::plus)).coerceIn(1f, maximum / preferred.max())
+            preferred.map { it * scale }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTableCopyHeader(
+    source: MarkdownSource,
+    path: String,
+    copy: ConversationCopyActions,
+    highlighted: Boolean,
+    copyTable: (suspend (MarkdownSource, String) -> String?)?,
+) {
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
+    val latestCopyTable by rememberUpdatedState(copyTable)
+    ConversationBlockHeader(
+        stringResource(R.string.conversation_table),
+        UiR.string.conversation_table_copy,
+        onCopy = {
+            if (!latestInteractive) return@ConversationBlockHeader
+            copy.job.launch(scope) {
+                val customCopy = latestCopyTable
+                val text =
+                    if (customCopy != null) {
+                        customCopy(source, path)
+                    } else {
+                        withContext(Dispatchers.Default) {
+                            val document =
+                                if (mayContainUrlCandidate(source.text)) {
+                                    parseConversationMarkdownWithLinks(source.text)
+                                } else {
+                                    parseCodeMarkdownDocument(source.text)
+                                }
+                            (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
+                                MarkdownCopyHooks(imageLabel = ""),
+                                source.timeFormat,
+                            )
+                        }
+                    }
+                if (text == null) {
+                    copy.feedback(
+                        CopyFeedbackNotice(
+                            UiR.string.conversation_table_copy_failed,
+                            isError = true,
+                        ),
+                    )
+                } else {
+                    clipboard
+                        .copyPlainTextWithFeedback(
+                            text,
+                            UiR.string.conversation_table_copied,
+                            UiR.string.conversation_table_copy_failed,
+                        )
+                        ?.let(copy.feedback)
+                }
+            }
+        },
+        highlighted = highlighted,
+    )
+}
+
+@Composable
+private fun MarkdownTable(
+    table: MarkdownBlock.Table,
+    modifier: Modifier,
+    highlighted: Boolean,
+    focusPrefix: String,
+    links: ConversationLinkActions?,
+    embeds: MarkdownEmbedSlots,
+    showCards: Boolean,
+    highlights: MarkdownHighlightSlots,
+    path: String,
+) {
+    val rows = table.rows
+    if (rows.firstOrNull().isNullOrEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier) {
+        val widths = tableColumnWidths(rows, maxWidth, showCards = showCards, links = links)
+        val gridWidth = widths.fold(0.dp, Dp::plus)
+        Surface(
+            Modifier.width(gridWidth).conversationFrame(),
+            shape = RoundedCornerShape(12.dp),
+            color = if (highlighted) colors.secondaryContainer else colors.background,
+            contentColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Column {
+                LocalConversationCopy.current?.let { copy ->
+                    MarkdownTableCopyHeader(table.source, path, copy, highlighted, embeds.copyTable)
+                }
+                Column(
+                    Modifier.pagerAwareHorizontalScroll(rememberScrollState()).width(gridWidth),
+                ) {
+                    for ((index, row) in rows.withIndex()) {
+                        if (index != 0) HorizontalDivider(color = colors.outlineVariant)
+                        Row(
+                            when {
+                                highlighted -> Modifier
+                                index == 0 -> Modifier.background(colors.surfaceContainerHigh)
+                                index % 2 == 0 -> Modifier.background(colors.surfaceContainerLow)
+                                else -> Modifier
+                            },
+                        ) {
+                            for ((column, cell) in row.withIndex()) {
+                                val cellPath = "$path/$index/$column"
+                                val cellHighlighted = highlights.isHighlighted(cellPath)
+                                val cellStyle =
+                                    MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (index == 0) FontWeight.SemiBold else null,
+                                    )
+                                val cellModifier =
+                                    highlights
+                                        .applyModifier(
+                                            Modifier.width(widths[column]),
+                                            cellPath,
+                                            MarkdownTableCellPadding,
+                                        )
+                                        .padding(MarkdownTableCellPadding)
+                                MarkdownContentView(
+                                    cell.content,
+                                    if (cellHighlighted)
+                                        cellStyle.copy(color = colors.onSecondaryContainer)
+                                    else cellStyle,
+                                    "$focusPrefix/$index/$column",
+                                    links,
+                                    cellModifier,
+                                    embeds,
+                                    showCards,
+                                    cellPath,
+                                    alignment = cell.alignment,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

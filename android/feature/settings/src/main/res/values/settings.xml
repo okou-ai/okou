@@ -44,7 +44,6 @@
     <string name="settings_accounts_web_manage">Manage model accounts on Web</string>
     <string name="settings_accounts_web_reconnect">Reconnect on Web</string>
     <string name="settings_model_account_fallback">Account %1$d</string>
-    <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_account_switching">Switching…</string>
     <string name="settings_account_switch_failed">Couldn’t switch model accounts.</string>
     <string name="settings_account_reset_title">Reset usage?</string>
@@ -78,10 +77,75 @@
     <string name="settings_credit_purchased">Purchased credits</string>
     <string name="settings_credit_bonus">Bonus credits</string>
     <string name="settings_credit_plan">Plan credits</string>
-    <string name="settings_credit_free">Free credits</string>
-    <string name="settings_credit_top_up">Top-up credits</string>
+    <string name="settings_credit_free">Free plan</string>
+    <string name="settings_credit_top_up">Pay as you go</string>
     <string name="settings_credit_unit">credits</string>
-    <string name="settings_credit_web">View credit details on Web</string>
+    <string name="settings_credit_team_plan">Team plan</string>
+    <string name="settings_credit_pro_plan">Pro plan</string>
+    <string name="settings_credit_promotional">Promotional</string>
+    <string name="settings_credit_desc_current_plan">Monthly plan credits, resets each billing cycle</string>
+    <string name="settings_credit_desc_previous_plan">Leftover credits from previous plan</string>
+    <string name="settings_credit_desc_free_plan">Starter credits, use until depleted</string>
+    <string name="settings_credit_desc_promotional">Campaign credits, expires after a set period</string>
+    <string name="settings_credit_desc_pay_as_you_go">Auto-recharge credits, never expire</string>
+    <string name="settings_credit_earliest_expiry">Earliest expires %1$s</string>
+    <string name="settings_credit_auto_recharge">Auto-recharge</string>
+    <string name="settings_credit_auto_recharge_on">On</string>
+    <string name="settings_credit_auto_recharge_paused">Paused</string>
+    <string name="settings_credit_auto_recharge_rule">Adds %1$s credits when below %2$s</string>
+    <string name="settings_credit_auto_recharge_paused_detail">Paused after consecutive payment failures.</string>
+    <string name="settings_credit_additions">Credit additions</string>
+    <string name="settings_credit_grant_purchased">Purchased</string>
+    <string name="settings_credit_grant_bonus">Bonus</string>
+    <string name="settings_credit_grant_amount" translatable="false">+%1$s</string>
+    <string name="settings_credit_grant_meta" translatable="false">%1$s · %2$s</string>
+    <string name="settings_credit_grant_left">%1$s left</string>
+    <string name="settings_credit_grant_expires">Expires %1$s</string>
+    <string name="settings_credit_grant_never_expires">Never expires</string>
+    <string name="settings_credit_grant_overdraft">%1$s credits covered a previous overdraft.</string>
+    <string name="settings_credit_member_balances">Member balances</string>
+    <string name="settings_credit_member_balances_scope">Personal usage pack balances in “%1$s”</string>
+    <string name="settings_credit_member_summary">Purchased %1$s · Bonus %2$s</string>
+    <string name="settings_credit_member_empty">No active usage pack credits</string>
+    <string name="settings_credit_member_additions_count">Credit additions (%1$d)</string>
+    <string name="settings_credit_additions_expanded">Expanded</string>
+    <string name="settings_credit_additions_collapsed">Collapsed</string>
+    <string name="settings_credit_usage">Credit usage</string>
+    <string name="settings_credit_usage_scope">Credit usage in “%1$s”</string>
+    <string name="settings_refreshing_credit_usage">Refreshing credit usage</string>
+    <string name="settings_credit_usage_refresh_failed">Couldn’t refresh credit usage. Showing the last loaded usage.</string>
+    <string name="settings_credit_usage_tab_mine">My usage</string>
+    <string name="settings_credit_usage_tab_team">Team usage</string>
+    <string name="settings_credit_usage_total">Total credits</string>
+    <string name="settings_credit_usage_kind_model">Models</string>
+    <string name="settings_credit_usage_kind_image">Images</string>
+    <string name="settings_credit_usage_kind_video">Videos</string>
+    <string name="settings_credit_usage_kind_connector">Connectors</string>
+    <string name="settings_credit_usage_kind_other">Other</string>
+    <string name="settings_credit_usage_provider_avatar">Avatar</string>
+    <string name="settings_credit_usage_provider_data_search">Data Search</string>
+    <string name="settings_credit_usage_provider_image_recognition">Image Recognition</string>
+    <string name="settings_credit_usage_provider_translation">Translation</string>
+    <string name="settings_credit_usage_provider_unspecified">Usage</string>
+    <string name="settings_credit_usage_untitled">(untitled)</string>
+    <string name="settings_credit_usage_unavailable_thread">Unavailable thread</string>
+    <string name="settings_credit_usage_load_more_failed">Couldn’t load more</string>
+    <string name="settings_credit_usage_loading_more">Loading more usage</string>
+    <string name="settings_credit_usage_open_chat">Open chat</string>
+    <string name="settings_credit_usage_empty_billing_period_title">No usage in this billing period.</string>
+    <string name="settings_credit_usage_empty_range_title">No usage in this time range.</string>
+    <string name="settings_credit_usage_empty_mine_body">Credits you spend in threads show up here.</string>
+    <string name="settings_credit_usage_empty_team_body">Credits your team spends in threads show up here.</string>
+    <string name="settings_credit_usage_no_billing_period_title">No active billing period.</string>
+    <string name="settings_credit_usage_no_billing_period_body">Team usage appears once a billing period starts.</string>
+    <plurals name="settings_credit_usage_thread_count">
+        <item quantity="one">%1$s thread</item>
+        <item quantity="other">%1$s threads</item>
+    </plurals>
+    <plurals name="settings_credit_usage_member_count">
+        <item quantity="one">%1$s member</item>
+        <item quantity="other">%1$s members</item>
+    </plurals>
     <string name="settings_auto_model" translatable="false">Okou</string>
     <string name="settings_default_model">Default model</string>
     <string name="settings_auto_model_detail">Okou chooses an available model</string>
@@ -101,8 +165,6 @@
     <string name="settings_model_usage_scope">Subscription token usage in “%1$s”.</string>
     <string name="settings_refreshing_model_usage">Refreshing model usage</string>
     <string name="settings_model_usage_refresh_failed">Couldn’t refresh model usage. Showing the last loaded usage.</string>
-    <string name="settings_model_usage_range_today">Today</string>
-    <string name="settings_model_usage_range_yesterday">Yesterday</string>
     <string name="settings_model_usage_range_24h">Last 24 hours</string>
     <string name="settings_model_usage_range_7d">Last 7 days</string>
     <string name="settings_model_usage_range_billing_period">Billing period</string>
@@ -129,10 +191,10 @@
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
     <string name="settings_morning_brief">Morning Brief</string>
-    <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected time zone</string>
+    <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected time zone.</string>
     <string name="settings_morning_brief_save_failed">Couldn’t confirm the change to Morning Brief.</string>
     <string name="settings_suggestions">Suggestions</string>
-    <string name="settings_suggestions_detail">Check connected content, update your profile, and offer suggestions</string>
+    <string name="settings_suggestions_detail">Check connected content, update your profile, and offer suggestions.</string>
     <string name="settings_suggestions_partial">Partially enabled</string>
     <string name="settings_suggestions_hourly_only">Currently only checks content and updates your profile.</string>
     <string name="settings_suggestions_cards_only">Currently only delivers suggestion cards.</string>
@@ -161,7 +223,6 @@
     <string name="settings_push_diagnostics">Push diagnostics</string>
     <string name="settings_push_diagnostics_registration">Registration result</string>
     <string name="settings_push_diagnostics_receipt">Push handling</string>
-    <string name="settings_push_diagnostics_checking">Checking…</string>
     <string name="settings_push_diagnostics_play_services">Google Play services</string>
     <string name="settings_push_diagnostics_app_permission">App notifications</string>
     <string name="settings_push_diagnostics_channel">Chat runs channel</string>
@@ -206,7 +267,6 @@
     <string name="settings_license_website">Project website</string>
     <string name="settings_license_notices">Notices</string>
     <string name="settings_license_text">License text</string>
-    <string name="settings_license_version" translatable="false">%1$s · %2$s</string>
     <string name="appearance">Display mode</string>
     <string name="appearance_dark">Dark</string>
     <string name="appearance_light">Light</string>
@@ -242,5 +302,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
-    <string name="settings_timezone">Time zone</string>
 </resources>

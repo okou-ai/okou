@@ -11,6 +11,7 @@ import coil3.disk.DiskCache
 import coil3.imageDecoderEnabled
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
+import coil3.serviceLoaderEnabled
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
@@ -61,6 +62,7 @@ open class ArtifactsTestApplication :
     }
     private val imageLoaderLazy = lazy {
         ImageLoader.Builder(this)
+            .serviceLoaderEnabled(false)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
                 add(SvgDecoder.Factory())
@@ -100,11 +102,20 @@ open class ArtifactsTestApplication :
 
     override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 
+    override fun deleteZipExtractDirs(dirs: List<File>) {
+        dirs.forEach { it.deleteRecursively() }
+    }
+
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
+        checkNotNull(
+                contentResolver.acquireContentProviderClient("$packageName.artifact-shares"),
+            )
+            .close()
     }
 
     override fun newImageLoader(context: Context): ImageLoader = imageLoaderLazy.value

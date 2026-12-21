@@ -28,7 +28,7 @@ import {
   isTextPreviewKind,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { detach, Reason, resetSignal } from "../utils.ts";
+import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
 import type {
@@ -265,7 +265,6 @@ export type ThreadSidebarTarget =
       readonly fromMailBatchId?: string;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
-  | { readonly type: "connectors" }
   | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
@@ -329,6 +328,7 @@ export interface ThreadSidebarSignals {
   readonly fullscreen$: Computed<boolean>;
   readonly toggleFullscreen$: Command<void, []>;
   readonly imageCanvas: ZoomableImageCanvasSignals;
+  readonly computers: ReturnType<typeof createComputersPanel>;
   readonly diagram: ArtifactDiagramPreviewSignals;
   /**
    * Thread-scoped artifact catalog. Loaded pages persist across sidebar
@@ -543,6 +543,34 @@ function createThreadSidebarTargetSignals(
   };
 }
 
+function createComputersPanel() {
+  const search$ = state("");
+  const deviceId$ = state<string | null>(null);
+  const searchDevices$ = command(({ set }, value: string) => {
+    set(deviceId$, null);
+    set(search$, value);
+  });
+  return {
+    search$: computed((get) => {
+      return get(search$);
+    }),
+    deviceId$: computed((get) => {
+      return get(deviceId$);
+    }),
+    searchDevices$,
+    toggleDevice$: command(({ get, set }, id: string) => {
+      set(deviceId$, get(deviceId$) === id ? null : id);
+    }),
+    mount$: onRef(
+      command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+        signal.addEventListener("abort", () => {
+          set(searchDevices$, "");
+        });
+      }),
+    ),
+  };
+}
+
 function createThreadAutomationEditorSignals() {
   const internalAutomationEditor$ = state<ThreadAutomationEditor | null>(null);
   return {
@@ -715,6 +743,7 @@ export function createThreadSidebarSignals(
   return {
     ...targets,
     node: createNodeSidebar(),
+    computers: createComputersPanel(),
     artifactDetails,
     open$,
     openCatalogArtifact$,

@@ -1,4 +1,7 @@
-import { connectorCallbackResultUrl } from "../services/connector-native-return";
+import {
+  connectorCallbackResultUrl,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
 import { command } from "ccstate";
 import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contracts/connectors";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -211,7 +214,11 @@ const completeBuiltinAutomatic$ = command(
     // The account notification can precede this attempt's completion receipt.
     // Wake its OAuth owner again now that the receipt can be read.
     await publishBuiltinConnectorInvalidationAfterCommit(
-      { userId: completed.userId, connectorSlug: completed.connectorSlug },
+      {
+        orgId: completed.orgId,
+        userId: completed.userId,
+        connectorSlug: completed.connectorSlug,
+      },
       signal,
     );
     return {
@@ -230,14 +237,18 @@ const callbackBuiltinAutomatic$ = command(
     const query = get(queryOf(builtinConnectorAutomaticContract.callback));
     const completed = await set(completeBuiltinAutomatic$, signal);
     signal.throwIfAborted();
-    set(setResHeader$, "Cache-Control", "no-store");
-    set(setResHeader$, "Referrer-Policy", "no-referrer");
     if (query.responseMode === "json") {
+      set(setResHeader$, "Cache-Control", "no-store");
+      set(setResHeader$, "Referrer-Policy", "no-referrer");
       return { status: 200 as const, body: completed.result };
     }
-    return connectorOAuthRedirectResponse(
-      connectorCallbackResultUrl(completed.connectorSlug, completed.result),
+    const response = connectorOAuthRedirectResponse(
+      connectorNativeDirectCallbackUrl(completed.result) ??
+        connectorCallbackResultUrl(completed.connectorSlug, completed.result),
     );
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
   },
 );
 

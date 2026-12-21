@@ -1,4 +1,3 @@
-import { storedTemplateGuidanceBundleSchema } from "./template-guidance-bundle";
 import {
   array,
   literal,
@@ -27,7 +26,7 @@ const bundleDownloadUrlSchema = url({ protocol: /^https$/u }).refine(
   },
 );
 
-const contentBundleDownloadSchema = object({
+export const contentBundleDownloadSchema = object({
   ...contentBundleSchema.shape,
   downloadUrl: bundleDownloadUrlSchema,
 });
@@ -36,13 +35,6 @@ const contentBundleDownloadSchema = object({
 export const executionContentBundlesSchema = object({
   format: literal("tar-gzip-v1"),
   instructions: contentBundleDownloadSchema,
-  // Omit entirely until a selected template has an immutable owner reference.
-  templates: array(
-    object({
-      ...storedTemplateGuidanceBundleSchema.shape,
-      downloadUrl: bundleDownloadUrlSchema,
-    }),
-  ).optional(),
   skills: array(
     object({
       name: string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u),

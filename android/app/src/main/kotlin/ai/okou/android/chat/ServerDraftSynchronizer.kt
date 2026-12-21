@@ -12,6 +12,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 /** Serializes canonical draft reads and writes by target for the shared workspace composer. */
 internal class ServerDraftSynchronizer(
@@ -115,10 +120,23 @@ internal class ServerDraftSynchronizer(
                         readableDrafts += target.key
                         journal = state.value.journal ?: return@launch
                         val local = journal.drafts[target.key] ?: EditableComposerDraft()
+                        val sync = document["sync"] as? JsonObject
+                        if (
+                            local.dirty &&
+                                (local.sync == null || sync == null) &&
+                                local.sync != sync
+                        ) {
+                            replace(
+                                journal.copy(
+                                    drafts =
+                                        journal.drafts + (target.key to local.copy(sync = sync)),
+                                ),
+                            )
+                        }
                         if (
                             !local.dirty &&
                                 local.revision == before.revision &&
-                                !local.sameContentAs(remote)
+                                (!local.sameContentAs(remote) || local.sync != sync)
                         ) {
                             val attachments = remote.restoreAttachments(local.attachments)
                             replace(
@@ -127,6 +145,7 @@ internal class ServerDraftSynchronizer(
                                         journal.drafts +
                                             (target.key to
                                                 local.copy(
+                                                    sync = sync,
                                                     text = remote.text,
                                                     mentions = remote.mentions,
                                                     attachments = attachments,
@@ -157,12 +176,19 @@ internal class ServerDraftSynchronizer(
                         val composer = state.value
                         val draft = composer.journal?.drafts?.get(target.key) ?: break
                         if (!draft.dirty) break
+                        if (
+                            draft.sync != null &&
+                                !draft.resetAfterSend &&
+                                composer.journal.entries[target.key]?.pending != null
+                        )
+                            break
                         // Keep the shared source draft while an empty next editor awaits
                         // acceptance.
                         if (
                             target.threadId == null &&
                                 composer.firstInputPending &&
-                                !draft.hasContent
+                                !draft.hasContent &&
+                                !draft.resetAfterSend
                         )
                             break
                         val attachments = draft.attachments.mapNotNull { it.reference }
@@ -177,7 +203,8 @@ internal class ServerDraftSynchronizer(
                         // Web flushes explicit clears immediately; ordinary edits use its 500ms
                         // debounce.
                         if (
-                            (draft.text.isNotEmpty() || draft.hasContent) &&
+                            draft.sync == null &&
+                                (draft.text.isNotEmpty() || draft.hasContent) &&
                                 withTimeoutOrNull(500) {
                                     state.first { it.journal?.drafts?.get(target.key) != draft }
                                 } != null
@@ -194,7 +221,47 @@ internal class ServerDraftSynchronizer(
                         var failures = 0
                         while (current() && state.value.journal?.drafts?.get(target.key) == draft) {
                             try {
-                                if (
+                                if (draft.sync != null) {
+                                    val content =
+                                        if (draft.resetAfterSend) plainDraftDocument("")
+                                        else draft.draftDocument(attachments)
+                                    val receipt =
+                                        connection.service.commitDraft(
+                                            target,
+                                            JsonObject(
+                                                content +
+                                                    mapOf(
+                                                        "sync" to draft.sync,
+                                                        "sent" to
+                                                            JsonPrimitive(draft.resetAfterSend),
+                                                    ),
+                                            ),
+                                        )
+                                    currentCoroutineContext().ensureActive()
+                                    if (!current()) return@launch
+                                    val now = state.value.journal ?: return@launch
+                                    val next = now.drafts[target.key] ?: return@launch
+                                    val updated =
+                                        next.copy(
+                                            sync =
+                                                Json.encodeToJsonElement(receipt.sync).jsonObject,
+                                            resetAfterSend =
+                                                next.resetAfterSend && !draft.resetAfterSend,
+                                            dirty =
+                                                next.revision != draft.revision ||
+                                                    (draft.resetAfterSend && next.hasContent) ||
+                                                    (next.resetAfterSend && !draft.resetAfterSend),
+                                        )
+                                    replace(now.copy(drafts = now.drafts + (target.key to updated)))
+                                    if (receipt.refresh) work.refresh = true
+                                    target.threadId?.let {
+                                        connection.chatList?.confirmDraftPresence(
+                                            it,
+                                            updated.hasContent,
+                                        )
+                                    }
+                                    break
+                                } else if (
                                     draft.structuredParts != null ||
                                         draft.mentions.isNotEmpty() ||
                                         draft.hasFeedback ||

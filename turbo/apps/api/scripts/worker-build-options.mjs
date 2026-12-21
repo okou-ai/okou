@@ -16,6 +16,9 @@ export function workerBuildOptions(apiRoot) {
   return {
     bundle: true,
     platform: "node",
+    // Prefer tree-shakeable ESM for dual-entry packages such as hash-wasm
+    // and the AWS SDK. Keep Node's builtins and conditional exports.
+    mainFields: ["module", "main"],
     format: "esm",
     target: "es2022",
     minify: true,

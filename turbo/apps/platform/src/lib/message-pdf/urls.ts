@@ -35,7 +35,7 @@ export async function readPdfResource(
 ): Promise<Response> {
   const response = await fetchResource(
     url,
-    { cache, mode: "cors", referrerPolicy: "no-referrer", redirect: "error" },
+    { cache, mode: "cors", referrerPolicy: "no-referrer" },
     signal,
   );
   if (!response.ok) {

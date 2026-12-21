@@ -93,18 +93,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
-  heartbeat: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/heartbeat",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
   state: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/state",
@@ -113,13 +101,14 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       401: true,
       403: true,
       409: true,
+      426: true,
       429: true,
       503: true,
     },
   },
-  rendezvous: {
+  v3Access: {
     method: "POST",
-    path: "/api/computer-use/hosts/:hostId/rendezvous",
+    path: "/api/computer-use/hosts/:hostId/v3-access",
     statuses: {
       200: true,
       401: true,
@@ -134,18 +123,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
     path: "/api/computer-use/hosts/:hostId/realtime-token",
     statuses: {
       200: true,
-      401: true,
-      403: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
-  connectionEvent: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/connection-events",
-    statuses: {
-      204: true,
       401: true,
       403: true,
       409: true,
@@ -173,19 +150,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       401: true,
       403: true,
       409: true,
-      429: true,
-      503: true,
-    },
-  },
-  next: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/commands/next",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      409: true,
-      426: true,
       429: true,
       503: true,
     },

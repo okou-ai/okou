@@ -11,17 +11,19 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.showFeedbackFailure
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.LocaleList
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,11 +47,15 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,6 +65,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -84,6 +91,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.nio.file.Files
+import java.time.Instant
+import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -498,10 +507,10 @@ class ConversationTurnFeedbackTest {
                 AssistantFailure.Run("failed", "usage_limit"),
                 FailureClassification(FailureKind.Usage, RecoveryFramework.Codex),
                 account =
-                    RecoverySubscriptionsSubscriptionsItem(
+                    ModelAccountSubscription(
                         id = "account",
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                        framework = ModelAccountFramework.CODEX,
                         createdAt = CHAT_DATE,
                         updatedAt = CHAT_DATE,
                         accountEmail = account,
@@ -519,15 +528,15 @@ class ConversationTurnFeedbackTest {
                 }
             }
         }
-        val label = compose.onNodeWithText("Model account")
-        val value = compose.onNodeWithText(account)
-        val nextLabel = compose.onNodeWithText("Resets available")
+        val label = compose.onNodeWithText("Model account", useUnmergedTree = true)
+        val value = compose.onNodeWithText(account, useUnmergedTree = true)
+        val nextLabel = compose.onNodeWithText("Resets available", useUnmergedTree = true)
         val regularLabel = label.getUnclippedBoundsInRoot()
         val regularValue = value.getUnclippedBoundsInRoot()
-        assertEquals(8.dp, regularValue.left - regularLabel.right)
+        assertEquals(12.dp, regularValue.left - regularLabel.right)
         assertEquals(regularLabel.top, regularValue.top)
         assertEquals(
-            4.dp,
+            8.dp,
             nextLabel.getUnclippedBoundsInRoot().top -
                 maxOf(regularLabel.bottom, regularValue.bottom),
         )
@@ -570,8 +579,8 @@ class ConversationTurnFeedbackTest {
             compose.runOnIdle {
                 entry.value =
                     ConversationMessage(
-                        reply,
-                        earlier.take(steps),
+                        listOf(reply),
+                        work = earlier.take(steps),
                         summary = ReplySummary(phase, 0L.takeIf { duration != null }, duration),
                     )
             }
@@ -1147,6 +1156,96 @@ class ConversationTurnFeedbackTest {
             assertTextsAbsent("Loading recovery options…", "Retry")
             assertScrolledTextDisplayed("Open Model accounts").performClick()
             compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
+        }
+    }
+
+    @Test
+    fun suggestionChipDrawsOnSurfaceKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        ConversationCompletionRow(
+                            ConversationFollowup("Review release", ConversationFollowupKind.Talk),
+                            Modifier.width(350.dp),
+                            onFollowup = {},
+                        )
+                    }
+                }
+            }
+        }
+        val chip = compose.onNodeWithTag("conversation_followup")
+        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
+        chip.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = chip.captureToImage().toPixelMap()
+        var added = false
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (
+                    after[x, y].toArgb() == colors.onSurface.toArgb() &&
+                        before[x, y].toArgb() != colors.onSurface.toArgb()
+                ) {
+                    added = true
+                    break
+                }
+            }
+            if (added) break
+        }
+        assertTrue(
+            "SuggestionChip should draw an onSurface keyboard focus outline when focused",
+            added,
+        )
+    }
+
+    @Test
+    fun completionTimeRefreshesOnTimeZoneAndHourCycleChanges() {
+        val context = compose.activity.applicationContext
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+        val previousZone = TimeZone.getDefault()
+        val completedAt = Instant.parse("2026-02-02T18:30:00Z").toEpochMilli()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            Settings.System.putString(context.contentResolver, setting, "24")
+            setThemedContent {
+                ConversationCompletionRow(
+                    followup = null,
+                    completedAtMillis = completedAt,
+                    onFollowup = null,
+                )
+            }
+            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+
+            compose.runOnIdle {
+                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose.onNodeWithText("10:30", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+
+            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose.onNodeWithText("AM", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+        } finally {
+            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
         }
     }
 }

@@ -19,8 +19,7 @@ export interface MailReviewStreamItem {
 async function readHeaders(
   client: ApiClientFactory,
   batchId: string,
-  receipts: Receipts,
-  onItem: (item: MailReviewStreamItem) => void,
+  onLines: (lines: string[]) => void,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
@@ -33,31 +32,34 @@ async function readHeaders(
     [200],
     signal,
   );
-  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let pending = "";
-  while (true) {
-    const { done, value } = await reader.read();
+  for await (const value of response.body) {
     signal.throwIfAborted();
-    if (done) {
-      break;
-    }
     const lines = (pending + decoder.decode(value, { stream: true })).split(
       "\n",
     );
     pending = lines.pop()!;
-    for (const line of lines) {
-      const item = mailReviewItemSchema.parse(JSON.parse(line));
-      const receipt = receipts.get(item.mailDraftId);
-      if (!receipt || receipt.settled()) {
-        continue;
-      }
-      if (item.failed) {
-        receipt.reject(new Error("Mail review failed"));
-      } else {
-        receipt.resolve(item.draft);
-        onItem({ mailDraftId: item.mailDraftId, draft: item.draft });
-      }
+    onLines(lines);
+  }
+}
+
+function collectReviewItems(
+  lines: readonly string[],
+  receipts: Receipts,
+  items: MailReviewStreamItem[],
+) {
+  for (const line of lines) {
+    const item = mailReviewItemSchema.parse(JSON.parse(line));
+    const receipt = receipts.get(item.mailDraftId);
+    if (!receipt || receipt.settled()) {
+      continue;
+    }
+    if (item.failed) {
+      receipt.reject(new Error("Mail review failed"));
+    } else {
+      receipt.resolve(item.draft);
+      items.push({ mailDraftId: item.mailDraftId, draft: item.draft });
     }
   }
 }
@@ -79,65 +81,56 @@ export function createMailReviewReader(
       createDeferredPromise<Review>({ rejection: "owner" }, signal),
     );
   }
-  const queue: MailReviewStreamItem[] = [];
-  let finished = false;
-  let wake: DeferredPromise<void> | null = null;
-  const notify = () => {
-    if (wake && !wake.settled()) {
-      wake.resolve();
-    }
-  };
-  const done = (async () => {
-    const [result] = await Promise.allSettled([
-      readHeaders(
-        client,
-        batchId,
-        receipts,
-        (item) => {
-          queue.push(item);
-          notify();
-        },
-        signal,
-      ),
-    ]);
-    finished = true;
-    notify();
-    for (const entry of receipts.values()) {
-      if (!entry.settled()) {
-        entry.reject(
-          result.status === "rejected"
-            ? result.reason
-            : new Error("Incomplete mail review response"),
-        );
+  const items = new ReadableStream<readonly MailReviewStreamItem[]>({
+    async start(controller) {
+      const abort = () => {
+        controller.error(signal.reason);
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      const batch: MailReviewStreamItem[] = [];
+      const flush = () => {
+        if (batch.length > 0 && !signal.aborted) {
+          controller.enqueue(batch.splice(0));
+        }
+      };
+      const [result] = await Promise.allSettled([
+        readHeaders(
+          client,
+          batchId,
+          (lines) => {
+            collectReviewItems(lines, receipts, batch);
+            flush();
+          },
+          signal,
+        ),
+      ]);
+      signal.removeEventListener("abort", abort);
+      if (signal.aborted) {
+        return;
       }
-    }
-  })();
+      // Keep verified rows even if a later line in the same chunk was invalid.
+      flush();
+      controller.close();
+      for (const entry of receipts.values()) {
+        if (!entry.settled()) {
+          entry.reject(
+            result.status === "rejected"
+              ? result.reason
+              : new Error("Incomplete mail review response"),
+          );
+        }
+      }
+    },
+  });
   return {
     versions,
+    items,
     async read(id: string): Promise<Review> {
       const receipt = receipts.get(id);
       if (!receipt) {
         throw new Error("Draft is not a member of the batch");
       }
-      const draft = await Promise.race([receipt.promise, done]);
-      if (draft === undefined) {
-        throw new Error("Missing mail review result");
-      }
-      return draft;
-    },
-    async *items(): AsyncGenerator<readonly MailReviewStreamItem[]> {
-      while (true) {
-        if (queue.length > 0) {
-          yield queue.splice(0);
-          continue;
-        }
-        if (finished || signal.aborted) {
-          return;
-        }
-        wake = createDeferredPromise<void>({ rejection: "owner" }, signal);
-        await wake.promise;
-        wake = null;
-      }
+      return await receipt.promise;
     },
   };
 }

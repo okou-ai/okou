@@ -1,0 +1,178 @@
+# Computers
+
+## Catalog
+
+Host the Computers directory inside the `Computers` category of
+[Workspace search](workspace-search.md) using the shared search bar (matching
+device display names and connection names),
+[segmented directory rows](../shared/components.md#tool-directories-and-actions),
+and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+Refresh an open directory once on foreground return, and invalidate immediately
+after realtime remote-device updates, owned host-presence changes, resync, or
+conversation approval card changes.
+
+- Expose a scope filter (`All` / `My devices` / `Shared with me`) inside the
+  trailing `filter_list`
+  [secondary-filter menu](../shared/components.md#search-bars-and-filters),
+  tinting the filter button when narrowed to `My devices` or `Shared with me`.
+- **Default `All` (blank query):** Show [Okou Cloud Computers](#okou-cloud-computers)
+  above `My devices` (with workspace computer quota `used / limit` in the
+  section heading when a workspace limit applies) and `Shared with me`. Hide
+  Okou Cloud Computers when a search query is active or when scope is narrowed
+  to `My devices` or `Shared with me`.
+- **Owned host live presence:** While the directory or detail is visible and
+  resumed, resolve live online/offline status for each owned computer’s desktop
+  connections. Never probe owner host presence for computers shared with the
+  current member. Isolate per-host presence failures so a row degrades cleanly
+  to its last-seen timestamp without failing the directory.
+- **Row presentation:** Use segmented directory rows (`40 × 40dp` leading tile
+  with `computer` glyph for owned computers or `group` glyph for shared
+  computers, `bodyLarge` name, supporting status/access summary, and trailing
+  `chevron_right`). For owned computers, display a `7dp` status dot (`Primary`
+  for `Online`, `OnSurfaceVariant` for `Offline`), and show a `Primary`
+  `Update available` label when a newer software version exists (or `Updating…`
+  while a remote update is in progress).
+- **Empty states:** Show `No computers linked yet` when `All` or `My devices`
+  has no linked computers (in `All` when Okou Cloud Computers is visible, keep
+  Cloud Computers above the local empty message), `No shared computers` when
+  `Shared with me` is empty (offering `Show all computers` to reset scope to
+  `All`), and `No matching computers` with `Clear search` when a search returns
+  no matches.
+
+## Okou Cloud Computers
+
+Display Okou Cloud Computers as a segmented overview section at the top of the
+unfiltered `Computers` tab when the search query is empty:
+
+- **Header:** `Okou Cloud Computers` with supporting explanation
+  `Each running chat uses one cloud computer from your workspace.` Workspace
+  admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
+  an `open_in_new` icon (hidden while failed or when workspace concurrency is
+  unlimited) that opens the workspace Computers web page via
+  [External links](../shared/layout-and-navigation.md#external-links) (showing
+  `Couldn’t open a browser.` on launch failure).
+- **Concurrency summary:** Top-aligned tabular-digit KPIs (`headlineSmall`
+  `Medium` `OnSurface` numerals, or `titleMedium` `Medium` when stacked, paired
+  with `8dp` legend dots matching the 3-segment bar for `Working for you`,
+  `Other members`, and `Available now` when a finite limit applies), followed on
+  finite-limit plans by an `8dp` rounded 3-segment activity bar using `Primary`
+  (working for you), `Secondary` (other members), and `SurfaceVariant`
+  (available capacity), plus workspace isolation copy (`Each cloud computer runs
+  in an isolated environment.`). On unlimited workspaces (`limit = 0`,
+  `available < 0`), omit `Available now`, the activity bar, and the busy
+  callout. When a finite limit is full (`Available now` is `0`), display a
+  `SurfaceContainerHigh` callout with `schedule` icon: `All cloud computers are
+  busy. New messages wait until a slot opens.`
+- **My active chats:** List the current member’s locally synchronized running
+  chats as a top-level section directly below the Cloud Computers card (staying
+  visible even while cloud concurrency is loading or failed) with the count
+  beside the heading. Each clickable segmented row reuses the `16dp` breathing
+  hollow `Primary` running ring from [Inbox](inbox.md#chat-and-project-rows),
+  chat title, and trailing `chevron_right`; tapping opens the conversation (with
+  Back restoring `Computers` and returning focus to that row). When no chats are
+  running and `Working for you` is `0`, show `No active chats right now.`. When
+  `Working for you` differs from the visible active chat count, show `Some
+  active runs may belong to background tasks or archived chats.`
+- **Independent degradation:** Load cloud concurrency independently from the
+  remote devices directory, refreshing on tab entry, foreground return, resync,
+  workspace run-queue changes, and chat-activity updates. If the concurrency
+  read fails without a cached snapshot, show `Couldn’t load cloud computer
+  status` inside the Cloud Computers card while keeping linked computers fully
+  usable (no manual retry button).
+
+## Computer detail
+
+Selecting a computer opens its detail screen (full screen on phone with
+[250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
+right pane on wide two-pane layouts with `Select a computer` placeholder when
+none is selected). Computers shared with the current member (`Shared with me`)
+strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
+
+| Region             | Specification                                                                                                                                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity header    | `48 × 48dp` (`12dp` corners, `24dp` `computer` or `group` glyph) beside `headlineSmall` computer name and `bodyMedium` status line (`7dp` dot + `Online` / `Offline` / last seen, or `Shared with you`).         |
+| Software & updates | Shown for owned computers reporting software version (`Desktop` or `Node` + `vX.Y.Z`). When a newer release exists, show `Update available` (`vCurrent → vLatest`) with `Update` action (or `Updating…` in flight). |
+| Agent access       | Shown when service-level access is supported. Transparent `ListItem` labeled `Agent access` opening a `244dp` [anchored action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).              |
+| Sharing            | Shown for owned computers supporting team sharing. `ListItem` showing `Only me`, `Whole organization`, or `N members`, opening the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
+| Connections        | Read-only segmented list of linked connections with connection name and last-seen time.                                                                                                                          |
+| Management actions | Owned computers only: `Rename` opening the shared adaptive panel and destructive `Delete computer` opening the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).     |
+
+### Agent access policy
+
+- Supporting text summarizes the effective control policy: `Ask each time`,
+  `Allow always`, `Allowed · <duration> remaining` (updating live while
+  resumed), `Access active` (partial subset allowed), or `Blocked`.
+- Menu choices follow workspace-permitted durations: `Ask each time` (or `Stop
+  access and ask each time` when access is currently active), permitted allow
+  durations (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`,
+  `Allow for 14 days`, `Allow for 30 days`, `Allow always`), a divider before
+  destructive `Block access`, and—whenever TCP network forwarding is currently
+  allowed—a divider before `Stop network access`.
+- Granting access triggers workspace reverification when required; revoking
+  access (`Ask`, `Block`, `Stop network access`) does not. Check-mark permanent
+  states only (`Ask`, `Allow always`, `Blocked`), leaving timed choices
+  unchecked.
+- Surface workspace duration limit rejections (`Choose a shorter access
+  duration.`, refreshing permitted durations immediately), pending revocation
+  (`Still closing previous access. Try again shortly.`), and save failures
+  (`Couldn’t save the access policy change.`) via one pane Snackbar.
+
+### Software updates
+
+- **Confirmed online with remote update support:** Tapping `Update` opens a
+  shared confirmation dialog (`Update <name>?`, `vCurrent → vLatest`, warning
+  that active sessions may interrupt briefly, `Cancel` / `Update`). Confirming
+  locks the version badge to `Updating…` until the computer re-registers on the
+  new version. Surface offline/stale rejections (`Computer is offline or already
+  updated.`) and delivery failures (`Couldn’t confirm the update request.`) via
+  Snackbar.
+- **Offline, unconfirmed presence, or manual update only:** Tapping `Update`
+  opens the same shared confirmation dialog with a non-question title
+  (`Update <name>`) and a single `Close` action explaining that the computer
+  must be online to update remotely, or providing manual update instructions for
+  Okou Desktop or Okou Node.
+
+### Sharing, rename, and delete
+
+- **Sharing panel:** Mixed form sheet with leading-control `RadioButton` rows
+  for `Only me`, `Whole organization`, and `Specific members` (expanding a
+  multi-select leading-control `Checkbox` list of other workspace members loaded
+  on open with a `250ms`-delayed static skeleton, or showing `Couldn’t load
+  members` on read failure). Enable `Save` only when the audience changed and is
+  valid (at least one member selected for `Specific members`). Trigger
+  reverification only when expanding the audience (`Only me` → members/org,
+  members → org, or adding new members), never when narrowing. Keep the sheet
+  open on save failure and display the error (`Couldn’t save sharing changes.
+  Your changes are kept.` or `Still closing previous access. Try again
+  shortly.`) inline in the `Error` status row `8dp` above the actions; restore
+  focus to the `Sharing` row on dismiss or save.
+- **Rename panel:** Single-line outlined text field (`1..120` trimmed
+  characters) using shared rename form validation (`Enter a name.` / `Name is
+  too long.`), enabling `Save` only when trimmed text differs from the confirmed
+  name. Keep the sheet open on save failure with inline supporting text
+  (`Couldn’t save. Your changes are kept.`), keep the sheet open with edits
+  intact if the user typed a newer name while a save succeeded, and restore
+  focus to `Rename` when dismissed or saved.
+- **Delete confirmation:** Destructive shared confirmation dialog explaining
+  that linked agent access will be revoked (`Delete computer?`, `Delete` in
+  `Error`). On confirmed deletion, remove the computer from the directory and
+  return to the catalog (phone) or placeholder (wide). On failure or pending
+  revocation (`Still closing previous access. Try again shortly.`), keep the
+  confirmation dialog open and show the error inline in `actionStatus`; restore
+  focus to `Delete computer` on cancel.
+
+## Verification
+
+- Verify `Computers` catalog entry, blank `All` 2×2 card (and `< 19em` / title
+  overflow fallback to 4 segmented rows), `All` search `Top match` and
+  `Computers` group, and `All` / `My devices` / `Shared with me` scope filter.
+- Verify Okou Cloud Computers KPIs, 3-segment bar, busy callout when
+  `Available now` is `0`, clickable `My active chats` rows with breathing
+  running pulse, admin-only `Manage limit` web handoff, and independent partial
+  failure without blocking remote devices.
+- Verify owner host presence probing, isolated `503` fallback to last-seen
+  timestamp, remote update states (online confirm, offline notice, manual
+  instructions), `Agent access` dynamic durations / reverification / `Stop
+  network access`, `Sharing` expansion-only reverification, `Rename` (`1..120`
+  chars), `Delete`, strict `Shared with me` read-only gating, and `200%` font
+  scale / light & dark / RTL / reduced-motion behavior.

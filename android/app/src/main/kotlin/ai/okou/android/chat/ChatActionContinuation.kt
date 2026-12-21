@@ -51,20 +51,34 @@ internal class ChatActionContinuation(
         actionId: String,
         prompt: String,
         sortEventId: String,
+    ): FollowupDelivery =
+        sendDocument(
+            threadId = threadId,
+            actionId = actionId,
+            prompt = prompt,
+            userMessage =
+                SendRequestVariant1UserMessage(
+                    CanonicalInteger1,
+                    listOf(
+                        SendRequestVariant1UserMessagePartsItemVariant1(
+                            SendRequestVariant1UserMessagePartsItemVariant1Type.TEXT,
+                            prompt,
+                        ),
+                    ),
+                ),
+            sortEventId = sortEventId,
+        )
+
+    internal suspend fun sendDocument(
+        threadId: String,
+        actionId: String,
+        prompt: String,
+        userMessage: SendRequestVariant1UserMessage,
+        sortEventId: String = actionId,
     ): FollowupDelivery {
         recorded(threadId, actionId)?.let {
             return it
         }
-        val message =
-            SendRequestVariant1UserMessage(
-                CanonicalInteger1,
-                listOf(
-                    SendRequestVariant1UserMessagePartsItemVariant1(
-                        SendRequestVariant1UserMessagePartsItemVariant1Type.TEXT,
-                        prompt,
-                    ),
-                ),
-            )
         val receipt =
             composer.sendInput(
                 SendRequestVariant1(
@@ -73,10 +87,22 @@ internal class ChatActionContinuation(
                     clientEventId = actionId,
                     chatThreadSortEventId = sortEventId,
                     hasTextContent = true,
-                    userMessage = message,
+                    userMessage = userMessage,
                 ),
             )
         if (receipt.threadId != threadId) throw ApiFailure.IncompatibleResponse()
         return recorded(threadId, actionId) ?: FollowupDelivery.Sent
     }
 }
+
+internal fun TextDisposition.toFollowupState(): FollowupState =
+    when (this) {
+        TextDisposition.Rejected -> FollowupState.Rejected
+        TextDisposition.Revoked -> FollowupState.Revoked
+        TextDisposition.Accepted,
+        TextDisposition.Queued,
+        TextDisposition.Consumed,
+        TextDisposition.Completed,
+        TextDisposition.Failed,
+        TextDisposition.Cancelled -> FollowupState.Sent
+    }

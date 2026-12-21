@@ -528,12 +528,7 @@ async fn complete_without_sandbox(
     let (context, completion_auth, active_input_source) = job.into_parts();
     drop(active_input_source);
     let telemetry = diagnostics.map(|diagnostics| {
-        let mut telemetry = JobTelemetry::new(
-            ctx.exec_config.http.clone(),
-            context.run_id,
-            context.sandbox_token.clone(),
-            ctx.exec_config.runner_hostname.clone(),
-        );
+        let mut telemetry = JobTelemetry::for_context(&ctx.exec_config, &context);
         diagnostics.record(&mut telemetry);
         telemetry
     });

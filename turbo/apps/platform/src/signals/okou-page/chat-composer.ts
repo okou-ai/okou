@@ -18,8 +18,21 @@ import {
   openCustomTemplate$,
 } from "./custom-template-library.ts";
 
+import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ComposerTemplateAttachment } from "./tiptap-workflow-composer.ts";
+
+type SwipePoint = Pick<Touch, "identifier" | "clientX" | "clientY">;
+
+export interface ComposerImagePreview {
+  readonly pages?: readonly string[] | undefined;
+  readonly url: string | null;
+  readonly template: GenerationTemplateRequest;
+  readonly attachment: ComposerTemplateAttachment;
+}
+
 export type ComposerWebsitePreview = BuiltinWebsiteTemplateItem & {
   readonly examplePrompt?: string;
+  readonly fromPage?: boolean;
 };
 
 function createBasicComposerUiSignals() {
@@ -68,7 +81,8 @@ function createTemplatePreviewReturnFocusSignals() {
   return { capture$, setFinalFocus$, finalFocus$ };
 }
 
-type TemplatePreviewKind = "presentation" | "document" | "website" | "custom";
+type TemplatePreviewKind =
+  "image" | "presentation" | "document" | "website" | "custom";
 
 function createTemplatePreviewSignals(
   presentation: ReturnType<typeof createPresentationTemplatePreviewSignals>,
@@ -85,6 +99,28 @@ function createTemplatePreviewSignals(
   });
   const templatePreviewOpen$ = computed((get) => {
     return get(open$);
+  });
+  const imagePreview$ = state<ComposerImagePreview | null>(null);
+  const imagePage$ = state(0);
+  const swipeStart$ = state<SwipePoint | null>(null);
+  const swipeImagePage$ = command(({ get, set }, end: SwipePoint | null) => {
+    const start = get(swipeStart$);
+    set(swipeStart$, null);
+    const pages = get(imagePreview$)?.pages;
+    if (!start || !end || !pages || start.identifier !== end.identifier) {
+      return;
+    }
+    const dx = end.clientX - start.clientX;
+    const dy = end.clientY - start.clientY;
+    if (Math.abs(dx) > Math.max(36, Math.abs(dy) * 1.5)) {
+      set(
+        imagePage$,
+        Math.max(
+          0,
+          Math.min(pages.length - 1, get(imagePage$) + (dx < 0 ? 1 : -1)),
+        ),
+      );
+    }
   });
   const websiteItem$ = state<ComposerWebsitePreview | null>(null);
   const websiteLoaded$ = state(false);
@@ -108,6 +144,8 @@ function createTemplatePreviewSignals(
     set(document.closeDocumentPreview$);
     set(closeCustomTemplate$);
     set(cancelDeleteCustomTemplate$);
+    set(imagePreview$, null);
+    set(swipeStart$, null);
     set(websiteItem$, null);
     set(websiteLoaded$, false);
   });
@@ -154,6 +192,10 @@ function createTemplatePreviewSignals(
     setTemplatePreviewFinalFocus$: focus.setFinalFocus$,
     focusTemplatePreviewRef$,
     deleteCustomTemplate$,
+    imagePreview$,
+    imagePage$,
+    swipeStart$,
+    swipeImagePage$,
     websiteTemplatePreviewItem$,
     websiteTemplatePreviewLoaded$,
     markWebsiteTemplatePreviewLoaded$,
@@ -219,6 +261,7 @@ export function createComposerUiSignals() {
 export type ComposerUiSignalGroups = ReturnType<typeof createComposerUiSignals>;
 
 type TemplateRecommendationPreview =
+  | { readonly type: "image"; readonly item: ComposerImagePreview }
   | {
       readonly type: "presentation";
       readonly selection: SelectTemplatePreview;
@@ -243,6 +286,11 @@ export function createTemplateRecommendationPreviewCommand(
   return command(({ set }, preview: TemplateRecommendationPreview) => {
     set(template.openTemplatePreview$, preview.type);
     switch (preview.type) {
+      case "image": {
+        set(template.imagePage$, 0);
+        set(template.imagePreview$, preview.item);
+        break;
+      }
       case "presentation": {
         set(template.openPresentationTemplate$, preview.selection);
         break;

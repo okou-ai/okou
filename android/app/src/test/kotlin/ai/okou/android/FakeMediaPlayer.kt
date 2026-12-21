@@ -4,10 +4,15 @@ import android.content.Context
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -22,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class FakeMediaPlayerRegistry(
     var autoReady: Boolean = true,
     var defaultDurationMs: Long = 12_000L,
+    var hasAudioTrack: Boolean = true,
     var onPrepare: ((FakeMediaPlayer) -> Unit)? = null,
 ) {
     val created = CopyOnWriteArrayList<FakeMediaPlayer>()
@@ -44,6 +50,7 @@ internal class FakeMediaPlayerRegistry(
                 video = video,
                 autoReady = autoReady,
                 durationMs = defaultDurationMs,
+                hasAudioTrack = hasAudioTrack,
                 onPrepare = onPrepare,
                 onRelease = { active.decrementAndGet() },
             )
@@ -56,6 +63,7 @@ internal class FakeMediaPlayer(
     val video: Boolean,
     private val autoReady: Boolean = true,
     durationMs: Long = 12_000L,
+    hasAudioTrack: Boolean = true,
     private val onPrepare: ((FakeMediaPlayer) -> Unit)? = null,
     private val onRelease: () -> Unit = {},
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
@@ -64,6 +72,10 @@ internal class FakeMediaPlayer(
     private var playWhenReadyValue: Boolean = false
     private var positionMsValue: Long = 0L
     private var durationMsValue: Long = durationMs
+    private var playbackParametersValue: PlaybackParameters = PlaybackParameters.DEFAULT
+    private var volumeValue: Float = 1f
+    private var unmuteVolumeValue: Float = 1f
+    private var hasAudioTrackValue: Boolean = hasAudioTrack
     private var errorValue: PlaybackException? = null
     private var firstFrameRendered: Boolean = false
     private var preparedCountValue: Int = 0
@@ -95,6 +107,10 @@ internal class FakeMediaPlayer(
                     Player.COMMAND_STOP,
                     Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                    Player.COMMAND_SET_SPEED_AND_PITCH,
+                    Player.COMMAND_GET_VOLUME,
+                    Player.COMMAND_SET_VOLUME,
+                    Player.COMMAND_GET_TRACKS,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                     Player.COMMAND_GET_TIMELINE,
                     Player.COMMAND_SET_MEDIA_ITEM,
@@ -103,10 +119,20 @@ internal class FakeMediaPlayer(
                     Player.COMMAND_RELEASE,
                 )
                 .build()
+        val resolvedTracks =
+            if (
+                (playbackStateValue == Player.STATE_READY ||
+                    playbackStateValue == Player.STATE_ENDED) && hasAudioTrackValue
+            ) {
+                defaultAudioTracks
+            } else {
+                Tracks.EMPTY
+            }
         val playlist = mediaItems.mapIndexed { index, item ->
             MediaItemData.Builder("item-$index-${item.localConfiguration?.uri}")
                 .setMediaItem(item)
                 .setIsSeekable(durationMsValue > 0L)
+                .setTracks(resolvedTracks)
                 .setDurationUs(
                     if (
                         playbackStateValue == Player.STATE_READY ||
@@ -122,6 +148,9 @@ internal class FakeMediaPlayer(
             .setPlaylist(playlist)
             .setPlaybackState(playbackStateValue)
             .setPlayWhenReady(playWhenReadyValue, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackParameters(playbackParametersValue)
+            .setVolume(volumeValue)
+            .setUnmuteVolume(unmuteVolumeValue)
             .setContentPositionMs(PositionSupplier.getConstant(positionMsValue))
             .setPlayerError(errorValue)
             .setVideoSize(
@@ -158,6 +187,24 @@ internal class FakeMediaPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         this.playWhenReadyValue = playWhenReady
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetPlaybackParameters(
+        playbackParameters: PlaybackParameters,
+    ): ListenableFuture<*> {
+        this.playbackParametersValue = playbackParameters
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetVolume(volume: Float, volumeOperationType: Int): ListenableFuture<*> {
+        val constrained = volume.coerceIn(0f, 1f)
+        if (constrained != 0f) {
+            this.unmuteVolumeValue = constrained
+        } else if (this.volumeValue != 0f) {
+            this.unmuteVolumeValue = this.volumeValue
+        }
+        this.volumeValue = constrained
         return Futures.immediateVoidFuture()
     }
 
@@ -250,5 +297,19 @@ internal class FakeMediaPlayer(
         this.errorValue = exception
         this.playbackStateValue = Player.STATE_IDLE
         invalidateState()
+    }
+
+    companion object {
+        private val defaultAudioTracks =
+            Tracks(
+                listOf(
+                    Tracks.Group(
+                        TrackGroup(Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).build()),
+                        false,
+                        intArrayOf(C.FORMAT_HANDLED),
+                        booleanArrayOf(true),
+                    ),
+                ),
+            )
     }
 }

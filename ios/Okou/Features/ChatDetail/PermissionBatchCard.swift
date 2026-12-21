@@ -185,16 +185,9 @@ private struct PermissionBatchDetailsContent: View {
         !current.isContinuing
       {
         Section {
-          Picker(
-            "Allow new permissions for",
+          PermissionDurationPicker(
             selection: Binding(get: { current.duration }, set: { store.duration = $0 })
-          ) {
-            Text("1 hour").tag(ChatPermissionAction.Duration.hour)
-            Text("24 hours").tag(ChatPermissionAction.Duration.day)
-            Text("7 days").tag(ChatPermissionAction.Duration.week)
-            Text("Always").tag(ChatPermissionAction.Duration.always)
-          }
-          .okouValuePicker()
+          )
           .disabled(current.isSaving || isLoading)
           .accessibilityIdentifier("permission-batch-duration")
         } footer: {

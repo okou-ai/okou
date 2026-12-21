@@ -38,6 +38,7 @@ fn mark_accepted(controller: &ActiveInputController, uuid: &str, expects_replay:
         .mark_backend_accepted(
             &ActiveInputFrame {
                 uuid: uuid.to_owned(),
+                origin: InputOrigin::User,
                 text: String::new(),
                 voice: None,
             },
@@ -1152,4 +1153,22 @@ fn active_input_retry_cannot_substitute_other_voice_clips() {
         writer.try_next_frame().unwrap().voice.unwrap().file_ids,
         [active_input_uuid(2)]
     );
+}
+
+#[tokio::test]
+async fn active_image_reminder_echo_is_internal_without_pending_delivery() {
+    let runtime = enabled_runtime();
+    let controller = runtime.controller();
+    let mut writer = runtime.into_writer();
+    let frame = writer.whisper_frame("Upload the image.".into()).unwrap();
+    writer.mark_writing(&frame.uuid);
+    writer.mark_backend_accepted_with_replay(&frame).unwrap();
+    assert!(!controller.has_activity());
+    assert!(!controller.sink_in_flight());
+    assert!(controller.close_for_result_if_idle());
+    assert_eq!(
+        controller.replay_user_event_action(&user_event(&frame.uuid, &frame.text)),
+        ReplayUserEventAction::InternalActiveInput,
+    );
+    assert!(writer.next_frame().await.is_none());
 }

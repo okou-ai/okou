@@ -15,6 +15,7 @@ import {
 } from "../../__tests__/helpers/connector-catalog";
 import { stubCustomConnectors } from "../../__tests__/helpers/custom-connectors";
 import { mailCommand } from "../index";
+import { linkCommand } from "../link";
 
 const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 const MAIL_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440002";
@@ -63,6 +64,7 @@ describe("okou mail", () => {
   });
 
   afterEach(() => {
+    linkCommand.setOptionValue("connectionId", undefined);
     mockConsoleLog.mockClear();
     error.mockClear();
     exit.mockClear();
@@ -90,7 +92,14 @@ describe("okou mail", () => {
 
   it("uses MCP draft guidance for an enabled run", () => {
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    expect(commandHelp(mailCommand)).toContain(
+      "okou mcp list --json for Gmail",
+    );
+    expect(commandHelp(mailCommand)).toContain(
+      "okou mail link <draft-id> --connection-id <connectionId>",
+    );
     const link = commandHelp(mailCommand, "link");
+    expect(link).toContain("--connection-id");
     expect(link).toContain("create_draft");
     expect(link).not.toContain("update_draft");
     expect(link).toContain("edit the same draft in Gmail");
@@ -100,7 +109,9 @@ describe("okou mail", () => {
   });
 
   it("routes web mail through review and provider verification", () => {
+    vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "");
     const help = commandHelp(mailCommand);
+    expect(help).toContain("Check okou mail list if unclear");
     expect(help).toContain("Web email is draft-only");
     expect(help).toContain("okou mail link --help");
     expect(help).toContain("reuse its review link");
@@ -323,6 +334,38 @@ describe("okou mail", () => {
       "without rewriting, shortening, reconstructing, or omitting any query parameters",
     );
     expect(output).toContain("Then end the current turn.");
+  });
+
+  it("binds a Gmail draft to the specified MCP connection and prints the returned review link", async () => {
+    const mailDraftUrl = `https://app.okou.ai/mail/drafts/${MAIL_DRAFT_ID}`;
+    server.use(
+      http.post(
+        "http://localhost:3000/api/mail/drafts/link",
+        async ({ request }) => {
+          expect(await request.json()).toEqual({
+            threadId: THREAD_ID,
+            provider: "gmail",
+            draftId: "r-created",
+            connectionId: RUN_GMAIL_CONNECTION_ID,
+          });
+          return HttpResponse.json({
+            mailDraftId: MAIL_DRAFT_ID,
+            mailDraftUrl,
+          });
+        },
+      ),
+    );
+    await mailCommand.parseAsync([
+      "node",
+      "cli",
+      "link",
+      "r-created",
+      "--connection-id",
+      RUN_GMAIL_CONNECTION_ID,
+    ]);
+    expect(mockConsoleLog).toHaveBeenCalledWith(
+      expect.stringContaining(mailDraftUrl),
+    );
   });
 
   it("links an Outlook message with its provider and keeps the exact review URL", async () => {

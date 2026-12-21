@@ -8,6 +8,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -15,6 +17,7 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
@@ -28,18 +31,111 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
     protected val wave = encodeVoiceWav(ShortArray(3200), 3200)
+    protected val sampleClip = voiceReference("12345678-1234-4234-8234-123456789abc")
+    protected val notesFile =
+        ChatAttachmentReference(
+            "22222222-2222-4222-8222-222222222222",
+            "Notes.txt",
+            "text/plain",
+            4L,
+            "/notes",
+        )
+    protected val home = ComposerTarget()
+    protected val project = ComposerTarget(projectId = CHAT_PROJECT)
+    protected val existingRemote = ServerDraftTarget(CHAT_PERSONAL)
 
-    protected class Speech(private val transcript: suspend () -> String? = { null }) :
-        VoiceService {
+    protected class Speech(
+        private val transcript: suspend () -> String? = { null },
+        private val clip: suspend () -> ByteArray = { error("Unexpected download") },
+    ) : VoiceService {
         override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected playback")
 
-        override suspend fun readClip(file: File?, fileId: String?): ByteArray =
-            error("Unexpected download")
+        override suspend fun readClip(file: File?, fileId: String?): ByteArray = clip()
 
         override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
             transcript()
+    }
+
+    protected fun waveRecord(
+        action: VoiceAction = VoiceAction.Text,
+    ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
+
+    protected fun TestScope.openIdle(
+        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
+        target: ComposerTarget = existing,
+        replace: Boolean = false,
+    ) =
+        create(replace, identity).also {
+            it.open(target)
+            advanceUntilIdle()
+        }
+
+    protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) {
+        model.open(target)
+        runCurrent()
+    }
+
+    protected fun TestScope.completeAndRun(gate: CompletableDeferred<Unit>) {
+        gate.complete(Unit)
+        runCurrent()
+    }
+
+    protected fun TestScope.completeAndAck(
+        gate: CompletableDeferred<Unit>,
+        model: ChatComposerModel,
+        id: String,
+    ) {
+        completeAndRun(gate)
+        model.acknowledge(id)
+    }
+
+    protected fun TestScope.startVoice(
+        voice: VoiceInput,
+        holding: Boolean = false,
+        idle: Boolean = false,
+    ) {
+        voice.start(holding)
+        if (idle) advanceUntilIdle() else runCurrent()
+    }
+
+    protected fun voiceInput(
+        model: ChatComposerModel,
+        target: ComposerTarget = existing,
+        editor: JournalEditor = JournalEditor(TextFieldState()),
+        speech: VoiceService = Speech(),
+        playback: VoicePlayback? = null,
+        record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+        onSend: () -> Boolean = { error("Unexpected send") },
+    ) =
+        VoiceInput(
+            ComposerTextController(editor, model, target),
+            model.uiState.value.draftKey(target),
+            speech,
+            playback,
+            record = record,
+            send = onSend,
+        )
+
+    protected suspend fun ChatComposerModel.awaitUploaded(target: ComposerTarget = existing) =
+        uiState.first {
+            it.attachments(target).singleOrNull()?.reference != null
+        }
+
+    protected fun TestScope.startHeldFirstSend(
+        service: Service,
+        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
+        target: ComposerTarget,
+        text: String = "First",
+        beforeUpload: (DraftChatAttachment) -> Unit = {},
+    ): Triple<ChatComposerModel, CompletableDeferred<Unit>, String> {
+        service.enableAttachments(beforeUpload)
+        val receipt = service.holdFirstInput()
+        val model = openModel(create, target)
+        editAndSend(model, target, text)
+        return Triple(model, receipt, service.firstInputs.single().clientThreadId)
     }
 }
 
@@ -50,52 +146,40 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
         check { service, _, create ->
-            val target = ComposerTarget()
             val remote = ServerDraftTarget()
-            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
-            val file =
-                ChatAttachmentReference(
-                    "22222222-2222-4222-8222-222222222222",
-                    "Notes.txt",
-                    "text/plain",
-                    4L,
-                    "/notes",
-                )
             service.drafts[remote] =
                 Json.parseToJsonElement(
                         """
                         {
                           "draftUserMessage":{"version":1,"parts":[
-                            {"type":"voice","clips":[{"fileId":"${clip.id}"}]},
-                            {"type":"file","fileId":"${file.id}","filenameSnapshot":"Notes.txt","contentType":"text/plain"},
+                            {"type":"voice","clips":[{"fileId":"${sampleClip.id}"}]},
+                            {"type":"file","fileId":"${notesFile.id}","filenameSnapshot":"Notes.txt","contentType":"text/plain"},
                             {"type":"text","text":"See "},
                             {"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Chat"}
                           ]},
                           "draftAttachments":[
-                            {"id":"${file.id}","filename":"Notes.txt","contentType":"text/plain","size":4,"url":"/notes"}
+                            {"id":"${notesFile.id}","filename":"Notes.txt","contentType":"text/plain","size":4,"url":"/notes"}
                           ]
                         }
                         """,
                     )
                     .jsonObject
-            val model = create(false, identity)
-            model.open(target)
-            advanceUntilIdle()
+            val model = openIdle(create, home)
             val mentions =
                 listOf(
                     ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat")),
                 )
-            val attachments = listOf(file, clip)
+            val attachments = listOf(notesFile, sampleClip)
             val state = model.uiState.value
-            assertEquals("See @Chat", state.entry(target).text)
-            assertEquals(mentions, state.mentions(target))
-            assertEquals(attachments, state.attachments(target).map { it.reference })
+            assertEquals("See @Chat", state.entry(home).text)
+            assertEquals(mentions, state.mentions(home))
+            assertEquals(attachments, state.attachments(home).map { it.reference })
 
-            model.edit(target, "See @Chat!", mentions)
+            model.edit(home, "See @Chat!", mentions)
             advanceUntilIdle()
             val saved = service.drafts.getValue(remote)
             assertEquals(plainDraftDocument("See @Chat!", attachments, mentions = mentions), saved)
-            model.send(target)
+            model.send(home)
             advanceUntilIdle()
             assertEquals(
                 wireMessage(checkNotNull(saved.messageParts())),
@@ -106,40 +190,47 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun suggestionPreservesRepeatedClipsAndAnOrdinaryFileWithTheSameId() =
         check { service, _, create ->
-            val remote = ServerDraftTarget(CHAT_PERSONAL)
-            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
             val intro = voiceReference("22222222-2222-4222-8222-222222222222")
-            val file = ChatAttachmentReference(clip.id, "audio.wav", "audio/wav", 512, "/audio")
-            service.drafts[remote] = plainDraftDocument("Old", listOf(file, clip, clip))
-            val model = create(false, identity)
-            model.open(existing)
-            advanceUntilIdle()
-            val before = model.uiState.value.attachments(existing).filter { it.voice }
-            val suggestion = plainDraftDocument("New", listOf(intro))
-            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
+            val file =
+                ChatAttachmentReference(sampleClip.id, "audio.wav", "audio/wav", 512, "/audio")
+            service.drafts[existingRemote] =
+                plainDraftDocument("Old", listOf(file, sampleClip, sampleClip))
+            val model = openIdle(create)
+            val before = model.attachments().filter { it.voice }
+            model.prependSuggestion(
+                "card",
+                "preset",
+                CHAT_PERSONAL,
+                plainDraftDocument("New", listOf(intro)),
+                true,
+            )
             advanceUntilIdle()
 
-            val rows = model.uiState.value.attachments(existing)
+            val rows = model.attachments()
             val clips = rows.filter { it.voice }
-            assertEquals(listOf(intro, clip, clip), clips.map { it.reference })
+            assertEquals(listOf(intro, sampleClip, sampleClip), clips.map { it.reference })
             assertEquals(before, clips.drop(1))
             assertEquals(4, rows.map { it.key }.toSet().size)
             assertEquals(
-                plainDraftDocument("New\n\nOld", listOf(file, intro, clip, clip)),
-                service.drafts[remote],
+                plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip, sampleClip)),
+                service.drafts[existingRemote],
             )
 
             model.removeAttachment(clips[1].key)
             advanceUntilIdle()
             assertEquals(
-                plainDraftDocument("New\n\nOld", listOf(file, intro, clip)),
-                service.drafts[remote],
+                plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip)),
+                service.drafts[existingRemote],
             )
             model.send(existing)
             advanceUntilIdle()
             assertEquals(
                 wireMessage(
-                    composerMessageParts("New\n\nOld", emptyList(), listOf(file, intro, clip)),
+                    composerMessageParts(
+                        "New\n\nOld",
+                        emptyList(),
+                        listOf(file, intro, sampleClip),
+                    ),
                 ),
                 service.requests.single().userMessage,
             )
@@ -147,73 +238,63 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
 
     @Test
     fun suggestionExceedingClipLimitLeavesTheEntireDraftUntouched() = check { service, _, create ->
-        val remote = ServerDraftTarget(CHAT_PERSONAL)
-        val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
-        val original = plainDraftDocument("Old", List(MaxVoiceClips) { clip })
-        service.drafts[remote] = original
-        val model = create(false, identity)
-        model.open(existing)
-        advanceUntilIdle()
-        val suggestion = plainDraftDocument("New", listOf(clip))
+        val original = plainDraftDocument("Old", List(MaxVoiceClips) { sampleClip })
+        service.drafts[existingRemote] = original
+        val model = openIdle(create)
         val error = runCatching {
-            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
+            model.prependSuggestion(
+                "card",
+                "preset",
+                CHAT_PERSONAL,
+                plainDraftDocument("New", listOf(sampleClip)),
+                true,
+            )
         }
         advanceUntilIdle()
         assertTrue(error.exceptionOrNull() is ApiFailure.IncompatibleResponse)
-        assertEquals(original, service.drafts[remote])
-        assertEquals("Old", model.uiState.value.entry(existing).text)
-        assertEquals(MaxVoiceClips, model.uiState.value.attachments(existing).size)
+        assertEquals(original, service.drafts[existingRemote])
+        assertEquals("Old", model.entry().text)
+        assertEquals(MaxVoiceClips, model.attachments().size)
     }
 
     @Test
     fun dictationReplacesOnlyTheSelectionAndNeverUploadsOrSends() = check { service, _, create ->
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
+        val model = openModel(create)
         val text = "before old after"
         model.edit(existing, text)
         val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
-        val voice =
-            VoiceInput(
-                ComposerTextController(editor, model, existing),
-                existing.key,
-                Speech { "new" },
-                null,
-                record = { VoiceResult(wave, VoiceAction.Text) },
-            ) {
-                error("Transcript must not send")
-            }
-        voice.start(holding = false)
-        advanceUntilIdle()
+        startVoice(
+            voiceInput(
+                model,
+                editor = editor,
+                speech = Speech(transcript = { "new" }),
+                record = waveRecord(),
+            ),
+            idle = true,
+        )
         assertEquals("before new after", editor.text)
         assertFalse(editor.keyboardRequested)
         assertEquals(TextRange(10), editor.selection)
-        assertEquals(editor.text, model.uiState.value.entry(existing).text)
-        assertTrue(model.uiState.value.attachments(existing).isEmpty())
+        assertEquals(editor.text, model.entry().text)
+        assertTrue(model.attachments().isEmpty())
         assertTrue(service.requests.isEmpty())
     }
 
     @Test
     fun heldToTextRestoresEditingOnReleaseBeforeTranscriptionFinishes() =
         check { service, _, create ->
-            val model = create(false, identity)
-            model.open(existing)
-            runCurrent()
+            val model = openModel(create)
             val editor = JournalEditor(TextFieldState())
             val release = CompletableDeferred<VoiceResult>()
             val transcript = CompletableDeferred<String>()
             val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, existing),
-                    existing.key,
-                    Speech(transcript::await),
-                    null,
+                voiceInput(
+                    model,
+                    editor = editor,
+                    speech = Speech(transcript::await),
                     record = { release.await() },
-                ) {
-                    error("Transcript must not send")
-                }
-            voice.start(holding = true)
-            runCurrent()
+                )
+            startVoice(voice, holding = true)
             assertFalse(editor.keyboardRequested)
             release.complete(VoiceResult(wave, VoiceAction.Text))
             runCurrent()
@@ -225,48 +306,24 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertFalse(editor.keyboardRequested)
             assertEquals("Hello", editor.text)
             assertEquals(TextRange(5), editor.selection)
-            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+            assertTrue(model.attachments().isEmpty())
             assertTrue(service.requests.isEmpty())
         }
 
     @Test
     fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
         check { service, _, create ->
-            val remote = ServerDraftTarget(CHAT_PERSONAL)
-            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
-            val file =
-                ChatAttachmentReference(
-                    "22222222-2222-4222-8222-222222222222",
-                    "Notes.txt",
-                    "text/plain",
-                    4L,
-                    "/notes",
-                )
             val mention =
                 ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat"))
             val text = "Old @Chat"
-            service.drafts[remote] =
-                plainDraftDocument(text, listOf(file, clip), mentions = listOf(mention))
-            val model = create(false, identity)
-            model.open(existing)
-            advanceUntilIdle()
-            val original = model.uiState.value.attachments(existing)
+            service.drafts[existingRemote] =
+                plainDraftDocument(text, listOf(notesFile, sampleClip), mentions = listOf(mention))
+            val model = openIdle(create)
+            val original = model.attachments()
             val recording = original.single { it.voice }
             val editor = JournalEditor(TextFieldState(text, TextRange(0, 3)))
             val result = CompletableDeferred<String>()
-            val speech =
-                object : VoiceService by Speech(result::await) {
-                    override suspend fun readClip(file: File?, fileId: String?) = wave
-                }
-            val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, existing),
-                    existing.key,
-                    speech,
-                    null,
-                ) {
-                    error("Conversion must not send")
-                }
+            val voice = voiceInput(model, editor = editor, speech = Speech(result::await) { wave })
             voice.convert(recording)
             runCurrent()
             assertTrue(voice.converting)
@@ -275,35 +332,24 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             result.complete("Updated")
             advanceUntilIdle()
             assertEquals("$text!", editor.text)
-            assertEquals(original, model.uiState.value.attachments(existing))
+            assertEquals(original, model.attachments())
             voice.convert(recording)
             advanceUntilIdle()
             assertEquals("Updated @Chat!", editor.text)
             assertEquals(TextRange(7), editor.selection)
             assertEquals(listOf(mention.shiftedBy(4)), model.uiState.value.mentions(existing))
-            assertEquals(
-                listOf(file),
-                model.uiState.value.attachments(existing).map { it.reference },
-            )
+            assertEquals(listOf(notesFile), model.attachments().map { it.reference })
             assertTrue(service.requests.isEmpty())
         }
 
     @Test
     fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
         service.enableAttachments()
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
+        val model = openModel(create)
         val sent = CompletableDeferred<Unit>()
         val editor = JournalEditor(TextFieldState())
         val voice =
-            VoiceInput(
-                ComposerTextController(editor, model, existing),
-                existing.key,
-                Speech(),
-                null,
-                record = { VoiceResult(wave, VoiceAction.Send) },
-            ) {
+            voiceInput(model, editor = editor, record = waveRecord(VoiceAction.Send)) {
                 model.send(existing)
                 sent.complete(Unit)
             }
@@ -317,7 +363,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val blocks =
             projectUserMessageBlocks(
                 Json.encodeToJsonElement(
-                    ai.okou.android.api.generated.SendRequestVariant1UserMessage.serializer(),
+                    SendRequestVariant1UserMessage.serializer(),
                     request.userMessage,
                 ),
             )
@@ -329,20 +375,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
         var reject = true
         service.enableAttachments { check(!reject) }
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
-        val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                existing.key,
-                Speech(),
-                null,
-                record = { VoiceResult(wave, VoiceAction.Send) },
-            ) {
-                error("A failed release must not dispatch")
-            }
-        voice.start(true)
+        val model = openModel(create)
+        voiceInput(model, record = waveRecord(VoiceAction.Send)).start(true)
         val failed =
             model.uiState.first { it.attachments(existing).singleOrNull()?.failure != null }
         val clip = failed.attachments(existing).single()
@@ -354,9 +388,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val skip = checkNotNull(mixed.attachmentSkip(existing))
         reject = false
         model.retryAttachment(clip.key)
-        assertFalse(model.uiState.value.canSend(existing))
-        val ready =
-            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        assertFalse(model.canSend())
+        val ready = model.awaitUploaded()
         assertTrue(ready.canSend(existing))
         assertEquals(clip.key, ready.attachments(existing).single().key)
         model.send(existing, null, skip)
@@ -370,18 +403,9 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             var reject = false
             service.enableAttachments { check(!reject) }
             val file =
-                ChatAttachmentReference(
-                    "12345678-1234-4234-8234-123456789abc",
-                    "notes.txt",
-                    "text/plain",
-                    4,
-                    "/notes.txt",
-                )
-            service.drafts[ServerDraftTarget(existing.threadId)] =
-                plainDraftDocument("Notes", listOf(file))
-            val model = create(false, identity)
-            model.open(existing)
-            runCurrent()
+                ChatAttachmentReference(sampleClip.id, "notes.txt", "text/plain", 4, "/notes.txt")
+            service.drafts[existingRemote] = plainDraftDocument("Notes", listOf(file))
+            val model = openModel(create)
             suspend fun addClip(fail: Boolean): String {
                 reject = fail
                 val key = checkNotNull(model.addVoice(DraftInput(existing.key), wave))
@@ -402,45 +426,31 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             model.send(existing)
             runCurrent()
             assertTrue(service.requests.isEmpty())
-            assertEquals(state.attachments(existing), model.uiState.value.attachments(existing))
+            assertEquals(state.attachments(existing), model.attachments())
             model.send(existing, null, skip)
             advanceUntilIdle()
-            val message = service.requests.single().userMessage
             val clips = listOf(voiceReference(first), voiceReference(last))
             assertEquals(
                 wireMessage(listOf(voicePart(clips), textDraftPart("Notes"), file.draftPart())),
-                message,
+                service.requests.single().userMessage,
             )
-            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+            assertTrue(model.attachments().isEmpty())
         }
 
     @Test
     fun changingTheDestinationWhileRecordingDisarmsTheRelease() = check { service, _, create ->
         service.enableAttachments()
-        val model = create(false, identity)
-        val target = ComposerTarget()
-        model.open(target)
-        runCurrent()
+        val model = openModel(create, home)
         val recording = CompletableDeferred<VoiceResult>()
-        val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, target),
-                model.uiState.value.draftKey(target),
-                Speech(),
-                null,
-                record = { recording.await() },
-            ) {
-                error("A changed destination requires a fresh send")
-            }
-        voice.start(true)
-        runCurrent()
+        val voice = voiceInput(model, home, record = { recording.await() })
+        startVoice(voice, holding = true)
         val destination = DraftSendDestination(projectName = "New project")
-        model.selectDestination(target, destination)
+        model.selectDestination(home, destination)
         recording.complete(VoiceResult(wave, VoiceAction.Send))
-        val ready = model.uiState.first { it.attachments(target).singleOrNull()?.reference != null }
+        val ready = model.awaitUploaded(home)
         advanceUntilIdle()
-        assertEquals(destination, ready.entry(target).sendDestination)
-        assertTrue(ready.canSend(target))
+        assertEquals(destination, ready.entry(home).sendDestination)
+        assertTrue(ready.canSend(home))
         assertFalse(voice.busy)
         assertTrue(service.firstInputs.isEmpty())
     }
@@ -448,25 +458,11 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun silenceKeepsOriginalAudioAndTextWithoutDispatch() = check { service, _, create ->
         service.enableAttachments()
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
+        val model = openModel(create)
         model.edit(existing, "Keep")
         val editor = JournalEditor(TextFieldState("Keep", TextRange(0, 4)))
-        val voice =
-            VoiceInput(
-                ComposerTextController(editor, model, existing),
-                existing.key,
-                Speech(),
-                null,
-                record = { VoiceResult(wave, VoiceAction.Text) },
-            ) {
-                error("Nothing should be sent")
-            }
-        voice.start(false)
-        val ready =
-            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
-        val clip = ready.attachments(existing).single()
+        voiceInput(model, editor = editor, record = waveRecord()).start(false)
+        val clip = model.awaitUploaded().attachments(existing).single()
         assertFalse(editor.keyboardRequested)
         assertEquals("Keep", editor.text)
         assertEquals(TextRange(0, 4), editor.selection)
@@ -480,48 +476,37 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun interruptionDisarmsSendAndDraftCanBeRestoredAndRemoved() = check { service, _, create ->
         service.enableAttachments()
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
+        val model = openModel(create)
         val pending = CompletableDeferred<VoiceResult>()
         val playback = VoicePlayback(Speech(), model.workspaceStorageKey)
         val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                existing.key,
-                playback.service,
-                playback,
+            voiceInput(
+                model,
+                speech = playback.service,
+                playback = playback,
                 record = { pending.await() },
-            ) {
-                error("Interrupted recording must not send")
-            }
-        voice.start(true)
-        runCurrent()
+            )
+        startVoice(voice, holding = true)
         assertTrue(playback.recording)
         voice.interrupt()
         pending.complete(VoiceResult(wave, VoiceAction.Send))
-        val state =
-            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
-        assertTrue(state.canSend(existing))
+        assertTrue(model.awaitUploaded().canSend(existing))
         assertFalse(playback.recording)
         advanceUntilIdle()
-        val remote = service.drafts.getValue(ServerDraftTarget(existing.threadId))
-        val clip = checkNotNull(remote.editableContent()).attachments.single()
+        val clip =
+            checkNotNull(service.drafts.getValue(existingRemote).editableContent())
+                .attachments
+                .single()
         assertTrue(clip.voice)
         assertTrue(service.requests.isEmpty())
-        val restored = create(true, identity)
-        restored.open(existing)
-        advanceUntilIdle()
-        val saved = restored.uiState.value.attachments(existing).single()
+        val restored = openIdle(create, replace = true)
+        val saved = restored.attachments().single()
         assertEquals(clip, saved.reference)
         restored.removeAttachment(saved.key)
         advanceUntilIdle()
-        assertFalse(restored.uiState.value.canSend(existing))
+        assertFalse(restored.canSend())
         assertFalse(
-            checkNotNull(
-                    service.drafts.getValue(ServerDraftTarget(existing.threadId)).editableContent(),
-                )
-                .hasContent,
+            checkNotNull(service.drafts.getValue(existingRemote).editableContent()).hasContent,
         )
     }
 
@@ -533,45 +518,40 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             authorized = { authorized },
             onFailure = {
                 authorized = false
-                failures.add(it)
+                failures += it
             },
         ) { service, _, create ->
             service.enableAttachments()
             val cases =
                 listOf(
-                    ApiFailure.Http(401, null, null, null),
+                    httpError(401),
                     ApiFailure.Unauthenticated(),
                     ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")),
                 )
             for ((index, failure) in cases.withIndex()) {
+                val label = "failure=$failure"
                 authorized = true
-                val model = create(index > 0, identity)
-                model.open(existing)
-                runCurrent()
-                val beforeKeys = model.uiState.value.attachments(existing).map { it.key }.toSet()
-                assertEquals(index, beforeKeys.size)
+                val model = openModel(create, replace = index > 0)
+                val beforeKeys = model.attachments().map { it.key }.toSet()
+                assertEquals(label, index, beforeKeys.size)
                 val voice =
-                    VoiceInput(
-                        ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                        existing.key,
-                        Speech { throw failure },
-                        null,
-                        record = { VoiceResult(wave, VoiceAction.Text) },
-                    ) {
-                        error("Failed dictation must not send")
-                    }
+                    voiceInput(
+                        model,
+                        speech = Speech(transcript = { throw failure }),
+                        record = waveRecord(),
+                    )
                 voice.start(holding = false)
                 val state =
                     model.uiState.first { current ->
                         current.attachments(existing).any { it.key !in beforeKeys && it.staged }
                     }
                 advanceUntilIdle()
-                assertFalse(voice.converting)
-                assertEquals(0, voice.error)
-                assertEquals(listOf(failure), failures.takeLast(1))
+                assertFalse(label, voice.converting)
+                assertEquals(label, 0, voice.error)
+                assertEquals(label, listOf(failure), failures.takeLast(1))
                 val added = state.attachments(existing).single { it.key !in beforeKeys }
-                assertTrue(added.voice)
-                assertTrue(model.attachmentFile(added.key).readBytes().contentEquals(wave))
+                assertTrue(label, added.voice)
+                assertTrue(label, model.attachmentFile(added.key).readBytes().contentEquals(wave))
             }
             assertEquals(cases, failures)
         }
@@ -580,55 +560,31 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun dictationKeepsQuotaAndSignedDownloadFailuresLocalWithoutReportingSessionFailure() {
         val failures = mutableListOf<Exception>()
-        check(onFailure = failures::add) { service, _, create ->
-            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
-            service.drafts[ServerDraftTarget(CHAT_PERSONAL)] = plainDraftDocument("", listOf(clip))
-            val model = create(false, identity)
-            model.open(existing)
-            advanceUntilIdle()
-            val recording = model.uiState.value.attachments(existing).single { it.voice }
+        check(onFailure = { failures += it }) { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("", listOf(sampleClip))
+            val model = openIdle(create)
+            val recording = model.attachments().single { it.voice }
 
-            val dictateCases =
+            for ((failure, expectedError) in
                 listOf(
                     VoiceQuotaExceeded() to R.string.voice_quota,
-                    ApiFailure.Http(402, null, null, null) to R.string.voice_quota,
-                    ApiFailure.Http(429, null, null, null) to R.string.voice_quota,
-                )
-            for ((failure, expectedError) in dictateCases) {
-                val speech =
-                    object : VoiceService by Speech({ throw failure }) {
-                        override suspend fun readClip(file: File?, fileId: String?) = wave
-                    }
-                val voice =
-                    VoiceInput(
-                        ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                        existing.key,
-                        speech,
-                        null,
-                    ) {
-                        error("Conversion must not send")
-                    }
+                    httpError(402) to R.string.voice_quota,
+                    httpError(429) to R.string.voice_quota,
+                )) {
+                val label = "failure=$failure"
+                val voice = voiceInput(model, speech = Speech({ throw failure }) { wave })
                 voice.convert(recording)
                 advanceUntilIdle()
-                assertFalse(voice.converting)
-                assertEquals(expectedError, voice.error)
-                assertTrue(failures.isEmpty())
+                assertFalse(label, voice.converting)
+                assertEquals(label, expectedError, voice.error)
+                assertTrue(label, failures.isEmpty())
             }
 
-            val downloadFailureSpeech =
-                object : VoiceService by Speech() {
-                    override suspend fun readClip(file: File?, fileId: String?): ByteArray =
-                        throw SignedTransferHttpException(401, null)
-                }
             val voice =
-                VoiceInput(
-                    ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                    existing.key,
-                    downloadFailureSpeech,
-                    null,
-                ) {
-                    error("Conversion must not send")
-                }
+                voiceInput(
+                    model,
+                    speech = Speech(clip = { throw SignedTransferHttpException(401, null) }),
+                )
             voice.convert(recording)
             advanceUntilIdle()
             assertFalse(voice.converting)
@@ -641,33 +597,21 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     fun staleDictationAuthFailureAfterRetirementDoesNotReportSaveOrShowError() {
         var authorized = true
         val failures = mutableListOf<Exception>()
-        check(authorized = { authorized }, onFailure = failures::add) { service, _, create ->
+        check(authorized = { authorized }, onFailure = { failures += it }) { service, _, create ->
             service.enableAttachments()
-            val model = create(false, identity)
-            model.open(existing)
-            runCurrent()
+            val model = openModel(create)
             val transcript = CompletableDeferred<String>()
-            val voice =
-                VoiceInput(
-                    ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                    existing.key,
-                    Speech(transcript::await),
-                    null,
-                    record = { VoiceResult(wave, VoiceAction.Text) },
-                ) {
-                    error("Retired dictation must not send")
-                }
-            voice.start(holding = false)
-            runCurrent()
+            val voice = voiceInput(model, speech = Speech(transcript::await), record = waveRecord())
+            startVoice(voice)
             assertTrue(voice.converting)
 
             authorized = false
-            transcript.completeExceptionally(ApiFailure.Http(401, null, null, null))
+            transcript.completeExceptionally(httpError(401))
             advanceUntilIdle()
             assertFalse(voice.converting)
             assertEquals(0, voice.error)
             assertTrue(failures.isEmpty())
-            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+            assertTrue(model.attachments().isEmpty())
         }
     }
 
@@ -675,32 +619,17 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     fun retiredDictationCompletionLeavesEditorAndDraftUntouched() {
         var authorized = true
         val failures = mutableListOf<Exception>()
-        check(authorized = { authorized }, onFailure = failures::add) { service, _, create ->
+        check(authorized = { authorized }, onFailure = { failures += it }) { service, _, create ->
             service.enableAttachments()
-            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
-            service.drafts[ServerDraftTarget(CHAT_PERSONAL)] =
-                plainDraftDocument("Original", listOf(clip))
-            val model = create(false, identity)
-            model.open(existing)
-            advanceUntilIdle()
-            val originalAttachments = model.uiState.value.attachments(existing)
+            service.drafts[existingRemote] = plainDraftDocument("Original", listOf(sampleClip))
+            val model = openIdle(create)
+            val originalAttachments = model.attachments()
             val recording = originalAttachments.single { it.voice }
 
             val converted = CompletableDeferred<String?>()
             val editor = JournalEditor(TextFieldState("Original", TextRange(0, 8)))
-            val convertSpeech =
-                object : VoiceService by Speech(converted::await) {
-                    override suspend fun readClip(file: File?, fileId: String?) = wave
-                }
             val convertVoice =
-                VoiceInput(
-                    ComposerTextController(editor, model, existing),
-                    existing.key,
-                    convertSpeech,
-                    null,
-                ) {
-                    error("Retired conversion must not send")
-                }
+                voiceInput(model, editor = editor, speech = Speech(converted::await) { wave })
             convertVoice.convert(recording)
             runCurrent()
             assertTrue(convertVoice.converting)
@@ -712,23 +641,19 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertEquals(0, convertVoice.error)
             assertEquals(0, convertVoice.insertions)
             assertEquals("Original", editor.text)
-            assertEquals(originalAttachments, model.uiState.value.attachments(existing))
+            assertEquals(originalAttachments, model.attachments())
             assertTrue(failures.isEmpty())
 
             authorized = true
             val silence = CompletableDeferred<String?>()
             val freshVoice =
-                VoiceInput(
-                    ComposerTextController(editor, model, existing),
-                    existing.key,
-                    Speech(silence::await),
-                    null,
-                    record = { VoiceResult(wave, VoiceAction.Text) },
-                ) {
-                    error("Retired dictation must not send")
-                }
-            freshVoice.start(holding = false)
-            runCurrent()
+                voiceInput(
+                    model,
+                    editor = editor,
+                    speech = Speech(silence::await),
+                    record = waveRecord(),
+                )
+            startVoice(freshVoice)
             assertTrue(freshVoice.converting)
 
             authorized = false
@@ -736,7 +661,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             advanceUntilIdle()
             assertFalse(freshVoice.converting)
             assertEquals(0, freshVoice.error)
-            assertEquals(originalAttachments, model.uiState.value.attachments(existing))
+            assertEquals(originalAttachments, model.attachments())
             assertTrue(failures.isEmpty())
         }
     }
@@ -750,33 +675,27 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
         check { service, _, create ->
             service.enableAttachments { error("Directions must never upload voice clips") }
-            val model = create(false, identity)
             val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
-            model.open(target)
-            runCurrent()
+            val model = openModel(create, target)
             val editor = JournalEditor(TextFieldState())
             var transcript = "Plan a walk"
             val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, target),
-                    target.key,
-                    Speech { transcript },
-                    null,
+                voiceInput(
+                    model,
+                    target,
+                    editor,
+                    speech = Speech(transcript = { transcript }),
                     record = { VoiceResult(wave, it.action) },
-                ) {
-                    error("Directions require explicit submission")
-                }
-            voice.start(true)
-            advanceUntilIdle()
+                )
+            startVoice(voice, holding = true, idle = true)
             assertEquals("Plan a walk", editor.text)
             editor.select(TextRange(7, 11))
             transcript = "trip"
-            voice.start(false)
-            advanceUntilIdle()
-            assertEquals("Plan a trip", model.uiState.value.entry(target).text)
+            startVoice(voice, idle = true)
+            assertEquals("Plan a trip", model.entry(target).text)
             assertEquals(TextRange(11), editor.selection)
-            assertTrue(model.uiState.value.attachments(target).isEmpty())
-            assertTrue(model.uiState.value.entry(existing).text.isEmpty())
+            assertTrue(model.attachments(target).isEmpty())
+            assertTrue(model.entry().text.isEmpty())
             assertTrue(service.requests.isEmpty())
             assertTrue(service.firstInputs.isEmpty())
         }
@@ -786,38 +705,31 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         check { service, _, create ->
             val uploads = mutableListOf<String>()
             service.enableAttachments { uploads += it.key }
-            val model = create(false, identity)
             val target = ComposerTarget(suggestionId = "card")
-            model.open(target)
-            runCurrent()
+            val model = openModel(create, target)
             model.edit(target, "Keep")
             val editor = JournalEditor(TextFieldState("Keep", TextRange(0, 4)))
             val release = service.gate()
             val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, target),
-                    target.key,
-                    Speech(),
-                    null,
+                voiceInput(
+                    model,
+                    target,
+                    editor,
                     record = {
                         if (it.holding) release.await()
                         VoiceResult(wave, VoiceAction.Text)
                     },
-                ) {
-                    error("Unexpected send")
-                }
-            voice.start(false)
-            advanceUntilIdle()
+                )
+            startVoice(voice, idle = true)
             assertEquals(R.string.dictation_no_speech, voice.error)
-            voice.start(true)
-            runCurrent()
+            startVoice(voice, holding = true)
             voice.interrupt()
             release.complete(Unit)
             advanceUntilIdle()
             assertEquals(0, voice.error)
-            assertEquals("Keep", model.uiState.value.entry(target).text)
+            assertEquals("Keep", model.entry(target).text)
             assertEquals(TextRange(0, 4), editor.selection)
-            assertTrue(model.uiState.value.attachments(target).isEmpty())
+            assertTrue(model.attachments(target).isEmpty())
             assertTrue(uploads.isEmpty())
         }
 
@@ -829,36 +741,24 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             receipt.await()
             AcceptedInput(checkNotNull(it.threadId))
         }
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
-        model.edit(existing, "First")
-        model.send(existing)
-        runCurrent()
+        val model = openModel(create)
+        editAndSend(model, existing, "First")
         val release = service.gate()
         val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                existing.key,
-                Speech(),
-                null,
+            voiceInput(
+                model,
                 record = {
                     release.await()
                     VoiceResult(wave, VoiceAction.Send)
                 },
-            ) {
-                error("A hold started while pending must not dispatch")
-            }
-        voice.start(true)
-        runCurrent()
+            )
+        startVoice(voice, holding = true)
         assertTrue(voice.busy)
         assertEquals("First", service.requests.single().prompt)
-        receipt.complete(Unit)
-        runCurrent()
-        assertTrue(model.uiState.value.entry(existing).pending == null)
+        completeAndRun(receipt)
+        assertTrue(model.entry().pending == null)
         release.complete(Unit)
-        val ready =
-            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        val ready = model.awaitUploaded()
         assertTrue(ready.canSend(existing))
         assertTrue(ready.attachments(existing).single().voice)
         assertEquals(1, service.requests.size)
@@ -870,22 +770,15 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun aHoldStartedBeforeTheChatIsListedCanOnlyDraftOrTranscribe() = check { service, _, create ->
         service.enableAttachments()
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
+        val model = openModel(create)
         val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                existing.key,
-                Speech(),
-                null,
+            voiceInput(
+                model,
                 record = { session ->
                     assertEquals(VoiceAction.Text, session.releaseAction(VoiceAction.Text))
                     VoiceResult(wave, session.releaseAction(VoiceAction.Send))
                 },
-            ) {
-                error("A hold started before list confirmation must not send")
-            }
+            )
         voice.start(holding = true, sendAvailable = false)
         val ready = model.uiState.first { it.canSend(existing) }
         assertTrue(ready.attachments(existing).single().voice)
@@ -893,20 +786,17 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     }
 
     @Test
-    fun firstMessageConfirmationKeepsDictationInTheSameEditor() =
-        checkDictationHandoff(rebind = true)
-
-    @Test
-    fun firstMessageConfirmationPreservesToTextBeforeTheNextFrame() =
-        checkDictationHandoff(rebind = false)
-
-    @Test
-    fun dictationStartedAfterConfirmationSurvivesAcknowledgementBeforeRebind() =
-        checkDictationHandoff(rebind = false, timing = Receipt.BeforeHold)
-
-    @Test
-    fun releasingToTextKeepsTheKeyboardRequestThroughFirstMessageConfirmation() =
-        checkDictationHandoff(rebind = true, timing = Receipt.AfterRelease)
+    fun firstMessageConfirmationPreservesDictationAcrossRebindAndReceiptTimings() {
+        for ((rebind, timing) in
+            listOf(
+                true to Receipt.DuringHold,
+                false to Receipt.DuringHold,
+                false to Receipt.BeforeHold,
+                true to Receipt.AfterRelease,
+            )) {
+            checkDictationHandoff(rebind, timing)
+        }
+    }
 
     private enum class Receipt {
         BeforeHold,
@@ -914,8 +804,9 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         AfterRelease,
     }
 
-    private fun checkDictationHandoff(rebind: Boolean, timing: Receipt = Receipt.DuringHold) =
+    private fun checkDictationHandoff(rebind: Boolean, timing: Receipt) =
         check { service, _, create ->
+            val label = "rebind=$rebind timing=$timing"
             service.enableAttachments { error("To text must not upload a voice draft") }
             val otherReceipt = service.gate()
             service.write = {
@@ -923,117 +814,88 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 AcceptedInput(checkNotNull(it.threadId))
             }
             val receipt = service.holdFirstInput()
-            val model = create(false, identity)
-            val target = ComposerTarget()
-            model.open(existing)
-            runCurrent()
-            model.edit(existing, "Other chat")
-            model.send(existing)
-            model.open(target)
-            runCurrent()
-            model.edit(target, "First")
-            model.send(target)
-            runCurrent()
+            val model = openModel(create, existing)
+            editAndSend(model, existing, "Other chat")
+            openAndRun(model, home)
+            editAndSend(model, home, "First")
             val threadId = service.firstInputs.single().clientThreadId
             val thread = ComposerTarget(threadId = threadId)
             val editor = JournalEditor(TextFieldState())
             val release = service.gate()
             val transcript = service.gate()
-            if (timing == Receipt.BeforeHold) {
-                receipt.complete(Unit)
-                runCurrent()
-            }
+            if (timing == Receipt.BeforeHold) completeAndRun(receipt)
             val pending = model.uiState.value
             val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, target),
-                    pending.draftKey(target),
-                    Speech {
-                        transcript.await()
-                        "Next"
-                    },
-                    null,
+                voiceInput(
+                    model,
+                    home,
+                    editor,
+                    speech =
+                        Speech(
+                            transcript = {
+                                transcript.await()
+                                "Next"
+                            },
+                        ),
                     record = {
                         release.await()
                         VoiceResult(wave, VoiceAction.Text)
                     },
-                ) {
-                    error("No automatic send during handoff")
-                }
-            voice.start(true)
-            runCurrent()
-            assertFalse(editor.keyboardRequested)
+                )
+            startVoice(voice, holding = true)
+            assertFalse(label, editor.keyboardRequested)
             fun releaseToText() {
-                release.complete(Unit)
-                runCurrent()
-                assertTrue(voice.converting)
-                assertTrue(editor.keyboardRequested)
+                completeAndRun(release)
+                assertTrue(label, voice.converting)
+                assertTrue(label, editor.keyboardRequested)
             }
             if (timing == Receipt.AfterRelease) releaseToText()
-            if (timing != Receipt.BeforeHold) {
-                receipt.complete(Unit)
-                runCurrent()
-            }
+            if (timing != Receipt.BeforeHold) completeAndRun(receipt)
             if (rebind) {
                 model.acknowledge(threadId)
                 val accepted = model.uiState.value
                 assertEquals(
-                    pending.entry(target).voiceKey(pending.draftKey(target)),
+                    label,
+                    pending.entry(home).voiceKey(pending.draftKey(home)),
                     accepted.entry(thread).voiceKey(accepted.draftKey(thread)),
                 )
                 voice.bind(ComposerTextController(editor, model, thread), accepted.draftKey(thread))
             }
             if (timing != Receipt.AfterRelease) releaseToText()
             if (!rebind) model.acknowledge(threadId)
-            assertTrue(editor.keyboardRequested)
+            assertTrue(label, editor.keyboardRequested)
             editor.keyboardRequested = false
             // A pending message in a different chat settles before the transcript arrives.
-            otherReceipt.complete(Unit)
-            runCurrent()
-            assertEquals(existing.threadId, model.uiState.value.entry(existing).receipt?.threadId)
+            completeAndRun(otherReceipt)
+            assertEquals(label, existing.threadId, model.entry().receipt?.threadId)
             transcript.complete(Unit)
             advanceUntilIdle()
-            assertEquals("Next", editor.text)
-            assertFalse(editor.keyboardRequested)
-            assertEquals("Next", model.uiState.value.entry(thread).text)
-            assertTrue(model.uiState.value.entry(target).text.isEmpty())
-            assertTrue(model.uiState.value.attachments(thread).isEmpty())
-            assertTrue(model.uiState.value.attachments(target).isEmpty())
-            assertEquals(1, service.firstInputs.size)
-            assertEquals("Other chat", service.requests.single().prompt)
+            assertEquals(label, "Next", editor.text)
+            assertFalse(label, editor.keyboardRequested)
+            assertEquals(label, "Next", model.entry(thread).text)
+            assertTrue(label, model.entry(home).text.isEmpty())
+            assertTrue(label, model.attachments(thread).isEmpty())
+            assertTrue(label, model.attachments(home).isEmpty())
+            assertEquals(label, 1, service.firstInputs.size)
+            assertEquals(label, "Other chat", service.requests.single().prompt)
         }
 
     @Test
     fun lateRecordingFollowsTheFirstMessageIntoTheConfirmedChat() = check { service, _, create ->
-        service.enableAttachments()
-        val receipt = service.holdFirstInput()
-        val model = create(false, identity)
-        val target = ComposerTarget()
-        model.open(target)
-        runCurrent()
-        model.edit(target, "First")
-        model.send(target)
-        runCurrent()
-        val threadId = service.firstInputs.single().clientThreadId
+        val (model, receipt, threadId) = startHeldFirstSend(service, create, home)
         val thread = ComposerTarget(threadId = threadId)
         val release = service.gate()
-        val voice = startDraftRecording(model, target, release)
+        val voice = startDraftRecording(model, home, release)
         runCurrent()
-        receipt.complete(Unit)
-        runCurrent()
-        model.acknowledge(threadId)
+        completeAndAck(receipt, model, threadId)
         voice.interrupt()
-        model.open(existing)
-        runCurrent()
-        model.edit(existing, "Other chat")
-        model.send(existing)
-        runCurrent()
-        assertEquals(existing.threadId, model.uiState.value.entry(existing).receipt?.threadId)
-        release.complete(Unit)
-        runCurrent()
-        assertTrue(model.uiState.value.attachments(thread).single().voice)
-        val ready = model.uiState.first { it.attachments(thread).single().reference != null }
-        assertTrue(ready.attachments(target).isEmpty())
+        openAndRun(model, existing)
+        editAndSend(model, existing, "Other chat")
+        assertEquals(existing.threadId, model.entry().receipt?.threadId)
+        completeAndRun(release)
+        assertTrue(model.attachments(thread).single().voice)
+        val ready = model.awaitUploaded(thread)
+        assertTrue(ready.attachments(home).isEmpty())
         assertTrue(ready.attachments(existing).isEmpty())
         assertEquals("Other chat", service.requests.single().prompt)
     }
@@ -1041,76 +903,44 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun interruptedRecordingSurvivesASecondNewChatBeforeTheRecorderFinishes() =
         check { service, _, create ->
-            service.enableAttachments()
-            val first = service.gate()
-            service.firstWrite = {
-                first.await()
-                AcceptedInput(it.clientThreadId)
-            }
-            val model = create(false, identity)
-            val target = ComposerTarget()
-            model.open(target)
-            runCurrent()
-            model.edit(target, "First chat")
-            model.send(target)
-            runCurrent()
-            val original = service.firstInputs.single().clientThreadId
+            val (model, first, original) = startHeldFirstSend(service, create, home, "First chat")
             val release = service.gate()
-            val voice = startDraftRecording(model, target, release)
+            val voice = startDraftRecording(model, home, release)
             runCurrent()
             voice.interrupt()
-            first.complete(Unit)
-            runCurrent()
-            model.acknowledge(original)
+            completeAndAck(first, model, original)
 
-            model.edit(target, "Second chat")
-            model.send(target)
-            runCurrent()
+            editAndSend(model, home, "Second chat")
             assertEquals(2, service.firstInputs.size)
             val second = service.firstInputs.last().clientThreadId
             model.acknowledge(second)
             release.complete(Unit)
             advanceUntilIdle()
 
-            val state = model.uiState.value
-            assertTrue(state.attachments(ComposerTarget(original)).single().voice)
-            assertTrue(state.attachments(ComposerTarget(second)).isEmpty())
-            assertTrue(state.attachments(target).isEmpty())
+            assertTrue(model.attachments(ComposerTarget(original)).single().voice)
+            assertTrue(model.attachments(ComposerTarget(second)).isEmpty())
+            assertTrue(model.attachments(home).isEmpty())
             assertEquals(2, service.firstInputs.size)
         }
 
     @Test
     fun recordingKeptInNewChatCannotBeClaimedByALaterFirstSendFromTheSameEntry() =
         check { service, _, create ->
-            service.enableAttachments()
-            val first = service.holdFirstInput()
-            val project = ComposerTarget(projectId = CHAT_PROJECT)
-            val home = ComposerTarget()
-            val model = openModel(create, project)
-            editAndSend(model, project, "First")
-            val original = service.firstInputs.single().clientThreadId
-            model.open(home)
-            runCurrent()
+            val (model, first, original) = startHeldFirstSend(service, create, project)
+            openAndRun(model, home)
             val release = service.gate()
-            val voice = startDraftRecording(model, home, release)
-            voice.interrupt()
-            first.complete(Unit)
-            runCurrent()
-            model.acknowledge(original)
+            startDraftRecording(model, home, release).interrupt()
+            completeAndAck(first, model, original)
 
             val second = service.holdFirstInput()
             editAndSend(model, home, "Second")
             assertEquals(2, service.firstInputs.size)
             val next = service.firstInputs.last().clientThreadId
-            release.complete(Unit)
-            runCurrent()
+            completeAndRun(release)
             assertTrue(model.attachments(home).single().voice)
-            second.complete(Unit)
-            runCurrent()
-            model.acknowledge(next)
+            completeAndAck(second, model, next)
             assertTrue(model.attachments(home).single().voice)
-            val ready =
-                model.uiState.first { it.attachments(home).singleOrNull()?.reference != null }
+            val ready = model.awaitUploaded(home)
             assertTrue(ready.attachments(ComposerTarget(original)).isEmpty())
             assertTrue(ready.attachments(ComposerTarget(next)).isEmpty())
         }
@@ -1118,41 +948,26 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun interruptedRecordingCannotMoveHomeEditsIntoAnOlderProjectChat() {
         for (finishBeforeReceipt in listOf(true, false)) {
+            val label = "finishBeforeReceipt=$finishBeforeReceipt"
             check { service, _, create ->
-                service.enableAttachments()
-                val receipt = service.holdFirstInput()
-                val model = create(false, identity)
-                val project = ComposerTarget(projectId = CHAT_PROJECT)
-                val home = ComposerTarget()
-                model.open(project)
-                runCurrent()
-                model.edit(project, "Start project chat")
-                model.send(project)
-                runCurrent()
-                val id = service.firstInputs.single().clientThreadId
+                val (model, receipt, id) =
+                    startHeldFirstSend(service, create, project, "Start project chat")
                 val release = service.gate()
                 val voice = startDraftRecording(model, project, release)
                 runCurrent()
                 voice.interrupt()
-                model.open(home)
-                runCurrent()
+                openAndRun(model, home)
                 model.edit(home, "Home notes")
-                if (finishBeforeReceipt) {
-                    release.complete(Unit)
-                    runCurrent()
-                }
-                receipt.complete(Unit)
-                runCurrent()
-                model.acknowledge(id)
+                if (finishBeforeReceipt) completeAndRun(release)
+                completeAndAck(receipt, model, id)
                 if (!finishBeforeReceipt) release.complete(Unit)
                 advanceUntilIdle()
 
-                val state = model.uiState.value
-                assertEquals("Home notes", state.entry(home).text)
-                assertTrue(state.attachments(home).single().voice)
-                assertTrue(state.entry(ComposerTarget(id)).text.isEmpty())
-                assertTrue(state.attachments(ComposerTarget(id)).isEmpty())
-                assertEquals(1, service.firstInputs.size)
+                assertEquals(label, "Home notes", model.entry(home).text)
+                assertTrue(label, model.attachments(home).single().voice)
+                assertTrue(label, model.entry(ComposerTarget(id)).text.isEmpty())
+                assertTrue(label, model.attachments(ComposerTarget(id)).isEmpty())
+                assertEquals(label, 1, service.firstInputs.size)
             }
         }
     }
@@ -1160,80 +975,55 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun recordingStaysWithLocalTextWhenTheConfirmedChatHasItsOwnDraft() =
         check { service, _, create ->
-            service.enableAttachments()
-            val receipt = service.holdFirstInput()
-            val model = create(false, identity)
-            val target = ComposerTarget()
-            model.open(target)
-            runCurrent()
-            model.edit(target, "First")
-            model.send(target)
-            runCurrent()
-            val id = service.firstInputs.single().clientThreadId
+            val (model, receipt, id) = startHeldFirstSend(service, create, home)
             val thread = ComposerTarget(id)
-            model.edit(target, "Local follow-up")
+            model.edit(home, "Local follow-up")
             val release = service.gate()
             val editor = JournalEditor(TextFieldState("Local follow-up"))
-            val voice = startDraftRecording(model, target, release, editor)
+            val voice = startDraftRecording(model, home, release, editor)
             service.drafts[ServerDraftTarget(id)] = plainDraftDocument("Other device")
-            model.open(thread)
-            runCurrent()
-            receipt.complete(Unit)
-            runCurrent()
-            model.acknowledge(id)
+            openAndRun(model, thread)
+            completeAndAck(receipt, model, id)
             voice.bind(ComposerTextController(editor, model, thread), thread.key)
             editor.replace("Other device", TextRange(0))
             release.complete(Unit)
             advanceUntilIdle()
 
-            val state = model.uiState.value
-            assertEquals("Other device", state.entry(thread).text)
-            assertTrue(state.attachments(thread).isEmpty())
-            assertEquals("Local follow-up", state.entry(target).text)
-            assertTrue(state.attachments(target).single().voice)
+            assertEquals("Other device", model.entry(thread).text)
+            assertTrue(model.attachments(thread).isEmpty())
+            assertEquals("Local follow-up", model.entry(home).text)
+            assertTrue(model.attachments(home).single().voice)
             assertEquals(1, service.firstInputs.size)
         }
 
     @Test
     fun recordingFromAnotherEntryKeepsTheWholeDraftInNewChatInEitherOrder() {
-        val home = ComposerTarget()
-        val project = ComposerTarget(projectId = CHAT_PROJECT)
         for ((first, other) in listOf(home to project, project to home)) {
             for (finishFirst in listOf(false, true)) {
+                val label = "$first->$other finishFirst=$finishFirst"
                 check { service, _, create ->
-                    service.enableAttachments()
-                    val receipt = service.holdFirstInput()
-                    val model = openModel(create, first)
-                    editAndSend(model, first, "First")
-                    val id = service.firstInputs.single().clientThreadId
+                    val (model, receipt, id) = startHeldFirstSend(service, create, first)
                     val thread = ComposerTarget(id)
                     model.edit(first, "Notes")
-                    model.open(other)
-                    runCurrent()
+                    openAndRun(model, other)
                     val release = service.gate()
                     val editor = JournalEditor(TextFieldState(model.entry(other).text))
                     val voice = startDraftRecording(model, other, release, editor)
                     runCurrent()
                     if (finishFirst) {
-                        release.complete(Unit)
-                        runCurrent()
-                        assertTrue(model.attachments(other).single().voice)
+                        completeAndRun(release)
+                        assertTrue(label, model.attachments(other).single().voice)
                     }
-                    receipt.complete(Unit)
-                    runCurrent()
-                    model.acknowledge(id)
-                    assertEquals("Notes", model.entry(other).text)
+                    completeAndAck(receipt, model, id)
+                    assertEquals(label, "Notes", model.entry(other).text)
                     if (!finishFirst) release.complete(Unit)
-                    val ready =
-                        model.uiState.first {
-                            it.attachments(other).singleOrNull()?.reference != null
-                        }
-                    assertTrue(ready.attachments(other).single().voice)
-                    assertEquals("Notes", ready.entry(other).text)
-                    assertTrue(ready.entry(thread).text.isEmpty())
-                    assertTrue(ready.attachments(thread).isEmpty())
-                    assertFalse(voice.busy)
-                    assertEquals(1, service.firstInputs.size)
+                    val ready = model.awaitUploaded(other)
+                    assertTrue(label, ready.attachments(other).single().voice)
+                    assertEquals(label, "Notes", ready.entry(other).text)
+                    assertTrue(label, ready.entry(thread).text.isEmpty())
+                    assertTrue(label, ready.attachments(thread).isEmpty())
+                    assertFalse(label, voice.busy)
+                    assertEquals(label, 1, service.firstInputs.size)
                 }
             }
         }
@@ -1242,32 +1032,20 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun emptyRecordingFromAnotherEntryReleasesTheDraftBeforeConfirmation() =
         check { service, _, create ->
-            service.enableAttachments()
-            val receipt = service.holdFirstInput()
-            val project = ComposerTarget(projectId = CHAT_PROJECT)
-            val home = ComposerTarget()
-            val model = openModel(create, project)
-            editAndSend(model, project, "First")
-            val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            val (model, receipt, id) = startHeldFirstSend(service, create, project)
+            val thread = ComposerTarget(id)
             model.edit(project, "Keep in project")
-            model.open(home)
-            runCurrent()
-            val editor = JournalEditor(TextFieldState(model.entry(home).text))
+            openAndRun(model, home)
             val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, home),
-                    model.uiState.value.draftKey(home),
-                    Speech(),
-                    null,
+                voiceInput(
+                    model,
+                    home,
+                    JournalEditor(TextFieldState(model.entry(home).text)),
                     record = { null },
-                ) {
-                    error("Unexpected send")
-                }
-            voice.start(false)
-            runCurrent()
+                )
+            startVoice(voice)
             assertEquals(R.string.voice_record_failed, voice.error)
-            receipt.complete(Unit)
-            runCurrent()
+            completeAndRun(receipt)
             assertEquals("Keep in project", model.entry(thread).text)
             assertTrue(model.entry(home).text.isEmpty())
             assertTrue(model.attachments(home).isEmpty())
@@ -1276,36 +1054,29 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun homeTranscriptionKeepsTheSharedTextWhileWaitingForTheTranscript() =
         check { service, _, create ->
-            service.enableAttachments { error("Unexpected upload") }
-            val receipt = service.holdFirstInput()
-            val project = ComposerTarget(projectId = CHAT_PROJECT)
-            val home = ComposerTarget()
-            val model = openModel(create, project)
-            editAndSend(model, project, "First")
-            val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            val (model, receipt, id) =
+                startHeldFirstSend(service, create, project) { error("Unexpected upload") }
+            val thread = ComposerTarget(id)
             model.edit(project, "Meeting")
-            model.open(home)
-            runCurrent()
-            val editor = JournalEditor(TextFieldState("Meeting", TextRange(7)))
+            openAndRun(model, home)
             val transcript = service.gate()
             val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, home),
-                    model.uiState.value.draftKey(home),
-                    Speech {
-                        transcript.await()
-                        " notes"
-                    },
-                    null,
-                    record = { VoiceResult(wave, VoiceAction.Text) },
-                ) {
-                    error("Unexpected send")
-                }
-            voice.start(false)
-            runCurrent()
+                voiceInput(
+                    model,
+                    home,
+                    JournalEditor(TextFieldState("Meeting", TextRange(7))),
+                    speech =
+                        Speech(
+                            transcript = {
+                                transcript.await()
+                                " notes"
+                            },
+                        ),
+                    record = waveRecord(),
+                )
+            startVoice(voice)
             assertTrue(voice.converting)
-            receipt.complete(Unit)
-            runCurrent()
+            completeAndRun(receipt)
             assertEquals("Meeting", model.entry(home).text)
             transcript.complete(Unit)
             advanceUntilIdle()
@@ -1318,97 +1089,82 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun aRejectedFirstMessageKeepsTheRecordingWithTheRestoredDraft() = check { service, _, create ->
         service.enableAttachments()
-        val model = create(false, identity)
-        val target = ComposerTarget()
-        model.open(target)
-        runCurrent()
-        model.edit(target, "Previous chat")
-        model.send(target)
-        runCurrent()
+        val model = openModel(create, home)
+        editAndSend(model, home, "Previous chat")
         val previous = service.firstInputs.single().clientThreadId
         model.acknowledge(previous)
         val rejected = service.gate()
         service.firstWrite = {
             rejected.await()
-            throw ApiFailure.Http(400, "BAD_REQUEST", null, null)
+            throw httpError(400, "BAD_REQUEST")
         }
-        model.edit(target, "Restore me")
-        model.send(target)
-        runCurrent()
+        editAndSend(model, home, "Restore me")
         val release = service.gate()
-        startDraftRecording(model, target, release)
+        startDraftRecording(model, home, release)
         runCurrent()
-        rejected.complete(Unit)
-        runCurrent()
-        release.complete(Unit)
-        runCurrent()
-        assertTrue(model.uiState.value.attachments(target).single().voice)
-        val ready = model.uiState.first { it.canSend(target) }
-        assertEquals("Restore me", ready.entry(target).text)
+        completeAndRun(rejected)
+        completeAndRun(release)
+        assertTrue(model.attachments(home).single().voice)
+        val ready = model.uiState.first { it.canSend(home) }
+        assertEquals("Restore me", ready.entry(home).text)
         assertTrue(ready.attachments(ComposerTarget(threadId = previous)).isEmpty())
         assertEquals(2, service.firstInputs.size)
     }
 
     @Test
-    fun rejectionBeforeRecordingStopsKeepsAllClipsUntilTheUserTrimsTheDraft() =
-        checkFullDraftRejection(finishFirst = false)
+    fun rejectedFullDraftKeepsAllClipsUntilTrimmedRegardlessOfRecordingStopOrder() {
+        for (finishFirst in listOf(false, true)) {
+            val label = "finishFirst=$finishFirst"
+            check { service, _, create ->
+                service.enableAttachments()
+                val remote = ServerDraftTarget()
+                val original = List(MaxVoiceClips) { sampleClip }
+                service.drafts[remote] = plainDraftDocument("First", original)
+                val rejected = service.gate()
+                service.firstWrite = {
+                    rejected.await()
+                    throw httpError(400, "BAD_REQUEST")
+                }
+                val model = openModel(create, home)
+                model.send(home)
+                runCurrent()
+                val release = service.gate()
+                startDraftRecording(model, home, release)
+                runCurrent()
+                suspend fun finishRecording() {
+                    completeAndRun(release)
+                    // Staging the WAV runs on Dispatchers.IO outside the test scheduler.
+                    model.uiState.first { state ->
+                        state.attachments(home).all { it.reference != null || it.failure != null }
+                    }
+                }
+                if (finishFirst) finishRecording()
+                val beforeRejection = service.drafts[remote]
+                completeAndRun(rejected)
+                if (!finishFirst) finishRecording()
+                advanceUntilIdle()
 
-    @Test
-    fun rejectionAfterRecordingStopsKeepsAllClipsUntilTheUserTrimsTheDraft() =
-        checkFullDraftRejection(finishFirst = true)
+                val restored = model.attachments(home)
+                val recording = voiceReference(restored.last().key)
+                assertEquals(label, original + recording, restored.map { it.reference })
+                assertEquals(label, "First", model.entry(home).text)
+                assertFalse(label, model.canSend(home))
+                model.send(home)
+                advanceUntilIdle()
+                assertEquals(label, 1, service.firstInputs.size)
+                assertEquals(label, beforeRejection, service.drafts[remote])
 
-    private fun checkFullDraftRejection(finishFirst: Boolean) = check { service, _, create ->
-        service.enableAttachments()
-        val remote = ServerDraftTarget()
-        val original =
-            List(MaxVoiceClips) { voiceReference("12345678-1234-4234-8234-123456789abc") }
-        service.drafts[remote] = plainDraftDocument("First", original)
-        val rejected = service.gate()
-        service.firstWrite = {
-            rejected.await()
-            throw ApiFailure.Http(400, "BAD_REQUEST", null, null)
-        }
-        val target = ComposerTarget()
-        val model = openModel(create, target)
-        model.send(target)
-        runCurrent()
-        val release = service.gate()
-        startDraftRecording(model, target, release)
-        runCurrent()
-        suspend fun finishRecording() {
-            release.complete(Unit)
-            runCurrent()
-            // Staging the WAV runs on Dispatchers.IO outside the test scheduler.
-            model.uiState.first { state ->
-                state.attachments(target).all { it.reference != null || it.failure != null }
+                model.removeAttachment(restored.first().key)
+                advanceUntilIdle()
+                val trimmed = original.drop(1) + recording
+                assertEquals(label, plainDraftDocument("First", trimmed), service.drafts[remote])
+                assertTrue(label, model.canSend(home))
+                service.firstWrite = { AcceptedInput(it.clientThreadId) }
+                model.send(home)
+                advanceUntilIdle()
+                assertEquals(label, 2, service.firstInputs.size)
             }
         }
-        if (finishFirst) finishRecording()
-        val beforeRejection = service.drafts[remote]
-        rejected.complete(Unit)
-        runCurrent()
-        if (!finishFirst) finishRecording()
-        advanceUntilIdle()
-
-        val restored = model.uiState.value.attachments(target)
-        val recording = voiceReference(restored.last().key)
-        assertEquals(original + recording, restored.map { it.reference })
-        assertEquals("First", model.uiState.value.entry(target).text)
-        assertFalse(model.uiState.value.canSend(target))
-        model.send(target)
-        advanceUntilIdle()
-        assertEquals(1, service.firstInputs.size)
-        assertEquals(beforeRejection, service.drafts[remote])
-
-        model.removeAttachment(restored.first().key)
-        advanceUntilIdle()
-        val trimmed = original.drop(1) + recording
-        assertEquals(plainDraftDocument("First", trimmed), service.drafts[remote])
-        assertTrue(model.uiState.value.canSend(target))
-        service.firstWrite = { AcceptedInput(it.clientThreadId) }
-        model.send(target)
-        advanceUntilIdle()
-        assertEquals(2, service.firstInputs.size)
     }
 
     private fun startDraftRecording(
@@ -1416,21 +1172,15 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         target: ComposerTarget,
         release: CompletableDeferred<Unit>,
         editor: JournalEditor = JournalEditor(TextFieldState()),
-    ): VoiceInput {
-        val voice =
-            VoiceInput(
-                ComposerTextController(editor, model, target),
-                model.uiState.value.draftKey(target),
-                Speech(),
-                null,
+    ) =
+        voiceInput(
+                model,
+                target,
+                editor,
                 record = {
                     release.await()
                     VoiceResult(wave, VoiceAction.Draft)
                 },
-            ) {
-                error("Unexpected send")
-            }
-        voice.start(false)
-        return voice
-    }
+            )
+            .also { it.start(false) }
 }

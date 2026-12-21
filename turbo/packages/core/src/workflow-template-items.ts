@@ -23,8 +23,8 @@ export interface WorkflowTemplateItem {
 }
 
 // Built-in workflow templates. Each entry compiles into promptGuidance that
-// instructs the agent to build a workflow (via the workflow-setup skill) rather
-// than run a one-shot prompt. This set merges the curated gallery (#20409) with
+// instructs the agent to build a workflow instead of running a one-shot
+// prompt. This set merges the curated gallery (#20409) with
 // the persona-bucketed catalog derived from the onboarding cards.
 function defineWorkflowTemplate(args: {
   readonly id: WorkflowTemplateItem["id"];
@@ -47,7 +47,7 @@ function defineWorkflowTemplate(args: {
       "# Workflow Template Context",
       "",
       `The user selected the built-in workflow template: ${args.title} (${args.id}).`,
-      "Use the workflow-setup skill to help the user create or remix a workflow for this agent.",
+      "Run okou workflow guide, then help the user create or remix a workflow for this agent.",
       "Do not execute an existing workflow. This template is only context for creating or updating a workflow.",
       "Save the reusable workflow draft as soon as the template behavior is clear. Do not wait for connector setup or automation details.",
       "Keep the draft without an automation until the user confirms any missing trigger and safety choices.",

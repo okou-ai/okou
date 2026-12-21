@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">Créer une branche</string>
     <string name="conversation_fork_from">Branche de %1$s</string>
     <string name="conversation_fork_created">Nouvelle discussion créée</string>
-    <string name="conversation_fork_open">Ouvrir</string>
 </resources>

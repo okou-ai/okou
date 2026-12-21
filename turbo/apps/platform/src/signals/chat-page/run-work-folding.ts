@@ -358,10 +358,57 @@ function boundPhasesByNextInput(phases: readonly RunPhase[]): void {
   }
 }
 
+function hasOnlyQuestion(event: EnrichedChatEvent): boolean {
+  return (
+    !!event.tree?.data?.question &&
+    event.tree.children.every((node) => {
+      return node.type === "text" && !node.value.trim();
+    })
+  );
+}
+
 function isStatusEvent(event: EnrichedChatEvent): boolean {
   return (
     isRenderableAssistantEvent(event) && Boolean(chatEventDisplayError(event))
   );
+}
+
+interface StatusTail {
+  readonly events: readonly EnrichedChatEvent[];
+  readonly question?: ChatEventGroup["question"];
+}
+
+function phaseContent(phase: readonly EnrichedChatEvent[]) {
+  let latestQuestion: EnrichedChatEvent | undefined;
+  const events = phase.filter((event) => {
+    if (event.tree?.data?.question) {
+      latestQuestion = event;
+      return !hasOnlyQuestion(event);
+    }
+    return true;
+  });
+  const messages = events.filter(isRunWorkMessage);
+  const anchor = messages.at(-1);
+  const anchorIndex = anchor === undefined ? -1 : events.indexOf(anchor);
+  const errors = events.slice(anchorIndex + 1).filter(isStatusEvent);
+  // A question without prose still needs a row. Otherwise keep the
+  // answer as the anchor and attach only the controls below its actions.
+  const currentTail: StatusTail =
+    errors.length || !latestQuestion
+      ? { events: errors }
+      : {
+          events: anchor ? [] : [latestQuestion],
+          question: latestQuestion.tree?.data?.question,
+        };
+  return { events, messages, anchor, anchorIndex, errors, currentTail };
+}
+
+function attachStatusTail(groups: ChatEventGroup[], tail: StatusTail) {
+  const group = groups.at(-1);
+  if (group && tail.question) {
+    group.question = tail.question;
+  }
+  return tail.events.length || tail.question ? group : undefined;
 }
 
 function statusRowOwner(
@@ -393,25 +440,23 @@ export function buildRunWorkFolding(
   const { feedback, recaps } = indexRunMessages(groups);
   const visibleEvents: EnrichedChatEvent[] = [];
   const sectionsByAnchorEventId = new Map<string, RunWorkSection>();
-  let tail: readonly EnrichedChatEvent[] = [];
+  let tail: StatusTail = { events: [] };
   let statusAnchor: string | undefined;
-  for (const { runId, events, startTime, endTime } of runPhases(
+  for (const { runId, events: phase, startTime, endTime } of runPhases(
     groups,
     recaps,
   )) {
-    const first = events[0]!;
+    const first = phase[0]!;
     const input = isChatInputEventType(first.eventType);
-    const messages = events.filter(isRunWorkMessage);
-    const anchor = messages.at(-1);
-    const anchorIndex = anchor === undefined ? -1 : events.indexOf(anchor);
-    const trailing = events.slice(anchorIndex + 1).filter(isStatusEvent);
-    if (includesTail && (input || events.some(isRenderableAssistantEvent))) {
+    const { events, messages, anchor, anchorIndex, errors, currentTail } =
+      phaseContent(phase);
+    if (includesTail && (input || phase.some(isRenderableAssistantEvent))) {
       statusAnchor = anchor?.id;
-      tail = trailing;
+      tail = currentTail;
     }
     if (runId === undefined || !anchor || startTime === null) {
       for (const event of events) {
-        if (!trailing.includes(event)) {
+        if (!errors.includes(event)) {
           visibleEvents.push(event);
         }
       }
@@ -439,15 +484,14 @@ export function buildRunWorkFolding(
       ...(endTime === undefined ? {} : { endTime }),
     });
   }
-  // A phase has one run (or one runless event). Its errors form a suffix
-  // of one assistant group, just before the optional pending placeholder.
-  visibleEvents.push(...tail);
+  // Attach the one current tail before the optional pending placeholder.
+  visibleEvents.push(...tail.events);
   const visibleGroups = groupEventsForRunWorkDisplay(
     visibleEvents,
     sectionsByAnchorEventId,
   );
   markRunActions(visibleGroups, feedback, sectionsByAnchorEventId);
-  const tailGroup = tail.length ? visibleGroups.at(-1) : undefined;
+  const tailGroup = attachStatusTail(visibleGroups, tail);
   const pendingGroup = groups.at(-1);
   if (pendingGroup?.events.length === 0) {
     visibleGroups.push(pendingGroup);
@@ -456,7 +500,7 @@ export function buildRunWorkFolding(
     visibleGroups,
     sectionsByAnchorEventId,
     tailGroup,
-    tailCount: tail.length,
+    tailCount: tail.events.length,
     statusRowOwnerId:
       includesTail && !tailGroup
         ? statusRowOwner(visibleGroups, statusAnchor, sectionsByAnchorEventId)

@@ -21,7 +21,11 @@ import {
   settingsConnectorAccounts,
   createConnectorAccountAccessSettingsSignals,
 } from "./connector-accounts.ts";
-import { resetBuiltinManualGrantForm$ } from "./connectors.ts";
+import {
+  resetBuiltinManualGrantForm$,
+  setBuiltinConnectorScopeReviewSelection$,
+  type BuiltinConnectorScopeReviewSelection,
+} from "./connectors.ts";
 import { resetCustomConnectorConnectInput$ } from "./custom-connectors.ts";
 
 export type ConnectorAccountConnectMode =
@@ -196,6 +200,7 @@ const openAccountConnectDialog$ = command(
   ({ set }, dialog: AccountConnectDialogState) => {
     set(closeAccountManager$);
     if (dialog.kind === "builtin") {
+      set(setBuiltinConnectorScopeReviewSelection$, null);
       set(resetBuiltinManualGrantForm$, dialog.connector.slug);
     } else {
       set(resetCustomConnectorConnectInput$);
@@ -231,6 +236,13 @@ export const openBuiltinAccountConnectDialog$ = command(
 );
 
 export const closeBuiltinAccountConnectDialog$ = closeAccountConnectDialog$;
+
+export const openBuiltinConnectorScopeReview$ = command(
+  ({ set }, selection: BuiltinConnectorScopeReviewSelection) => {
+    set(closeAccountManager$);
+    set(setBuiltinConnectorScopeReviewSelection$, selection);
+  },
+);
 
 export const openCustomAccountManager$ = command(
   ({ set }, connector: CustomConnectorResponse, signal: AbortSignal) => {

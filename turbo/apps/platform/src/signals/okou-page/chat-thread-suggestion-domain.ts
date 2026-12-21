@@ -1,3 +1,5 @@
+import type { Project } from "@okouai/api-contracts/validators/projects";
+
 export interface ChatThreadSuggestionRange {
   readonly start: number;
   readonly end: number;
@@ -10,6 +12,7 @@ export type ComposerChatThreadSuggestion =
       readonly id: string;
       readonly title: string;
       readonly project?: boolean;
+      readonly sourceProject?: Project;
     }
   | {
       readonly kind: "remote_device";

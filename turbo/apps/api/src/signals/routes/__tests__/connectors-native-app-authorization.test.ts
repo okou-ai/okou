@@ -11,7 +11,7 @@ import { HttpResponse, http } from "msw";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -73,10 +73,13 @@ function mockStrava(refreshToken: string): StravaTokenExchange[] {
   return exchanges;
 }
 
-async function startStrava(
+async function startConnector(
   member: Member,
+  connectorSlug: "strava" | "dropbox",
   options: {
-    readonly nativeAppAuthorization?: "ios";
+    readonly callbackTarget?: "app";
+    readonly nativeCallback?: "ios-https" | "android-https";
+    readonly nativeAppAuthorization?: "ios" | "android";
     readonly account?: ConnectorAccountMutationIntent;
   } = {},
 ) {
@@ -85,11 +88,16 @@ async function startStrava(
   );
   const response = await accept(
     client.start({
-      params: { connectorSlug: "strava" },
+      params: { connectorSlug },
       headers: as(member),
       body: {
         authMethod: "oauth",
-        callbackTarget: "app",
+        ...(options.callbackTarget
+          ? { callbackTarget: options.callbackTarget }
+          : {}),
+        ...(options.nativeCallback
+          ? { nativeCallback: options.nativeCallback }
+          : {}),
         ...(options.nativeAppAuthorization
           ? { nativeAppAuthorization: options.nativeAppAuthorization }
           : {}),
@@ -99,6 +107,21 @@ async function startStrava(
     [200],
   );
   return response.body;
+}
+
+async function startStrava(
+  member: Member,
+  options: {
+    readonly callbackTarget?: "app";
+    readonly nativeCallback?: "ios-https" | "android-https";
+    readonly nativeAppAuthorization?: "ios" | "android";
+    readonly account?: ConnectorAccountMutationIntent;
+  } = {},
+) {
+  return await startConnector(member, "strava", {
+    callbackTarget: "app",
+    ...options,
+  });
 }
 
 function stateOf(authorizationUrl: string): string {
@@ -272,5 +295,173 @@ describe("Strava native app authorization", () => {
     const replayed = await stravaCallback(firstCallback);
     expect(replayed.status).toBe("error");
     expect("nativeAppReturn" in replayed).toBeFalsy();
+  });
+
+  it("connectors-native-app-authorization-006 supports Android Strava add and reconnect via mobile authorize and App Link return", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    const member = newMember();
+    const refreshToken = `strava-refresh-${randomUUID()}`;
+    const exchanges = mockStrava(refreshToken);
+    const started = await startConnector(member, "strava", {
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+    });
+
+    expect(started.nativeAppAuthorization).toStrictEqual({
+      provider: "strava",
+    });
+    expect(started.nativeCallbackUrl).toBe(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    );
+    const authorization = new URL(started.authorizationUrl);
+    expect(`${authorization.origin}${authorization.pathname}`).toBe(
+      "https://www.strava.com/oauth/mobile/authorize",
+    );
+    expect(authorization.searchParams.get("redirect_uri")).toBe(
+      "https://app.okou.ai/connectors/strava/callback",
+    );
+    expect(authorization.searchParams.get("scope")).toBe(
+      STRAVA_SCOPES.join(","),
+    );
+    expect(authorization.searchParams.get("client_secret")).toBeNull();
+    expect(authorization.searchParams.get("state")).toMatch(
+      /^android-https-v1:/u,
+    );
+
+    const firstCallback = {
+      state: stateOf(started.authorizationUrl),
+      code: "android-mobile-code",
+      scope: STRAVA_SCOPES.join(","),
+    };
+    const completed = await stravaCallback(firstCallback);
+    expect(completed).toMatchObject({
+      status: "success",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: started.oauthAttemptId,
+        httpsHost: "app.okou.ai",
+      },
+    });
+    expect(exchanges).toHaveLength(1);
+    expect(exchanges[0]?.body.get("code")).toBe("android-mobile-code");
+    expect(exchanges[0]?.body.get("client_secret")).toBeTruthy();
+    expect(exchanges[0]?.body.get("redirect_uri")).toBeNull();
+
+    const receipt = await readReceipt(member, started.oauthAttemptId);
+    if (receipt.status !== 200) {
+      throw new Error("Expected the completed Android Strava receipt");
+    }
+    const { connectionId } = receipt.body;
+    const account = await accept(
+      accounts().connection({
+        headers: as(member),
+        params: { connectionId },
+        query: STRAVA,
+      }),
+      [200],
+    );
+    expect(account.body).toMatchObject({
+      id: connectionId,
+      target: STRAVA,
+      authMethod: "oauth",
+      connectionStatus: "connected",
+      oauthScopes: STRAVA_SCOPES,
+    });
+    expect(JSON.stringify(account.body)).not.toContain(refreshToken);
+
+    const reconnect = await startConnector(member, "strava", {
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+      account: { intent: "reconnect", connectionId },
+    });
+    expect(reconnect.nativeAppAuthorization).toStrictEqual({
+      provider: "strava",
+    });
+    const reconnected = await stravaCallback({
+      state: stateOf(reconnect.authorizationUrl),
+      code: "android-reconnect-code",
+      scope: STRAVA_SCOPES.join(","),
+    });
+    expect(reconnected).toMatchObject({
+      status: "success",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: reconnect.oauthAttemptId,
+        httpsHost: "app.okou.ai",
+      },
+    });
+    const reconnectReceipt = await readReceipt(
+      member,
+      reconnect.oauthAttemptId,
+    );
+    expect(reconnectReceipt.status).toBe(200);
+    expect(reconnectReceipt.body).toStrictEqual({ connectionId });
+
+    const replayed = await stravaCallback(firstCallback);
+    expect(replayed.status).toBe("error");
+    expect("nativeAppReturn" in replayed).toBeFalsy();
+  });
+
+  it("connectors-native-app-authorization-007 returns a denied Android Strava attempt without a completion", async () => {
+    const member = newMember();
+    const started = await startConnector(member, "strava", {
+      nativeAppAuthorization: "android",
+    });
+
+    const denied = await stravaCallback({
+      state: stateOf(started.authorizationUrl),
+      error: "access_denied",
+    });
+
+    expect(denied).toMatchObject({
+      status: "error",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: started.oauthAttemptId,
+      },
+    });
+    const receipt = await readReceipt(member, started.oauthAttemptId);
+    expect(receipt.status).toBe(404);
+  });
+
+  it("connectors-native-app-authorization-008 refuses Android Strava background access when only the read scope is granted", async () => {
+    const member = newMember();
+    mockStrava(`strava-refresh-${randomUUID()}`);
+    const started = await startConnector(member, "strava", {
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+    });
+
+    const partial = await stravaCallback({
+      state: stateOf(started.authorizationUrl),
+      code: "android-mobile-code",
+      scope: "read",
+    });
+
+    expect(partial).toMatchObject({
+      status: "error",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: started.oauthAttemptId,
+      },
+    });
+    const receipt = await readReceipt(member, started.oauthAttemptId);
+    expect(receipt.status).toBe(404);
+  });
+
+  it("connectors-native-app-authorization-009 omits nativeAppAuthorization on Android for unsupported providers", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    mockOptionalEnv("DROPBOX_OAUTH_CLIENT_ID", "dropbox-client");
+    mockOptionalEnv("DROPBOX_OAUTH_CLIENT_SECRET", "dropbox-secret");
+    const started = await startConnector(newMember(), "dropbox", {
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+    });
+
+    expect(started.nativeAppAuthorization).toBeUndefined();
+    const authorization = new URL(started.authorizationUrl);
+    expect(`${authorization.origin}${authorization.pathname}`).toBe(
+      "https://www.dropbox.com/oauth2/authorize",
+    );
   });
 });

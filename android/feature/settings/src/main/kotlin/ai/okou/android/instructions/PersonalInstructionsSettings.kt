@@ -441,6 +441,6 @@ private fun InstructionsActions(
         cancelEnabled = !state.saveInProgress,
         confirmEnabled = actionsEnabled && state.canSave,
         confirmLayoutLabels = listOf(saveLabel, savingLabel),
-        keepConfirmFocusWhilePending = saving,
+        confirmPending = saving,
     )
 }

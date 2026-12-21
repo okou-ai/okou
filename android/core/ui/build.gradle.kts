@@ -5,33 +5,12 @@ plugins {
 
 android {
     namespace = "ai.okou.android.core.ui"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
-    defaultConfig { minSdk = 28 }
-    buildFeatures {
-        compose = true
-        buildConfig = false
-        resValues = false
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    lint {
-        warningsAsErrors = true
-        // Upstream releases can change version suggestions without a source change.
-        informational += "NewerVersionAvailable"
-        informational += "GradleDependency"
-        informational += "AndroidGradlePluginVersion"
-    }
+    testFixtures { enable = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
     }
 }
-
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 @CacheableTask
 abstract class PrepareBrandFonts : DefaultTask() {
@@ -76,6 +55,8 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     debugImplementation(libs.compose.ui.test.manifest)
+    testFixturesImplementation(libs.core.ktx)
+    testFixturesImplementation(libs.robolectric)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)

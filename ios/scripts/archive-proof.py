@@ -23,6 +23,8 @@ EXTENSION_PATH = Path("PlugIns/OkouNotificationService.appex")
 EXTENSION_ID = APP_ID + ".notifications"
 WIDGETS_PATH = Path("PlugIns/OkouWidgets.appex")
 WIDGETS_ID = APP_ID + ".widgets"
+SHARE_PATH = Path("PlugIns/OkouShare.appex")
+SHARE_ID = APP_ID + ".share"
 
 
 def read_plist(path):
@@ -63,13 +65,13 @@ def archive_privacy_manifests(app):
         path.relative_to(app).as_posix(): read_plist(path)
         for path in app.rglob("PrivacyInfo.xcprivacy")
     }
-    # All three executables statically link ChatData's preference migration and
+    # All four executables statically link ChatData's preference migration and
     # file timestamp cache. An SDK's nested manifest cannot declare those uses.
     required = {
         ("NSPrivacyAccessedAPICategoryUserDefaults", "CA92.1"),
         ("NSPrivacyAccessedAPICategoryFileTimestamp", "C617.1"),
     }
-    for bundle in (Path(), EXTENSION_PATH, WIDGETS_PATH):
+    for bundle in (Path(), EXTENSION_PATH, WIDGETS_PATH, SHARE_PATH):
         name = (bundle / "PrivacyInfo.xcprivacy").as_posix()
         if name not in manifests:
             raise ValueError(f"Missing privacy manifest: {name}")
@@ -100,7 +102,7 @@ def validate_archive(archive, version):
         raise ValueError("Expected one Okou application")
     extension = app / EXTENSION_PATH
     widgets = app / WIDGETS_PATH
-    if sorted(app.rglob("*.appex")) != sorted([extension, widgets]) or list(
+    if sorted(app.rglob("*.appex")) != sorted([extension, widgets, app / SHARE_PATH]) or list(
         app.rglob("*.app")
     ):
         raise ValueError("Unexpected application extension inventory")
@@ -147,7 +149,17 @@ def validate_archive(archive, version):
         raise ValueError("Expected an unsigned, unprovisioned extension")
     if not (archive / "dSYMs/OkouNotificationService.appex.dSYM").is_dir():
         raise ValueError("Release archive is missing extension symbols")
-    validate_widgets(archive, widgets, info, version)
+    validate_auxiliary(archive, widgets, info, version, "OkouWidgets", WIDGETS_ID, {
+        "NSExtensionPointIdentifier": "com.apple.widgetkit-extension"
+    })
+    validate_auxiliary(archive, app / SHARE_PATH, info, version, "OkouShare", SHARE_ID, {
+        "NSExtensionPointIdentifier": "com.apple.share-services",
+        "NSExtensionPrincipalClass": "OkouShare.ShareViewController",
+        "NSExtensionAttributes": {"NSExtensionActivationRule": {
+            f"NSExtensionActivationSupports{kind}WithMaxCount": 10
+            for kind in ("File", "Image", "Movie")
+        }},
+    })
     archive_info = read_plist(archive / "Info.plist")
     properties = archive_info["ApplicationProperties"]
     if properties["ApplicationPath"] != "Applications/Okou.app":
@@ -160,27 +172,26 @@ def validate_archive(archive, version):
     return app, archive_privacy_manifests(app)
 
 
-def validate_widgets(archive, widgets, info, version):
-    """The WidgetKit extension reads the App's snapshot; it needs no keychain or Sentry."""
-    widgets_info = read_plist(widgets / "Info.plist")
+def validate_auxiliary(archive, bundle, info, version, name, identifier, expected):
+    """Validate extensions that only need the App Group."""
+    bundle_info = read_plist(bundle / "Info.plist")
     if (
-        widgets_info["CFBundleIdentifier"] != WIDGETS_ID
-        or widgets_info["CFBundleShortVersionString"] != version
-        or widgets_info["CFBundleVersion"] != info["CFBundleVersion"]
-        or widgets_info["CFBundleSupportedPlatforms"] != ["iPhoneOS"]
-        or widgets_info["CFBundleExecutable"] != "OkouWidgets"
-        or not (widgets / "OkouWidgets").is_file()
+        bundle_info["CFBundleIdentifier"] != identifier
+        or bundle_info["CFBundleShortVersionString"] != version
+        or bundle_info["CFBundleVersion"] != info["CFBundleVersion"]
+        or bundle_info["CFBundleSupportedPlatforms"] != ["iPhoneOS"]
+        or bundle_info["CFBundleExecutable"] != name
+        or not (bundle / name).is_file()
     ):
-        raise ValueError("Widget extension and application release identity disagree")
-    expected = {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
-    if widgets_info.get("NSExtension") != expected:
-        raise ValueError("Expected a WidgetKit extension")
-    if (widgets / "_CodeSignature").exists() or (
-        widgets / "embedded.mobileprovision"
+        raise ValueError(f"{name} and application release identity disagree")
+    if bundle_info.get("NSExtension") != expected:
+        raise ValueError(f"Unexpected extension configuration for {name}")
+    if (bundle / "_CodeSignature").exists() or (
+        bundle / "embedded.mobileprovision"
     ).exists():
-        raise ValueError("Expected an unsigned, unprovisioned widget extension")
-    if not (archive / "dSYMs/OkouWidgets.appex.dSYM").is_dir():
-        raise ValueError("Release archive is missing widget extension symbols")
+        raise ValueError("Expected an unsigned, unprovisioned auxiliary extension")
+    if not (archive / f"dSYMs/{name}.appex.dSYM").is_dir():
+        raise ValueError("Release archive is missing auxiliary extension symbols")
 
 
 def file_digests(directory):
@@ -203,12 +214,13 @@ def prepare(source, destination, version, build_number):
     before = file_digests(source)
     shutil.copytree(source, destination, symlinks=True)
     app = destination / APP_PATH
-    # Release identity lives in these four files; both values are stamped together.
+    # Release identity lives in these five files; both values are stamped together.
     identities = [
         destination / "Info.plist",
         app / "Info.plist",
         app / EXTENSION_PATH / "Info.plist",
         app / WIDGETS_PATH / "Info.plist",
+        app / SHARE_PATH / "Info.plist",
     ]
     for path in identities:
         info = read_plist(path)
@@ -330,9 +342,11 @@ def verify_export(source, ipa, version, build_number):
         extension_plist = extension_prefix + "/Info.plist"
         widgets_prefix = "Payload/Okou.app/" + str(WIDGETS_PATH)
         widgets_plist = widgets_prefix + "/Info.plist"
+        share_prefix = "Payload/Okou.app/" + str(SHARE_PATH)
+        share_plist = share_prefix + "/Info.plist"
         if sorted(
             name for name in names if name.endswith(".appex/Info.plist")
-        ) != sorted([extension_plist, widgets_plist]):
+        ) != sorted([extension_plist, widgets_plist, share_plist]):
             raise ValueError("Exported IPA has the wrong extension inventory")
         extension_info = plistlib.loads(package.read(extension_plist))
         if (
@@ -348,7 +362,14 @@ def verify_export(source, ipa, version, build_number):
             or widgets_info["CFBundleVersion"] != build_number
         ):
             raise ValueError("Exported widget extension has the wrong release identity")
-        for prefix in (extension_prefix, widgets_prefix):
+        share_info = plistlib.loads(package.read(share_plist))
+        if (
+            share_info["CFBundleIdentifier"] != SHARE_ID
+            or share_info["CFBundleShortVersionString"] != version
+            or share_info["CFBundleVersion"] != build_number
+        ):
+            raise ValueError("Exported share extension has the wrong release identity")
+        for prefix in (extension_prefix, widgets_prefix, share_prefix):
             for required in (
                 "embedded.mobileprovision",
                 "_CodeSignature/CodeResources",

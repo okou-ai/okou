@@ -13,10 +13,13 @@ import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -55,67 +58,156 @@ import org.robolectric.shadows.ShadowDialog
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-class MailAttachmentPreviewTest : MailReviewPanelFixture() {
+class MailAttachmentPreviewTest : MailAppPanelFixture() {
     private val viewerToolbarBack =
         hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
     private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
     private val inAttachmentSheet = hasAnyAncestor(isDialog()) and !inPanel
 
+    private fun str(id: Int) = compose.activity.getString(id)
+
+    private fun tag(name: String, unmerged: Boolean = false) = compose.onNodeWithTag(name, unmerged)
+
+    private fun text(label: String) = compose.onNodeWithText(label)
+
+    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
+
+    private fun inSheet(label: String) = compose.onNode(hasText(label) and inAttachmentSheet)
+
+    private fun waitExists(matcher: SemanticsMatcher) =
+        compose.waitUntilExactlyOneExists(matcher, 5_000)
+
+    private fun waitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, 5_000)
+
+    private fun att(name: String, mime: String, size: Long, id: String) =
+        MailDraftAttachment(name, mime, size, id)
+
+    private fun openAttachment(name: String) {
+        text(name).performScrollTo().performClick()
+    }
+
+    private fun assertSheetItems(shown: List<String>, absent: List<String> = emptyList()) {
+        shown.forEach { inSheet(it).assertIsDisplayed() }
+        absent.forEach { inSheet(it).assertDoesNotExist() }
+    }
+
+    private fun closeViewerAndAssertPanel(waitCondition: (() -> Boolean)? = null) {
+        compose.onNode(viewerToolbarBack).performClick()
+        if (waitCondition != null) compose.waitUntil(5_000, waitCondition)
+        else waitGone(hasTestTag("artifact_image_toolbar"))
+        tag("mail-review-panel").assertIsDisplayed()
+    }
+
+    private fun attachmentSummary(typeResId: Int, bytes: Long) =
+        compose.activity.getString(
+            UiR.string.artifact_metadata,
+            str(typeResId),
+            Formatter.formatShortFileSize(compose.activity, bytes),
+        )
+
+    private fun assertSaveDocumentAction(
+        menuDescId: Int,
+        saveTextId: Int,
+        expectedMime: String,
+        expectedTitle: String,
+        shareTextId: Int? = null,
+    ) {
+        desc(str(menuDescId)).assertIsDisplayed().performClick()
+        val save = str(saveTextId)
+        text(save).assertIsDisplayed()
+        if (shareTextId != null) text(str(shareTextId)).assertIsDisplayed()
+        text(save).performClick()
+        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+        assertEquals(expectedMime, launch.intent.type)
+        assertEquals(expectedTitle, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
+    }
+
+    private fun withAttachmentPanel(
+        vararg attachments: MailDraftAttachment,
+        draft: MailDraft = mailDraft().copy(attachments = attachments.toList()),
+        extraProviders: List<ProvidedValue<*>> = emptyList(),
+        configure: (Fixture) -> Unit,
+        onFinally: () -> Unit = {},
+        block: (Fixture) -> Unit,
+    ) =
+        withMailFixture(
+            batchEnabled = false,
+            draft = draft,
+            mount = extraProviders.isEmpty(),
+            configure = configure,
+            onFinally = onFinally,
+        ) { fixture ->
+            if (extraProviders.isNotEmpty()) content(fixture, extraProviders = extraProviders)
+            tag("mail-review-card").performClick()
+            block(fixture)
+        }
+
+    private fun assertMediaAttachmentPlayback(
+        attachment: MailDraftAttachment,
+        bytes: ByteArray,
+        expectVideo: Boolean,
+        beforePlay: (FakeMediaPlayerRegistry) -> Unit,
+    ) {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val players = FakeMediaPlayerRegistry()
+        val downloadedFiles = CopyOnWriteArrayList<File>()
+        withAttachmentPanel(
+            attachment,
+            configure = { fixture ->
+                app.mediaPlayerFactory = players.factory()
+                fixture.downloadPartHandler = { _, _, file, _ ->
+                    downloadedFiles += file
+                    file.writeBytes(bytes)
+                }
+            },
+            onFinally = { app.mediaPlayerFactory = null },
+        ) {
+            openAttachment(attachment.filename)
+            beforePlay(players)
+            text("Open with").assertDoesNotExist()
+
+            desc("Play").performClick()
+            compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
+            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
+            assertEquals(expectVideo, activePlayer.video)
+            assertEquals(
+                Uri.fromFile(downloadedFiles.single()).toString(),
+                activePlayer.currentUriString,
+            )
+            assertNull(activePlayer.currentCacheKey)
+
+            closeViewerAndAssertPanel {
+                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
+            }
+            assertTrue(activePlayer.released)
+        }
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun imageMailAttachmentOpensFullScreenZoomableViewerWithImageActionsAndSingleBack() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(MailDraftAttachment("diagram.png", "image/png", 128L, "img-1")),
-                )
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.partBytes = mailDiagramPng()
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("diagram.png").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription("diagram.png"), 5_000)
-            compose.onNodeWithTag("artifact_image_transform").assertIsDisplayed()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-
-            val imageActions = compose.activity.getString(MediaR.string.artifact_image_actions)
-            val saveImage = compose.activity.getString(MediaR.string.artifact_save_image)
-            compose.onNodeWithContentDescription(imageActions).assertIsDisplayed().performClick()
-            compose.onNodeWithText(saveImage).assertIsDisplayed()
-            compose
-                .onNodeWithText(compose.activity.getString(MediaR.string.artifact_share_image))
-                .assertIsDisplayed()
-            compose.onNodeWithText(saveImage).performClick()
-            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-            assertEquals("image/png", launch.intent.type)
-            assertEquals("diagram.png", launch.intent.getStringExtra(Intent.EXTRA_TITLE))
-
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+        withAttachmentPanel(
+            att("diagram.png", "image/png", 128L, "img-1"),
+            configure = { it.partBytes = mailDiagramPng() },
+        ) {
+            openAttachment("diagram.png")
+            waitExists(hasContentDescription("diagram.png"))
+            tag("artifact_image_transform").assertIsDisplayed()
+            text("Open with").assertDoesNotExist()
+            assertSaveDocumentAction(
+                MediaR.string.artifact_image_actions,
+                MediaR.string.artifact_save_image,
+                "image/png",
+                "diagram.png",
+                MediaR.string.artifact_share_image,
+            )
+            closeViewerAndAssertPanel()
         }
     }
 
     @Test
     fun pdfMailAttachmentOpensFullScreenPdfViewerWithFileActionsAndClosesDocumentOnBack() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(
-                            MailDraftAttachment(
-                                "Proposal.pdf",
-                                "application/octet-stream",
-                                4096L,
-                                "pdf-1",
-                            ),
-                        ),
-                )
         val openedHandle = FakePdfDocumentHandle()
         var openedUri: Uri? = null
         val opener = PdfDocumentOpener { _, uri, _ ->
@@ -123,535 +215,288 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             openedHandle.document
         }
         val downloadedFiles = CopyOnWriteArrayList<File>()
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, _, file, _ ->
-            downloadedFiles += file
-            file.writeText("%PDF-mail")
-        }
         attachRobolectricDisplay(compose.activity)
-        try {
-            content(fixture, extraProviders = listOf(LocalPdfDocumentOpener provides opener))
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("Proposal.pdf").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        withAttachmentPanel(
+            att("Proposal.pdf", "application/octet-stream", 4096L, "pdf-1"),
+            extraProviders = listOf(LocalPdfDocumentOpener provides opener),
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, _, file, _ ->
+                    downloadedFiles += file
+                    file.writeText("%PDF-mail")
+                }
+            },
+        ) {
+            openAttachment("Proposal.pdf")
+            waitExists(hasTestTag("artifact_pdf_surface"))
             assertEquals(1, downloadedFiles.size)
             assertEquals(Uri.fromFile(downloadedFiles.single()), openedUri)
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-
-            val moreActions = compose.activity.getString(UiR.string.chat_more_actions)
-            val saveFile = compose.activity.getString(MediaR.string.artifact_save)
-            compose.onNodeWithContentDescription(moreActions).assertIsDisplayed().performClick()
-            compose.onNodeWithText(saveFile).assertIsDisplayed()
-            compose
-                .onNodeWithText(compose.activity.getString(MediaR.string.artifact_share_file))
-                .assertIsDisplayed()
-            compose.onNodeWithText(saveFile).performClick()
-            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-            assertEquals("application/pdf", launch.intent.type)
-            assertEquals("Proposal.pdf", launch.intent.getStringExtra(Intent.EXTRA_TITLE))
-
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntil(5_000) { openedHandle.closed.get() && !downloadedFiles[0].exists() }
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            text("Open with").assertDoesNotExist()
+            assertSaveDocumentAction(
+                UiR.string.chat_more_actions,
+                MediaR.string.artifact_save,
+                "application/pdf",
+                "Proposal.pdf",
+                MediaR.string.artifact_share_file,
+            )
+            closeViewerAndAssertPanel { openedHandle.closed.get() && !downloadedFiles[0].exists() }
         }
     }
 
     @Test
-    fun videoMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(MailDraftAttachment("demo.mp4", "video/mp4", 2048L, "vid-1")),
-                )
-        val downloadedFiles = CopyOnWriteArrayList<File>()
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, _, file, _ ->
-            downloadedFiles += file
-            file.writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x18))
-        }
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("demo.mp4").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
-            compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
-            compose
-                .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
-                .assertIsDisplayed()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
+    fun videoMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() =
+        assertMediaAttachmentPlayback(
+            att("demo.mp4", "video/mp4", 2048L, "vid-1"),
+            byteArrayOf(0x00, 0x00, 0x00, 0x18),
+            expectVideo = true,
+        ) { players ->
+            waitExists(hasContentDescription("Play"))
+            tag("artifact_video_controls").assertIsDisplayed()
+            tag("artifact_video_play_overlay", unmerged = true).assertIsDisplayed()
             assertEquals(0, players.created.size)
-
-            compose.onNodeWithContentDescription("Play").performClick()
-            compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
-            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
-            assertTrue(activePlayer.video)
-            assertEquals(
-                Uri.fromFile(downloadedFiles.single()).toString(),
-                activePlayer.currentUriString,
-            )
-            assertNull(activePlayer.currentCacheKey)
-
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntil(5_000) {
-                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
-            }
-            assertTrue(activePlayer.released)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            app.mediaPlayerFactory = null
-            compose.runOnIdle { fixture.close() }
         }
-    }
 
     @Test
-    fun audioMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(
-                            MailDraftAttachment(
-                                "voice-memo.m4a",
-                                "application/octet-stream",
-                                1536L,
-                                "aud-1",
-                            ),
-                        ),
-                )
-        val downloadedFiles = CopyOnWriteArrayList<File>()
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, _, file, _ ->
-            downloadedFiles += file
-            file.writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
+    fun audioMailAttachmentOpensFullScreenPlayerAndReleasesPlayerAndTempFileOnBack() =
+        assertMediaAttachmentPlayback(
+            att("voice-memo.m4a", "application/octet-stream", 1536L, "aud-1"),
+            byteArrayOf(0x01, 0x02, 0x03, 0x04),
+            expectVideo = false,
+        ) {
+            waitExists(hasTestTag("artifact_audio_player"))
+            tag("artifact_preview_title").assertIsDisplayed()
         }
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("voice-memo.m4a").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 5_000)
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-
-            compose.onNodeWithContentDescription("Play").performClick()
-            compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
-            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
-            assertFalse(activePlayer.video)
-            assertEquals(
-                Uri.fromFile(downloadedFiles.single()).toString(),
-                activePlayer.currentUriString,
-            )
-            assertNull(activePlayer.currentCacheKey)
-
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntil(5_000) {
-                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
-            }
-            assertTrue(activePlayer.released)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            app.mediaPlayerFactory = null
-            compose.runOnIdle { fixture.close() }
-        }
-    }
 
     @Test
     fun markdownAndCsvMailAttachmentsOpenFullScreenDocumentReader() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(
-                            MailDraftAttachment(
-                                "brief.md",
-                                "application/octet-stream",
-                                64L,
-                                "md-1",
-                            ),
-                            MailDraftAttachment("metrics.csv", "text/csv", 24L, "csv-1"),
-                        ),
-                )
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, partId, file, _ ->
-            when (partId) {
-                "md-1" -> file.writeText("\uFEFF# Release Notes\n\nSummary paragraph.")
-                "csv-1" -> file.writeText("name,score\nokou,100")
-                else -> error("Unexpected part $partId")
-            }
-        }
-        try {
-            content(fixture)
-            val textSummary =
-                compose.activity.getString(
-                    R.string.chat_attachment_type_size,
-                    compose.activity.getString(R.string.chat_attachment_type_text),
-                    Formatter.formatShortFileSize(compose.activity, 64L),
-                )
-            val moreActions = compose.activity.getString(UiR.string.chat_more_actions)
-            val saveFile = compose.activity.getString(MediaR.string.artifact_save)
-            compose.onNodeWithTag("mail-review-card").performClick()
+        withAttachmentPanel(
+            att("brief.md", "application/octet-stream", 64L, "md-1"),
+            att("metrics.csv", "text/csv", 24L, "csv-1"),
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, partId, file, _ ->
+                    when (partId) {
+                        "md-1" -> file.writeText("\uFEFF# Release Notes\n\nSummary paragraph.")
+                        "csv-1" -> file.writeText("name,score\nokou,100")
+                        else -> error("Unexpected part $partId")
+                    }
+                }
+            },
+        ) {
+            val textSummary = attachmentSummary(R.string.chat_attachment_type_text, 64L)
             compose.onNode(hasText(textSummary) and inPanel).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("brief.md").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasText("Release Notes"), 5_000)
-            compose.onNodeWithText("Summary paragraph.").assertIsDisplayed()
-            compose.onNodeWithText("# Release Notes").assertDoesNotExist()
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            openAttachment("brief.md")
+            waitExists(hasText("Release Notes"))
+            text("Summary paragraph.").assertIsDisplayed()
+            text("# Release Notes").assertDoesNotExist()
+            tag("artifact_preview_title").assertIsDisplayed()
             compose.onNode(hasText(textSummary) and !inPanel).assertIsDisplayed()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-            compose.onNodeWithContentDescription(moreActions).performClick()
-            compose.onNodeWithText(saveFile).performClick()
-            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-            assertEquals("text/markdown", launch.intent.type)
-            assertEquals("brief.md", launch.intent.getStringExtra(Intent.EXTRA_TITLE))
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
+            text("Open with").assertDoesNotExist()
+            assertSaveDocumentAction(
+                UiR.string.chat_more_actions,
+                MediaR.string.artifact_save,
+                "text/markdown",
+                "brief.md",
+            )
+            closeViewerAndAssertPanel()
 
-            compose.onNodeWithText("metrics.csv").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_table"), 5_000)
-            compose.onNodeWithText("name").assertIsDisplayed()
-            compose.onNodeWithText("okou").assertIsDisplayed()
-            compose.onNodeWithText("100").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            openAttachment("metrics.csv")
+            waitExists(hasTestTag("artifact_csv_table"))
+            listOf("name", "okou", "100").forEach { text(it).assertIsDisplayed() }
+            tag("artifact_preview_title").assertIsDisplayed()
+            closeViewerAndAssertPanel()
         }
     }
 
     @Test
     fun unpreviewableAndOverLimitMailAttachmentsStayInSettingsSheet() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(
-                            MailDraftAttachment(
-                                "bundle.bin",
-                                "application/octet-stream",
-                                64L,
-                                "bin-1",
-                            ),
-                            MailDraftAttachment(
-                                "huge.txt",
-                                "text/plain",
-                                MAX_TEXT_BYTES + 16L,
-                                "big-txt",
-                            ),
-                            MailDraftAttachment(
-                                "archive.mp4",
-                                "video/mp4",
-                                MaxChatAttachmentBytes + 1L,
-                                "too-big",
-                            ),
-                        ),
-                )
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, partId, file, _ ->
-            when (partId) {
-                "bin-1" -> file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-                "big-txt" -> file.writeText("oversized text body")
-                else -> error("Should not download oversized attachment $partId")
-            }
-        }
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-
-            compose.onNodeWithText("bundle.bin").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
-            compose.onNodeWithText("Save").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
-            compose.onNodeWithText("Close").performClick()
+        val hugeTextSize = MAX_TEXT_BYTES + 20_000L
+        withAttachmentPanel(
+            att("bundle.bin", "application/octet-stream", 64L, "bin-1"),
+            att("huge.txt", "text/plain", hugeTextSize, "big-txt"),
+            att("archive.mp4", "video/mp4", MaxChatAttachmentBytes + 1L, "too-big"),
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, partId, file, _ ->
+                    when (partId) {
+                        "bin-1" -> file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
+                        "big-txt" -> {
+                            val header = "oversized mail text header\n"
+                            file.writeText(
+                                header + "a".repeat((hugeTextSize - header.length).toInt()),
+                            )
+                        }
+                        else -> error("Should not download oversized attachment $partId")
+                    }
+                }
+            },
+        ) {
+            openAttachment("bundle.bin")
+            waitExists(hasText("Open with"))
+            text("Save").assertIsDisplayed()
+            tag("artifact_image_toolbar").assertDoesNotExist()
+            text("Close").performClick()
             compose.waitForIdle()
 
-            compose.onNodeWithText("huge.txt").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
-            compose.onNodeWithText("Save").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
-            compose.onNodeWithText("Close").performClick()
-            compose.waitForIdle()
+            openAttachment("huge.txt")
+            waitExists(hasTestTag("artifact_text_truncation_notice"))
+            tag("artifact_image_toolbar").assertIsDisplayed()
+            compose
+                .onNodeWithText("oversized mail text header", substring = true)
+                .assertIsDisplayed()
+            closeViewerAndAssertPanel()
 
-            compose.onNodeWithText("archive.mp4").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(
-                hasText(compose.activity.getString(R.string.chat_attachment_too_large)) and
-                    inAttachmentSheet,
-                5_000,
-            )
+            openAttachment("archive.mp4")
+            waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)
             val videoSummary =
-                compose.activity.getString(
-                    R.string.chat_attachment_type_size,
-                    compose.activity.getString(R.string.chat_attachment_type_video),
-                    Formatter.formatShortFileSize(compose.activity, MaxChatAttachmentBytes + 1L),
-                )
-            compose.onNode(hasText(videoSummary) and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
-            compose.onNode(hasText("Open with") and inAttachmentSheet).assertDoesNotExist()
-            compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+                attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
+            assertSheetItems(listOf(videoSummary, "Close"), listOf("Save", "Open with"))
+            tag("artifact_image_toolbar").assertDoesNotExist()
         }
     }
 
     @Test
     fun unpreviewableMailAttachmentKeepsSingleSettingsSheetAcrossDownloadSuccessAndFailure() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(
-                            MailDraftAttachment(
-                                "bundle.bin",
-                                "application/octet-stream",
-                                64L,
-                                "bin-1",
-                            ),
-                            MailDraftAttachment(
-                                "broken.bin",
-                                "application/octet-stream",
-                                64L,
-                                "bin-2",
-                            ),
-                        ),
-                )
         val readyStarted = AtomicReference<File?>()
         val readyGate = CompletableDeferred<Unit>()
         val failStarted = AtomicReference<File?>()
         val failGate = CompletableDeferred<Unit>()
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, partId, file, _ ->
-            when (partId) {
-                "bin-1" -> {
-                    readyStarted.set(file)
-                    readyGate.await()
-                    file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
+        withAttachmentPanel(
+            att("bundle.bin", "application/octet-stream", 64L, "bin-1"),
+            att("broken.bin", "application/octet-stream", 64L, "bin-2"),
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, partId, file, _ ->
+                    when (partId) {
+                        "bin-1" -> {
+                            readyStarted.set(file)
+                            readyGate.await()
+                            file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
+                        }
+                        "bin-2" -> {
+                            failStarted.set(file)
+                            failGate.await()
+                            throw ApiFailure.IncompatibleResponse()
+                        }
+                        else -> error("Unexpected part $partId")
+                    }
                 }
-                "bin-2" -> {
-                    failStarted.set(file)
-                    failGate.await()
-                    throw ApiFailure.IncompatibleResponse()
-                }
-                else -> error("Unexpected part $partId")
-            }
-        }
-        try {
-            content(fixture)
-            val fileSummary =
-                compose.activity.getString(
-                    R.string.chat_attachment_type_size,
-                    compose.activity.getString(R.string.chat_attachment_type_file),
-                    Formatter.formatShortFileSize(compose.activity, 64L),
-                )
-            val unavailableMessage =
-                compose.activity.getString(R.string.chat_attachment_preview_unavailable)
-
-            compose.onNodeWithTag("mail-review-card").performClick()
+            },
+            onFinally = {
+                readyGate.complete(Unit)
+                failGate.complete(Unit)
+            },
+        ) {
+            val fileSummary = attachmentSummary(ArtifactsR.string.artifact_file, 64L)
             val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+            fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
+                openAttachment(name)
+                compose.waitUntil(5_000) { started.get() != null }
+                waitExists(hasTestTag("mail-part-skeleton") and inAttachmentSheet)
+                assertSheetItems(listOf(name, fileSummary, "Close"))
+                val dialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+                assertNotSame(panelDialog, dialog)
+                assertTrue(dialog.isShowing)
+                return dialog
+            }
+            fun assertSameDialog(dialog: Dialog) = compose.runOnIdle {
+                assertSame(dialog, ShadowDialog.getLatestDialog())
+                assertTrue(dialog.isShowing)
+            }
 
             // Loading -> Ready keeps the same SettingsSheet dialog mounted.
-            compose.onNodeWithText("bundle.bin").performScrollTo().performClick()
-            compose.waitUntil(5_000) { readyStarted.get() != null }
-            compose.waitUntilExactlyOneExists(
-                hasTestTag("mail-part-skeleton") and inAttachmentSheet,
-                5_000,
-            )
-            compose.onNode(hasText("bundle.bin") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
-            compose.onNode(hasText("Open with") and inAttachmentSheet).assertDoesNotExist()
-            val loadingDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
-            assertNotSame(panelDialog, loadingDialog)
-            assertTrue(loadingDialog.isShowing)
-
+            val loadingDialog = openLoadingSheet("bundle.bin", readyStarted)
+            assertSheetItems(emptyList(), listOf("Save", "Open with"))
             readyGate.complete(Unit)
-            compose.waitUntilExactlyOneExists(hasText("Open with") and inAttachmentSheet, 5_000)
-            compose.onNode(hasText("Save") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
-            compose.onNodeWithTag("mail-part-skeleton").assertDoesNotExist()
-            compose.runOnIdle {
-                assertSame(loadingDialog, ShadowDialog.getLatestDialog())
-                assertTrue(loadingDialog.isShowing)
-            }
+            waitExists(hasText("Open with") and inAttachmentSheet)
+            assertSheetItems(listOf("Save", "Close", fileSummary))
+            tag("mail-part-skeleton").assertDoesNotExist()
+            assertSameDialog(loadingDialog)
 
             val downloadedFile = checkNotNull(readyStarted.get())
-            compose.onNode(hasText("Close") and inAttachmentSheet).performClick()
+            inSheet("Close").performClick()
             compose.waitUntil(5_000) { !downloadedFile.exists() }
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            tag("mail-review-panel").assertIsDisplayed()
 
             // Loading -> Unavailable also keeps the same SettingsSheet dialog mounted.
-            compose.onNodeWithText("broken.bin").performScrollTo().performClick()
-            compose.waitUntil(5_000) { failStarted.get() != null }
-            compose.waitUntilExactlyOneExists(
-                hasTestTag("mail-part-skeleton") and inAttachmentSheet,
-                5_000,
-            )
-            compose.onNode(hasText("broken.bin") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
-            val failingDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
-            assertNotSame(panelDialog, failingDialog)
-            assertTrue(failingDialog.isShowing)
-
+            val failingDialog = openLoadingSheet("broken.bin", failStarted)
             failGate.complete(Unit)
-            compose.waitUntilExactlyOneExists(
-                hasText(unavailableMessage) and inAttachmentSheet,
-                5_000,
+            waitExists(
+                hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet,
             )
-            compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
-            compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
-            compose.onNode(hasText("Open with") and inAttachmentSheet).assertDoesNotExist()
-            compose.onNodeWithTag("mail-part-skeleton").assertDoesNotExist()
-            compose.runOnIdle {
-                assertSame(failingDialog, ShadowDialog.getLatestDialog())
-                assertTrue(failingDialog.isShowing)
-            }
+            assertSheetItems(listOf(fileSummary, "Close"), listOf("Save", "Open with"))
+            tag("mail-part-skeleton").assertDoesNotExist()
+            assertSameDialog(failingDialog)
 
-            compose.onNode(hasText("Close") and inAttachmentSheet).performClick()
-            compose.waitUntilDoesNotExist(hasText("Close") and inAttachmentSheet, 5_000)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            readyGate.complete(Unit)
-            failGate.complete(Unit)
-            compose.runOnIdle { fixture.close() }
+            inSheet("Close").performClick()
+            waitGone(hasText("Close") and inAttachmentSheet)
+            tag("mail-review-panel").assertIsDisplayed()
         }
     }
 
     @Test
     fun inFlightPreviewableDownloadStaysInFullScreenViewerAndCancelsOnBack() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(MailDraftAttachment("notes.txt", "text/plain", 32L, "txt-1")),
-                )
         val startedFile = AtomicReference<File?>()
         val downloadGate = CompletableDeferred<Unit>()
         val downloadCancelled = CompletableDeferred<Unit>()
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, _, file, _ ->
-            startedFile.set(file)
-            try {
-                downloadGate.await()
-            } finally {
-                if (!downloadGate.isCompleted) downloadCancelled.complete(Unit)
-            }
-        }
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("notes.txt").performScrollTo().performClick()
+        withAttachmentPanel(
+            att("notes.txt", "text/plain", 32L, "txt-1"),
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, _, file, _ ->
+                    startedFile.set(file)
+                    try {
+                        downloadGate.await()
+                    } finally {
+                        if (!downloadGate.isCompleted) downloadCancelled.complete(Unit)
+                    }
+                }
+            },
+            onFinally = { downloadGate.complete(Unit) },
+        ) {
+            openAttachment("notes.txt")
             compose.waitUntil(5_000) { startedFile.get() != null }
             val tempFile = checkNotNull(startedFile.get())
             assertTrue(tempFile.exists())
 
-            compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
-            compose
-                .onNodeWithTag("artifact_preview_scope_title")
-                .assertTextEquals(compose.activity.getString(R.string.chat_attachments))
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            compose
-                .onNodeWithContentDescription(
-                    compose.activity.getString(UiR.string.chat_more_actions),
-                )
-                .assertDoesNotExist()
-            compose
-                .onNodeWithText(
-                    compose.activity.getString(MediaR.string.artifact_preview_unavailable),
-                )
-                .assertDoesNotExist()
-            compose.onNodeWithText("Close").assertDoesNotExist()
+            tag("artifact_image_toolbar").assertIsDisplayed()
+            tag("artifact_preview_scope_title").assertTextEquals(str(R.string.chat_attachments))
+            tag("artifact_preview_title").assertIsDisplayed()
+            desc(str(UiR.string.chat_more_actions)).assertDoesNotExist()
+            text(str(MediaR.string.artifact_preview_unavailable)).assertDoesNotExist()
+            text("Close").assertDoesNotExist()
 
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntil(5_000) { downloadCancelled.isCompleted && !tempFile.exists() }
-            compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            downloadGate.complete(Unit)
-            compose.runOnIdle { fixture.close() }
+            closeViewerAndAssertPanel { downloadCancelled.isCompleted && !tempFile.exists() }
+            tag("artifact_image_toolbar").assertDoesNotExist()
         }
     }
 
     @Test
     fun failedPreviewableDownloadShowsUnavailableInFullScreenViewer() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(MailDraftAttachment("report.pdf", "application/pdf", 512L, "pdf-1")),
-                )
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.downloadPartHandler = { _, _, _, _ -> throw ApiFailure.IncompatibleResponse() }
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("report.pdf").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(
-                hasText(compose.activity.getString(ArtifactsR.string.artifact_pdf_unavailable)),
-                5_000,
-            )
-            compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
-            compose
-                .onNodeWithContentDescription(
-                    compose.activity.getString(UiR.string.chat_more_actions),
-                )
-                .assertDoesNotExist()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+        withAttachmentPanel(
+            att("report.pdf", "application/pdf", 512L, "pdf-1"),
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, _, _, _ ->
+                    throw ApiFailure.IncompatibleResponse()
+                }
+            },
+        ) {
+            openAttachment("report.pdf")
+            waitExists(hasText(str(ArtifactsR.string.artifact_pdf_unavailable)))
+            tag("artifact_image_toolbar").assertIsDisplayed()
+            desc(str(UiR.string.chat_more_actions)).assertDoesNotExist()
+            text("Open with").assertDoesNotExist()
+            closeViewerAndAssertPanel()
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideWindowMailAttachmentOpensFullWindowWithoutExpandToggle() {
-        val draft =
-            mailDraft()
-                .copy(
-                    attachments =
-                        listOf(MailDraftAttachment("wide.txt", "text/plain", 24L, "wide-1")),
-                )
-        val fixture = Fixture(batchEnabled = false, draft = draft)
-        fixture.partText = "Wide mail attachment body"
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("wide.txt").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasText("Wide mail attachment body"), 5_000)
-            compose
-                .onNodeWithContentDescription(
-                    compose.activity.getString(MediaR.string.artifact_preview_expand),
-                )
-                .assertDoesNotExist()
-            compose
-                .onNodeWithContentDescription(
-                    compose.activity.getString(MediaR.string.artifact_preview_collapse),
-                )
-                .assertDoesNotExist()
-
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+        withAttachmentPanel(
+            att("wide.txt", "text/plain", 24L, "wide-1"),
+            configure = { it.partText = "Wide mail attachment body" },
+        ) {
+            openAttachment("wide.txt")
+            waitExists(hasText("Wide mail attachment body"))
+            desc(str(MediaR.string.artifact_preview_expand)).assertDoesNotExist()
+            desc(str(MediaR.string.artifact_preview_collapse)).assertDoesNotExist()
+            closeViewerAndAssertPanel()
         }
     }
 
@@ -661,36 +506,70 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             mailDraft()
                 .copy(
                     gmailMessageId = "original-message",
-                    attachments = listOf(MailDraftAttachment("notes.txt", "text/plain", 16L, "1")),
+                    attachments = listOf(att("notes.txt", "text/plain", 16L, "1")),
                 )
         val downloadedFiles = CopyOnWriteArrayList<File>()
-        val fixture = Fixture(batchEnabled = false, draft = original)
-        fixture.downloadPartHandler = { _, _, file, _ ->
-            downloadedFiles += file
-            file.writeText(if (downloadedFiles.size == 1) "Original content" else "Updated content")
-        }
-        try {
-            content(fixture)
-            compose.onNodeWithTag("mail-review-card").performClick()
-            compose.onNodeWithText("notes.txt").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasText("Original content"), 5_000)
+        withAttachmentPanel(
+            draft = original,
+            configure = { fixture ->
+                fixture.downloadPartHandler = { _, _, file, _ ->
+                    downloadedFiles += file
+                    file.writeText(
+                        if (downloadedFiles.size == 1) "Original content" else "Updated content",
+                    )
+                }
+            },
+        ) { fixture ->
+            openAttachment("notes.txt")
+            waitExists(hasText("Original content"))
             assertEquals(1, downloadedFiles.size)
             assertTrue(downloadedFiles[0].exists())
 
             compose.runOnIdle {
                 fixture.replaceFirstDraft(original.copy(gmailMessageId = "replacement-message"))
             }
-            compose.waitUntilExactlyOneExists(hasText("Updated content"), 5_000)
-            compose.onNodeWithText("Original content").assertDoesNotExist()
+            waitExists(hasText("Updated content"))
+            text("Original content").assertDoesNotExist()
             assertEquals(2, downloadedFiles.size)
             assertFalse(downloadedFiles[0].exists())
             assertTrue(downloadedFiles[1].exists())
 
-            compose.onNode(viewerToolbarBack).performClick()
-            compose.waitUntil(5_000) { !downloadedFiles[1].exists() }
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            closeViewerAndAssertPanel { !downloadedFiles[1].exists() }
+        }
+    }
+
+    @Test
+    fun parameterizedJsonAttachmentContentTypePreviewsTextAndCleansStaleTempFiles() {
+        val mailDir = compose.activity.cacheDir.resolve("chat-attachments/mail").apply { mkdirs() }
+        val orphaned = File(mailDir, "mail-orphaned.part").apply { writeText("stale") }
+        withAttachmentPanel(
+            att("payload.json", "application/json; charset=utf-8", 12L, "1"),
+            configure = { it.partText = """{"ok":true}""" },
+        ) {
+            openAttachment("payload.json")
+            waitExists(hasTestTag("artifact_json_preview"))
+            compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
+            tag("artifact_preview_title").assertIsDisplayed()
+            text("Open with").assertDoesNotExist()
+            assertFalse(orphaned.exists())
+            closeViewerAndAssertPanel { mailDir.listFiles().orEmpty().isEmpty() }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun genericPngMailAttachmentOpensTheInlineImagePreview() {
+        withAttachmentPanel(
+            att("Chart.PNG", "application/octet-stream", 16L, "1"),
+            configure = { it.partBytes = mailDiagramPng() },
+        ) {
+            openAttachment("Chart.PNG")
+            val image = hasContentDescription("Chart.PNG")
+            waitExists(image)
+            compose.onNode(image).assertIsDisplayed()
+            desc(str(MediaR.string.artifact_image_actions)).assertIsDisplayed()
+            text("Open").assertDoesNotExist()
+            text("Open with").assertDoesNotExist()
         }
     }
 }

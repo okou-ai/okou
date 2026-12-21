@@ -17,7 +17,10 @@ import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tools";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
-import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
+import {
+  pgInt8ToSafeIntegerSchema,
+  pgTimestampWithoutTimezoneToDateSchema,
+} from "../../lib/db-raw-rows";
 import { executionCreditQueries } from "./execution-credit-balance.service";
 import { memberModelBootstrapFromSources } from "./model-bootstrap.service";
 import type { memberModelSourcesAggregate } from "./model-source-context.service";
@@ -41,6 +44,7 @@ const profileSchema = object({
   email: string().nullable(),
 });
 const preferencesSchema = object({
+  debugRunUntil: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   timezone: string().nullable(),
   selectedImageModel: string().nullable(),
   selectedModel: string().nullable(),
@@ -80,6 +84,7 @@ export function executionMemberQuery(
           kind: sql`'preferences'::text`.mapWith(rawDecoder).as("kind"),
           payload:
             sql`jsonb_build_object('timezone', ${orgMembersMetadata.timezone},
+          'debugRunUntil', ${orgMembersMetadata.debugRunUntil},
           'selectedImageModel', ${orgMembersMetadata.selectedImageModel}, 'selectedModel', ${orgMembersMetadata.selectedModel},
           'serviceTier', ${orgMembersMetadata.serviceTier}, 'modelSettings', ${orgMembersMetadata.modelSettings},
           'presentationFormat', ${orgMembersMetadata.presentationFormat})`

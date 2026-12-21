@@ -2,14 +2,12 @@ import { trace } from "@opentelemetry/api";
 import { describe, expect, it } from "vitest";
 import { createDeferredPromise } from "../../signals/utils";
 import {
-  availableIdlePoolConnections,
   instrumentPgPool,
   withPgPoolAcquisitionCapture,
   withPgQueryExecutionCapture,
   type PgPoolAcquisitionCapture,
   type PgQueryExecutionCapture,
 } from "../db-instrumentation";
-import { withRequestRuntime, type RequestRuntime } from "../request-runtime";
 
 type PoolTarget = Parameters<typeof instrumentPgPool>[0];
 type PoolConnectCallback = (
@@ -34,10 +32,8 @@ interface FakePoolState {
 }
 
 function createFakePool(state: FakePoolState) {
-  const executedSql: string[] = [];
   const client: FakeClient = {
-    query(text, callback) {
-      executedSql.push(text);
+    query(_text, callback) {
       const result = { command: "SELECT", rowCount: 1, rows: [{ ok: 1 }] };
       if (callback) {
         queueMicrotask(() => {
@@ -119,28 +115,10 @@ function createFakePool(state: FakePoolState) {
     pool as unknown as PoolTarget,
     trace.getTracer("test-pg"),
   );
-  return { pool: instrumented, executedSql };
+  return { pool: instrumented };
 }
 
 describe("db-instrumentation", () => {
-  it("computes unallocated idle pool connections without going negative", () => {
-    expect(
-      availableIdlePoolConnections({ idleCount: 0, waitingCount: 0 }),
-    ).toBe(0);
-    expect(
-      availableIdlePoolConnections({ idleCount: 1, waitingCount: 0 }),
-    ).toBe(1);
-    expect(
-      availableIdlePoolConnections({ idleCount: 1, waitingCount: 1 }),
-    ).toBe(0);
-    expect(
-      availableIdlePoolConnections({ idleCount: 2, waitingCount: 1 }),
-    ).toBe(1);
-    expect(
-      availableIdlePoolConnections({ idleCount: 1, waitingCount: 3 }),
-    ).toBe(0);
-  });
-
   it("classifies idle, new, and queued pool checkout paths", async () => {
     const cases = [
       {
@@ -184,125 +162,7 @@ describe("db-instrumentation", () => {
     }
   });
 
-  it("fires onAcquire after client dispatch and isolated from parent captures and runtime query spans", async () => {
-    const state: FakePoolState = {
-      idleCount: 1,
-      waitingCount: 0,
-      totalCount: 1,
-      max: 10,
-    };
-    const { pool, executedSql } = createFakePool(state);
-
-    const events: string[] = [];
-    let unwrappedNestedQuery: Promise<unknown> | undefined;
-    let capturedNestedQuery: Promise<unknown> | undefined;
-    const nestedAcquisition: PgPoolAcquisitionCapture = { acquisitions: [] };
-    const nestedExecution: PgQueryExecutionCapture = { executions: [] };
-    const spanAttributesBySql = new Map<
-      string,
-      Record<string, string | number>
-    >();
-
-    const runtime: RequestRuntime = {
-      nativeTelemetry: true,
-      database() {
-        throw new Error(
-          "database() should not be called directly in this test",
-        );
-      },
-      waitUntil() {},
-      async traceQuery(_name, sql, execute) {
-        const attributes: Record<string, string | number> = {};
-        if (sql) {
-          spanAttributesBySql.set(sql, attributes);
-        }
-        return await execute({
-          setAttributes(next) {
-            Object.assign(attributes, next);
-          },
-        });
-      },
-      observeHttp() {},
-    };
-
-    const parentAcquisition: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-      onAcquire() {
-        events.push(`onAcquire:sql=${executedSql.join(",")}`);
-        // Simulate starting both unwrapped and explicitly captured background
-        // queries on a now-empty pool; neither may contaminate parent scopes.
-        state.idleCount = 0;
-        unwrappedNestedQuery = pool.query("SELECT 2");
-        capturedNestedQuery = withPgPoolAcquisitionCapture(
-          nestedAcquisition,
-          () => {
-            return withPgQueryExecutionCapture(nestedExecution, async () => {
-              return await pool.query("SELECT 3");
-            });
-          },
-        );
-      },
-    };
-    const parentExecution: PgQueryExecutionCapture = { executions: [] };
-
-    await withRequestRuntime(runtime, () => {
-      return withPgPoolAcquisitionCapture(parentAcquisition, () => {
-        return withPgQueryExecutionCapture(parentExecution, async () => {
-          await pool.query("SELECT 1");
-        });
-      });
-    });
-    await Promise.all([unwrappedNestedQuery, capturedNestedQuery]);
-
-    expect(events).toStrictEqual(["onAcquire:sql=SELECT 1"]);
-    expect(parentAcquisition.acquisitions).toHaveLength(1);
-    expect(parentAcquisition.acquisitions[0]?.path).toBe("idle");
-    expect(parentExecution.executions).toHaveLength(1);
-    expect(nestedAcquisition.acquisitions).toHaveLength(1);
-    expect(nestedAcquisition.acquisitions[0]?.path).toBe("new");
-    expect(nestedExecution.executions).toHaveLength(1);
-    expect(spanAttributesBySql.get("SELECT 1")).toMatchObject({
-      "vm0.db.pool.acquire.path": "idle",
-    });
-    expect(spanAttributesBySql.get("SELECT 2")).toMatchObject({
-      "vm0.db.pool.acquire.path": "new",
-    });
-    expect(spanAttributesBySql.get("SELECT 3")).toMatchObject({
-      "vm0.db.pool.acquire.path": "new",
-    });
-  });
-
-  it("isolates unwrapped queries launched inside onAcquire on the default Node OTel path", async () => {
-    const state: FakePoolState = {
-      idleCount: 1,
-      waitingCount: 0,
-      totalCount: 1,
-      max: 10,
-    };
-    const { pool } = createFakePool(state);
-    let nestedQuery: Promise<unknown> | undefined;
-    const parentAcquisition: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-      onAcquire() {
-        state.idleCount = 0;
-        nestedQuery = pool.query("SELECT 2");
-      },
-    };
-    const parentExecution: PgQueryExecutionCapture = { executions: [] };
-
-    await withPgPoolAcquisitionCapture(parentAcquisition, () => {
-      return withPgQueryExecutionCapture(parentExecution, async () => {
-        await pool.query("SELECT 1");
-      });
-    });
-    await nestedQuery;
-
-    expect(parentAcquisition.acquisitions).toHaveLength(1);
-    expect(parentAcquisition.acquisitions[0]?.path).toBe("idle");
-    expect(parentExecution.executions).toHaveLength(1);
-  });
-
-  it("does not fire onAcquire on connect error and isolates non-abort errors thrown inside onAcquire", async () => {
+  it("records a failed pool checkout", async () => {
     const failed = createFakePool({
       idleCount: 0,
       waitingCount: 0,
@@ -310,12 +170,8 @@ describe("db-instrumentation", () => {
       max: 10,
       connectError: new Error("connection refused"),
     });
-    let calledOnError = false;
     const failedCapture: PgPoolAcquisitionCapture = {
       acquisitions: [],
-      onAcquire() {
-        calledOnError = true;
-      },
     };
 
     await expect(
@@ -323,57 +179,10 @@ describe("db-instrumentation", () => {
         await failed.pool.query("SELECT 1");
       }),
     ).rejects.toThrow("connection refused");
-    expect(calledOnError).toBeFalsy();
     expect(failedCapture.acquisitions).toHaveLength(1);
-
-    const healthy = createFakePool({
-      idleCount: 1,
-      waitingCount: 0,
-      totalCount: 1,
-      max: 10,
-    });
-    const throwingCapture: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-      onAcquire() {
-        throw new Error("hook failure must not break query");
-      },
-    };
-    const result = await withPgPoolAcquisitionCapture(
-      throwingCapture,
-      async () => {
-        return await healthy.pool.query("SELECT 1");
-      },
-    );
-    expect(result).toMatchObject({ command: "SELECT", rowCount: 1 });
-    expect(throwingCapture.acquisitions).toHaveLength(1);
   });
 
-  it("fires onAcquire on the promise pool.connect() overload outside the parent capture", async () => {
-    const state: FakePoolState = {
-      idleCount: 1,
-      waitingCount: 0,
-      totalCount: 1,
-      max: 10,
-    };
-    const { pool } = createFakePool(state);
-    let nestedPromise: Promise<unknown> | undefined;
-    const parentCapture: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-      onAcquire() {
-        state.idleCount = 0;
-        nestedPromise = pool.query("SELECT 2");
-      },
-    };
-
-    await withPgPoolAcquisitionCapture(parentCapture, async () => {
-      const client = await pool.connect();
-      await client.query("SELECT 1");
-    });
-    await nestedPromise;
-
-    expect(parentCapture.acquisitions).toHaveLength(1);
-    expect(parentCapture.acquisitions[0]?.path).toBe("idle");
-
+  it("records a failed promise checkout", async () => {
     const failedConnect = createFakePool({
       idleCount: 0,
       waitingCount: 0,
@@ -381,19 +190,14 @@ describe("db-instrumentation", () => {
       max: 10,
       connectError: new Error("promise connect refused"),
     });
-    let calledOnReject = false;
     const failedConnectCapture: PgPoolAcquisitionCapture = {
       acquisitions: [],
-      onAcquire() {
-        calledOnReject = true;
-      },
     };
     await expect(
       withPgPoolAcquisitionCapture(failedConnectCapture, async () => {
         await failedConnect.pool.connect();
       }),
     ).rejects.toThrow("promise connect refused");
-    expect(calledOnReject).toBeFalsy();
     expect(failedConnectCapture.acquisitions).toHaveLength(1);
   });
 });

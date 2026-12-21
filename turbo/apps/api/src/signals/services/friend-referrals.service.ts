@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { FRIEND_REFERRAL_REWARD_CREDITS } from "@okouai/api-contracts/contracts/friend-referrals";
-import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/validators/get-started";
 import {
   friendReferralLinks,
   friendReferrals,
@@ -14,7 +13,7 @@ import { command } from "ccstate";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import type { StripeInvoice } from "../external/stripe-client";
-import { publishUserSignal } from "../external/realtime";
+import { publishPersonalRewardsChanged } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 
 /** Only credits fulfilled from this paid invoice qualify, never a plan-only upgrade. */
@@ -125,10 +124,7 @@ export const grantPaidFriendReferralRewards$ = command(
         ${sql.param(at, usagePackCreditGrants.createdAt)} FROM rewarded`);
       signal.throwIfAborted();
       if (rowCount === 1) {
-        await publishUserSignal(
-          [candidate.userId],
-          GET_STARTED_REWARDS_CHANGED_EVENT,
-        );
+        await publishPersonalRewardsChanged(candidate.userId);
         signal.throwIfAborted();
       }
     }

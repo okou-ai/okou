@@ -78,11 +78,21 @@ function executionPlatform({ run, facts }: ExecutionInput) {
     platformEnvironment: {
       // Runner usage diagnostics also consume this flag, independently of Node access.
       OKOU_LIVE_AGENT_CONTEXT: "1",
+      ...(facts.featureFlags.agentLiveProgress
+        ? { OKOU_RUN_ACTIVITY: "1" }
+        : {}),
       ...(facts.workspaceMcpOnly ? { OKOU_WORKSPACE_MCP_ONLY: "1" } : {}),
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)
-        ? { OKOU_SANDBOX_NODE: "1" }
+        ? {
+            OKOU_SANDBOX_NODE: "1",
+            ...(facts.featureFlags.threadNodes
+              ? { OKOU_THREAD_NODE: "1" }
+              : {}),
+            // Guests shipped before the API cutover require this to publish an iroh endpoint.
+            OKOU_TUNNEL_V3: "1",
+          }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),

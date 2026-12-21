@@ -214,7 +214,7 @@ async function rate(
   actions: HTMLElement,
   name: typeof GOOD_RESPONSE | typeof BAD_RESPONSE,
 ): Promise<void> {
-  click(await findEnabledButton(name, actions));
+  await userEvent.click(await findEnabledButton(name, actions));
 }
 
 async function openNegativeFeedback(

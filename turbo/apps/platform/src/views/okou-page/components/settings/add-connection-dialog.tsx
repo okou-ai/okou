@@ -48,9 +48,7 @@ import {
   connectBuiltinConnectorExternalCode$,
   openBuiltinConnectorExternalCodeAuthorizationPage$,
   openBuiltinConnectorOAuthDeviceAuthVerificationPage$,
-  clearBuiltinConnectorExternalCode$,
   cancelBuiltinConnectorConnection$,
-  clearBuiltinConnectorOAuthDeviceAuth$,
   builtinConnectorOAuthDeviceAuthStartOptionValuesFor$,
   setBuiltinConnectorOAuthDeviceAuthStartOptionValue$,
   setBuiltinConnectorExternalCodeAuthorizationCode$,
@@ -1168,10 +1166,6 @@ export function ConnectModal({
     accountLabel && accountLabel !== item.label
       ? `${item.label} · ${accountLabel}`
       : item.label;
-  const clearConnectorOAuthDeviceAuth = useSet(
-    clearBuiltinConnectorOAuthDeviceAuth$,
-  );
-  const clearConnectorExternalCode = useSet(clearBuiltinConnectorExternalCode$);
   const connectorOAuthDeviceAuthState = useGet(
     builtinConnectorOAuthDeviceAuthState$,
   );
@@ -1187,8 +1181,6 @@ export function ConnectModal({
 
   const cancel = () => {
     cancelConnection();
-    clearConnectorOAuthDeviceAuth();
-    clearConnectorExternalCode();
     onClose();
   };
 

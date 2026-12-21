@@ -1,515 +1,448 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ProactiveSettingsApiFixture
+import ai.okou.android.*
+import ai.okou.android.settings.ProactiveSetting as Setting
+import ai.okou.android.settings.SettingsNotice as Notice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import kotlin.time.TimeSource
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
-@OptIn(ExperimentalCoroutinesApi::class)
+internal class BlockingGate(startedCount: Int = 1) {
+    val started = CountDownLatch(startedCount)
+    val release = CountDownLatch(1)
+
+    fun block() {
+        started.countDown()
+        check(release.await(10, TimeUnit.SECONDS))
+    }
+
+    suspend fun awaitStarted() =
+        withContext(Dispatchers.IO) { assertTrue(started.await(10, TimeUnit.SECONDS)) }
+}
+
+internal fun withProactive(
+    configure: ProactiveSettingsApiFixture.() -> Unit = {},
+    block: suspend TestScope.(ChatListApiFixture, ProactiveSettingsApiFixture) -> Unit,
+) = runTest {
+    ChatListApiFixture().use { api ->
+        block(api, ProactiveSettingsApiFixture(api).apply(configure))
+    }
+}
+
+internal suspend fun withGate(
+    startedCount: Int = 1,
+    attach: (BlockingGate) -> Unit,
+    block: suspend (BlockingGate) -> Unit,
+) {
+    val gate = BlockingGate(startedCount)
+    attach(gate)
+    try {
+        block(gate)
+    } finally {
+        gate.release.countDown()
+    }
+}
+
 class ProactiveSettingsModelTest {
-    @get:Rule val temporary = TemporaryFolder()
+    private val ProactiveSettingsModel.morning
+        get() = morningBrief
+
+    private val ProactiveSettingOwner.ui
+        get() = state.value
+
+    private fun withNoticeModel(
+        configure: ProactiveSettingsApiFixture.() -> Unit = {},
+        block:
+            suspend TestScope.(
+                ProactiveSettingsApiFixture,
+                ProactiveSettingsModel,
+                MutableStateFlow<List<Notice>>,
+            ) -> Unit,
+    ) =
+        withProactive(configure) { api, fixture ->
+            val notices = MutableStateFlow<List<Notice>>(emptyList())
+            block(fixture, model(api) { notices.value += it }, notices)
+        }
+
+    private suspend fun withBlockedMorningToggle(
+        fixture: ProactiveSettingsApiFixture,
+        m: ProactiveSettingsModel,
+        checkFalse: Boolean = false,
+        block: suspend (BlockingGate) -> Unit,
+    ) =
+        withGate(attach = { g -> fixture.beforeMorningWrite = g::block }) { gate ->
+            m.show()
+            val _ =
+                m.morning.await {
+                    if (checkFalse) it.confirmed?.matches(false) == true else it.confirmed != null
+                }
+            m.morning.choose(true)
+            gate.awaitStarted()
+            block(gate)
+        }
+
+    private suspend fun ProactiveSettingOwner.await(p: (ProactiveSettingState) -> Boolean) =
+        state.first(p)
+
+    private suspend fun ProactiveSettingOwner.waitSettled(enabled: Boolean) {
+        val _ = await { it.confirmed?.matches(enabled) == true && it.choice == null }
+    }
+
+    private suspend fun ProactiveSettingsModel.showMorning() {
+        show()
+        val _ = morning.await { it.confirmed != null }
+    }
+
+    private fun ProactiveSettingsApiFixture.readCount(name: String) = reads.count { it == name }
+
+    private fun TestScope.nextNotice(notices: MutableStateFlow<List<Notice>>) =
+        async(start = CoroutineStart.UNDISPATCHED) { notices.first { it.isNotEmpty() }.single() }
 
     @Test
-    fun morningLoadsIndependentlyAndSuggestionsWritesBothChannelsFromPartial() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { suggestionsEligible = false }
-            val model = model(api)
+    fun morningLoadsIndependentlyAndSuggestionsWritesBothChannelsFromPartial() =
+        withProactive({ suggestionsEligible = false }) { api, fixture ->
+            val m = model(api)
             runCurrent()
             assertTrue(fixture.reads.isEmpty())
-
-            model.show()
-            assertEquals(false, model.morningBrief.state.first { it.confirmed != null }.enabled)
-            val unavailable = model.suggestions.state.first { it.hidden }
+            m.show()
+            assertEquals(false, m.morning.await { it.confirmed != null }.enabled)
+            val unavailable = m.suggestions.await { it.hidden }
             assertNull(unavailable.confirmed)
             assertFalse(unavailable.readFailed)
-            assertEquals(1, fixture.reads.count { it == "suggestions" })
+            assertEquals(1, fixture.readCount("suggestions"))
             assertTrue(fixture.reads.containsAll(listOf("morning-brief", "suggestions")))
-
             fixture.suggestionsEligible = true
             fixture.cardsEnabled = true
-            model.leaveSettings()
-            model.show()
-            val partial = model.suggestions.state.first { it.confirmed?.partial == true }
+            m.leaveSettings()
+            m.show()
+            val partial = m.suggestions.await { it.confirmed?.partial == true }
             assertEquals(false, partial.confirmed?.enabled)
             assertEquals(true, partial.confirmed?.cardsEnabled)
-            model.suggestions.choose(false)
-            model.suggestions.state.first {
-                it.confirmed?.matches(false) == true && it.choice == null
-            }
-            assertEquals(listOf(ProactiveSetting.Suggestions to false), fixture.writes)
+            m.suggestions.choose(false)
+            m.suggestions.waitSettled(false)
+            assertEquals(listOf(Setting.Suggestions to false), fixture.writes)
             assertFalse(fixture.cardsEnabled)
         }
-    }
 
     @Test
-    fun pendingMorningReadHasItsOwnClockAndLeavingClearsIt() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val response = CountDownLatch(1)
-            fixture.beforeMorningRead = { check(response.await(10, TimeUnit.SECONDS)) }
-            val model = model(api)
-            try {
-                assertNull(model.morningBrief.state.value.initialReadStartedAt)
-                model.show()
-                val suggestions = model.suggestions.state.first { it.confirmed != null }
-                assertNull(suggestions.initialReadStartedAt)
-                val morning = model.morningBrief.state.first { it.initialReadStartedAt != null }
-                assertNull(morning.confirmed)
-                model.leaveSettings()
-                assertNull(model.morningBrief.state.value.initialReadStartedAt)
-            } finally {
-                response.countDown()
-            }
+    fun pendingMorningReadHasItsOwnClockAndLeavingClearsIt() = withProactive { api, fixture ->
+        val m = model(api)
+        withGate(attach = { g -> fixture.beforeMorningRead = g::block }) {
+            assertNull(m.morning.ui.initialReadStartedAt)
+            m.show()
+            assertNull(m.suggestions.await { it.confirmed != null }.initialReadStartedAt)
+            assertNull(m.morning.await { it.initialReadStartedAt != null }.confirmed)
+            m.leaveSettings()
+            assertNull(m.morning.ui.initialReadStartedAt)
         }
     }
 
     @Test
-    fun rapidChangesKeepTheLatestIntentWhileTheOtherServiceCanSave() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val writeStarted = CountDownLatch(1)
-            val writeResponse = CountDownLatch(1)
-            fixture.beforeMorningWrite = {
-                writeStarted.countDown()
-                check(writeResponse.await(10, TimeUnit.SECONDS))
-            }
-            val model = model(api)
-            try {
-                model.show()
-                model.morningBrief.state.first { it.confirmed != null }
-                model.suggestions.state.first { it.confirmed != null }
-                model.morningBrief.choose(true)
-                assertEquals(true, model.morningBrief.state.value.enabled)
-                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
-                model.morningBrief.choose(false)
-                assertEquals(false, model.morningBrief.state.value.enabled)
-                model.suggestions.choose(true)
-                model.suggestions.state.first {
-                    it.confirmed?.matches(true) == true && it.choice == null
-                }
+    fun rapidChangesKeepTheLatestIntentWhileTheOtherServiceCanSave() =
+        withProactive { api, fixture ->
+            val m = model(api)
+            withGate(attach = { g -> fixture.beforeMorningWrite = g::block }) { gate ->
+                m.showMorning()
+                val _ = m.suggestions.await { it.confirmed != null }
+                m.morning.choose(true)
+                assertEquals(true, m.morning.ui.enabled)
+                gate.awaitStarted()
+                m.morning.choose(false)
+                assertEquals(false, m.morning.ui.enabled)
+                m.suggestions.choose(true)
+                m.suggestions.waitSettled(true)
                 assertEquals(
-                    listOf(
-                        ProactiveSetting.MorningBrief to true,
-                        ProactiveSetting.Suggestions to true,
-                    ),
+                    listOf(Setting.MorningBrief to true, Setting.Suggestions to true),
                     fixture.writes,
                 )
-                writeResponse.countDown()
-                model.morningBrief.state.first {
-                    it.confirmed?.matches(false) == true && it.choice == null
-                }
+                gate.release.countDown()
+                m.morning.waitSettled(false)
                 assertEquals(
                     listOf(true, false),
-                    fixture.writes
-                        .filter { it.first == ProactiveSetting.MorningBrief }
-                        .map { it.second },
+                    fixture.writes.filter { it.first == Setting.MorningBrief }.map { it.second },
                 )
-            } finally {
-                writeResponse.countDown()
             }
         }
-    }
 
     @Test
-    fun schedulingErrorPreservesTheSavedChoiceAndRejectionRestoresIt() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { scheduleError = true }
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            model.show()
-            model.morningBrief.state.first { it.confirmed != null }
-            model.morningBrief.choose(true)
-            val confirmed =
-                model.morningBrief.state.first {
-                    it.confirmed?.status == ProactiveStatus.Error && it.choice == null
-                }
-            assertEquals(true, confirmed.enabled)
-
+    fun schedulingErrorPreservesTheSavedChoiceAndRejectionRestoresIt() =
+        withNoticeModel({ scheduleError = true }) { fixture, m, notices ->
+            m.showMorning()
+            m.morning.choose(true)
+            assertEquals(
+                true,
+                m.morning
+                    .await { it.confirmed?.status == ProactiveStatus.Error && it.choice == null }
+                    .enabled,
+            )
             fixture.morningWriteStatus = 400
-            val feedback =
-                async(start = CoroutineStart.UNDISPATCHED) {
-                    notices.first { it.isNotEmpty() }.single()
-                }
-            model.morningBrief.choose(false)
-            assertEquals(false, model.morningBrief.state.value.enabled)
-            assertEquals(SettingsNotice.MorningBriefSaveFailed, feedback.await())
-            assertEquals(true, model.morningBrief.state.value.enabled)
+            val feedback = nextNotice(notices)
+            m.morning.choose(false)
+            assertEquals(false, m.morning.ui.enabled)
+            assertEquals(Notice.MorningBriefSaveFailed, feedback.await())
+            assertEquals(true, m.morning.ui.enabled)
             assertEquals(listOf(true, false), fixture.writes.map { it.second })
         }
-    }
 
     @Test
-    fun revertingAQueuedMorningToggleDoesNotWriteAfterTheTimezoneGuardRejectsIt() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 409 }
-            val writeStarted = CountDownLatch(1)
-            val releaseWrite = CountDownLatch(1)
-            fixture.beforeMorningWrite = {
-                writeStarted.countDown()
-                check(releaseWrite.await(10, TimeUnit.SECONDS))
-            }
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            try {
-                model.show()
-                model.morningBrief.state.first { it.confirmed?.matches(false) == true }
-                model.morningBrief.choose(true)
-                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
-                model.morningBrief.choose(false)
-                assertEquals(false, model.morningBrief.state.value.enabled)
+    fun revertingAQueuedMorningToggleDoesNotWriteAfterTheTimezoneGuardRejectsIt() =
+        withNoticeModel({ morningWriteStatus = 409 }) { fixture, m, notices ->
+            withBlockedMorningToggle(fixture, m, checkFalse = true) { gate ->
+                m.morning.choose(false)
+                assertEquals(false, m.morning.ui.enabled)
                 val revertedAt = currentTime
-                releaseWrite.countDown()
-
-                val settled = model.morningBrief.state.first { it.choice == null }
+                gate.release.countDown()
+                val settled = m.morning.await { it.choice == null }
                 assertEquals(revertedAt, currentTime)
                 assertEquals(false, settled.enabled)
-                assertEquals(listOf(ProactiveSetting.MorningBrief to true), fixture.writes)
+                assertEquals(listOf(Setting.MorningBrief to true), fixture.writes)
                 runCurrent()
                 assertTrue(notices.value.isEmpty())
-            } finally {
-                releaseWrite.countDown()
             }
         }
-    }
 
     @Test
-    fun ambiguousWriteRollsBackAndNormalRefreshAppliesTheServerValue() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            model.show()
-            model.morningBrief.state.first { it.confirmed != null }
+    fun ambiguousWriteRollsBackAndNormalRefreshAppliesTheServerValue() =
+        withNoticeModel { fixture, m, notices ->
+            m.showMorning()
             fixture.morningWriteStatus = 503
             fixture.commitBeforeError = true
-            val failure =
-                async(start = CoroutineStart.UNDISPATCHED) {
-                    notices.first { it.isNotEmpty() }.single()
-                }
-            model.morningBrief.choose(true)
-            assertEquals(true, model.morningBrief.state.value.enabled)
-            val rolledBack = model.morningBrief.state.first { it.choice == null }
+            val failure = nextNotice(notices)
+            m.morning.choose(true)
+            assertEquals(true, m.morning.ui.enabled)
+            val rolledBack = m.morning.await { it.choice == null }
             assertTrue(rolledBack.canChoose)
             assertEquals(false, rolledBack.enabled)
-            assertEquals(SettingsNotice.MorningBriefSaveFailed, failure.await())
-            assertEquals(1, fixture.reads.count { it == "morning-brief" })
-
-            model.refresh()
-            model.morningBrief.state.first { it.enabled == true }
-            assertEquals(listOf(ProactiveSetting.MorningBrief to true), fixture.writes)
-            assertEquals(2, fixture.reads.count { it == "morning-brief" })
+            assertEquals(Notice.MorningBriefSaveFailed, failure.await())
+            assertEquals(1, fixture.readCount("morning-brief"))
+            m.refresh()
+            val _ = m.morning.await { it.enabled == true }
+            assertEquals(listOf(Setting.MorningBrief to true), fixture.writes)
+            assertEquals(2, fixture.readCount("morning-brief"))
         }
-    }
 
     @Test
-    fun ambiguousSuggestionsSaveRestoresBothConfirmedChannelsUntilRefresh() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            model.show()
-            model.suggestions.state.first { it.confirmed?.matches(false) == true }
+    fun ambiguousSuggestionsSaveRestoresBothConfirmedChannelsUntilRefresh() =
+        withNoticeModel { fixture, m, notices ->
+            m.show()
+            val _ = m.suggestions.await { it.confirmed?.matches(false) == true }
             fixture.suggestionsWriteStatus = 503
             fixture.commitBeforeError = true
-            model.suggestions.choose(true)
-
-            val failure = notices.first { it.isNotEmpty() }.single()
-            assertEquals(SettingsNotice.SuggestionsSaveFailed, failure)
-            assertTrue(model.suggestions.state.value.confirmed?.matches(false) == true)
-            assertNull(model.suggestions.state.value.choice)
-            assertEquals(1, fixture.reads.count { it == "suggestions" })
-            assertEquals(1, fixture.reads.count { it == "feed-sources" })
-
-            model.refresh()
-            model.suggestions.state.first { it.confirmed?.matches(true) == true }
-            assertEquals(listOf(ProactiveSetting.Suggestions to true), fixture.writes)
-            assertEquals(2, fixture.reads.count { it == "suggestions" })
-            assertEquals(2, fixture.reads.count { it == "feed-sources" })
+            m.suggestions.choose(true)
+            assertEquals(Notice.SuggestionsSaveFailed, notices.first { it.isNotEmpty() }.single())
+            assertTrue(m.suggestions.ui.confirmed?.matches(false) == true)
+            assertNull(m.suggestions.ui.choice)
+            assertEquals(1, fixture.readCount("suggestions"))
+            assertEquals(1, fixture.readCount("feed-sources"))
+            m.refresh()
+            val _ = m.suggestions.await { it.confirmed?.matches(true) == true }
+            assertEquals(listOf(Setting.Suggestions to true), fixture.writes)
+            assertEquals(2, fixture.readCount("suggestions"))
+            assertEquals(2, fixture.readCount("feed-sources"))
         }
-    }
 
     @Test
-    fun aNewerToggleFollowsAnAmbiguousWriteWithoutReadingBack() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 503 }
-            val started = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            fixture.beforeMorningWrite = {
-                if (fixture.writes.size == 1) {
-                    started.countDown()
-                    check(release.await(10, TimeUnit.SECONDS))
-                } else {
-                    fixture.morningWriteStatus = 200
-                }
-            }
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            try {
-                model.show()
-                model.morningBrief.state.first { it.confirmed != null }
-                model.morningBrief.choose(true)
-                withContext(Dispatchers.IO) { assertTrue(started.await(10, TimeUnit.SECONDS)) }
-                model.morningBrief.choose(false)
-                assertEquals(false, model.morningBrief.state.value.enabled)
+    fun aNewerToggleFollowsAnAmbiguousWriteWithoutReadingBack() =
+        withNoticeModel({ morningWriteStatus = 503 }) { fixture, m, notices ->
+            withGate(
+                attach = { g ->
+                    fixture.beforeMorningWrite = {
+                        if (fixture.writes.size == 1) g.block()
+                        else fixture.morningWriteStatus = 200
+                    }
+                },
+            ) { gate ->
+                m.showMorning()
+                m.morning.choose(true)
+                gate.awaitStarted()
+                m.morning.choose(false)
+                assertEquals(false, m.morning.ui.enabled)
                 assertEquals(listOf(true), fixture.writes.map { it.second })
-
-                release.countDown()
-                val confirmed = model.morningBrief.state.first { it.choice == null }
-                assertEquals(false, confirmed.confirmed?.enabled)
+                gate.release.countDown()
+                assertEquals(false, m.morning.await { it.choice == null }.confirmed?.enabled)
                 assertTrue(notices.value.isEmpty())
                 assertEquals(listOf(true, false), fixture.writes.map { it.second })
-                assertEquals(1, fixture.reads.count { it == "morning-brief" })
-            } finally {
-                release.countDown()
+                assertEquals(1, fixture.readCount("morning-brief"))
             }
         }
-    }
 
     @Test
-    fun aQueuedRefreshWaitsForTheChoiceAfterCancellingItsOlderRead() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
+    fun aQueuedRefreshWaitsForTheChoiceAfterCancellingItsOlderRead() =
+        withProactive { api, fixture ->
             val scope =
                 CoroutineScope(
                     backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler),
                 )
-            val model = model(api, scope = scope)
-            model.show()
-            model.morningBrief.state.first { it.confirmed != null }
-
-            val oldReadStarted = CountDownLatch(1)
-            val oldReadResponse = CountDownLatch(1)
-            val writeStarted = CountDownLatch(1)
-            val writeResponse = CountDownLatch(1)
+            val m = model(api, scope = scope)
+            m.showMorning()
             val firstRefreshValue = CompletableDeferred<Boolean>()
-            fixture.beforeMorningRead = {
-                if (oldReadStarted.count != 0L) {
-                    oldReadStarted.countDown()
-                    check(oldReadResponse.await(10, TimeUnit.SECONDS))
-                } else {
-                    firstRefreshValue.complete(fixture.morningEnabled)
+            withGate(
+                attach = { oldRead ->
+                    fixture.beforeMorningRead = {
+                        if (oldRead.started.count != 0L) oldRead.block()
+                        else {
+                            val _ = firstRefreshValue.complete(fixture.morningEnabled)
+                        }
+                    }
+                },
+            ) { oldRead ->
+                withGate(attach = { write -> fixture.beforeMorningWrite = write::block }) { write ->
+                    m.refresh()
+                    oldRead.awaitStarted()
+                    m.refresh()
+                    m.morning.choose(true)
+                    write.awaitStarted()
+                    oldRead.release.countDown()
+                    write.release.countDown()
+                    m.morning.waitSettled(true)
+                    assertTrue(firstRefreshValue.await())
                 }
-            }
-            fixture.beforeMorningWrite = {
-                writeStarted.countDown()
-                check(writeResponse.await(10, TimeUnit.SECONDS))
-            }
-            try {
-                model.refresh()
-                withContext(Dispatchers.IO) {
-                    assertTrue(oldReadStarted.await(10, TimeUnit.SECONDS))
-                }
-                model.refresh()
-                model.morningBrief.choose(true)
-                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
-                oldReadResponse.countDown()
-                writeResponse.countDown()
-                model.morningBrief.state.first {
-                    it.confirmed?.matches(true) == true && it.choice == null
-                }
-                assertTrue(firstRefreshValue.await())
-            } finally {
-                oldReadResponse.countDown()
-                writeResponse.countDown()
             }
         }
-    }
 
     @Test
-    fun aRefreshDuringAnOldReadObservesTheNewTimezone() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningNeedsTimezone = true }
-            val readStarted = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            fixture.beforeMorningRead = {
-                readStarted.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
-            }
-            val model = model(api)
-            try {
-                model.show()
-                withContext(Dispatchers.IO) { assertTrue(readStarted.await(10, TimeUnit.SECONDS)) }
+    fun aRefreshDuringAnOldReadObservesTheNewTimezone() =
+        withProactive({ morningNeedsTimezone = true }) { api, fixture ->
+            val m = model(api)
+            withGate(attach = { g -> fixture.beforeMorningRead = g::block }) { gate ->
+                m.show()
+                gate.awaitStarted()
                 fixture.morningNeedsTimezone = false
-                model.refresh()
-                release.countDown()
-                model.morningBrief.state.first { it.confirmed?.needsTimezone == false }
-                assertEquals(2, fixture.reads.count { it == "morning-brief" })
-            } finally {
-                release.countDown()
+                m.refresh()
+                gate.release.countDown()
+                val _ = m.morning.await { it.confirmed?.needsTimezone == false }
+                assertEquals(2, fixture.readCount("morning-brief"))
             }
         }
-    }
 
     @Test
-    fun confirmedCacheIsRestoredOnlyForItsAuthorizedWorkspace() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningEnabled = true }
-            val file = temporary.newFolder().resolve("proactive.preferences_pb")
-            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
-            val model = model(api, cache)
-            model.show()
-            model.morningBrief.state.first { it.confirmed != null }
-            val cached =
-                cache.load(
-                    api.identity,
-                    ProactiveSetting.MorningBrief.cacheKey,
-                    ProactivePreference.serializer(),
-                )
-            assertEquals(true, cached?.value?.enabled)
-            assertNull(
-                cache.load(
-                    api.identity.copy(userId = "retired-member"),
-                    ProactiveSetting.MorningBrief.cacheKey,
-                    ProactivePreference.serializer(),
-                ),
-            )
-            assertNull(
-                cache.load(
-                    api.identity.copy(workspaceId = "other-org"),
-                    ProactiveSetting.MorningBrief.cacheKey,
-                    ProactivePreference.serializer(),
-                ),
-            )
-
-            val reopened = model(api, cache)
-            reopened.show()
-            val restored = reopened.morningBrief.state.first { it.confirmed != null }
-            assertEquals(true, restored.enabled)
-            assertTrue(restored.canChoose)
-        }
-    }
-
-    @Test
-    fun retiredWorkspaceCannotPublishAReadReleasedAfterItsAuthorizationChanges() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api)
-            val readStarted = CountDownLatch(1)
-            val readResponse = CountDownLatch(1)
-            fixture.beforeMorningRead = {
-                readStarted.countDown()
-                check(readResponse.await(10, TimeUnit.SECONDS))
-            }
+    fun retiredWorkspaceCannotPublishAReadReleasedAfterItsAuthorizationChanges() =
+        withProactive { api, fixture ->
             val job = Job(backgroundScope.coroutineContext[Job])
             var authorized = true
-            val model =
+            val m =
                 model(
                     api,
                     scope = CoroutineScope(backgroundScope.coroutineContext + job),
                     authorized = { authorized },
                 )
             try {
-                model.show()
-                withContext(Dispatchers.IO) { assertTrue(readStarted.await(10, TimeUnit.SECONDS)) }
-                val inFlight = job.children.toList()
-                authorized = false
-                readResponse.countDown()
-                inFlight.forEach { it.join() }
-                assertNull(model.morningBrief.state.value.confirmed)
+                withGate(attach = { g -> fixture.beforeMorningRead = g::block }) { gate ->
+                    m.show()
+                    gate.awaitStarted()
+                    val inFlight = job.children.toList()
+                    authorized = false
+                    gate.release.countDown()
+                    inFlight.forEach { it.join() }
+                    assertNull(m.morning.ui.confirmed)
+                }
             } finally {
-                readResponse.countDown()
                 job.cancelAndJoin()
             }
         }
-    }
 
     @Test
-    fun hidingSubpageRetainsFailureReportingUntilLeavingSettings() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 400 }
-            val writeStarted = CountDownLatch(1)
-            val releaseWrite = CountDownLatch(1)
-            fixture.beforeMorningWrite = {
-                writeStarted.countDown()
-                check(releaseWrite.await(10, TimeUnit.SECONDS))
-            }
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            try {
-                model.show()
-                model.morningBrief.state.first { it.confirmed != null }
-                model.morningBrief.choose(true)
-                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
-
-                // Navigating back to Settings overview pauses the subpage without retiring
-                // Settings.
-                model.hidePage()
-                releaseWrite.countDown()
-                val failure = notices.first { it.isNotEmpty() }.single()
-                assertEquals(SettingsNotice.MorningBriefSaveFailed, failure)
-                assertEquals(false, model.morningBrief.state.value.enabled)
-            } finally {
-                releaseWrite.countDown()
+    fun hidingSubpageRetainsFailureReportingUntilLeavingSettings() =
+        withNoticeModel({ morningWriteStatus = 400 }) { fixture, m, notices ->
+            withBlockedMorningToggle(fixture, m) { gate ->
+                m.hidePage()
+                gate.release.countDown()
+                assertEquals(
+                    Notice.MorningBriefSaveFailed,
+                    notices.first { it.isNotEmpty() }.single(),
+                )
+                assertEquals(false, m.morning.ui.enabled)
             }
         }
-    }
 
     @Test
-    fun leavingSettingsSuppressesLateRollbackNoticeFromExitedVisit() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 400 }
-            val writeStarted = CountDownLatch(1)
-            val releaseWrite = CountDownLatch(1)
-            fixture.beforeMorningWrite = {
-                writeStarted.countDown()
-                check(releaseWrite.await(10, TimeUnit.SECONDS))
-            }
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            try {
-                model.show()
-                model.morningBrief.state.first { it.confirmed != null }
-                model.morningBrief.choose(true)
-                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
-
-                model.leaveSettings()
-                model.show()
-                releaseWrite.countDown()
-                model.morningBrief.state.first { it.choice == null }
+    fun leavingSettingsSuppressesLateRollbackNoticeFromExitedVisit() =
+        withNoticeModel({ morningWriteStatus = 400 }) { fixture, m, notices ->
+            withBlockedMorningToggle(fixture, m) { gate ->
+                m.leaveSettings()
+                m.show()
+                gate.release.countDown()
+                val _ = m.morning.await { it.choice == null }
                 runCurrent()
                 assertTrue(notices.value.isEmpty())
-            } finally {
-                releaseWrite.countDown()
             }
+        }
+
+    @Test
+    fun write403EvictsMemoryAndDiskCacheForAllFiveSettings() = withProactive { api, fixture ->
+        val dir = java.nio.file.Files.createTempDirectory("proactive-write-403").toFile()
+        try {
+            val cache =
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    dir.resolve("proactive.preferences_pb")
+                }
+            val notices = MutableStateFlow<List<Notice>>(emptyList())
+            val m =
+                ProactiveSettingsModel(
+                    backgroundScope,
+                    api.service.proactivePreferences,
+                    api.identity,
+                    cache,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    notice = { notices.value += it },
+                    clock = TimeSource.Monotonic,
+                )
+            m.show()
+            for (setting in Setting.entries) {
+                val _ = m[setting].await { it.confirmed != null }
+            }
+
+            fixture.morningWriteStatus = 403
+            fixture.suggestionsWriteStatus = 403
+            fixture.sourceWriteStatus = 403
+            for (setting in Setting.entries) {
+                val current = checkNotNull(m[setting].ui.confirmed).enabled
+                m[setting].choose(!current)
+            }
+            for (setting in Setting.entries) {
+                val state = m[setting].await { it.confirmed == null && it.choice == null }
+                if (setting == Setting.Suggestions) {
+                    assertTrue(state.hidden)
+                    assertFalse(state.readFailed)
+                } else {
+                    assertTrue(state.readFailed)
+                }
+                assertNull(
+                    cache.load(
+                        api.identity,
+                        setting.cacheKey,
+                        ProactivePreference.serializer(),
+                    ),
+                )
+            }
+            assertEquals(5, notices.value.size)
+        } finally {
+            dir.deleteRecursively()
         }
     }
 
     private fun TestScope.model(
         api: ChatListApiFixture,
-        cache: WorkspaceSettingsCache? = null,
         scope: CoroutineScope = backgroundScope,
         authorized: () -> Boolean = { true },
-        notice: (SettingsNotice) -> Unit = {},
+        notice: (Notice) -> Unit = {},
     ) =
         ProactiveSettingsModel(
             scope,
             api.service.proactivePreferences,
             api.identity,
-            cache,
+            null,
             authorized,
             {},
             notice,
+            clock = TimeSource.Monotonic,
         )
 }

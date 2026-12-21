@@ -4,6 +4,8 @@ import type {
   AgentRunLaunchSnapshot,
   AgentRunStorageMounts,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
+import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
+import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import {
   bigint,
   boolean,
@@ -41,6 +43,7 @@ export const activeAgentRuns = pgTable(
     // launch inserts it last, and a conflict means the thread is busy.
     chatThreadId: uuid("chat_thread_id"),
     lastHeartbeatAt: timestamp("last_heartbeat_at").notNull(),
+    activity: jsonb("activity").$type<RunActivitySnapshot>(),
     summary: text("summary"),
     summaryRevision: text("summary_revision"),
     nextAttemptAt: timestamp("next_attempt_at"),
@@ -66,6 +69,7 @@ export const activeAgentRuns = pgTable(
       length: 20,
     }).$type<SandboxStartupPath>(),
     runnerId: uuid("runner_id"),
+    irohTransport: jsonb("iroh_transport").$type<SandboxIrohTransport>(),
     runnerHeartbeatGeneration: bigint("runner_heartbeat_generation", {
       mode: "number",
     }),

@@ -55,7 +55,7 @@ function signIn(actor: ApiTestUser) {
 }
 
 describe("Chat template validation and personal subscription admission", () => {
-  it("chat-events-attachments-029 rejects unknown generation template selections", async () => {
+  it("chat-events-attachments-029 rejects unknown or unavailable generation template selections", async () => {
     const actor = bdd.user();
     const thread = await chat.createThread(actor, {
       title: "Template validation",
@@ -132,6 +132,36 @@ describe("Chat template validation and personal subscription admission", () => {
           },
         ],
         expectedMessage: "Unknown document template",
+      },
+      {
+        parts: [
+          {
+            type: "template",
+            titleSnapshot: "Solar Veil",
+            template: {
+              type: "illustration",
+              selection: {
+                illustrationStyleId: "social-image:solar-veil:X:header",
+              },
+            },
+          },
+        ],
+        expectedMessage: "Categorized image templates are unavailable",
+      },
+      {
+        parts: [
+          {
+            type: "template",
+            titleSnapshot: "Software · Folio",
+            template: {
+              type: "illustration",
+              selection: {
+                illustrationStyleId: "brand-guide:folio",
+              },
+            },
+          },
+        ],
+        expectedMessage: "Categorized image templates are unavailable",
       },
     ];
 

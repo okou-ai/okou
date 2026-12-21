@@ -1,6 +1,7 @@
 import {
   array,
   boolean,
+  iso,
   literal,
   number,
   object,
@@ -13,6 +14,7 @@ import { apiErrorSchema } from "./errors";
 import { presentationOutputFormatSchema } from "../validators/presentation-output-format";
 import {
   colorThemeSchema,
+  DEBUG_RUN_DURATIONS,
   type UserLocale,
   userLocaleSchema,
 } from "../validators/user-preferences";
@@ -50,6 +52,7 @@ export const userPreferencesResponseSchema = object({
   colorTheme: colorThemeSchema.nullable(),
   presentationFormat: presentationOutputFormatSchema.nullable().optional(),
   forYouCoverId: string().min(1).max(64).nullable(),
+  debugRunUntil: iso.datetime().nullable().optional(),
   captureNetworkBodiesRemaining: number().int().min(0),
   // False until this member's memory storage has a HEAD. The Web App then
   // calls the idempotent initialize route before starting runs; run creation
@@ -78,6 +81,7 @@ export const updateUserPreferencesRequestSchema = object({
   colorTheme: colorThemeSchema.optional(),
   presentationFormat: presentationOutputFormatSchema.optional(),
   forYouCoverId: string().min(1).max(64).nullable().optional(),
+  debugRunDuration: zEnum(DEBUG_RUN_DURATIONS).optional(),
   captureNetworkBodiesRemaining: number().int().min(0).optional(),
 }).refine(
   (data) => {
@@ -90,6 +94,7 @@ export const updateUserPreferencesRequestSchema = object({
       data.colorTheme !== undefined ||
       data.presentationFormat !== undefined ||
       data.forYouCoverId !== undefined ||
+      data.debugRunDuration !== undefined ||
       data.captureNetworkBodiesRemaining !== undefined
     );
   },

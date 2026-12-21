@@ -3,6 +3,7 @@
     <string name="artifact_access_denied">你无权访问此成果</string>
     <string name="artifact_avatar">头像</string>
     <string name="artifact_image_actions">图片操作</string>
+    <string name="artifact_image_animated_state">动态图片</string>
     <string name="artifact_image_collapse">收起图片查看器</string>
     <string name="artifact_image_expand">展开图片查看器</string>
     <string name="artifact_image_fit">适屏</string>
@@ -18,10 +19,15 @@
     <string name="artifact_image_unavailable">图片不可用</string>
     <string name="artifact_image_zoom_in">放大</string>
     <string name="artifact_image_zoom_out">缩小</string>
+    <string name="artifact_mute">静音</string>
     <string name="artifact_next_item">下一项</string>
+    <string name="artifact_no_audio_track">无音轨</string>
     <string name="artifact_open_denied">无法打开此文件。</string>
     <string name="artifact_open_failed">无法准备打开此文件。</string>
     <string name="artifact_open_no_app">没有可打开此文件的应用。</string>
+    <string name="artifact_open_package_confirm">仍然打开</string>
+    <string name="artifact_open_package_message">%1$s 是 Android 应用安装包，可能会在你的设备上安装应用。请仅在信任该文件来源时打开。</string>
+    <string name="artifact_open_package_title">打开应用安装包？</string>
     <string name="artifact_open_preparing">正在准备打开…</string>
     <string name="artifact_open_website">在浏览器中打开</string>
     <string name="artifact_open_with">用其他应用打开</string>
@@ -29,6 +35,8 @@
     <string name="artifact_pdf_loading">正在加载 PDF…</string>
     <string name="artifact_play">播放</string>
     <string name="artifact_play_media">媒体播放</string>
+    <string name="artifact_playback_speed">播放速度，%1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · 正常</string>
     <string name="artifact_presentation">演示文稿</string>
     <string name="artifact_preview_collapse">缩回预览</string>
     <string name="artifact_preview_expand">展开预览</string>
@@ -49,8 +57,10 @@
     <string name="artifact_share_file">分享文件</string>
     <string name="artifact_share_image">分享图片</string>
     <string name="artifact_share_preparing">正在准备分享…</string>
+    <string name="artifact_unmute">取消静音</string>
     <string name="artifact_video">视频</string>
     <string name="artifact_view_source">查看来源对话</string>
     <string name="inline_video_loading">正在加载视频</string>
     <string name="inline_video_unavailable">视频不可用</string>
+    <string name="artifact_find">查找</string>
 </resources>

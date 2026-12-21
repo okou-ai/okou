@@ -1,79 +1,126 @@
-import type { Stream } from "@libp2p/interface";
-import { logger } from "@libp2p/logger";
-import { AbstractMessageStream } from "@libp2p/utils";
-import { yamux } from "@libp2p/yamux";
-import type { Uint8ArrayList } from "uint8arraylist";
-import { Channel } from "../frames";
+import type { NativeTunnelLink, NodeTunnelStream } from "../session";
+import { ByteStreamChannel } from "../v3/mux";
 
 export function encodeJson(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value));
 }
 
-export class TestTransport extends AbstractMessageStream {
-  constructor(
-    direction: "inbound" | "outbound",
-    private readonly transmit: (bytes: Uint8Array<ArrayBuffer>) => void,
-  ) {
-    super({ direction, log: logger("test:tunnel") });
+export class TestStream extends ByteStreamChannel {
+  private stream?: NodeTunnelStream;
+  private bodyWriter?: WritableStreamDefaultWriter<Uint8Array>;
+  override body() {
+    return (this.stream ??= super.body());
   }
-  sendData(data: Uint8ArrayList) {
-    this.transmit(new Uint8Array(data.subarray()));
-    return { sentBytes: data.byteLength, canSendMore: true };
+  private output() {
+    return (this.bodyWriter ??= this.body().writable.getWriter());
   }
-  sendReset() {}
-  sendPause() {}
-  sendResume() {}
-  async close() {
-    this.onTransportClosed();
-  }
-}
-
-export class TestStream extends Channel {
   accept() {
     return this.sendHeader({ type: "opened" });
   }
   send(bytes: Uint8Array) {
-    this.stream.send(bytes);
+    void this.output()
+      .write(bytes)
+      .catch(() => {
+        return undefined;
+      });
   }
   end() {
-    void this.stream.close().catch((error: unknown) => {
-      if (this.stream.status === "open") throw error;
-    });
+    void this.output()
+      .close()
+      .catch(() => {
+        return undefined;
+      });
   }
   reset() {
-    this.stream.abort(new Error("reset by node"));
+    this.abort(new Error("reset by node"));
   }
 }
 
 type Header = Record<string, unknown>;
 export interface NodeHandlers {
+  onClose?: (node: TestNode) => void;
   control: (request: Header) => unknown;
   open?: (stream: TestStream, request: Header) => void | Promise<void>;
 }
 
-export class TestNode extends TestTransport {
+// Each open supplies a pair of independent, backpressured V3 byte streams.
+export class TestNode implements NativeTunnelLink {
+  private settle!: (reason: string) => void;
+  readonly closed = new Promise<string>((resolve) => {
+    this.settle = resolve;
+  });
+  private readonly streams = new Set<(error: Error) => void>();
+  private stopped = false;
+  get streamCount() {
+    return this.streams.size;
+  }
+  constructor(
+    private readonly handlers: NodeHandlers,
+    private readonly direct = false,
+  ) {}
+  networkStats() {
+    return {
+      direct: this.direct,
+      rttMs: 12,
+      homeRelay: "wnam.relay.okou.site",
+      pathRelay: this.direct ? undefined : "wnam.relay.okou.site",
+    };
+  }
+
+  close(reason = "closed") {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.handlers.onClose?.(this);
+    this.settle(reason);
+    for (const abort of this.streams) abort(new Error(reason));
+  }
+
+  async open() {
+    if (this.stopped) throw new Error("Node closed");
+    const controllers: TransformStreamDefaultController<Uint8Array>[] = [];
+    const direction = () => {
+      return new TransformStream<Uint8Array, Uint8Array>({
+        start(controller) {
+          controllers.push(controller);
+        },
+      });
+    };
+    const outgoing = direction();
+    const incoming = direction();
+    const callbacks: (() => void)[] = [];
+    const onClose = (callback: () => void) => {
+      callbacks.push(callback);
+    };
+    const control = !this.control;
+    const abort = (error: Error) => {
+      if (!this.streams.delete(abort)) return;
+      if (!control && !this.stopped) this.resets.push(error.message);
+      for (const controller of controllers) controller.error(error);
+      for (const callback of callbacks) callback();
+    };
+    this.streams.add(abort);
+    const peer = new TestStream({
+      readable: outgoing.readable,
+      writable: incoming.writable,
+      abort,
+      onClose,
+    });
+    void this.serve(peer).catch(abort);
+    return new ByteStreamChannel({
+      readable: incoming.readable,
+      writable: outgoing.writable,
+      abort,
+      onClose,
+    });
+  }
   control?: TestStream;
   readonly opens: Header[] = [];
   readonly controls: Header[] = [];
   readonly resets: string[] = [];
-  constructor(
-    send: (bytes: Uint8Array<ArrayBuffer>) => void,
-    private readonly handlers: NodeHandlers,
-  ) {
-    super("inbound", send);
-    const mux = yamux({ enableKeepAlive: false })().createStreamMuxer(this);
-    mux.addEventListener("stream", (event) => {
-      const stream = event.detail;
-      void this.serve(stream).catch((error: unknown) => {
-        if (stream.status === "open") throw error;
-      });
-    });
-  }
-  private async serve(stream: Stream) {
-    const channel = new TestStream(stream);
+  async serve(channel: TestStream) {
     if (!this.control) {
       this.control = channel;
-      while (stream.status === "open") {
+      while (!this.stopped) {
         const request = await channel.readControl();
         if (!request) return;
         this.controls.push(request);
@@ -82,9 +129,6 @@ export class TestNode extends TestTransport {
       }
       return;
     }
-    stream.addEventListener("close", (event) => {
-      if (event.error) this.resets.push(stream.id);
-    });
     const request = await channel.readHeader();
     this.opens.push(request);
     await this.handlers.open?.(channel, request);

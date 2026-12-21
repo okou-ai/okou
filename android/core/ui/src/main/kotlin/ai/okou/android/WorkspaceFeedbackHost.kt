@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -210,45 +209,49 @@ private fun FeedbackActions(
     val label = visuals.actionLabel
     if (label == null && !dismissible) return
     val accent = SnackbarDefaults.actionContentColor
-    Row(
-        modifier = modifier.focusGroup(),
-        horizontalArrangement = Arrangement.spacedBy(feedbackActionGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (label != null) {
-            TextButton(
-                onClick = {
-                    val handled = action?.onAction?.invoke(keyboardFocused())
-                    if (handled == true) onFocusHandled()
-                    else if (handled == null) data.performAction()
-                },
-                modifier =
-                    Modifier.weight(1f, fill = false)
-                        .sizeIn(minWidth = feedbackTouchTarget, minHeight = feedbackTouchTarget)
-                        .updateFocusOutline(ButtonDefaults.textShape, accent),
-                enabled = action?.content?.value?.enabled ?: true,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        contentColor = accent,
-                        disabledContentColor =
-                            MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.38f),
-                    ),
-            ) {
-                Text(label)
+    WithButtonFocusOutline(accent) {
+        Row(
+            modifier = modifier.focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(feedbackActionGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (label != null) {
+                TextButton(
+                    onClick = {
+                        val handled = action?.onAction?.invoke(keyboardFocused())
+                        if (handled == true) onFocusHandled()
+                        else if (handled == null) data.performAction()
+                    },
+                    modifier =
+                        Modifier.weight(1f, fill = false)
+                            .sizeIn(
+                                minWidth = feedbackTouchTarget,
+                                minHeight = feedbackTouchTarget,
+                            ),
+                    enabled = action?.content?.value?.enabled ?: true,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            contentColor = accent,
+                            disabledContentColor =
+                                MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.38f),
+                        ),
+                ) {
+                    Text(label)
+                }
             }
-        }
-        if (dismissible) {
-            IconButton(
-                data::dismiss,
-                Modifier.size(feedbackTouchTarget).updateFocusOutline(CircleShape, accent),
-            ) {
-                Icon(
-                    painterResource(R.drawable.okou_ic_close),
-                    stringResource(R.string.chat_feedback_dismiss),
-                    Modifier.size(24.dp),
-                    tint = SnackbarDefaults.dismissActionContentColor,
-                )
+            if (dismissible) {
+                IconButton(
+                    data::dismiss,
+                    Modifier.size(feedbackTouchTarget),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.okou_ic_close),
+                        stringResource(R.string.chat_feedback_dismiss),
+                        Modifier.size(24.dp),
+                        tint = SnackbarDefaults.dismissActionContentColor,
+                    )
+                }
             }
         }
     }
@@ -310,6 +313,13 @@ suspend fun SnackbarHostState.showFeedbackAction(
         withDismissAction = false,
         duration = SnackbarDuration.Indefinite,
     )
+
+suspend fun SnackbarHostState.showFeedbackVisuals(visuals: SnackbarVisuals): SnackbarResult {
+    require(visuals.duration == SnackbarDuration.Indefinite) {
+        "Workspace feedback visuals must use SnackbarDuration.Indefinite so WorkspaceFeedbackTimeout owns the deadline."
+    }
+    return showSnackbar(visuals)
+}
 
 // The workspace timeout owns the deadline once the notice is current.
 private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {

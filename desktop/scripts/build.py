@@ -11,8 +11,10 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -249,6 +251,13 @@ def build(version, development, output):
     identifier = "ai.okou.desktop.dev" if development else "ai.okou.desktop"
     # Custom settings are consumed only by our target. Global PRODUCT_NAME
     # would also rename Swift package resource bundles on a clean build.
+    cache_args = []
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        cache_args = [
+            "-skipPackageUpdates",
+            "COMPILATION_CACHE_ENABLE_CACHING=YES",
+            "COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES",
+        ]
     try:
         run(
             "xcodebuild",
@@ -266,6 +275,7 @@ def build(version, development, output):
             "-derivedDataPath",
             ROOT / ".build-app",
             "-onlyUsePackageVersionsFromResolvedFile",
+            *cache_args,
             "CODE_SIGNING_ALLOWED=NO",
             f"OKOU_PRODUCT_NAME={name}",
             f"OKOU_BUNDLE_IDENTIFIER={identifier}",
@@ -463,6 +473,31 @@ def notarize(artifact, profile):
     raise RuntimeError(f"Notarization did not complete: {submission}")
 
 
+def verify_dmg(dmg):
+    # A newly created image can briefly return EAGAIN. Only repeat the read-only
+    # verification, never creation, signing, or notarization.
+    command = ("hdiutil", "verify", str(dmg))
+    for delay in (0.5, 1.0, None):
+        result = subprocess.run(command, check=False, stderr=subprocess.PIPE, text=True)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr, end="", flush=True)
+        if (
+            delay is not None
+            and result.returncode == 1
+            and "hdiutil: verify failed - Resource temporarily unavailable"
+            in result.stderr.splitlines()
+        ):
+            print(
+                f"Retrying DMG verification in {delay}s: {dmg}",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+            continue
+        result.check_returncode()
+        return
+
+
 def package(app, identity, profile, should_notarize, output, package_format):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     name, version = info["CFBundleName"], info["CFBundleShortVersionString"]
@@ -501,7 +536,7 @@ def package(app, identity, profile, should_notarize, output, package_format):
         run("xcrun", "stapler", "validate", app)
         run("xcrun", "stapler", "validate", dmg)
         run("spctl", "--assess", "--type", "execute", app)
-    run("hdiutil", "verify", dmg)
+    verify_dmg(dmg)
     print(archive, dmg, sep="\n")
 
 

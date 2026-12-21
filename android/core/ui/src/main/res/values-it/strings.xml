@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="back">Indietro</string>
+    <string name="okou_back">Indietro</string>
     <string name="settings_cancel">Annulla</string>
     <string name="on_this_device">Su questo dispositivo</string>
     <string name="settings_models">Modelli</string>
@@ -55,4 +55,32 @@
     <string name="conversation_action_check_failed">Impossibile verificare questa richiesta.</string>
     <string name="conversation_action_continue">Continua</string>
     <string name="composer_sending">Invio in corso…</string>
+    <string name="access_duration">Durata dell’accesso</string>
+    <string name="okou_retry">Riprova</string>
+    <string name="composer_send">Invia</string>
+    <string name="conversation_action_check_status">Controlla stato</string>
+    <string name="chat_project_checking">Verifica in corso…</string>
+    <string name="settings_account_reconnect">Ricollegamento necessario</string>
+    <string name="settings_timezone">Fuso orario</string>
+    <string name="access_duration_hour">1 ora</string>
+    <string name="access_duration_day">24 ore</string>
+    <string name="access_duration_week">7 giorni</string>
+    <string name="access_duration_month">30 giorni</string>
+    <string name="access_duration_always">Sempre</string>
+    <string name="access_allow">Consenti</string>
+    <string name="access_deny">Nega</string>
+    <string name="okou_action_edit">Modifica</string>
+    <string name="okou_label_password">Password</string>
+    <string name="okou_action_open">Apri</string>
+    <string name="chat_connector_followup_failed">Impossibile inviare il messaggio di seguito.</string>
+    <string name="settings_account">Account</string>
+    <string name="okou_field_required">Questo campo è obbligatorio.</string>
+    <string name="okou_action_submitting">Invio…</string>
+    <string name="okou_action_delete">Elimina</string>
+    <string name="okou_action_deleting">Eliminazione…</string>
+    <string name="okou_action_create">Crea</string>
+    <string name="okou_action_creating">Creazione in corso…</string>
+    <string name="okou_access_only_me">Solo io</string>
+    <string name="okou_access_who_can_access">Chi può accedere</string>
+    <string name="okou_action_reconnect">Riconnetti</string>
 </resources>

@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,15 +31,10 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
     @Test
     fun notificationForOpenChatExitsShareSelectionAndRevealsTheRun() {
         val olderPrompt = "The notification target"
-        ConversationShareApiFixture(
-            app.fixture,
+        withConversation(
             precedingPrompts = listOf(olderPrompt) + List(16) { "Later prompt ${it + 1}" },
-        )
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            openConversation()
+            keyboard = true,
+        ) {
             val chatActions = compose.onNodeWithContentDescription("Chat actions")
             chatActions.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             openShareSelection()
@@ -55,19 +49,12 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
             compose.onNodeWithText("Keep this draft").assertIsDisplayed()
             chatActions.assertIsNotFocused()
             assertNull(ready.chats.shareVisit.value)
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 
     @Test
-    fun notificationForOpenChatClosesReplyShareWithoutReturningFocus() {
-        ConversationShareApiFixture(app.fixture)
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            openConversation()
+    fun notificationForOpenChatClosesReplyShareWithoutReturningFocus() =
+        withConversation(keyboard = true) {
             val shareReply = compose.onNodeWithContentDescription("Share reply")
             shareReply.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             openReplyShare()
@@ -81,15 +68,10 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
             shareReply.assertIsNotFocused()
             assertNull(ready.chats.shareVisit.value)
             openReplyShare()
-        } finally {
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
-    fun openingReplyShareDuringNotificationLookupKeepsTheCurrentChat() {
-        ConversationShareApiFixture(app.fixture)
-        openConversation()
+    fun openingReplyShareDuringNotificationLookupKeepsTheCurrentChat() = withConversation {
         val destination = "aac21e05-9fce-4846-b127-bdcc18000001"
         val started = CountDownLatch(1)
         val resolve = CountDownLatch(1)
@@ -106,7 +88,7 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
                     thread = destination,
                     title = "Notification destination",
                 )
-        try {
+        releaseLatches(resolve) {
             tapNotification(destination)
             compose.waitUntil(5_000) { started.count == 0L }
             assertEquals(destination, app.notificationTaps.pending.value?.threadId)
@@ -121,15 +103,11 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
             compose.onNodeWithText("Personal chat").assertIsDisplayed()
             assertEquals(CHAT_PERSONAL, ready.chats.shareVisit.value?.threadId)
             assertNull(app.notificationTaps.pending.value)
-        } finally {
-            resolve.countDown()
         }
     }
 
     @Test
-    fun notificationForAnotherChatExitsShareSelection() {
-        ConversationShareApiFixture(app.fixture)
-        openConversation()
+    fun notificationForAnotherChatExitsShareSelection() = withConversation {
         openShareSelection()
 
         tapNotification(CHAT_IN_PROJECT)
@@ -141,9 +119,7 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
     }
 
     @Test
-    fun incomingSystemShareClosesReplyShareAndOpensTheNewChatDraft() {
-        ConversationShareApiFixture(app.fixture)
-        openConversation()
+    fun incomingSystemShareClosesReplyShareAndOpensTheNewChatDraft() = withConversation {
         openReplyShare()
 
         val sharedText = "Shared to a new chat"
@@ -155,12 +131,23 @@ internal class ConversationShareRoutingRootTest : ArtifactCatalogRootTestFixture
         assertNull(ready.chats.shareVisit.value)
     }
 
-    private fun openConversation() {
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText(SHARE_ANSWER)
-        awaitText("Keep this draft")
+    private fun withConversation(
+        precedingPrompts: List<String>? = null,
+        keyboard: Boolean = false,
+        block: () -> Unit,
+    ) {
+        if (precedingPrompts == null) ConversationShareApiFixture(app.fixture)
+        else ConversationShareApiFixture(app.fixture, precedingPrompts = precedingPrompts)
+        val openAndRun = {
+            app.responseGate.countDown()
+            awaitText("Personal chat")
+            compose.onNodeWithText("Personal chat").performClick()
+            awaitText(SHARE_ANSWER)
+            awaitText("Keep this draft")
+            block()
+        }
+        if (keyboard) compose.withKeyboardInput(recreate = true, block = openAndRun)
+        else openAndRun()
     }
 
     private fun openShareSelection() {

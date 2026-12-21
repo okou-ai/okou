@@ -1,33 +1,27 @@
-import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
-import { server } from "../../../mocks/server";
-import { http, HttpResponse } from "msw";
 import {
-  createDecipheriv,
-  createPublicKey,
-  generateKeyPairSync,
-  randomUUID,
-  sign,
-  verify,
-} from "node:crypto";
+  makeIrohTransport,
+  setupOkouRelayEnv,
+  standardRelayUrls,
+  standardRelayUrlsWithWnamHome,
+} from "./helpers/iroh-host";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
+import { createPublicKey, randomUUID, verify } from "node:crypto";
 import {
   NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
-  type IrohHostTransport,
-  type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
+
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { describe, expect, it } from "vitest";
-import { literal, number, object, string } from "zod";
+import { number as zNumber, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { computerUseRoutes } from "../computer-use";
-import { featureSwitchesRoutes } from "../feature-switches";
+
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -41,19 +35,24 @@ import {
   teamPrice,
 } from "./helpers/stripe-invoice-grants";
 
+function serviceCapabilities(...extra: string[]) {
+  return [
+    NODE_TUNNEL_V3_CAPABILITY,
+    "node.v3.presence.v1",
+    "node.service.v1",
+    "node.resources.v1",
+    ...extra,
+  ];
+}
+
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const app = setupApp({
   context,
-  routes: [
-    ...nodeTunnelRoutes,
-    ...remoteDevicesRoutes,
-    ...featureSwitchesRoutes,
-  ],
+  routes: [...nodeTunnelRoutes, ...remoteDevicesRoutes],
 });
 const nodeTunnelApi = app(nodeTunnelContract);
 const remoteDevicesApi = app(remoteDevicesContract);
-const featureSwitchesApi = app(featureSwitchesContract);
 
 function member(): ApiTestUser & { readonly orgId: string } {
   const userId = `user_${randomUUID()}`;
@@ -70,707 +69,44 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
-  it.each([
-    ["SIN", "zh-Hans", "新加坡"],
-    ["SEA", "en-US", "Seattle"],
-    ["TPE", "zh-Hant", "臺北"],
-    ["ZZZ", "en-US", null],
-  ])("returns the relay city for %s in %s", async (colo, locale, city) => {
-    const owner = member();
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const result = await accept(
-      nodeTunnelApi.relayCity({ headers, query: { colo, locale } }),
-      [200],
-    );
-    expect(result.body.city).toBe(city);
-  });
-
-  it("revokes every delegated agent pipe on a Mac", async () => {
-    const owner = member();
-    const { hostId: connectionId } = await createComputerUseBddApi(
-      context,
-    ).startComputerUseHost(owner, {
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        "node.delegate.v1",
-        "node.webrtc.v1",
-      ],
-    });
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const params = { deviceId: connectionId };
-    const delegate = (...services: NodeTunnelService[]) => {
-      return nodeTunnelApi.delegate({
-        headers,
-        body: { connectionId, services },
-      });
-    };
-    await accept(delegate("tcp"), [403]);
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params,
-        body: { service: "mac", action: "allow", expiresIn: "1h" },
-      }),
-      [204],
-    );
-    await accept(delegate("tcp", "tcp"), [400]);
-    const {
-      body: { ticket, ticketExp },
-    } = await accept(delegate("tcp"), [200]);
-    const payload = decodeSegment(ticket.split(".")[1]);
-    const { grant } = object({ grant: object({ pipeId: string() }) }).parse(
-      payload,
-    );
-    expect(payload).toMatchObject({
-      aud: connectionId,
-      sub: `${owner.orgId}:${owner.userId}:${ticketExp}`,
-      scope: ["tcp"],
-      exp: ticketExp,
-      access_exp: ticketExp,
-      link: `relay:delegate:${grant.pipeId}`,
-      grant: { port: 16, exp: ticketExp },
-    });
-    expect(ticketExp).toBeLessThanOrEqual(Math.floor(now() / 1000) + 300);
-    const files = await accept(delegate("svc:fs"), [200]);
-    const fileGrant = object({ grant: object({ pipeId: string() }) }).parse(
-      decodeSegment(files.body.ticket.split(".")[1]),
-    );
-    const revoked: string[] = [];
-    server.use(
-      http.delete("*/v1/pipes/:pipeId", ({ params: keys }) => {
-        revoked.push(String(keys.pipeId));
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params,
-        body: { service: "fs", action: "deny" },
-      }),
-      [204],
-    );
-    expect(revoked).toStrictEqual([fileGrant.grant.pipeId]);
-    await accept(delegate("svc:fs"), [403]);
-    await accept(delegate("tcp", "svc:fs"), [403]);
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params,
-        body: { service: "all", action: "allow", expiresIn: "2h" },
-      }),
-      [204],
-    );
-    await accept(delegate("svc:fs"), [403]);
-    const another = await accept(delegate("tcp"), [200]);
-    const anotherId = object({ grant: object({ pipeId: string() }) }).parse(
-      decodeSegment(another.body.ticket.split(".")[1]),
-    ).grant.pipeId;
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params,
-        body: { service: "mac", action: "deny" },
-      }),
-      [204],
-    );
-    expect(revoked.sort()).toStrictEqual(
-      [grant.pipeId, fileGrant.grant.pipeId, anotherId].sort(),
-    );
-    await accept(delegate("tcp"), [403]);
-    await accept(delegate("svc:fs"), [403]);
-  });
-
-  it("keeps owner sessions independent of denied agent services and limits them to owned devices", async () => {
-    const owner = member();
-    const desktops = createComputerUseBddApi(context);
-    const capabilities = [
-      "node.tunnel.v2",
-      "node.resources.v1",
-      "node.screen.v2",
-    ];
-    const { hostId: connectionId } = await desktops.startComputerUseHost(
-      owner,
-      { supportedCapabilities: capabilities },
-    );
-    const foreign = await desktops.startComputerUseHost(
-      { ...member(), orgId: owner.orgId },
-      { supportedCapabilities: capabilities },
-    );
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params: { deviceId: connectionId },
-        body: { service: "mac", action: "deny" },
-      }),
-      [204],
-    );
-    const result = await accept(remoteDevicesApi.list({ headers }), [200]);
-    expect(result.body.devices).toContainEqual(
-      expect.objectContaining({
-        id: connectionId,
-        ownerAccess: true,
-        supportsResources: true,
-        resourcePolicy: { action: "deny", expiresAt: null },
-        services: expect.not.arrayContaining([
-          expect.objectContaining({ service: "resources" }),
-        ]),
-        accessAllowed: false,
-      }),
-    );
-    const ticket = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        query: { wake: "resources" },
-        body: { connectionId, services: ["svc:resources"] },
-      }),
-      [200],
-    );
-    expect(ticket.body.grant).toMatchObject({
-      mode: "tunnel",
-      pipeId: expect.any(String),
-    });
-    const claims = decodeSegment(ticket.body.ticket.split(".")[1]);
-    expect(claims).toMatchObject({
-      owner: true,
-      aud: connectionId,
-      scope: ["svc:resources"],
-    });
-    expect(claims).not.toHaveProperty("link");
-    await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body: { connectionId, services: ["svc:fs", "svc:meta"] },
-      }),
-      [200],
-    );
-    await accept(
-      nodeTunnelApi.createPipe({ headers, body: { connectionId } }),
-      [200],
-    );
-    await accept(
-      nodeTunnelApi.openDesktop({
-        query: { screen: "native" },
-        headers,
-        body: { connectionId },
-      }),
-      [200],
-    );
-    await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body: { connectionId, services: ["svc:exec"] },
-      }),
-      [403],
-    );
-    await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        query: { wake: "resources" },
-        body: { connectionId: foreign.hostId, services: ["svc:resources"] },
-      }),
-      [404],
-    );
-  });
-  it("keeps legacy operations for old clients and pairs private streams without a second wake", async () => {
-    const owner = member();
-    const hosts = createComputerUseBddApi(context);
-    const { connection } = await hosts.startComputerUseHost(owner, {
-      rendezvous: true,
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        "node.resources.v1",
-        "node.service.v1",
-        "node.webrtc.v1",
-        "node.webrtc.trickle.v1",
-        "node.screen.v2",
-        "node.terminal.v1",
-      ],
-    });
-    const { body: credentials } = await hosts.rendezvous(connection);
-    const connectionId = connection.hostId;
-    const prefix =
-      "/v1/nodes/" + connectionId + "/" + connection.connectionGeneration + "/";
-    const events: unknown[] = [];
-    server.use(
-      http.get("*" + prefix + "presence", () => {
-        return new HttpResponse(null, { status: 204 });
-      }),
-      http.post("*" + prefix + "event", async ({ request }) => {
-        const bytes = Buffer.from(await request.text(), "base64url");
-        const decrypt = createDecipheriv(
-          "aes-256-gcm",
-          Buffer.from(credentials.key, "base64url"),
-          bytes.subarray(0, 12),
-          { authTagLength: 16 },
-        );
-        decrypt.setAuthTag(bytes.subarray(-16));
-        events.push(
-          JSON.parse(
-            Buffer.concat([
-              decrypt.update(bytes.subarray(12, -16)),
-              decrypt.final(),
-            ]).toString(),
-          ),
-        );
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const services: NodeTunnelService[] = [
-      "svc:meta",
-      "svc:fs",
-      "svc:resources",
-    ];
-    const body = { connectionId, services };
-    const legacy = await accept(
-      nodeTunnelApi.createTicket({ headers, body }),
-      [200],
-    );
-    expect(decodeSegment(legacy.body.ticket.split(".")[1])).toMatchObject({
-      scope: services,
-    });
-    await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body,
-        query: { service: "network" },
-      }),
-      [403],
-    );
-    const issued = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body,
-        query: { service: "control", wake: "resources", rtcSocket: "1" },
-      }),
-      [200],
-    );
-    expect(issued.body.service).toBe("control");
-    expect(issued.body.grant?.directOnly).toBeTruthy();
-    expect(decodeSegment(issued.body.ticket.split(".")[1])).toMatchObject({
-      scope: ["svc:control"],
-      operations: ["meta", "fs", "resources", "terminal", "desktop"],
-      owner: true,
-    });
-    const sessionId = randomUUID();
-    const pair = await accept(
-      nodeTunnelApi.pairStream({
-        headers,
-        body: { connectionId, sessionId, operation: "terminal" },
-      }),
-      [200],
-    );
-    expect(events).toStrictEqual([
-      expect.objectContaining({
-        name: "pipeWake",
-        data: expect.objectContaining({ directOnly: true, direct: true }),
-      }),
-      expect.objectContaining({
-        name: "pairStream",
-        data: {
-          ticketId:
-            owner.orgId +
-            ":" +
-            owner.userId +
-            ":owner/" +
-            sessionId +
-            "/svc:terminal/" +
-            pair.body.pairId,
-          pairingKey: pair.body.pairingKey,
-        },
-      }),
-    ]);
-  });
-
-  it("authenticates a generation, checks socket presence and encrypts its private wake", async () => {
-    const owner = member();
-    const hosts = createComputerUseBddApi(context);
-    const { connection, rendezvous } = await hosts.startComputerUseHost(owner, {
-      rendezvous: true,
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        "node.resources.v1",
-        "node.webrtc.v1",
-        "node.webrtc.trickle.v1",
-      ],
-    });
-    expect(rendezvous).toBeTruthy();
-    const { body: credentials } = await hosts.rendezvous(connection);
-    const prefix = `/v1/nodes/${connection.hostId}/${connection.connectionGeneration}/`;
-    expect(new URL(credentials.url).pathname).toBe(prefix + "host");
-    let acceptWake = true;
-    let online = true;
-    server.use(
-      http.get("*" + prefix + "presence", () => {
-        return new HttpResponse(null, { status: online ? 204 : 409 });
-      }),
-      http.post("*" + prefix + "event", async ({ request }) => {
-        const bytes = Buffer.from(await request.text(), "base64url");
-        const decrypt = createDecipheriv(
-          "aes-256-gcm",
-          Buffer.from(credentials.key, "base64url"),
-          bytes.subarray(0, 12),
-          { authTagLength: 16 },
-        );
-        decrypt.setAuthTag(bytes.subarray(-16));
-        const clear = Buffer.concat([
-          decrypt.update(bytes.subarray(12, -16)),
-          decrypt.final(),
-        ]);
-        const wake = object({
-          name: literal("pipeWake"),
-          data: object({ direct: literal(true), pipeId: string().length(43) }),
-        }).safeParse(JSON.parse(clear.toString()));
-        const received = wake.success && acceptWake;
-        return new HttpResponse(null, { status: received ? 204 : 409 });
-      }),
-    );
-    const open = () => {
-      return nodeTunnelApi.createTicket({
-        headers,
-        query: { wake: "resources", rtcSocket: "1" },
-        body: { connectionId: connection.hostId, services: ["svc:resources"] },
-      });
-    };
-    const {
-      body: { grant },
-    } = await accept(open(), [200]);
-    expect(new URL(string().parse(grant?.rtcSocket)).pathname).toBe(
-      prefix + grant?.pipeId,
-    );
-    acceptWake = false;
-    await accept(open(), [503]);
-    online = false;
-    await accept(open(), [409]);
-  });
-  it("limits trickle publication to the opposite peer of this resource wake", async () => {
-    const owner = member();
-    const { hostId: connectionId } = await createComputerUseBddApi(
-      context,
-    ).startComputerUseHost(owner, {
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        "node.resources.v1",
-        "node.webrtc.v1",
-        "node.webrtc.trickle.v1",
-      ],
-    });
-    const rtcSession = randomUUID();
-    const {
-      body: { grant },
-    } = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        query: { wake: "resources", rtcSession },
-        body: { connectionId, services: ["svc:resources"] },
-      }),
-      [200],
-    );
-    const wake = object({
-      rtcChannels: object({ offer: string(), answer: string() }),
-      webRtcToken: string(),
-    }).parse(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
-        ?.payload,
-    );
-    const { offer, answer } = wake.rtcChannels;
-    expect(grant?.rtcChannels).toStrictEqual(wake.rtcChannels);
-    expect(offer.startsWith(`rtc-host:${connectionId}:`)).toBeTruthy();
-    expect(offer.endsWith(`:${grant?.pipeId}`)).toBeTruthy();
-    expect(answer).toBe(
-      `rtc-client:${owner.orgId}:${owner.userId}:${rtcSession}:${grant?.pipeId}`,
-    );
-    const capability = (token: string) => {
-      const jwt = object({
-        "x-ably-capability": string(),
-        iat: number(),
-        exp: number(),
-      }).parse(decodeSegment(token.split(".")[1]));
-      expect(jwt.exp).toBeLessThanOrEqual(
-        Math.min(number().parse(grant?.exp), jwt.iat + 30),
-      );
-      return JSON.parse(jwt["x-ably-capability"]);
-    };
-    expect(capability(string().parse(grant?.webRtcToken))).toStrictEqual({
-      [offer]: ["publish"],
-    });
-    expect(capability(wake.webRtcToken)).toStrictEqual({
-      [answer]: ["publish"],
-    });
-  });
-
-  it("requires the paired video capability for desktop discovery and admission", async () => {
-    const owner = member();
-    const host = await createComputerUseBddApi(context).startComputerUseHost(
-      owner,
-      {
-        hostName: "Tunnel host",
-        supportedCapabilities: ["node.tunnel.v2", "node.screen.v1"],
-      },
-    );
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    expect(directory.body.devices).toContainEqual(
-      expect.objectContaining({
-        desktopUpdateRequired: true,
-        connections: [
-          expect.objectContaining({
-            id: host.hostId,
-            supportsRemoteDesktop: false,
-          }),
-        ],
-      }),
-    );
-    await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:fs"] },
-      }),
-      [409],
-    );
-    const desktop = await accept(
-      nodeTunnelApi.openDesktop({
-        query: { screen: "native" },
-        headers,
-        body: { connectionId: host.hostId },
-      }),
-      [409],
-    );
-    expect(desktop.body.error.code).toBe("HOST_UNSUPPORTED");
-  });
-
-  it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
-    const desktops = createComputerUseBddApi(context);
-    const owner = member();
-    await publicPlanLifecycle(context, owner).update("active");
-    const nodeHost = await desktops.startComputerUseHost(owner, {
-      hostName: "Node Mac",
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        "node.webrtc.v1",
-        "node.screen.v2",
-      ],
-      localPort: 43_127,
-    });
-    const legacyHost = await desktops.startComputerUseHost(owner, {
-      hostName: "Legacy Mac",
-      supportedCapabilities: [],
-    });
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const ticketBody: {
-      readonly connectionId: string;
-      readonly services: NodeTunnelService[];
-    } = {
-      connectionId: nodeHost.hostId,
-      services: ["svc:meta", "svc:fs"],
-    };
-
-    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    const channels = directory.body.devices.flatMap((device) => {
-      return device.connections;
-    });
-    expect(channels).toContainEqual(
-      expect.objectContaining({
-        id: nodeHost.hostId,
-        supportsRemoteDesktop: true,
-      }),
-    );
-    expect(channels).toContainEqual(
-      expect.objectContaining({
-        id: legacyHost.hostId,
-        supportsRemoteDesktop: false,
-      }),
-    );
-    const unsupported = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body: { ...ticketBody, connectionId: legacyHost.hostId },
-      }),
-      [409],
-    );
-    expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
-
-    // Browsers never receive exec or TCP forwarding scopes.
-    const browserTcp = await accept(
-      nodeTunnelApi.createTicket({
-        headers,
-        body: { ...ticketBody, services: ["svc:fs", "tcp"] },
-      }),
-      [403],
-    );
-    expect(browserTcp.body.error.code).toBe("FORBIDDEN");
-
-    const issued = await accept(
-      nodeTunnelApi.createTicket({ headers, body: { ...ticketBody } }),
-      [200],
-    );
-    expect(issued.body).toMatchObject({
-      nodeId: nodeHost.hostId,
-      localPort: null,
-    });
-
-    const keys = await accept(nodeTunnelApi.keys({}), [200]);
-    const [header, payload, signature] = issued.body.ticket.split(".");
-    const key = keys.body.keys.find((candidate) => {
-      const parsedHeader = decodeSegment(header);
-      return (
-        typeof parsedHeader === "object" &&
-        parsedHeader !== null &&
-        "kid" in parsedHeader &&
-        parsedHeader.kid === candidate.kid
-      );
-    });
-    expect(key).toBeDefined();
-    expect(
-      verify(
-        null,
-        Buffer.from(`${header}.${payload}`, "utf8"),
-        createPublicKey({
-          key: { kty: "OKP", crv: "Ed25519", x: key?.publicKey ?? "" },
-          format: "jwk",
-        }),
-        Buffer.from(signature ?? "", "base64url"),
-      ),
-    ).toBeTruthy();
-    expect(decodeSegment(header)).toStrictEqual({
-      alg: "EdDSA",
-      typ: "okou-node-ticket",
-      kid: key?.kid,
-    });
-    const claims = decodeSegment(payload);
-    expect(claims).toStrictEqual({
-      iss: "okou-api",
-      aud: nodeHost.hostId,
-      sub: `${owner.orgId}:${owner.userId}:owner`,
-      owner: true,
-      scope: ["svc:meta", "svc:fs"],
-      iat: expect.any(Number),
-      exp: issued.body.ticketExp,
-      jti: expect.any(String),
-    });
-    // Tickets live five minutes from issuance.
-    const { iat } = object({ iat: number() }).parse(claims);
-    expect(issued.body.ticketExp - iat).toBe(300);
-    expect(issued.body.ticketExp).toBeGreaterThan(Math.floor(now() / 1000));
-
-    // The relay pipe wakes the node in tunnel mode; it opens no node port.
-    const pipe = await accept(
-      nodeTunnelApi.createPipe({
-        headers,
-        body: { connectionId: nodeHost.hostId },
-      }),
-      [200],
-    );
-    expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
-    expect("hostSig" in pipe.body).toBeFalsy();
-    const wakes = publishedChannelMessages(
-      context.mocks,
-      computerUsePipeWakeEvent,
-    );
-    expect(wakes).toHaveLength(1);
-    expect(wakes[0]?.payload).toMatchObject({
-      pipeId: pipe.body.pipeId,
-      sub: pipe.body.sub,
-      port: 1,
-      exp: pipe.body.exp,
-      mode: "tunnel",
-      relayUrl: pipe.body.relayUrl,
-    });
-    const {
-      body: { authorization, grant, pairingKey },
-    } = await accept(
-      nodeTunnelApi.openDesktop({
-        query: { screen: "native" },
-        headers,
-        body: { connectionId: nodeHost.hostId },
-      }),
-      [200],
-    );
-    const desktopClaims = decodeSegment(authorization.ticket.split(".")[1]);
-    expect(desktopClaims).toMatchObject({
-      aud: nodeHost.hostId,
-      scope: ["svc:screen"],
-    });
-    expect(
-      JSON.stringify({ authorization, grant, desktopClaims }),
-    ).not.toContain(pairingKey);
-    expect(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
-        ?.payload,
-    ).toMatchObject({
-      pipeId: grant.pipeId,
-      desktop: {
-        ticketId: object({ jti: string() }).parse(desktopClaims).jti,
-        pairingKey,
-      },
-    });
-
-    context.mocks.ably.publish.mockRejectedValue(new Error("Wake failed"));
-    const unavailable = await accept(
-      nodeTunnelApi.openDesktop({
-        query: { screen: "native" },
-        headers,
-        body: { connectionId: nodeHost.hostId },
-      }),
-      [503],
-    );
-    expect(unavailable.body.error.code).toBe("DESKTOP_WAKE_FAILED");
-  });
-
   it("hides foreign connections and reports a stopped host as offline", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
     const teammate = { ...member(), orgId: owner.orgId };
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
-      supportedCapabilities: ["node.tunnel.v2"],
+      supportedCapabilities: serviceCapabilities(),
     });
     const teammateHost = await desktops.startComputerUseHost(teammate, {
       hostName: "Teammate Mac",
-      supportedCapabilities: ["node.tunnel.v2"],
+      supportedCapabilities: serviceCapabilities(),
     });
-    const requestBoth = async <Status extends 200 | 404 | 409>(
+    const requestAccess = async <Status extends 200 | 404 | 409>(
       connectionId: string,
       status: Status,
     ) => {
       createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
       const ticket = await accept(
-        nodeTunnelApi.createTicket({
+        nodeTunnelApi.connectV3({
           headers,
+          query: { service: "control" },
           body: { connectionId, services: ["svc:fs"] },
         }),
         [status],
       );
-      const pipe = await accept(
-        nodeTunnelApi.createPipe({ headers, body: { connectionId } }),
-        [status],
-      );
-      const desktop = await accept(
-        nodeTunnelApi.openDesktop({
-          query: { screen: "native" },
-          headers,
-          body: { connectionId },
-        }),
-        [status],
-      );
-      return { ticket, pipe, desktop };
+      return ticket;
     };
 
     // A teammate's connection answers exactly like one that does not exist.
-    const missing = await requestBoth(randomUUID(), 404);
-    const foreign = await requestBoth(teammateHost.hostId, 404);
-    expect(missing.ticket.body.error.code).toBe("NOT_FOUND");
-    expect(foreign.ticket.body).toStrictEqual(missing.ticket.body);
-    expect(foreign.pipe.body).toStrictEqual(missing.pipe.body);
+    const missing = await requestAccess(randomUUID(), 404);
+    const foreign = await requestAccess(teammateHost.hostId, 404);
+    expect(missing.body.error.code).toBe("NOT_FOUND");
+    expect(foreign.body).toStrictEqual(missing.body);
 
     // A stopped host is offline, not missing.
     await desktops.stopComputerUseHost(host.connection);
-    const offline = await requestBoth(host.hostId, 409);
-    expect(offline.ticket.body.error.code).toBe("HOST_OFFLINE");
-    expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
+    const offline = await requestAccess(host.hostId, 409);
+    expect(offline.body.error.code).toBe("HOST_OFFLINE");
   });
 
   it("changes control together without changing the port forwarding grant", async () => {
@@ -778,11 +114,7 @@ describe("node tunnel routes", () => {
     const { hostId: deviceId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        "node.screen.v2",
-        "node.resources.v1",
-      ],
+      supportedCapabilities: serviceCapabilities("node.screen.v2"),
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId };
@@ -837,11 +169,18 @@ describe("node tunnel routes", () => {
   });
 
   it("keeps independent Mac deadlines after a batch grant", async () => {
+    setupOkouRelayEnv();
     const owner = member();
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    const installationId = randomUUID();
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
-      supportedCapabilities: ["node.tunnel.v2", "node.screen.v2"],
+      installationId,
+      irohTransport: makeIrohTransport(installationId).transport,
+      supportedCapabilities: serviceCapabilities("node.screen.v2"),
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };
@@ -873,8 +212,9 @@ describe("node tunnel routes", () => {
       [204],
     );
     const fileTicket = () => {
-      return nodeTunnelApi.createTicket({
+      return nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:meta", "svc:fs"] },
       });
     };
@@ -901,28 +241,15 @@ describe("node tunnel routes", () => {
     );
     const file = await accept(fileTicket(), [200]);
     const renewed = await accept(fileTicket(), [200]);
-    const desktop = await accept(
-      nodeTunnelApi.openDesktop({
-        query: { screen: "native" },
-        headers,
-        body: { connectionId },
-      }),
-      [200],
-    );
     const subject = (ticket: string) => {
       return object({ sub: string() }).parse(
         decodeSegment(ticket.split(".")[1]),
       ).sub;
     };
     expect(subject(renewed.body.ticket)).toBe(subject(file.body.ticket));
-    expect(subject(desktop.body.authorization.ticket)).toBe(
-      subject(file.body.ticket),
-    );
-    expect(
-      decodeSegment(desktop.body.authorization.ticket.split(".")[1]),
-    ).toMatchObject({ scope: ["svc:screen"] });
     expect(decodeSegment(file.body.ticket.split(".")[1])).toMatchObject({
-      scope: ["svc:meta", "svc:fs"],
+      scope: ["svc:control"],
+      operations: ["meta", "fs", "terminal", "desktop"],
     });
     await accept(
       remoteDevicesApi.setServiceAccess({
@@ -969,36 +296,6 @@ describe("node tunnel routes", () => {
     );
   });
 
-  const makeIrohTransport = (
-    installationId: string,
-    opts: { tamperProof?: boolean; relayUrls?: readonly string[] } = {},
-  ): { endpointId: string; transport: IrohHostTransport } => {
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const spki = publicKey.export({ format: "der", type: "spki" });
-    const endpointId = spki.subarray(-32).toString("hex");
-    const nowSec = Math.floor(now() / 1000);
-    const proofMsg = opts.tamperProof
-      ? `okou-iroh-endpoint-proof-v3\nwrong-install\n${endpointId}\n${nowSec}`
-      : `okou-iroh-endpoint-proof-v3\n${installationId}\n${endpointId}\n${nowSec}`;
-    const endpointProof = sign(
-      null,
-      Buffer.from(proofMsg, "utf8"),
-      privateKey,
-    ).toString("base64url");
-
-    return {
-      endpointId,
-      transport: {
-        endpointId,
-        proofTimestamp: nowSec,
-        endpointProof,
-        relayUrls: [...(opts.relayUrls ?? ["https://relay.okou.ai"])],
-        directAddrs: ["192.168.1.50:51820"],
-      },
-    };
-  };
-
-  const OKOU_RELAY_LIST_URL = "https://relay.okou.site/v1/relays";
   const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
   const verifyRelayToken = (
@@ -1038,105 +335,253 @@ describe("node tunnel routes", () => {
     return payload;
   };
 
-  const setupOkouRelayEnv = (
-    relays: readonly string[] = [
-      "https://wnam.relay.okou.site/",
-      "https://apac.relay.okou.site/",
-    ],
-    relayEnv: "preview" | "staging" | "production" = "preview",
-  ) => {
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const pkcs8 = privateKey.export({ format: "der", type: "pkcs8" });
-    const seedBase64Url = pkcs8.subarray(-32).toString("base64url");
-    const spki = publicKey.export({ format: "der", type: "spki" });
-    const publicKeyBase64Url = spki.subarray(-32).toString("base64url");
-    mockEnv("OKOU_RELAY_ENV", relayEnv);
-    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
-    server.use(
-      http.get(OKOU_RELAY_LIST_URL, () => {
-        return HttpResponse.json({ relays });
-      }),
+  it("binds a browser bridge to the owner, fresh challenge and signed remote routes", async () => {
+    setupOkouRelayEnv();
+    const hosts = createComputerUseBddApi(context);
+    const owner = member();
+    const register = async (user: ApiTestUser & { orgId: string }) => {
+      const installationId = randomUUID();
+      const identity = makeIrohTransport(installationId);
+      const { hostId } = await hosts.startComputerUseHost(user, {
+        installationId,
+        supportedCapabilities: serviceCapabilities(),
+        irohTransport: identity.transport,
+      });
+      const challenge = randomUUID();
+      const nonce = randomUUID();
+      const signature = identity.sign(
+        `okou-loopback-v3\n${hostId}\n${challenge}\n${nonce}`,
+      );
+      return { hostId, nonce, challenge, signature };
+    };
+    const foreign = await register(member());
+    await publicPlanLifecycle(context, owner).update("active");
+    const local = await register(owner);
+    const remote = await register(owner);
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const connect = (bridge: typeof local) => {
+      return nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: remote.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources"],
+          bridge,
+        },
+      });
+    };
+    await accept(connect(foreign), [403]);
+    await accept(connect({ ...local, challenge: randomUUID() }), [403]);
+    const { body } = await accept(connect(local), [200]);
+    expect(body.bridgeNonce).toBe(local.nonce);
+    expect(decodeSegment(body.ticket.split(".")[1])).toMatchObject({
+      aud: remote.hostId,
+      eid: body.target.endpointId,
+      bridge: {
+        nonce: local.nonce,
+        relayUrls: body.target.relayUrls,
+        directAddrs: body.target.directAddrs,
+      },
+    });
+  });
+
+  it("gives a verified native bridge only direct routes while relay credentials are unavailable", async () => {
+    setupOkouRelayEnv();
+    const hosts = createComputerUseBddApi(context);
+    const owner = member();
+    const installationId = randomUUID();
+    const identity = makeIrohTransport(installationId);
+    const { hostId } = await hosts.startComputerUseHost(owner, {
+      installationId,
+      supportedCapabilities: serviceCapabilities(),
+      irohTransport: identity.transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", undefined);
+    const challenge = randomUUID();
+    const nonce = randomUUID();
+    const signature = identity.sign(
+      `okou-loopback-v3\n${hostId}\n${challenge}\n${nonce}`,
     );
-    return { publicKeyBase64Url, seedBase64Url };
-  };
+    const { body } = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: hostId,
+          services: ["svc:meta"],
+          bridge: { hostId, challenge, nonce, signature },
+        },
+      }),
+      [200],
+    );
+    expect(body.target).toStrictEqual({
+      nodeId: hostId,
+      endpointId: identity.endpointId,
+      relayUrls: [],
+      directAddrs: identity.transport.directAddrs,
+    });
+    expect(decodeSegment(body.ticket.split(".")[1])).toMatchObject({
+      eid: identity.endpointId,
+      bridge: {
+        nonce,
+        relayUrls: [],
+        directAddrs: identity.transport.directAddrs,
+      },
+    });
+  });
+
+  it("signs a terminal grant for one browser session on the current host generation", async () => {
+    const owner = member();
+    const installationId = randomUUID();
+    const { transport } = makeIrohTransport(installationId);
+    const { connection } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      installationId,
+      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
+      irohTransport: transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const sessionId = randomUUID();
+    const before = Math.floor(now() / 1000);
+    const grant = await accept(
+      nodeTunnelApi.authorizeStream({
+        headers,
+        body: {
+          connectionId: connection.hostId,
+          sessionId,
+          operation: "terminal",
+        },
+      }),
+      [200],
+    );
+    const [header, claims, signature] = grant.body.ticket.split(".");
+    const keys = await accept(nodeTunnelApi.keys({}), [200]);
+    const [key] = keys.body.keys;
+    if (!key || !signature) {
+      throw new Error("Missing ticket signature or key");
+    }
+    expect(decodeSegment(header)).toMatchObject({
+      typ: "okou-node-stream",
+      kid: key.kid,
+    });
+    expect(
+      verify(
+        null,
+        Buffer.from(`${header}.${claims}`),
+        createPublicKey({
+          key: Buffer.concat([
+            ED25519_SPKI_PREFIX,
+            Buffer.from(key.publicKey, "base64url"),
+          ]),
+          format: "der",
+          type: "spki",
+        }),
+        Buffer.from(signature, "base64url"),
+      ),
+    ).toBeTruthy();
+    const payload = decodeSegment(claims);
+    expect(payload).toMatchObject({
+      iss: "okou-api",
+      aud: connection.hostId,
+      eid: transport.endpointId,
+      sub: `${owner.orgId}:${owner.userId}:owner`,
+      access_version: { generation: connection.connectionGeneration },
+      operation: "terminal",
+      sessionId,
+      jti: grant.body.id,
+    });
+    const expires = object({ exp: zNumber() }).parse(payload).exp;
+    expect(expires).toBeGreaterThanOrEqual(before + 45);
+    expect(expires).toBeLessThanOrEqual(Math.floor(now() / 1000) + 45);
+  });
+
+  it("publishes service revocation to the current V3 host generation", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const installationId = randomUUID();
+    const { connection, v3Channel } = await hosts.startComputerUseHost(owner, {
+      installationId,
+      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
+      irohTransport: makeIrohTransport(installationId).transport,
+    });
+    const connectionId = connection.hostId;
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId, services: ["svc:meta", "svc:fs"] },
+      }),
+      [200],
+    );
+    const initial = await hosts.v3Access(connection);
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const params = { deviceId: connectionId };
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    expect((await hosts.v3Access(connection)).body).toStrictEqual({
+      generation: connection.connectionGeneration,
+      control: initial.body.control + 1,
+      network: initial.body.network,
+    });
+    expect(
+      publishedChannelMessages(context.mocks, "accessChanged"),
+    ).toContainEqual({ channel: v3Channel, payload: null });
+  });
 
   it("registers verified iroh v3 hosts and mints eid-bound tickets + relay.okou.site relays + 24-hour relay tokens", async () => {
     const { publicKeyBase64Url } = setupOkouRelayEnv();
-    const v2Owner = member();
     const owner = member();
     const computerUse = createComputerUseBddApi(context);
 
-    // 1. Register a V2-only host: connectV3 must return 409 HOST_UNSUPPORTED.
-    const v2Host = await computerUse.startComputerUseHost(v2Owner, {
-      supportedCapabilities: ["node.tunnel.v2"],
-      hostName: "Legacy V2 Mac",
-    });
-    createRouteMocks(context).clerk.session(v2Owner.userId, v2Owner.orgId);
-    const v2Rejected = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        body: { connectionId: v2Host.hostId, services: ["svc:meta", "svc:fs"] },
-      }),
-      [409],
-    );
-    expect(v2Rejected.body.error.code).toBe("HOST_UNSUPPORTED");
-    const v2Directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    const dirV2 = v2Directory.body.devices.find((d) => {
-      return d.id === v2Host.hostId;
-    });
-    expect(dirV2?.supportsTunnelV3).toBeUndefined();
-
-    // 2. Register a V3 host.
     const v3Install = randomUUID();
-    const v3Identity = makeIrohTransport(v3Install);
+    // An arbitrary home hint cannot add a relay to the directory.
+    const v3Identity = makeIrohTransport(v3Install, {
+      relayUrls: ["https://unlisted.example.org"],
+    });
     const v3Host = await computerUse.startComputerUseHost(owner, {
       installationId: v3Install,
       hostName: "Okou V3 Mac",
-      supportedCapabilities: [
-        "node.tunnel.v2",
-        NODE_TUNNEL_V3_CAPABILITY,
-        "node.resources.v1",
-      ],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: v3Identity.transport,
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
-    // 2a. Capability switch defaults OFF: even a V3 host is hidden from
-    // `supportsTunnelV3` and refused by `connectV3` until opted in.
-    const defaultOffDir = await accept(
-      remoteDevicesApi.list({ headers }),
-      [200],
-    );
-    expect(
-      defaultOffDir.body.devices.find((d) => {
-        return d.id === v3Host.hostId;
-      })?.supportsTunnelV3,
-    ).toBeUndefined();
-    const defaultOffConnect = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        body: {
-          connectionId: v3Host.hostId,
-          services: ["svc:meta", "svc:fs"],
-        },
-      }),
-      [409],
-    );
-    expect(defaultOffConnect.body.error.code).toBe("HOST_UNSUPPORTED");
-
-    // 2b. Opt into Tunnel v3 via FeatureSwitchKey.NodeTunnelV3.
-    await accept(
-      featureSwitchesApi.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
-
     await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId: v3Host.hostId, services: ["svc:exec"] },
       }),
       [403],
@@ -1145,6 +590,7 @@ describe("node tunnel routes", () => {
     const connected = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: v3Host.hostId,
           services: ["svc:meta", "svc:fs"],
@@ -1155,11 +601,7 @@ describe("node tunnel routes", () => {
     expect(connected.body.target).toMatchObject({
       nodeId: v3Host.hostId,
       endpointId: v3Identity.endpointId,
-      relayUrls: [
-        "https://relay.okou.ai",
-        "https://wnam.relay.okou.site",
-        "https://apac.relay.okou.site",
-      ],
+      relayUrls: standardRelayUrls,
       directAddrs: ["192.168.1.50:51820"],
     });
     expect(connected.body.target.relayToken).toBeDefined();
@@ -1172,12 +614,19 @@ describe("node tunnel routes", () => {
       env: "preview",
       userId: owner.userId,
       orgId: owner.orgId,
+      scopes: ["standard"],
     });
     const ticketPayload = decodeSegment(connected.body.ticket.split(".")[1]);
     expect(ticketPayload).toMatchObject({
       aud: v3Host.hostId,
+      access_version: {
+        generation: v3Host.connection.connectionGeneration,
+        control: 0,
+        network: 0,
+      },
       eid: v3Identity.endpointId,
-      scope: ["svc:meta", "svc:fs"],
+      scope: ["svc:control"],
+      operations: ["meta", "fs", "terminal", "desktop"],
     });
 
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
@@ -1187,40 +636,22 @@ describe("node tunnel routes", () => {
     expect(dirV3?.supportsTunnelV3).toBeTruthy();
   });
 
-  it("rejects untrusted, plaintext HTTP, and public n0 relay URLs on host registration", async () => {
+  it("rejects malformed, plaintext HTTP, and public n0 relay origins on host registration", async () => {
     const owner = member();
     const computerUse = createComputerUseBddApi(context);
     const installId = randomUUID();
     const base = makeIrohTransport(installId);
 
-    // Default Okou allowlist rejects non-Okou HTTPS relays (403 INVALID_IROH_TRANSPORT)
-    // and primes the authenticated Clerk host session for the raw schema checks below.
-    const evilRelay = await computerUse.registerComputerUseHostRejected(owner, {
+    const invalid = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...base.transport,
-        relayUrls: ["https://evil.example.com"],
+        relayUrls: ["https://relay.example.org/path"],
       },
     });
-    expect(evilRelay.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+    expect(invalid.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
-    // Unlisted non-relay okou.ai subdomains are rejected under default policy.
-    const disallowedOkou = await computerUse.registerComputerUseHostRejected(
-      owner,
-      {
-        installationId: installId,
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
-        irohTransport: {
-          ...base.transport,
-          relayUrls: ["https://unlisted.okou.ai"],
-        },
-      },
-    );
-    expect(disallowedOkou.body.error.code).toBe("INVALID_IROH_TRANSPORT");
-
-    // Public n0 relays, plaintext HTTP, and userinfo URLs are rejected by the
-    // single API allowlist in iroh-transport.ts.
     const rawRegister = setupRawAppRequest({
       context,
       routes: computerUseRoutes,
@@ -1244,7 +675,7 @@ describe("node tunnel routes", () => {
           hostName: "Bad Relay Host",
           appVersion: "1.27.0",
           osVersion: "macOS 15",
-          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+          supportedCapabilities: serviceCapabilities(),
           permissions: { accessibility: true, screenRecording: true },
           irohTransport: {
             ...base.transport,
@@ -1271,7 +702,7 @@ describe("node tunnel routes", () => {
       owner,
       {
         installationId: installId,
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: badProof.transport,
       },
     );
@@ -1281,7 +712,7 @@ describe("node tunnel routes", () => {
     const good = makeIrohTransport(installId);
     const staleRes = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...good.transport,
         proofTimestamp: good.transport.proofTimestamp - 600,
@@ -1290,26 +721,19 @@ describe("node tunnel routes", () => {
     expect(staleRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
   });
 
-  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers relay.okou.site relays + 24-hour tokens, and refreshes tokens on heartbeat past 5 minutes", async () => {
+  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers relay.okou.site relays + 24-hour tokens, and refreshes tokens on state sync after five minutes", async () => {
     const brokenOwner = member();
     const healthyOwner = member();
     const computerUse = createComputerUseBddApi(context);
-    const { publicKeyBase64Url } = setupOkouRelayEnv(
-      ["https://wnam.relay.okou.site/", "https://weur.relay.okou.site/"],
-      "staging",
-    );
+    const { publicKeyBase64Url } = setupOkouRelayEnv("staging");
 
     // 1. Host advertises node.tunnel.v3 without irohTransport -> connectV3 MUST
-    // return 503 IROH_TRANSPORT_UNAVAILABLE (never 409 HOST_UNSUPPORTED, which
-    // would let CLI silently fall back to V2).
+    // return 503 IROH_TRANSPORT_UNAVAILABLE.
     const brokenV3Host = await computerUse.startComputerUseHost(brokenOwner, {
       hostName: "Broken V3 Host",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
     });
-    expect(brokenV3Host.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://weur.relay.okou.site",
-    ]);
+    expect(brokenV3Host.irohRelays).toStrictEqual(standardRelayUrls);
     expect(
       verifyRelayToken(brokenV3Host.irohRelayToken ?? "", publicKeyBase64Url),
     ).toMatchObject({
@@ -1318,21 +742,18 @@ describe("node tunnel routes", () => {
       orgId: brokenOwner.orgId,
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: brokenOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       brokenOwner.userId,
       brokenOwner.orgId,
-    );
-    await accept(
-      featureSwitchesApi.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
     );
 
     const unavailable = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: brokenV3Host.hostId,
           services: ["svc:meta", "svc:fs"],
@@ -1343,61 +764,54 @@ describe("node tunnel routes", () => {
     expect(unavailable.body.error.code).toBe("IROH_TRANSPORT_UNAVAILABLE");
 
     // 2. Healthy V3 host receives relay.okou.site relays + signed 24-hour token
-    // on register, heartbeat, and /v3/connect.
+    // on register, state, and /v3/connect.
     const installId = randomUUID();
     const healthyIdentity = makeIrohTransport(installId);
     const healthyV3Host = await computerUse.startComputerUseHost(healthyOwner, {
       installationId: installId,
       hostName: "Okou Relay V3 Mac",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...healthyIdentity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
       },
     });
-    expect(healthyV3Host.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://weur.relay.okou.site",
-    ]);
+    expect(healthyV3Host.irohRelays).toStrictEqual(standardRelayUrls);
     expect(healthyV3Host.irohRelayToken).toBeDefined();
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: healthyOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       healthyOwner.userId,
       healthyOwner.orgId,
     );
-    await accept(
-      featureSwitchesApi.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
 
-    // 3. More than 5 minutes later (> 300s proof skew window), heartbeats
+    // 3. More than 5 minutes later (> 300s proof skew window), state updates
     // omitting irohTransport succeed, keep verified irohTransport live, and
     // return the full relay list with a freshly signed 24-hour token.
     await withMockNowForTest(now() + 600_000, async () => {
-      const hb = await computerUse.heartbeatComputerUseHost(
+      const state = await computerUse.syncComputerUseHostState(
         healthyV3Host.connection,
         {
           installationId: installId,
           hostName: "Okou Relay V3 Mac",
-          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+          supportedCapabilities: serviceCapabilities(),
         },
       );
-      expect(hb.ok).toBeTruthy();
-      expect(hb.irohRelays).toStrictEqual([
-        "https://wnam.relay.okou.site",
-        "https://weur.relay.okou.site",
-      ]);
+      expect(state.ok).toBeTruthy();
+      expect(state.irohRelays).toStrictEqual(standardRelayUrls);
       expect(
-        verifyRelayToken(hb.irohRelayToken ?? "", publicKeyBase64Url),
+        verifyRelayToken(state.irohRelayToken ?? "", publicKeyBase64Url),
       ).toMatchObject({
         env: "staging",
         userId: healthyOwner.userId,
         orgId: healthyOwner.orgId,
       });
 
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [{ clientId: healthyOwner.userId }],
+      });
       createRouteMocks(context).clerk.session(
         healthyOwner.userId,
         healthyOwner.orgId,
@@ -1405,6 +819,7 @@ describe("node tunnel routes", () => {
       const connected = await accept(
         nodeTunnelApi.connectV3({
           headers,
+          query: { service: "control" },
           body: {
             connectionId: healthyV3Host.hostId,
             services: ["svc:meta", "svc:fs"],
@@ -1413,10 +828,9 @@ describe("node tunnel routes", () => {
         [200],
       );
       expect(connected.body.target.endpointId).toBe(healthyIdentity.endpointId);
-      expect(connected.body.target.relayUrls).toStrictEqual([
-        "https://wnam.relay.okou.site",
-        "https://weur.relay.okou.site",
-      ]);
+      expect(connected.body.target.relayUrls).toStrictEqual(
+        standardRelayUrlsWithWnamHome,
+      );
       expect(
         verifyRelayToken(
           connected.body.target.relayToken ?? "",
@@ -1430,103 +844,33 @@ describe("node tunnel routes", () => {
     });
   });
 
-  it("caches relay.okou.site/v1/relays, reuses stale cache on failure, and fails closed with 503 IROH_RELAY_UNAVAILABLE when uncached or key is missing", async () => {
+  it("requires relays for browser WASM but renews the connected peer independently", async () => {
     const owner = member();
     const computerUse = createComputerUseBddApi(context);
     const installId = randomUUID();
     const identity = makeIrohTransport(installId);
 
-    const { publicKeyBase64Url, seedBase64Url } = setupOkouRelayEnv();
+    setupOkouRelayEnv();
     const host = await computerUse.startComputerUseHost(owner, {
       installationId: installId,
       hostName: "Fail-Closed V3 Mac",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...identity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
       },
     });
 
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    await accept(
-      featureSwitchesApi.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
-
-    // 1. After 5-min TTL expires, a transient 502 reuses the stale cached relay list.
-    await withMockNowForTest(now() + 6 * 60 * 1000, async () => {
-      server.use(
-        http.get(OKOU_RELAY_LIST_URL, () => {
-          return new HttpResponse("bad gateway", { status: 502 });
-        }),
-      );
-      await computerUse.heartbeatComputerUseHost(host.connection, {
-        installationId: installId,
-        hostName: "Fail-Closed V3 Mac",
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
-      });
-      createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-      const staleOk = await accept(
-        nodeTunnelApi.connectV3({
-          headers,
-          body: {
-            connectionId: host.hostId,
-            services: ["svc:meta"],
-          },
-        }),
-        [200],
-      );
-      expect(staleOk.body.target.relayUrls).toStrictEqual([
-        "https://wnam.relay.okou.site",
-        "https://apac.relay.okou.site",
-      ]);
-      expect(
-        verifyRelayToken(
-          staleOk.body.target.relayToken ?? "",
-          publicKeyBase64Url,
-        ),
-      ).toMatchObject({
-        env: "preview",
-        userId: owner.userId,
-        orgId: owner.orgId,
-      });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
     });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
-    // 2. Fresh env scope (empty cache) + relay.okou.site HTTP 503 -> 503 IROH_RELAY_UNAVAILABLE.
-    mockEnv("OKOU_RELAY_ENV", "preview");
-    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
-    server.use(
-      http.get(OKOU_RELAY_LIST_URL, () => {
-        return new HttpResponse("down", { status: 503 });
-      }),
-    );
-    const downConnect = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        body: {
-          connectionId: host.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [503],
-    );
-    expect(downConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
-
-    // 3. Missing OKOU_RELAY_TOKEN_PRIVATE_KEY -> 503 IROH_RELAY_UNAVAILABLE even if relay directory succeeds.
-    server.use(
-      http.get(OKOU_RELAY_LIST_URL, () => {
-        return HttpResponse.json({
-          relays: ["https://wnam.relay.okou.site/"],
-        });
-      }),
-    );
     mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", undefined);
     const missingKeyConnect = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         body: {
           connectionId: host.hostId,
           services: ["svc:meta"],
@@ -1535,15 +879,137 @@ describe("node tunnel routes", () => {
       [503],
     );
     expect(missingKeyConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
+    context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
+    const offline = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      }),
+      [409],
+    );
+    expect(offline.body.error.code).toBe("HOST_OFFLINE");
+    const renew = (renewEndpoint: string) => {
+      return nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control", renewEndpoint },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      });
+    };
+    await accept(renew("ab".repeat(32)), [403]);
+    const renewed = await accept(renew(identity.endpointId), [200]);
+    expect(renewed.body.target).toStrictEqual({
+      nodeId: host.hostId,
+      endpointId: identity.endpointId,
+      relayUrls: [],
+      directAddrs: [],
+    });
+    expect(decodeSegment(renewed.body.ticket.split(".")[1])).toMatchObject({
+      aud: host.hostId,
+      eid: identity.endpointId,
+      scope: ["svc:control"],
+    });
+
+    await computerUse.stopComputerUseHost(host.connection);
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const stopped = await accept(renew(identity.endpointId), [409]);
+    expect(stopped.body.error.code).toBe("HOST_OFFLINE");
   });
 
-  it("gates CN2 relay routing and okr1 scopes on org cn2RelayAllowed entitlement, caller country, and target home relay", async () => {
+  it("updates relay access from a Stripe subscription and revokes removed scopes on the next sync", async () => {
+    const owner = member();
+    const plan = publicPlanLifecycle(context, owner);
+    await plan.update("active");
+    const computerUse = createComputerUseBddApi(context);
+    const { publicKeyBase64Url } = setupOkouRelayEnv();
+    const installationId = randomUUID();
+    const runtime = {
+      installationId,
+      hostName: "Subscription host",
+      irohTransport: makeIrohTransport(installationId).transport,
+      supportedCapabilities: serviceCapabilities(),
+    };
+    const host = await computerUse.startComputerUseHost(owner, runtime);
+    expect(host.irohRelays).toStrictEqual(standardRelayUrls);
+
+    await plan.update("active", {
+      cn2RelayAllowed: "true",
+      relayScopes: " cn2-ap, cn2-ap, unknown-scope, ,",
+    });
+    const granted = await computerUse.syncComputerUseHostState(
+      host.connection,
+      runtime,
+    );
+    expect(granted.irohRelays).toContain("https://ap-cn2.relay.okou.site");
+    expect(granted.irohRelays).not.toContain("https://us-cn2.relay.okou.site");
+    expect(
+      verifyRelayToken(granted.irohRelayToken ?? "", publicKeyBase64Url).scopes,
+    ).toStrictEqual(["cn2-ap", "standard"]);
+
+    // A ninth, IP-addressed relay must not evict any of the eight existing routes.
+    await plan.update("active", {
+      relayScopes: "cn-beijing,cn2-ap,cn2-us",
+    });
+    const expanded = await computerUse.syncComputerUseHostState(
+      host.connection,
+      runtime,
+    );
+    const relays = [
+      "https://49.233.36.41",
+      "https://ap-cn2.relay.okou.site",
+      "https://us-cn2.relay.okou.site",
+      ...standardRelayUrls,
+    ].sort();
+    expect(expanded.irohRelays).toStrictEqual(relays);
+    expect(
+      verifyRelayToken(expanded.irohRelayToken ?? "", publicKeyBase64Url)
+        .scopes,
+    ).toStrictEqual(["cn-beijing", "cn2-ap", "cn2-us", "standard"]);
+
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const dial = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      }),
+      [200],
+    );
+    expect(dial.body.target.relayRegions).toMatchObject({
+      "49.233.36.41": "cn-beijing",
+      "ap-cn2.relay.okou.site": "ap-cn2",
+      "us-cn2.relay.okou.site": "us-cn2",
+    });
+
+    // A host may still report the full list when it loses the grant.
+    await plan.update("active");
+    const revoked = await computerUse.syncComputerUseHostState(
+      host.connection,
+      {
+        ...runtime,
+        irohTransport: makeIrohTransport(installationId, { relayUrls: relays })
+          .transport,
+      },
+    );
+    expect(revoked.irohRelays).toStrictEqual(standardRelayUrls);
+    expect(
+      verifyRelayToken(revoked.irohRelayToken ?? "", publicKeyBase64Url).scopes,
+    ).toStrictEqual(["standard"]);
+  });
+
+  it("grants configured CN2 relays and signed scopes by org entitlement regardless of country or target home", async () => {
     const US_CN2_URL = "https://us-cn2.relay.okou.site";
     const AP_CN2_URL = "https://ap-cn2.relay.okou.site";
     const { publicKeyBase64Url } = setupOkouRelayEnv();
-    mockEnv("OKOU_RELAY_CN2_US_URL", US_CN2_URL);
-    mockEnv("OKOU_RELAY_CN2_AP_URL", AP_CN2_URL);
-
+    const entitledRelayUrls = [
+      AP_CN2_URL,
+      US_CN2_URL,
+      ...standardRelayUrls,
+    ].sort();
+    const entitledScopes = ["cn2-ap", "cn2-us", "standard"];
     const computerUse = createComputerUseBddApi(context);
 
     // 1. Ordinary org (cn2RelayAllowed = false): even a China host gets only
@@ -1557,7 +1023,7 @@ describe("node tunnel routes", () => {
       {
         installationId: unentitledInstall,
         hostName: "Unentitled CN Mac",
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: serviceCapabilities(),
         irohTransport: {
           ...unentitledIdentity.transport,
           relayUrls: [AP_CN2_URL, "https://apac.relay.okou.site"],
@@ -1565,30 +1031,24 @@ describe("node tunnel routes", () => {
         headers: { "cf-ipcountry": "CN" },
       },
     );
-    expect(unentitledHost.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
+    expect(unentitledHost.irohRelays).toStrictEqual(standardRelayUrls);
     const unentitledHostClaims = verifyRelayToken(
       unentitledHost.irohRelayToken ?? "",
       publicKeyBase64Url,
     );
-    expect(unentitledHostClaims.scopes).toBeUndefined();
+    expect(unentitledHostClaims.scopes).toStrictEqual(["standard"]);
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: unentitledOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       unentitledOwner.userId,
       unentitledOwner.orgId,
     );
-    await accept(
-      featureSwitchesApi.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
     const unentitledConnect = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
         body: {
           connectionId: unentitledHost.hostId,
@@ -1597,16 +1057,23 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(unentitledConnect.body.target.relayUrls).toStrictEqual([
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
-    ]);
+    expect(unentitledConnect.body.target.relayUrls).toStrictEqual(
+      standardRelayUrls,
+    );
+    expect(unentitledConnect.body.target.relayRegions).toStrictEqual({
+      "apac.relay.okou.site": "apac",
+      "eeur.relay.okou.site": "eeur",
+      "enam.relay.okou.site": "enam",
+      "sam.relay.okou.site": "sam",
+      "weur.relay.okou.site": "weur",
+      "wnam.relay.okou.site": "wnam",
+    });
     expect(
       verifyRelayToken(
         unentitledConnect.body.target.relayToken ?? "",
         publicKeyBase64Url,
       ).scopes,
-    ).toBeUndefined();
+    ).toStrictEqual(["standard"]);
 
     // 2. Entitled org: grant cn2RelayAllowed via signed Stripe plan-grant invoice.
     const grants = createInvoiceGrantFixture(context);
@@ -1619,10 +1086,8 @@ describe("node tunnel routes", () => {
         cn2RelayAllowed: "true",
       }),
     );
-    // Re-register relay env and MSW handler after workspace() sets mockNow.
+    // Re-register signing credentials after workspace() sets mockNow.
     const { publicKeyBase64Url: entitledPubKey } = setupOkouRelayEnv();
-    mockEnv("OKOU_RELAY_CN2_US_URL", US_CN2_URL);
-    mockEnv("OKOU_RELAY_CN2_AP_URL", AP_CN2_URL);
 
     const entitledOwner: ApiTestUser & { readonly orgId: string } = {
       ...workspace.admin,
@@ -1630,119 +1095,81 @@ describe("node tunnel routes", () => {
       orgRole: "org:admin",
     };
 
-    // 2a. Overseas host in entitled org never receives Bandwagon relays or CN2 scopes.
+    // A proxy exit in the US must not change the entitlement.
     const overseasInstall = randomUUID();
     const overseasIdentity = makeIrohTransport(overseasInstall);
     const overseasHost = await computerUse.startComputerUseHost(entitledOwner, {
       installationId: overseasInstall,
       hostName: "Entitled US Mac",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...overseasIdentity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
       },
       headers: { "cf-ipcountry": "US" },
     });
-    expect(overseasHost.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
+    expect(overseasHost.irohRelays).toStrictEqual(entitledRelayUrls);
     expect(
       verifyRelayToken(overseasHost.irohRelayToken ?? "", entitledPubKey)
         .scopes,
-    ).toBeUndefined();
+    ).toStrictEqual(entitledScopes);
 
-    // 2b. Mainland China host in entitled org receives [ap-cn2, us-cn2, ...CF]
-    // and signed okr1 scopes ["standard", "cn2-us", "cn2-ap"].
     const cnInstall = randomUUID();
     const cnIdentity = makeIrohTransport(cnInstall);
     const cnHost = await computerUse.startComputerUseHost(entitledOwner, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...cnIdentity.transport,
         relayUrls: [AP_CN2_URL, US_CN2_URL, "https://apac.relay.okou.site"],
       },
       headers: { "cf-ipcountry": "CN" },
     });
-    expect(cnHost.irohRelays).toStrictEqual([
-      AP_CN2_URL,
-      US_CN2_URL,
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
+    expect(cnHost.irohRelays).toStrictEqual(entitledRelayUrls);
     expect(
       verifyRelayToken(cnHost.irohRelayToken ?? "", entitledPubKey),
     ).toMatchObject({
       env: "preview",
       userId: entitledOwner.userId,
       orgId: entitledOwner.orgId,
-      scopes: ["standard", "cn2-us", "cn2-ap"],
+      scopes: entitledScopes,
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       entitledOwner.userId,
       entitledOwner.orgId,
     );
-    await accept(
-      featureSwitchesApi.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
 
-    // 2c. Non-CN dialer (US Sandbox / overseas client) dialing a CN2 host is
-    // pinned to [us-cn2, ap-cn2] without CF relays so its home relay lands on us-cn2.
-    const usDialCn = await accept(
+    // The host's current relay stays first for all callers.
+    for (const country of ["US", "CN"]) {
+      const connected = await accept(
+        nodeTunnelApi.connectV3({
+          headers,
+          query: { service: "control" },
+          extraHeaders: { "cf-ipcountry": country },
+          body: {
+            connectionId: cnHost.hostId,
+            services: ["svc:meta", "svc:fs"],
+          },
+        }),
+        [200],
+      );
+      expect(connected.body.target.relayUrls).toStrictEqual(entitledRelayUrls);
+      expect(
+        verifyRelayToken(connected.body.target.relayToken ?? "", entitledPubKey)
+          .scopes,
+      ).toStrictEqual(entitledScopes);
+    }
+
+    // An older host may advertise only a standard relay.
+    const standardHome = await accept(
       nodeTunnelApi.connectV3({
         headers,
-        extraHeaders: { "cf-ipcountry": "US" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta", "svc:fs"],
-        },
-      }),
-      [200],
-    );
-    expect(usDialCn.body.target.relayUrls).toStrictEqual([
-      US_CN2_URL,
-      AP_CN2_URL,
-    ]);
-    expect(
-      verifyRelayToken(usDialCn.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
-
-    // 2d. China dialer dialing a CN2 host gets [ap-cn2, us-cn2, ...CF] + CN2 scopes.
-    const cnDialCn = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        extraHeaders: { "cf-ipcountry": "CN" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [200],
-    );
-    expect(cnDialCn.body.target.relayUrls).toStrictEqual([
-      AP_CN2_URL,
-      US_CN2_URL,
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
-    ]);
-    expect(
-      verifyRelayToken(cnDialCn.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
-
-    // 2e. Dialing an overseas CF host (even from CN) stays CF-only with standard token.
-    const cnDialUs = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        extraHeaders: { "cf-ipcountry": "CN" },
+        query: { service: "control" },
         body: {
           connectionId: overseasHost.hostId,
           services: ["svc:meta"],
@@ -1750,99 +1177,56 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(cnDialUs.body.target.relayUrls).toStrictEqual([
+    expect(standardHome.body.target.relayUrls).toStrictEqual([
       "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
+      ...entitledRelayUrls.slice(0, -1),
     ]);
     expect(
-      verifyRelayToken(cnDialUs.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toBeUndefined();
+      verifyRelayToken(
+        standardHome.body.target.relayToken ?? "",
+        entitledPubKey,
+      ).scopes,
+    ).toStrictEqual(entitledScopes);
 
-    // 2f. Circuit breaker removes ap-cn2: CN host heartbeat drops ap-cn2 and cn2-ap scope;
-    // when the host switches home relay to us-cn2, US dialer gets [us-cn2] + cn2-us only.
-    mockEnv("OKOU_RELAY_CN2_AP_URL", undefined);
-    const cnIdentityUsHome = makeIrohTransport(cnInstall);
-    const hbUsOnly = await computerUse.heartbeatComputerUseHost(
-      cnHost.connection,
-      {
-        installationId: cnInstall,
-        hostName: "Entitled CN DGX",
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
-        irohTransport: {
-          ...cnIdentityUsHome.transport,
-          relayUrls: [US_CN2_URL, "https://apac.relay.okou.site"],
-        },
-        headers: { "cf-ipcountry": "CN" },
-      },
-    );
-    expect(hbUsOnly.irohRelays).toStrictEqual([
-      US_CN2_URL,
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
-    expect(
-      verifyRelayToken(hbUsOnly.irohRelayToken ?? "", entitledPubKey).scopes,
-    ).toStrictEqual(["standard", "cn2-us"]);
-
-    createRouteMocks(context).clerk.session(
-      entitledOwner.userId,
-      entitledOwner.orgId,
-    );
-    const usDialUsCn2 = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        extraHeaders: { "cf-ipcountry": "US" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [200],
-    );
-    expect(usDialUsCn2.body.target.relayUrls).toStrictEqual([US_CN2_URL]);
-    expect(
-      verifyRelayToken(usDialUsCn2.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toStrictEqual(["standard", "cn2-us"]);
-
-    // 2g. When the CN host itself has fallen back to CF (home relay = apac),
-    // dialers receive only CF relays (stale CN2 entries stripped) and standard token.
-    const cnIdentityCfFallback = makeIrohTransport(cnInstall);
-    await computerUse.heartbeatComputerUseHost(cnHost.connection, {
+    // A dial can race a home relay change. Keep the advertised AP candidate
+    // even when the last signed registration still lists US first.
+    await computerUse.syncComputerUseHostState(cnHost.connection, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: {
-        ...cnIdentityCfFallback.transport,
-        relayUrls: ["https://apac.relay.okou.site", US_CN2_URL],
+        ...cnIdentity.transport,
+        relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
       },
       headers: { "cf-ipcountry": "CN" },
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
     });
     createRouteMocks(context).clerk.session(
       entitledOwner.userId,
       entitledOwner.orgId,
     );
-    const usDialCfFallback = await accept(
+    const duringSwitch = await accept(
       nodeTunnelApi.connectV3({
         headers,
+        query: { service: "control" },
         extraHeaders: { "cf-ipcountry": "US" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta"],
-        },
+        body: { connectionId: cnHost.hostId, services: ["svc:meta"] },
       }),
       [200],
     );
-    expect(usDialCfFallback.body.target.relayUrls).toStrictEqual([
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
+    expect(duringSwitch.body.target.relayUrls).toStrictEqual([
+      US_CN2_URL,
+      ...entitledRelayUrls.filter((url) => {
+        return url !== US_CN2_URL;
+      }),
     ]);
     expect(
       verifyRelayToken(
-        usDialCfFallback.body.target.relayToken ?? "",
+        duringSwitch.body.target.relayToken ?? "",
         entitledPubKey,
       ).scopes,
-    ).toBeUndefined();
+    ).toStrictEqual(entitledScopes);
   });
 });

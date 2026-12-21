@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -182,6 +183,7 @@ fun SettingsRow(
     valueMaxWidth: Dp = 144.dp,
     reserveValueSpace: Boolean = false,
     valueBelowTitle: Boolean = settingsDetailsStacked(),
+    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (enabled) LocalContentColor.current else disabledSettingsContentColor()
@@ -199,7 +201,7 @@ fun SettingsRow(
                 .fillMaxWidth()
                 .then(action)
                 .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-                .padding(ListItemDefaults.ContentPadding),
+                .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -291,7 +293,6 @@ fun SettingsSwitchRow(
                 .updateFocusOutline(
                     shape,
                     MaterialTheme.colorScheme.onSurface,
-                    keyboardOnly = true,
                 )
                 .toggleable(
                     checked,
@@ -418,6 +419,7 @@ fun SettingsMenuTrigger(
     awaitFallbackFocus: Boolean = false,
     keepOpenWhenHidden: Boolean = false,
     dismissToken: Int = 0,
+    holdFocusReturn: Boolean = false,
     menu: @Composable (expanded: Boolean, dismiss: () -> Unit) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
@@ -425,6 +427,7 @@ fun SettingsMenuTrigger(
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
     val pendingFallback = remember { PendingFallbackFocus() }
+    val restoreInputMode = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current.inputMode
     LaunchedEffect(dismissToken) {
@@ -432,6 +435,7 @@ fun SettingsMenuTrigger(
             open = false
             restoreFocus = false
             pendingFallback.inputMode = null
+            restoreInputMode.inputMode = null
         }
     }
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
@@ -457,6 +461,7 @@ fun SettingsMenuTrigger(
         trigger(Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) {
             if (enabled) {
                 restoreFocus = focused
+                restoreInputMode.inputMode = if (focused) inputMode else null
                 open = true
             }
         }
@@ -472,10 +477,12 @@ fun SettingsMenuTrigger(
         awaitFallbackFocus,
         inputMode,
         restoreFocus,
+        holdFocusReturn,
     ) {
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false
+            restoreInputMode.inputMode = null
             val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
             if (waitingMode == null) return@LaunchedWhenInteractive
             if (waitingMode != inputMode) {
@@ -493,11 +500,19 @@ fun SettingsMenuTrigger(
             val resumeOrigin = pendingFallback.inputMode == inputMode
             pendingFallback.inputMode = null
             val shouldRestore = restoreFocus || resumeOrigin
-            if (!open && enabled && shouldRestore) {
+            if (holdFocusReturn) {
+                if (resumeOrigin) {
+                    restoreFocus = true
+                    restoreInputMode.inputMode = inputMode
+                }
+            } else if (!open && enabled && shouldRestore) {
+                val expectedMode = restoreInputMode.inputMode
                 restoreFocus = false
-                focus.requestFocus()
+                restoreInputMode.inputMode = null
+                if (expectedMode == null || expectedMode == inputMode) focus.requestFocus()
             } else if (resumeOrigin) {
                 restoreFocus = true
+                restoreInputMode.inputMode = inputMode
             }
         }
     }
@@ -526,7 +541,7 @@ fun SettingsRadioRow(
                 .fillMaxWidth()
                 .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
+                .updateFocusOutline(shape, baseForeground)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .selectable(
                     selected,
@@ -579,7 +594,8 @@ val settingsRowRipple = ripple(enableFocusIndication = false)
 @Composable
 fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
     val shape = RoundedCornerShape(12.dp)
-    return updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
+    return clip(shape)
+        .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
         .clickable(
             interactionSource = null,
             indication = settingsRowRipple,
@@ -631,7 +647,7 @@ fun SettingsChoiceRow(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
+                .updateFocusOutline(shape, baseForeground)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .then(interaction)
                 .padding(ListItemDefaults.ContentPadding),

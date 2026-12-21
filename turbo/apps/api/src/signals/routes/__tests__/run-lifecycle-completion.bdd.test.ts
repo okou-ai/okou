@@ -15,8 +15,8 @@ import {
   webhookHeartbeatContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
-  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import type { infer as zInfer } from "zod";
@@ -26,21 +26,23 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
-import { now, nowDate } from "../../../lib/time";
+import { env } from "../../../lib/env";
+import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
+import { userPreferencesRoutes } from "../user-preferences";
 import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { memoryArchive } from "./helpers/public-runner-memory";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 
 const context = testContext();
@@ -60,6 +62,22 @@ const {
   provisionOrg,
   setupNativeRunMember,
 } = createRunCompletionFixture(context);
+const userPreferencesApi = setupApp({
+  context,
+  routes: userPreferencesRoutes,
+})(userPreferencesContract);
+
+async function setDebugSwitch(actor: ApiTestUser, enabled: boolean) {
+  if (!actor.orgId) {
+    throw new Error("Expected a workspace actor");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.OkouDebug]: enabled },
+  );
+}
+
 const chatThreadEventsApi = setupApp({
   context,
   routes: chatThreadRoutes,
@@ -90,12 +108,8 @@ const webhooksAgentEventsApi = setupApp({
 })(webhookEventsContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
-const webhooksAgentTelemetryApi = setupApp({
-  context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
-})(webhookTelemetryContract);
 const webhooksAgentStoragePrepareApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
@@ -713,7 +727,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const ingest = captureRunContextIngest();
 
       const launched = await setup.launchChatRun({
-        prompt: "Write memory and report telemetry",
+        prompt: "Write memory",
         model: CLAUDE_MODEL,
       });
       const memory = launched.execution.startupInputs.memory;
@@ -875,93 +889,63 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
+  it("leaves diagnostics off when Debug is visible without a logging window", async () => {
+    const setup = await setupNativeRunMember();
+    await accept(
+      userPreferencesApi.update({
+        headers: SESSION_HEADERS,
+        body: { debugRunDuration: "1min" },
+      }),
+      [400],
+    );
+    await setDebugSwitch(setup.actor, true);
+    const launched = await setup.launchChatRun({ prompt: "Check diagnostics" });
+    expect(launched.execution.debugRun).toBeFalsy();
+  });
+
+  it("stops logging at the exact deadline even when Debug stays visible", async () => {
+    const setup = await setupNativeRunMember();
+    await setDebugSwitch(setup.actor, true);
+    const start = now();
+    const saved = await withMockNowForTest(start, () => {
+      return accept(
+        userPreferencesApi.update({
+          headers: SESSION_HEADERS,
+          body: { debugRunDuration: "1min" },
+        }),
+        [200],
+      );
+    });
+    expect(saved.body.debugRunUntil).toBe(
+      new Date(start + 60_000).toISOString(),
+    );
+    const launched = await withMockNowForTest(start + 60_000, () => {
+      return setup.launchChatRun({ prompt: "Check expiry" });
+    });
+    expect(launched.execution.debugRun).toBeFalsy();
+  });
+
   it(
-    "run-lifecycle-completion.bdd-008 (2/2) reports debug dispatch, accepts telemetry and rejects invalid storage outputs on a live run",
+    "run-lifecycle-completion.bdd-008 (2/2) passes the debug flag after Debug is turned off and rejects invalid storage outputs on a live run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      if (!setup.actor.orgId) {
-        throw new Error("Expected a workspace actor");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: setup.actor.userId,
-          orgId: setup.actor.orgId,
-          orgRole: setup.actor.orgRole,
-        },
-        { [FeatureSwitchKey.OkouDebug]: true },
+      await setDebugSwitch(setup.actor, true);
+      await accept(
+        userPreferencesApi.update({
+          headers: SESSION_HEADERS,
+          body: { debugRunDuration: "5min" },
+        }),
+        [200],
       );
-      const ingest = captureRunContextIngest();
-      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
+      await setDebugSwitch(setup.actor, false);
       const launched = await setup.launchChatRun({
-        prompt: `${promptPreviewExpected}-truncated-tail`,
+        prompt: "Write memory",
         model: CLAUDE_MODEL,
       });
-      expect(ingest.context(launched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          triggerSource: "web",
-          framework: "claude-code",
-          modelProvider: "claude-code-oauth-token",
-          selectedModel: CLAUDE_MODEL,
-          promptPreview: promptPreviewExpected,
-          debugRun: true,
-        }),
-      );
+      expect(launched.execution.debugRun).toBeTruthy();
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
-      const timestamp = nowDate().toISOString();
-      const configuredTelemetry = await accept(
-        webhooksAgentTelemetryApi.send({
-          headers,
-          body: {
-            runId: launched.runId,
-            networkLogs: [{ timestamp, type: "http" }],
-            sandboxOperations: [
-              {
-                ts: timestamp,
-                action_type: "storage_commit",
-                duration_ms: 12,
-                success: true,
-              },
-              {
-                ts: timestamp,
-                action_type: "agent_execute",
-                duration_ms: 42,
-                success: false,
-                error: "exit status 1",
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      expect(configuredTelemetry.status).toBe(200);
-
-      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", undefined);
-      const unconfiguredTelemetry = await accept(
-        webhooksAgentTelemetryApi.send({
-          headers,
-          body: {
-            runId: launched.runId,
-            networkLogs: [{ timestamp, type: "http" }],
-            sandboxOperations: [
-              {
-                ts: timestamp,
-                action_type: "storage_commit",
-                duration_ms: 8,
-                success: true,
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      expect(unconfiguredTelemetry.status).toBe(200);
-      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", ingest.token);
 
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {
@@ -988,9 +972,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
       ).toBe("running");
-      await expect(ingest.completions(launched.runId)).resolves.toStrictEqual(
-        [],
-      );
     },
   );
 

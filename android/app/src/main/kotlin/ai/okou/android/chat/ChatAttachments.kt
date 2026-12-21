@@ -2,10 +2,18 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.ArtifactDocumentFormat
+import ai.okou.android.artifacts.FALLBACK_BINARY_MIME_TYPE
+import ai.okou.android.artifacts.archiveFormatForFilename
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
+import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
-import ai.okou.android.artifacts.isZipMimeType
+import ai.okou.android.artifacts.isSqliteCandidate
+import ai.okou.android.artifacts.isSvgDocument
+import ai.okou.android.artifacts.normalizeConcreteMimeType
+import ai.okou.android.artifacts.probeImageHeader
+import ai.okou.android.artifacts.sanitizeExternalFilename
+import ai.okou.android.artifacts.sqliteMimeTypeForFilename
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -86,26 +94,21 @@ internal val String.isAttachmentAudio: Boolean
 internal val String.isAttachmentPdf: Boolean
     get() = substringBefore(';').trim().equals("application/pdf", ignoreCase = true)
 
-internal val String.isAttachmentZip: Boolean
-    get() = isZipMimeType(this)
+internal fun isAttachmentArchive(contentType: String, filename: String): Boolean =
+    detectArchiveFormat(contentType, filename) != null
 
-private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
+internal fun isAttachmentSqlite(contentType: String, filename: String): Boolean =
+    isSqliteCandidate(contentType, filename)
 
 internal fun resolveAttachmentContentType(contentType: String, filename: String): String =
     artifactFileTypeForFilename(contentType, filename)
 
-internal fun normalizeExportMediaType(contentType: String, filename: String): String {
-    val resolved = resolveAttachmentContentType(contentType, filename)
-    return resolved.takeIf { ExportConcreteMediaType.matches(it) } ?: FallbackAttachmentMimeType
-}
+internal fun normalizeExportMediaType(contentType: String, filename: String): String =
+    normalizeConcreteMimeType(resolveAttachmentContentType(contentType, filename))
+        ?: FALLBACK_BINARY_MIME_TYPE
 
 internal fun sanitizeAttachmentFilename(filename: String): String =
-    filename
-        .substringAfterLast('/')
-        .substringAfterLast('\\')
-        .filterNot { it.isISOControl() }
-        .trim()
-        .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
+    sanitizeExternalFilename(filename, fallback = "attachment")
 
 internal fun DraftChatAttachment.resolvedContentType(): String =
     resolveAttachmentContentType(contentType, filename)
@@ -118,7 +121,6 @@ internal class AttachmentSourceUnavailable(cause: Exception? = null) :
 
 internal class AttachmentTooLarge : IOException("The selected attachment exceeds 512 MiB")
 
-private const val FallbackAttachmentMimeType = "application/octet-stream"
 private const val MaxAttachmentFilenameLength = 255
 private const val MaxAttachmentMimeLength = 200
 
@@ -126,13 +128,22 @@ private val SupplementalMimeExtensions =
     mapOf(
         "image/avif" to "avif",
         "image/heic" to "heic",
+        "image/heic-sequence" to "heics",
         "image/heif" to "heif",
+        "image/heif-sequence" to "heifs",
+        "image/svg+xml" to "svg",
         "image/webp" to "webp",
+        "image/x-adobe-dng" to "dng",
+        "video/ogg" to "ogv",
+        "video/x-flv" to "flv",
+        "video/x-matroska" to "mkv",
+        "audio/opus" to "opus",
+        "audio/x-matroska" to "mka",
         "text/markdown" to "md",
+        "application/vnd.sqlite3" to "sqlite",
+        "application/x-sqlite3" to "sqlite",
+        "application/sqlite3" to "sqlite",
     )
-
-private val SupplementalExtensionMimes =
-    SupplementalMimeExtensions.entries.associate { (mime, ext) -> ext to mime }
 
 internal fun String?.isCursorMimeType(): Boolean {
     val normalized = this?.substringBefore(';')?.trim()?.lowercase(Locale.US) ?: return false
@@ -157,22 +168,26 @@ internal fun String?.toConcreteMimeType(): String? {
 }
 
 internal fun String?.toSpecificMimeType(): String? =
-    toConcreteMimeType()?.takeUnless { it == FallbackAttachmentMimeType }
+    toConcreteMimeType()?.takeUnless { it == FALLBACK_BINARY_MIME_TYPE }
 
 internal fun mimeTypeFromFilename(filename: String?): String? {
     val name = filename?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val known = artifactFileTypeForFilename(FallbackAttachmentMimeType, name).toSpecificMimeType()
+    val known = artifactFileTypeForFilename(FALLBACK_BINARY_MIME_TYPE, name).toSpecificMimeType()
     if (known != null) return known
     val dot = name.lastIndexOf('.')
     if (dot < 0 || dot == name.lastIndex) return null
     val ext = name.substring(dot + 1).lowercase(Locale.US)
     if (ext.isEmpty() || ext.any { !it.isLetterOrDigit() }) return null
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).toSpecificMimeType()
-        ?: SupplementalExtensionMimes[ext]
 }
+
+private fun isMpegTransportStreamMime(mimeType: String?): Boolean =
+    mimeType.equals("video/mp2t", ignoreCase = true) ||
+        mimeType.equals("video/mp2ts", ignoreCase = true)
 
 internal fun extensionForMimeType(mimeType: String): String? {
     val specific = mimeType.toSpecificMimeType() ?: return null
+    if (isMpegTransportStreamMime(specific)) return "m2ts"
     return MimeTypeMap.getSingleton()
         .getExtensionFromMimeType(specific)
         ?.lowercase(Locale.US)
@@ -187,8 +202,15 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
     val resolvedDocumentFormat = artifactDocumentFormat(resolvedMime, base)
     if (
         resolvedDocumentFormat != ArtifactDocumentFormat.PlainText &&
-            resolvedDocumentFormat == artifactDocumentFormat(FallbackAttachmentMimeType, base)
+            resolvedDocumentFormat == artifactDocumentFormat(FALLBACK_BINARY_MIME_TYPE, base)
     ) {
+        return base
+    }
+    val resolvedArchiveFormat = detectArchiveFormat(resolvedMime, base)
+    if (resolvedArchiveFormat != null && resolvedArchiveFormat == archiveFormatForFilename(base)) {
+        return base
+    }
+    if (isSqliteCandidate(resolvedMime, base) && sqliteMimeTypeForFilename(base) != null) {
         return base
     }
     val dot = base.lastIndexOf('.')
@@ -199,6 +221,12 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         val currentMime = mimeTypeFromFilename(base)
         if (currentMime.equals(resolvedMime, ignoreCase = true)) return base
         if (
+            isMpegTransportStreamMime(resolvedMime) &&
+                (currentExt == "ts" || isMpegTransportStreamMime(currentMime))
+        ) {
+            return base
+        }
+        if (
             resolvedMime.equals("text/plain", ignoreCase = true) &&
                 currentExt.length <= 8 &&
                 currentExt.all { it.isLetterOrDigit() }
@@ -207,7 +235,7 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         }
     } else if (
         resolvedMime.equals("text/plain", ignoreCase = true) &&
-            isPreviewableDocument(FallbackAttachmentMimeType, base)
+            isPreviewableDocument(FALLBACK_BINARY_MIME_TYPE, base)
     ) {
         return base
     }
@@ -216,14 +244,21 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
     return base.take(stemMax) + suffix
 }
 
-internal fun sniffStagedImageMimeType(file: File): String? =
-    try {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, options)
-        options.outMimeType.toSpecificMimeType()
-    } catch (_: Throwable) {
-        null
+internal fun sniffStagedImageMimeType(file: File): String? {
+    val fromBitmapFactory =
+        try {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, options)
+            options.outMimeType.toSpecificMimeType()
+        } catch (_: Throwable) {
+            null
+        }
+    if (fromBitmapFactory != null) return fromBitmapFactory
+    probeImageHeader(file)?.mimeType.toSpecificMimeType()?.let {
+        return it
     }
+    return if (isSvgDocument(file)) "image/svg+xml" else null
+}
 
 internal data class ResolvedAttachmentMetadata(
     val attachment: DraftChatAttachment,
@@ -239,7 +274,7 @@ internal fun finalizeStagedAttachment(
     val currentMime = attachment.contentType.toSpecificMimeType()
     val sniffedMime =
         if (currentMime == null || sniffStagedImage) sniffStagedImageMimeType(file) else null
-    val resolvedMime = sniffedMime ?: currentMime ?: FallbackAttachmentMimeType
+    val resolvedMime = sniffedMime ?: currentMime ?: FALLBACK_BINARY_MIME_TYPE
     val resolvedFilename =
         if (resolvedMime == attachment.contentType) attachment.filename
         else normalizeAttachmentFilename(attachment.filename, resolvedMime)
@@ -308,7 +343,7 @@ internal fun ContentResolver.resolveAttachmentMetadata(
     val specificClipHint = clipMimeHint.toSpecificMimeType()?.takeIf { it.matchesWildcardFamily() }
     val authoritativeMime = resolvedType ?: specificClipHint
     val extensionMime = mimeTypeFromFilename(filename)?.takeIf { it.matchesWildcardFamily() }
-    val contentType = authoritativeMime ?: extensionMime ?: FallbackAttachmentMimeType
+    val contentType = authoritativeMime ?: extensionMime ?: FALLBACK_BINARY_MIME_TYPE
     val normalizedName = normalizeAttachmentFilename(filename, contentType)
     return ResolvedAttachmentMetadata(
         attachment =

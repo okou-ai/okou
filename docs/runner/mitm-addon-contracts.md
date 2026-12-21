@@ -269,6 +269,19 @@ rejected. An unavailable original Server's acquisition error alone is not an HTT
 flow error or permission revocation; eligible preparation leaves that error intact
 and delegates the transport outcome to normal acquisition and verified TLS.
 
+The exact mitmproxy 12.3.1 compatibility bridge also prevents a single transient
+upstream establishment error from permanently poisoning an open HTTP/2 client
+connection. Before delegating a failed `RegisterHttpConnection` to upstream
+`HttpLayer.register_connection` (which pops `waiting_for_establishment` and
+notifies all concurrent waiters), the bridge evicts that failed `Server` from
+`HttpLayer.connections` and tracks it only when a transport actually started and
+`ConnectionClosed` has not already arrived, draining any late `ConnectionEvent`s
+until `ConnectionClosed` settles so later HTTP/2 retries can open a fresh
+upstream connection without `KeyError`, re-entering a terminated child layer, or
+unbounded state growth. An eager initial `context.server.error` is reported once
+on the first matching stream and does not permanently block subsequent HTTP/2
+retries while keeping the original `context.server.error` intact.
+
 TLS identity is separate from public routability. `publicDestination` retains
 its concrete endpoint policy and still-valid pending-binding path. A lost binding
 or failed pending acquisition without replacement endpoint evidence stays fail
@@ -279,6 +292,20 @@ Reclassification preserves the pre-injection network-log target, including after
 catalog waits, so managed query credentials are not logged. The addon is embedded
 in Runner; enforcement requires normal replacement/drain of older instances,
 without an API, CLI, registry or database migration.
+
+## TLS connections without a server name
+
+For a valid registered sandbox, a ClientHello without the TLS `server_name`
+extension passes through to the original destination on any port. The client
+verifies the server certificate. The addon cannot inspect the encrypted HTTP
+headers, so it performs no connector matching, credential injection, header
+rewriting, HTTP policy checks or per-request logging on this connection.
+Clients that need managed credentials must send SNI.
+
+A present but unusable `server_name` extension remains subject to interception.
+Invalid sandbox entries and registry lookup failures retain their rejection
+path. Intercepted HTTPS requests still require a trusted server name before
+any HTTP authority can qualify for credential injection.
 
 ## Ordinary connector firewall owner selection
 

@@ -1,11 +1,9 @@
-import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
-import { resolveSkillRef } from "@okouai/core/github-url";
+import { RESERVED_WORKFLOW_NAMES } from "@okouai/core/reserved-workflow-names";
 import { SINGLE_AGENT_SEED_INSTRUCTIONS_BUNDLE } from "@okouai/core/seed-instructions";
-import { builtInSkills } from "@okouai/db/schema/built-in-skill";
 import { instructions } from "@okouai/db/schema/instructions";
 import { workflows } from "@okouai/db/schema/workflow";
 import { computed } from "ccstate";
-import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { array, object, string, unknown, uuid, type infer as Infer } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { now } from "../../lib/time";
@@ -27,7 +25,6 @@ function memberInstructionsSelectionSql(scope: ExecutionPackageScope) {
 
 export const executionPackageSourcesSchema = object({
   memberInstructions: unknown(),
-  seedSkills: array(object({ url: string(), contentBundle: unknown() })),
   workflows: array(
     object({ id: uuid(), name: string(), contentBundle: unknown() }),
   ),
@@ -54,7 +51,7 @@ export function executionPackageSourcesSql(scope: ExecutionPackageScope) {
           eq(workflows.visibility, "public"),
           eq(workflows.ownerUserId, scope.userId),
         ),
-        notInArray(workflows.name, [...BUILT_IN_SKILLS]),
+        notInArray(workflows.name, [...RESERVED_WORKFLOW_NAMES]),
       )}
       ORDER BY ${workflows.name},
         (${workflows.visibility} = 'private' AND ${workflows.ownerUserId} = ${scope.userId}) DESC,
@@ -62,11 +59,6 @@ export function executionPackageSourcesSql(scope: ExecutionPackageScope) {
     )
     SELECT jsonb_build_object(
       'memberInstructions', ${memberInstructionsSelectionSql(scope)},
-      'seedSkills', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-        'url', ${builtInSkills.url}, 'contentBundle', ${builtInSkills.contentBundle}
-      )), '[]'::jsonb)
-        FROM ${builtInSkills}
-        WHERE ${inArray(builtInSkills.url, BUILT_IN_SKILLS.map(resolveSkillRef))}),
       'workflows', (SELECT COALESCE(jsonb_agg(to_jsonb(selected_workflows) ORDER BY name), '[]'::jsonb)
         FROM selected_workflows)
     )

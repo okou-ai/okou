@@ -17,12 +17,19 @@ import {
   webhookCompleteContract,
   webhookHeartbeatContract,
   webhookMemoryArchiveContract,
-  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { array, literal, object, string, type infer as zInfer } from "zod";
+import {
+  array,
+  literal,
+  number,
+  object,
+  string,
+  uuid,
+  type infer as zInfer,
+} from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -45,7 +52,7 @@ import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-up
 import { runnersRoutes } from "../../routes/runners";
 import { runsCancelRoutes } from "../../routes/runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../../routes/webhooks-agent-complete";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../../routes/webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../../routes/webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../../routes/webhooks-clerk";
 import { webhooksRunMemoryArchiveRoutes } from "../../routes/webhooks-run-memory-archive";
 import {
@@ -91,6 +98,10 @@ const okouClaimsSchema = object({
   userId: string().min(1),
   orgId: string().min(1),
   runId: string().min(1),
+  nodeAssignment: object({
+    runnerId: uuid(),
+    heartbeatGeneration: number().int().positive(),
+  }).optional(),
   capabilities: array(string()),
   cloudBrowserEnabled: literal(true).optional(),
 });
@@ -143,12 +154,8 @@ const webhooksAgentCompleteApi = setupApp({
 })(webhookCompleteContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
-const webhooksAgentTelemetryApi = setupApp({
-  context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
-})(webhookTelemetryContract);
 const webhooksMemoryArchiveApi = setupApp({
   context,
   routes: webhooksRunMemoryArchiveRoutes,
@@ -365,9 +372,9 @@ function createDirectRunnerHarness(group: string) {
   const acceptedByRunId = new Map<string, ExecutionContext>();
   const acceptedOrder: string[] = [];
 
+  const runnerId = randomUUID();
+  const heartbeatGeneration = 1;
   async function register(): Promise<void> {
-    const runnerId = randomUUID();
-    const heartbeatGeneration = 1;
     const hostname = `runner-${runnerId}.okou.app`;
     const expectedAuth = officialRunnerHeaders().authorization;
 
@@ -436,6 +443,7 @@ function createDirectRunnerHarness(group: string) {
 
   return {
     register,
+    assignment: { runnerId, heartbeatGeneration },
     acceptedCount: () => {
       return acceptedOrder.length;
     },
@@ -529,6 +537,7 @@ async function setupTokenRunMember() {
       execution.sandboxToken,
     );
     return {
+      assignment: runner.assignment,
       threadId: sent.body.threadId,
       runId: execution.runId,
       execution,
@@ -562,50 +571,6 @@ async function setupTokenRunMember() {
 }
 
 describe("auth tokens issued through real Run dispatch", () => {
-  it("binds the launch framework to the sandbox token used for final telemetry", async () => {
-    const setup = await setupTokenRunMember();
-    const launched = await setup.launchChatRun({
-      prompt: "Report first inference timings after completion",
-    });
-    const { runId, execution } = launched;
-    const { sandboxToken, cliAgentType } = execution;
-    expect(
-      decodePrefixedJwtPayload(sandboxToken, "vm0_sandbox_"),
-    ).toMatchObject({
-      scope: "sandbox",
-      runId,
-      launchFramework: cliAgentType,
-    });
-
-    signOutClerk();
-    const ts = new Date(now()).toISOString();
-    await setup.finishRun(launched);
-    const result = await accept(
-      webhooksAgentTelemetryApi.send({
-        headers: bearerHeaders(sandboxToken),
-        body: {
-          runId,
-          sandboxOperations: [
-            {
-              ts,
-              action_type: "spawn_to_first_llm_request",
-              duration_ms: 800,
-              success: true,
-            },
-            {
-              ts,
-              action_type: "api_to_first_llm_request",
-              duration_ms: 950,
-              success: true,
-            },
-          ],
-        },
-      }),
-      [200],
-    );
-    expect(result.body).toStrictEqual({ success: true, id: runId });
-  });
-
   it(
     "tokens-012 gates banking capability behind its feature switch",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -788,6 +753,7 @@ describe("auth tokens issued through real Run dispatch", () => {
       expect(claims.userId).toBe(setup.actor.userId);
       expect(claims.orgId).toBe(setup.actor.orgId);
       expect(claims.runId).toBe(launched.runId);
+      expect(claims.nodeAssignment).toStrictEqual(launched.assignment);
       expect(claims.capabilities).toContain("notify:write");
       expect(claims.capabilities).toContain("data-search:read");
       expect(claims.capabilities).toContain("whatsapp:file:write");

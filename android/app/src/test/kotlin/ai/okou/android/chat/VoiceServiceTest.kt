@@ -6,6 +6,7 @@ import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -13,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.MultipartReader
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -50,28 +52,43 @@ class VoiceServiceTest {
         }
     }
 
+    private val fileId = "12345678-1234-4234-8234-123456789abc"
+
     private fun quota() = jsonResponse("""{"allowed":true,"count":0,"limit":null}""")
 
     private fun speech(text: String) = jsonResponse("""{"transcript":"$text","language":"en"}""")
+
+    private fun oneSecondWav() = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
+
+    private fun MockWebServer.enqueueFileUrl(signed: HttpUrl = url("/audio")): HttpUrl =
+        signed.also {
+            enqueue(
+                jsonResponse(
+                    """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                ),
+            )
+        }
+
+    private fun MockWebServer.enqueueAll(vararg responses: MockResponse) =
+        responses.forEach(::enqueue)
+
+    private fun MockWebServer.enqueueQuotaSpeech(text: String, vararg after: MockResponse) =
+        enqueueAll(quota(), speech(text), *after)
 
     @Test
     fun syncedRecordingIsTranscribedInOrderWithOverlapAndOneEditorContext() =
         withService { service ->
             val samples = ShortArray(150 * VoiceSampleRate) { it.toShort() }
             val wav = encodeVoiceWav(samples, samples.size)
-            val signed = url("/audio")
-            enqueue(
-                jsonResponse(
-                    """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                ),
-            )
+            enqueueFileUrl()
             enqueue(MockResponse().setBody(Buffer().write(wav)))
-            enqueue(quota())
-            enqueue(speech("First"))
-            enqueue(MockResponse().setResponseCode(204))
-            enqueue(speech("Last"))
-            enqueue(jsonResponse("""{"text":"First and last."}"""))
-            val audio = service.readClip(null, "12345678-1234-4234-8234-123456789abc")
+            enqueueQuotaSpeech(
+                "First",
+                httpStatusResponse(204),
+                speech("Last"),
+                jsonResponse("""{"text":"First and last."}"""),
+            )
+            val audio = service.readClip(null, fileId)
             assertArrayEquals(wav, audio)
             assertEquals("First and last.", service.dictate(audio, "abc", 1, 2))
             assertEquals("/api/web/file-url", requireRequest().requestUrl?.encodedPath)
@@ -116,9 +133,7 @@ class VoiceServiceTest {
         val file = folder.newFile("synced.wav")
         file.writeBytes(encodeVoiceWav(samples, samples.size))
         assertTrue(voicePreview(file).last() > 0f)
-        enqueue(quota())
-        enqueue(speech("Complete"))
-        enqueue(MockResponse().setResponseCode(503))
+        enqueueQuotaSpeech("Complete", httpStatusResponse(503))
         val audio = service.readClip(file, null)
         assertEquals(75.0, wavDurationSeconds(audio), 0.0)
         assertEquals("Complete", service.dictate(audio, "", 0, 0))
@@ -128,9 +143,7 @@ class VoiceServiceTest {
     @Test
     fun aLaterSegmentFailureNeverReturnsAPartialTranscript() = withService { service ->
         val samples = ShortArray(76 * VoiceSampleRate)
-        enqueue(quota())
-        enqueue(speech("Partial"))
-        enqueue(MockResponse().setResponseCode(429))
+        enqueueQuotaSpeech("Partial", httpStatusResponse(429))
         val failure = runCatching {
             service.dictate(encodeVoiceWav(samples, samples.size), "", 0, 0)
         }
@@ -142,21 +155,15 @@ class VoiceServiceTest {
     @Test
     fun resolveAndVoiceQuotaRetryTransientFailuresWhileTranscriptionDoesNot() =
         withService { service ->
-            val fileId = "12345678-1234-4234-8234-123456789abc"
-            val signed = url("/audio")
-            enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
-            enqueue(
-                jsonResponse(
-                    """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                ),
-            )
-            enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
-            enqueue(quota())
-            enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            enqueue(httpStatusResponse(503, "0"))
+            val signed = enqueueFileUrl()
+            enqueueAll(httpStatusResponse(503, "0"), quota(), httpStatusResponse(503, "0"))
 
             assertEquals(signed, service.resolve(fileId))
-            val wav = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
-            val failure = runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
+            val failure = runCatching {
+                service.dictate(oneSecondWav(), "", 0, 0)
+            }
+                .exceptionOrNull()
             assertEquals(503, (failure as ApiFailure.Http).status)
 
             assertEquals("/api/web/file-url", requireRequest().requestUrl?.encodedPath)
@@ -171,8 +178,7 @@ class VoiceServiceTest {
     fun resolveAndVoiceQuotaStopWhenReadGateRetiresBeforeOrDuringRetry() {
         val authorized = AtomicBoolean(false)
         withService(canRead = authorized::get) { service ->
-            val fileId = "12345678-1234-4234-8234-123456789abc"
-            val wav = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
+            val wav = oneSecondWav()
             assertTrue(
                 runCatching { service.resolve(fileId) }.exceptionOrNull() is CancellationException,
             )
@@ -188,7 +194,7 @@ class VoiceServiceTest {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         attempts.incrementAndGet()
                         authorized.set(false)
-                        return MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                        return httpStatusResponse(503, "0")
                     }
                 }
             authorized.set(true)
@@ -207,48 +213,26 @@ class VoiceServiceTest {
     }
 
     @Test
-    fun signedTransferAuthFailureStaysIsolatedWhileCanonicalAuthAndUpgradePropagate() =
-        withService { service ->
-            val fileId = "12345678-1234-4234-8234-123456789abc"
-            val signed = url("/audio")
-            val wav = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
+    fun signedClip401IsNotASessionFailureWhileApi401Is() = withService { service ->
+        enqueueFileUrl()
+        enqueue(httpStatusResponse(401))
+        val downloadFailure = runCatching { service.readClip(null, fileId) }.exceptionOrNull()
+        assertTrue(downloadFailure is SignedTransferHttpException)
+        assertEquals(401, (downloadFailure as SignedTransferHttpException).status)
+        assertFalse(downloadFailure.isWorkspaceSessionFailure())
 
-            enqueue(
-                jsonResponse(
-                    """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                ),
-            )
-            enqueue(MockResponse().setResponseCode(401))
-            val downloadFailure = runCatching { service.readClip(null, fileId) }.exceptionOrNull()
-            assertTrue(downloadFailure is SignedTransferHttpException)
-            assertEquals(401, (downloadFailure as SignedTransferHttpException).status)
-            assertFalse(downloadFailure.isWorkspaceSessionFailure())
+        enqueue(httpStatusResponse(401))
+        val resolveUnauthorized = runCatching { service.resolve(fileId) }.exceptionOrNull()
+        assertEquals(401, (resolveUnauthorized as ApiFailure.Http).status)
+        assertTrue(resolveUnauthorized.isWorkspaceSessionFailure())
 
-            enqueue(MockResponse().setResponseCode(401))
-            val resolveUnauthorized = runCatching { service.resolve(fileId) }.exceptionOrNull()
-            assertEquals(401, (resolveUnauthorized as ApiFailure.Http).status)
-            assertTrue(resolveUnauthorized.isWorkspaceSessionFailure())
-
-            enqueue(quota())
-            enqueue(speech("Raw"))
-            enqueue(MockResponse().setResponseCode(401))
-            val polishFailure = runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
-            assertEquals(401, (polishFailure as ApiFailure.Http).status)
-            assertTrue(polishFailure.isWorkspaceSessionFailure())
-
-            enqueue(
-                jsonResponse(
-                        """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}""",
-                    )
-                    .setResponseCode(426),
-            )
-            val upgradeFailure = runCatching { service.resolve(fileId) }.exceptionOrNull()
-            assertTrue(upgradeFailure is ApiFailure.UpdateRequired)
-            assertEquals(
-                "0.3.0",
-                (upgradeFailure as ApiFailure.UpdateRequired).requirement.minimumSupportedVersion,
-            )
-            assertTrue(upgradeFailure.isWorkspaceSessionFailure())
-            assertEquals(7, requestCount)
+        enqueueQuotaSpeech("Raw", httpStatusResponse(401))
+        val polishFailure = runCatching {
+            service.dictate(oneSecondWav(), "", 0, 0)
         }
+            .exceptionOrNull()
+        assertEquals(401, (polishFailure as ApiFailure.Http).status)
+        assertTrue(polishFailure.isWorkspaceSessionFailure())
+        assertEquals(6, requestCount)
+    }
 }

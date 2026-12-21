@@ -62,11 +62,11 @@ if ! jq -e '
   exit 1
 fi
 
-guest_cargo_args=()
+guest_packages=()
 guest_env=()
 guest_binaries=()
 while IFS=$'\t' read -r package binary path_env; do
-  guest_cargo_args+=("-p" "$package")
+  guest_packages+=("$package")
   guest_env+=("${path_env}=${CARGO_TARGET_DIR}/${TARGET_TRIPLE}/${RUNNER_BINARY_PROFILE}/${binary}")
   guest_binaries+=("$binary")
 done < <(jq -r '.[] | [.package, .binary, .pathEnv] | @tsv' "$inventory")
@@ -74,11 +74,15 @@ done < <(jq -r '.[] | [.package, .binary, .pathEnv] | @tsv' "$inventory")
 echo "=== Cross-compiling guest binaries for ${TARGET_TRIPLE} ==="
 (
   cd "$CRATES_DIR"
-  CARGO_INCREMENTAL=0 cargo build \
-    --locked \
-    --profile "$RUNNER_BINARY_PROFILE" \
-    --target "$TARGET_TRIPLE" \
-    "${guest_cargo_args[@]}"
+  # Build each guest package in its own Cargo invocation so Cargo does not
+  # unify features across independent guest binaries.
+  for package in "${guest_packages[@]}"; do
+    CARGO_INCREMENTAL=0 cargo build \
+      --locked \
+      --profile "$RUNNER_BINARY_PROFILE" \
+      --target "$TARGET_TRIPLE" \
+      -p "$package"
+  done
 )
 
 echo "=== Cross-compiling runner with embedded guests and CLI for ${TARGET_TRIPLE} ==="

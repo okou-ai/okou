@@ -7,7 +7,8 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
-import ai.okou.android.PreserveReturnRowPosition
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -17,6 +18,7 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
@@ -24,7 +26,6 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -44,13 +45,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,8 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -250,22 +247,20 @@ fun ArtifactCatalogBody(
                         rows.size + if (loadingMoreInLastGroup && index == groups.size - 1) 1 else 0
                     itemsIndexed(rows, key = { _, it -> it.id }) { rowIndex, item ->
                         val focusModifier =
-                            when {
-                                returnRequest != null && item.id == returnRow?.key ->
-                                    Modifier.artifactReturnRowFocus(
-                                        returnFocus,
-                                        returnRequest,
-                                        rowFocus,
-                                        item.id,
-                                        model,
-                                        query,
-                                    )
-                                canChooseAlternative ->
-                                    with(returnFocus) {
-                                        PreserveReturnRowPosition.alternativeRow(item.id)
-                                    }
-                                else -> Modifier
-                            }
+                            Modifier.directoryReturnRowFocus(
+                                returnFocus = returnFocus,
+                                rowKey = item.id,
+                                returnRowKey = returnRow?.key,
+                                requester = rowFocus,
+                                canChooseAlternative = canChooseAlternative,
+                                request = returnRequest,
+                                rowStillPresent = {
+                                    // A row removed by refresh still needs a focus handoff.
+                                    model?.observeCatalog(query)?.value?.page?.items?.any {
+                                        it.id == item.id
+                                    } == true
+                                },
+                            )
                         ArtifactRow(
                             item = item,
                             date = localDates.clockTime(checkNotNull(item.createdAt)),
@@ -334,24 +329,6 @@ private fun Map<LocalCalendarDay?, List<ArtifactItem>>.returnRow(
     }
     return nearest
 }
-
-fun Modifier.artifactReturnRowFocus(
-    returnFocus: DirectoryReturnFocus,
-    request: DirectoryReturnFocus.Request,
-    requester: FocusRequester,
-    rowKey: String,
-    model: ArtifactCatalogModel?,
-    query: ArtifactQuery,
-): Modifier =
-    then(PreserveReturnRowPosition).focusRequester(requester).onFocusChanged {
-        if (!it.hasFocus && request.refreshRow?.key == rowKey) {
-            val latest = model?.observeCatalog(query)?.value
-            // A row removed by refresh still needs a focus handoff.
-            if (latest?.page?.items?.any { it.id == rowKey } == true) {
-                returnFocus.finish(request)
-            }
-        }
-    }
 
 @Composable
 fun rememberArtifactCatalogSkeleton(
@@ -481,19 +458,16 @@ private fun ArtifactEmpty(
         if (!hasKeyword && !filtered) null
         else {
             {
-                TextButton(
-                    onClick = if (hasKeyword) onClear else onShowAll,
-                    modifier =
-                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-                ) {
-                    Text(
+                OkouActionButton(
+                    label =
                         stringResource(
                             if (hasKeyword) R.string.artifact_clear_keyword
                             else R.string.artifact_show_all,
                         ),
-                    )
-                }
+                    onClick = if (hasKeyword) onClear else onShowAll,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         }
     ContentEmpty(
@@ -551,7 +525,7 @@ fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modifier) {
 
 fun ArtifactFilter.label(): Int =
     when (this) {
-        ArtifactFilter.All -> R.string.artifact_all
+        ArtifactFilter.All -> UiR.string.chat_search_all
         ArtifactFilter.Files -> R.string.artifact_filter_files
         ArtifactFilter.Websites -> R.string.artifact_filter_sites
         ArtifactFilter.Images -> R.string.artifact_filter_images
@@ -563,6 +537,7 @@ fun ArtifactKind.label(): Int =
         ArtifactKind.File -> R.string.artifact_file
         ArtifactKind.Pdf -> R.string.artifact_pdf
         ArtifactKind.Zip -> R.string.artifact_zip
+        ArtifactKind.Database -> R.string.artifact_database
         ArtifactKind.Website -> R.string.artifact_site
         ArtifactKind.Image -> R.string.artifact_image
         ArtifactKind.Presentation,
@@ -578,12 +553,13 @@ fun ArtifactKind.icon(): Int =
         ArtifactKind.File,
         ArtifactKind.Pdf -> UiR.drawable.okou_ic_description
         ArtifactKind.Zip -> UiR.drawable.okou_ic_folder_zip
+        ArtifactKind.Database -> UiR.drawable.okou_ic_database
         ArtifactKind.Website -> UiR.drawable.okou_ic_language
         ArtifactKind.Image -> UiR.drawable.okou_ic_image
         ArtifactKind.Presentation,
         ArtifactKind.PresentationFile -> UiR.drawable.okou_ic_slideshow
         ArtifactKind.Video,
-        ArtifactKind.Avatar -> MediaR.drawable.ic_videocam
+        ArtifactKind.Avatar -> MediaR.drawable.okou_ic_videocam
         ArtifactKind.SharedConversation -> UiR.drawable.okou_ic_chat
         ArtifactKind.Audio -> UiR.drawable.okou_ic_audio_file
     }

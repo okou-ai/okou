@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { checkConnectorCommand } from "./check";
 import { connectCommand } from "./connect";
 import { listCommand } from "./list";
+import { skillCommand } from "./skill";
 import { searchCommand } from "./search";
 import { statusCommand } from "./status";
 import { customConnectorCommand } from "./custom";
@@ -19,6 +20,7 @@ export const connectorCommand = new Command()
   .addCommand(connectorOAuthCommand)
   .addCommand(listCommand)
   .addCommand(searchCommand)
+  .addCommand(skillCommand, { hidden: true })
   .addCommand(statusCommand)
   .addCommand(permissionRequestCommand)
   .addHelpText(

@@ -36,6 +36,7 @@ const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,
     action: literal("approve"),
+    expiresIn: computerAccessDurationSchema.optional(),
     threadId: uuid(),
   }).strict(),
 ]);
@@ -90,7 +91,6 @@ const directoryDevice = device.extend({
   ownerAccess: boolean().optional(),
   supportsResources: boolean().optional(),
   supportsTunnelV3: boolean().optional(),
-  desktopUpdateRequired: literal(true).optional(),
   unifiedAccess: boolean().optional(),
   batchAccess: boolean().optional(),
   serviceSessions: boolean().optional(),
@@ -135,6 +135,13 @@ const errors = {
   404: apiErrorSchema,
 };
 const c = initContract();
+const batchRequest = object({
+  actionId: uuid(),
+  threadId: uuid(),
+  items: string().min(1).max(8192),
+  callbackPrompt: string().trim().min(1).max(400),
+}).strict();
+export type RemoteBatchRequest = Infer<typeof batchRequest>;
 
 export const remoteDevicesContract = c.router({
   list: {
@@ -235,6 +242,20 @@ export const remoteDevicesContract = c.router({
     headers: authHeadersSchema,
     body: remoteAudience,
     responses: { ...errors, 204: c.noBody(), 503: apiErrorSchema },
+  },
+  requestBatch: {
+    method: "POST",
+    path: "/api/run/remote-devices/approval-requests",
+    headers: authHeadersSchema,
+    body: batchRequest,
+    responses: { ...errors, 204: c.noBody() },
+  },
+  approveBatch: {
+    method: "POST",
+    path: "/api/remote-devices/batch-approval",
+    headers: authHeadersSchema,
+    body: batchRequest.extend({ expiresIn: computerAccessDurationSchema }),
+    responses: { ...errors, 204: c.noBody(), 409: apiErrorSchema },
   },
   setServiceAccess: {
     method: "PUT",

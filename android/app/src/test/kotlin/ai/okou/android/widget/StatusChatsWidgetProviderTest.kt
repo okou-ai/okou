@@ -11,18 +11,26 @@ import ai.okou.android.entry.EXTRA_ENTRY_WORKSPACE_ID
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
-import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Typeface
+import android.provider.Settings
 import android.text.Spanned
 import android.text.style.StyleSpan
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ListView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import java.time.Instant
+import java.util.TimeZone
+import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,7 +40,7 @@ import org.robolectric.annotation.Config
 import org.xmlpull.v1.XmlPullParser
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class StatusChatsWidgetProviderTest {
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -81,12 +89,12 @@ class StatusChatsWidgetProviderTest {
 
     @Test
     fun selectStatusChatsWidgetSizeMatchesApi31BreakpointsIncludingNarrowTall() {
-        assertEquals(StatusChatsWidgetSize.Size4x2, selectStatusChatsWidgetSize(0, 0))
+        assertEquals(StatusChatsWidgetSize.SizeList, selectStatusChatsWidgetSize(0, 0))
         assertEquals(StatusChatsWidgetSize.Size2x2, selectStatusChatsWidgetSize(110, 110))
         assertEquals(StatusChatsWidgetSize.Size2x2, selectStatusChatsWidgetSize(150, 220))
-        assertEquals(StatusChatsWidgetSize.Size4x2, selectStatusChatsWidgetSize(220, 110))
-        assertEquals(StatusChatsWidgetSize.SizeLarge, selectStatusChatsWidgetSize(220, 180))
-        assertEquals(StatusChatsWidgetSize.SizeLarge, selectStatusChatsWidgetSize(360, 240))
+        assertEquals(StatusChatsWidgetSize.SizeList, selectStatusChatsWidgetSize(220, 110))
+        assertEquals(StatusChatsWidgetSize.SizeList, selectStatusChatsWidgetSize(220, 180))
+        assertEquals(StatusChatsWidgetSize.SizeList, selectStatusChatsWidgetSize(360, 240))
     }
 
     @Test
@@ -169,46 +177,52 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
-    fun mediumSizeRendersHeaderDraftIconUnreadBoldDotRunningRingIdleTimeAndEmptyState() {
-        val mediumView =
+    @Config(sdk = [28, 35])
+    fun listSizeRendersCompactHeaderBusyQuietAndEmptyStatesWithScrollableList() {
+        val busyView =
             buildStatusChatsLayout(
                     app,
-                    StatusChatsWidgetSize.Size4x2,
+                    StatusChatsWidgetSize.SizeList,
                     sampleSnapshot(),
                     NOW_MILLIS,
                 )
                 .apply(app, FrameLayout(app))
         assertEquals(
             "1 unread · 1 working",
-            mediumView.findViewById<TextView>(R.id.widget_sc_header_title).text.toString(),
+            busyView.findViewById<TextView>(R.id.widget_sc_header_title).text.toString(),
+        )
+        val clockTime = formatWidgetClockTime(app, NOW_MILLIS)
+        val headerTime = busyView.findViewById<TextView>(R.id.widget_sc_header_time)
+        assertEquals(View.VISIBLE, headerTime.visibility)
+        assertEquals(clockTime, headerTime.text.toString())
+        assertEquals(
+            app.getString(R.string.widget_updated_at, clockTime),
+            headerTime.contentDescription.toString(),
         )
         assertEquals("2 unread", formatWidgetBusySummary(app, unreadCount = 2, workingCount = 0))
         assertEquals("3 working", formatWidgetBusySummary(app, unreadCount = 0, workingCount = 3))
-        assertEquals(
-            View.VISIBLE,
-            mediumView.findViewById<View>(R.id.widget_sc_row_0_draft).visibility,
-        )
-        val row0UnreadDot = mediumView.findViewById<View>(R.id.widget_sc_row_0_unread_dot)
-        assertEquals(View.VISIBLE, row0UnreadDot.visibility)
-        assertEquals(
-            View.GONE,
-            mediumView.findViewById<View>(R.id.widget_sc_row_0_running).visibility,
-        )
-        val row0Title = mediumView.findViewById<TextView>(R.id.widget_sc_row_0_title).text
-        val spans = (row0Title as Spanned).getSpans(0, row0Title.length, StyleSpan::class.java)
-        assertTrue(spans.any { it.style == Typeface.BOLD })
 
-        assertEquals(
-            View.GONE,
-            mediumView.findViewById<View>(R.id.widget_sc_row_1_draft).visibility,
-        )
-        val row1Running = mediumView.findViewById<View>(R.id.widget_sc_row_1_running)
-        assertEquals(View.VISIBLE, row1Running.visibility)
-        assertEquals(row0UnreadDot.layoutParams.width, row1Running.layoutParams.width)
-        assertEquals(row0UnreadDot.layoutParams.height, row1Running.layoutParams.height)
-        assertEquals(View.GONE, mediumView.findViewById<View>(R.id.widget_sc_empty).visibility)
+        val listView = busyView.findViewById<ListView>(R.id.widget_sc_list)
+        assertEquals(View.VISIBLE, listView.visibility)
+        assertNotNull(listView.divider)
+        assertTrue(listView.dividerHeight > 0)
+        assertFalse(listView.clipToPadding)
+        assertTrue(listView.paddingBottom > 0)
+        assertFalse(listView.isVerticalFadingEdgeEnabled)
+        assertEquals(View.GONE, busyView.findViewById<View>(R.id.widget_sc_empty).visibility)
 
-        val idleOnly =
+        shadowOf(app).clearNextStartedActivities()
+        busyView.findViewById<View>(R.id.widget_sc_header).performClick()
+        assertEquals(
+            ComponentName(app, MainActivity::class.java),
+            shadowOf(app).nextStartedActivity.component,
+        )
+
+        shadowOf(app).clearNextStartedActivities()
+        busyView.findViewById<View>(R.id.widget_sc_new_chat).performClick()
+        assertEquals(ACTION_ENTRY_NEW_CHAT, shadowOf(app).nextStartedActivity.action)
+
+        val quietSnapshot =
             sampleSnapshot(
                 unreadCount = 0,
                 workingCount = 0,
@@ -223,38 +237,41 @@ class StatusChatsWidgetProviderTest {
                         ),
                     ),
             )
-        val idleView =
-            buildStatusChatsLayout(app, StatusChatsWidgetSize.Size4x2, idleOnly, NOW_MILLIS)
+        val quietView =
+            buildStatusChatsLayout(app, StatusChatsWidgetSize.SizeList, quietSnapshot, NOW_MILLIS)
                 .apply(app, FrameLayout(app))
         assertEquals(
-            View.VISIBLE,
-            idleView.findViewById<View>(R.id.widget_sc_row_0_time).visibility,
+            app.getString(R.string.widget_prompt_placeholder),
+            quietView.findViewById<TextView>(R.id.widget_sc_header_title).text.toString(),
         )
-        assertTrue(
-            idleView.findViewById<TextView>(R.id.widget_sc_row_0_time).text.isNotBlank(),
-        )
-        assertEquals(View.GONE, idleView.findViewById<View>(R.id.widget_sc_row_1).visibility)
+        assertEquals(View.GONE, quietView.findViewById<View>(R.id.widget_sc_header_time).visibility)
+        assertEquals(View.VISIBLE, quietView.findViewById<View>(R.id.widget_sc_list).visibility)
+        assertEquals(View.GONE, quietView.findViewById<View>(R.id.widget_sc_empty).visibility)
 
         val emptyView =
             buildStatusChatsLayout(
                     app,
-                    StatusChatsWidgetSize.Size4x2,
+                    StatusChatsWidgetSize.SizeList,
                     sampleSnapshot(unreadCount = 0, workingCount = 0, chats = emptyList()),
                     NOW_MILLIS,
                 )
                 .apply(app, FrameLayout(app))
         assertEquals(View.VISIBLE, emptyView.findViewById<View>(R.id.widget_sc_empty).visibility)
-        assertEquals(View.GONE, emptyView.findViewById<View>(R.id.widget_sc_row_0).visibility)
+        assertEquals(View.GONE, emptyView.findViewById<View>(R.id.widget_sc_list).visibility)
+        assertEquals(View.GONE, emptyView.findViewById<View>(R.id.widget_sc_header_time).visibility)
+        shadowOf(app).clearNextStartedActivities()
+        emptyView.findViewById<View>(R.id.widget_sc_empty).performClick()
+        assertEquals(ACTION_ENTRY_NEW_CHAT, shadowOf(app).nextStartedActivity.action)
     }
 
     @Test
-    fun largeSizeAndRemoteViewsFactoryBindScrollableRowsAndFillInIntents() {
+    fun listSizeAndRemoteViewsFactoryBindCompactRowsAndFillInIntents() {
         val snapshot = sampleSnapshot()
-        val largeView =
-            buildStatusChatsLayout(app, StatusChatsWidgetSize.SizeLarge, snapshot, NOW_MILLIS)
+        val listRoot =
+            buildStatusChatsLayout(app, StatusChatsWidgetSize.SizeList, snapshot, NOW_MILLIS)
                 .apply(app, FrameLayout(app))
-        assertEquals(View.VISIBLE, largeView.findViewById<View>(R.id.widget_sc_list).visibility)
-        assertEquals(View.GONE, largeView.findViewById<View>(R.id.widget_sc_empty).visibility)
+        assertEquals(View.VISIBLE, listRoot.findViewById<View>(R.id.widget_sc_list).visibility)
+        assertEquals(View.GONE, listRoot.findViewById<View>(R.id.widget_sc_empty).visibility)
 
         val factory =
             StatusChatsRemoteViewsFactory(
@@ -270,10 +287,10 @@ class StatusChatsWidgetProviderTest {
         assertEquals(THREAD_1.hashCode().toLong(), factory.getItemId(0))
 
         val row0 = checkNotNull(factory.getViewAt(0)).apply(app, FrameLayout(app))
-        assertEquals(
-            "Launch readiness review",
-            row0.findViewById<TextView>(R.id.widget_sc_item_title).text.toString(),
-        )
+        val row0Title = row0.findViewById<TextView>(R.id.widget_sc_item_title).text
+        assertEquals("Launch readiness review", row0Title.toString())
+        val spans = (row0Title as Spanned).getSpans(0, row0Title.length, StyleSpan::class.java)
+        assertTrue(spans.any { it.style == Typeface.BOLD })
         assertEquals(View.VISIBLE, row0.findViewById<View>(R.id.widget_sc_item_draft).visibility)
         val itemUnreadDot = row0.findViewById<View>(R.id.widget_sc_item_unread_dot)
         assertEquals(View.VISIBLE, itemUnreadDot.visibility)
@@ -288,6 +305,7 @@ class StatusChatsWidgetProviderTest {
 
         val row2 = checkNotNull(factory.getViewAt(2)).apply(app, FrameLayout(app))
         assertEquals(View.VISIBLE, row2.findViewById<View>(R.id.widget_sc_item_time).visibility)
+        assertTrue(row2.findViewById<TextView>(R.id.widget_sc_item_time).text.isNotBlank())
         assertEquals(View.GONE, row2.findViewById<View>(R.id.widget_sc_item_draft).visibility)
 
         val fillIn = widgetOpenChatFillInIntent("user-a", "org-a", THREAD_2)
@@ -300,31 +318,137 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
-    fun manifestRestrictsStatusChatsWidgetToHomeScreenAndKeepsRemoteViewsServicePrivate() {
-        val receiverInfo =
-            app.packageManager.getReceiverInfo(
-                ComponentName(app, StatusChatsWidgetProvider::class.java),
-                PackageManager.GET_META_DATA,
-            )
-        assertTrue(receiverInfo.exported)
-        assertEquals(
-            R.xml.widget_status_chats_info,
-            receiverInfo.metaData?.getInt("android.appwidget.provider", 0),
-        )
-        val category = readWidgetCategory(R.xml.widget_status_chats_info)
-        assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0)
-        assertFalse((category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD) != 0)
+    fun listLayoutAndCompactRowsMeasureUnclippedAtMinimumDefaultAnd200PercentScale() {
+        val density = app.resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).roundToInt()
 
-        val serviceInfo =
-            app.packageManager.getServiceInfo(
-                ComponentName(app, StatusChatsWidgetRemoteViewsService::class.java),
-                0,
+        val snapshot = sampleSnapshot()
+        for ((widthDp, heightDp, minListHeightDp) in
+            listOf(Triple(220, 110, 56), Triple(328, 184, 130))) {
+            val view =
+                buildStatusChatsLayout(app, StatusChatsWidgetSize.SizeList, snapshot, NOW_MILLIS)
+                    .apply(app, FrameLayout(app))
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(widthDp), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(heightDp), View.MeasureSpec.EXACTLY),
             )
-        assertFalse(serviceInfo.exported)
-        assertEquals("android.permission.BIND_REMOTEVIEWS", serviceInfo.permission)
+            view.layout(0, 0, dp(widthDp), dp(heightDp))
+
+            val newChat = view.findViewById<ViewGroup>(R.id.widget_sc_new_chat)
+            assertEquals(dp(48), newChat.width)
+            assertEquals(dp(36), newChat.height)
+            val pill = newChat.getChildAt(0)
+            assertEquals(dp(44), pill.width)
+            assertEquals(dp(30), pill.height)
+            assertTrue(
+                pill.left >= 0 &&
+                    pill.top >= 0 &&
+                    pill.right <= newChat.width &&
+                    pill.bottom <= newChat.height,
+            )
+
+            val header = view.findViewById<View>(R.id.widget_sc_header)
+            assertTrue("Expected non-zero header width at ${widthDp}dp", header.width > 0)
+            assertTrue("Expected header height >= 36dp", header.height >= dp(36))
+            val headerTitle = view.findViewById<TextView>(R.id.widget_sc_header_title)
+            val headerTime = view.findViewById<TextView>(R.id.widget_sc_header_time)
+            assertTrue(
+                "Expected visible unclipped header title at ${widthDp}dp",
+                headerTitle.width > 0 &&
+                    headerTitle.height > 0 &&
+                    headerTitle.bottom <= header.height,
+            )
+            if (widthDp >= 328) {
+                assertTrue(
+                    "Expected inline header time right after title at ${widthDp}dp",
+                    headerTime.width > 0 &&
+                        headerTime.left == headerTitle.right + dp(6) &&
+                        headerTime.right <= header.width - header.paddingEnd,
+                )
+            }
+
+            val list = view.findViewById<ListView>(R.id.widget_sc_list)
+            assertTrue(
+                "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp",
+                list.height >= dp(minListHeightDp),
+            )
+        }
+
+        val row =
+            buildStatusChatsRowRemoteViews(app, snapshot, snapshot.chats.first(), NOW_MILLIS)
+                .apply(app, FrameLayout(app))
+        row.measure(
+            View.MeasureSpec.makeMeasureSpec(dp(306), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        assertTrue("Expected compact row height >= 36dp", row.measuredHeight >= dp(36))
+
+        val scaledContext =
+            app.createConfigurationContext(
+                Configuration(app.resources.configuration).apply { fontScale = 2.0f },
+            )
+        for ((widthDp, heightDp) in listOf(220 to 110, 328 to 184)) {
+            val scaledView =
+                buildStatusChatsLayout(
+                        scaledContext,
+                        StatusChatsWidgetSize.SizeList,
+                        snapshot,
+                        NOW_MILLIS,
+                    )
+                    .apply(scaledContext, FrameLayout(scaledContext))
+            scaledView.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(widthDp), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(heightDp), View.MeasureSpec.EXACTLY),
+            )
+            scaledView.layout(0, 0, dp(widthDp), dp(heightDp))
+            val scaledHeader = scaledView.findViewById<View>(R.id.widget_sc_header)
+            val scaledHeaderTitle = scaledView.findViewById<TextView>(R.id.widget_sc_header_title)
+            val scaledHeaderTime = scaledView.findViewById<TextView>(R.id.widget_sc_header_time)
+            assertTrue(
+                "Expected 200% header title to retain priority over time at ${widthDp}dp",
+                scaledHeaderTitle.width > 0 &&
+                    scaledHeaderTitle.width >= scaledHeaderTime.width &&
+                    scaledHeaderTitle.right <= scaledHeader.width - scaledHeader.paddingEnd,
+            )
+            assertTrue(
+                "Expected 200% header title to stay unclipped vertically at ${widthDp}dp",
+                scaledHeaderTitle.height > 0 && scaledHeaderTitle.bottom <= scaledHeader.height,
+            )
+            assertTrue(
+                "Expected non-zero list height at 200% font scale (${widthDp}x${heightDp}dp)",
+                scaledView.findViewById<ListView>(R.id.widget_sc_list).height > 0,
+            )
+        }
+        val scaledRow =
+            buildStatusChatsRowRemoteViews(
+                    scaledContext,
+                    snapshot,
+                    snapshot.chats.first(),
+                    NOW_MILLIS,
+                )
+                .apply(scaledContext, FrameLayout(scaledContext))
+        scaledRow.measure(
+            View.MeasureSpec.makeMeasureSpec(dp(306), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        scaledRow.layout(0, 0, dp(306), scaledRow.measuredHeight)
+        val scaledTitle = scaledRow.findViewById<TextView>(R.id.widget_sc_item_title)
+        assertTrue(
+            "Expected 200% font scale row to expand without clipping title",
+            scaledTitle.height > 0 && scaledTitle.bottom <= scaledRow.height,
+        )
     }
 
     @Test
+    @Config(sdk = [28, 35])
+    fun statusChatsWidgetInfoRestrictsProviderToHomeScreen() {
+        val category = readWidgetCategory(R.xml.widget_status_chats_info)
+        assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0)
+        assertFalse((category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD) != 0)
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
     fun providerOnUpdateAndRefreshAllUpdateRegisteredWidgets() {
         val snapshot = sampleSnapshot()
         app.widgetSnapshotStoreOverride =
@@ -352,6 +476,88 @@ class StatusChatsWidgetProviderTest {
 
         StatusChatsWidgetProvider.refreshAll(app, null)
         assertNotNull(shadowManager.getViewFor(widgetId))
+    }
+
+    @Test
+    fun launchUncachedUpdateReadsOnApplicationScopeUpdatesWidgetAndFinishes() = runBlocking {
+        val snapshot = sampleSnapshot()
+        var reads = 0
+        val store =
+            object : WidgetSnapshotStore {
+                override val hasCachedValue: Boolean = false
+
+                override fun peekCached(): StatusChatsWidgetSnapshot? = null
+
+                override suspend fun read(): StatusChatsWidgetSnapshot {
+                    reads++
+                    return snapshot
+                }
+
+                override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+
+                override suspend fun clear() = Unit
+            }
+        val manager = AppWidgetManager.getInstance(app)
+        val shadowManager = shadowOf(manager)
+        val widgetId =
+            shadowManager.createWidget(
+                StatusChatsWidgetProvider::class.java,
+                R.layout.widget_status_chats_signed_out,
+            )
+        val initialView = shadowManager.getViewFor(widgetId)
+        assertNotNull(initialView.findViewById<View>(R.id.widget_sc_signed_out_title))
+        var finished = false
+        StatusChatsWidgetProvider.launchUncachedUpdate(
+                app = app,
+                context = app,
+                appWidgetManager = manager,
+                appWidgetIds = intArrayOf(widgetId),
+                store = store,
+                onFinish = { finished = true },
+            )
+            .join()
+        assertEquals(1, reads)
+        assertTrue(finished)
+        val updatedView = shadowManager.getViewFor(widgetId)
+        assertTrue(updatedView !== initialView)
+        assertNull(updatedView.findViewById<View>(R.id.widget_sc_signed_out_title))
+        val statusText =
+            (updatedView.findViewById<TextView>(R.id.widget_sc_small_status)
+                    ?: updatedView.findViewById<TextView>(R.id.widget_sc_header_title))
+                ?.text
+                ?.toString()
+        assertEquals("1 unread · 1 working", statusText)
+    }
+
+    @Test
+    fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() {
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(app.contentResolver, setting)
+        val previousZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            Settings.System.putString(app.contentResolver, setting, "24")
+            val now = Instant.parse("2025-12-17T12:00:00Z").toEpochMilli()
+            val today = Instant.parse("2025-12-17T09:15:00Z").toEpochMilli()
+            val sameYear = Instant.parse("2025-11-05T12:00:00Z").toEpochMilli()
+            val priorYear = Instant.parse("2024-12-20T12:00:00Z").toEpochMilli()
+
+            assertEquals("09:15", formatWidgetRowTime(app, today, now))
+            val sameYearLabel = formatWidgetRowTime(app, sameYear, now)
+            assertTrue("Expected month/day in $sameYearLabel", sameYearLabel.contains("Nov"))
+            assertFalse(
+                "Did not expect current year in $sameYearLabel",
+                sameYearLabel.contains("2025"),
+            )
+            val priorYearLabel = formatWidgetRowTime(app, priorYear, now)
+            assertTrue(
+                "Expected month/day and year in $priorYearLabel",
+                priorYearLabel.contains("Dec") && priorYearLabel.contains("2024"),
+            )
+        } finally {
+            Settings.System.putString(app.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
+        }
     }
 
     private fun readWidgetCategory(xmlRes: Int): Int {

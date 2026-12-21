@@ -13,22 +13,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
-use crate::node::iroh::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, is_home_relay_connected,
-    validate_relay_url, wait_home_relay_disconnected, wait_relay_online,
-};
-use crate::node::iroh::identity::IrohIdentity;
-use crate::node::iroh::server::{IrohServerHandle, spawn_server};
-use crate::node::session::PROTOCOL_VERSION;
+use crate::node::iroh::host::{HostEvent, IrohHost};
 use crate::node::ticket::TicketKeys;
-use crate::node::wake::WakeDispatcher;
-use crate::runtime::build_iroh_registration;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
-/// Minimum cooldown between `irohRelayRefresh` requests emitted to Okou Desktop.
-const IROH_RELAY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
-
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
     pub app_version: String,
@@ -56,13 +45,14 @@ enum ControlMessage {
         #[serde(default)]
         iroh_relay_token: Option<String>,
     },
+    V3Presence {
+        channel: String,
+    },
+    V3Response {
+        id: uuid::Uuid,
+        body: serde_json::Value,
+    },
     RefreshIrohTransport,
-    DevPipeWake {
-        payload: serde_json::Value,
-    },
-    Rendezvous {
-        credentials: super::rendezvous::Credentials,
-    },
     PrepareUpdate,
     AccessRevoked,
     DevAgentAccessRevoked,
@@ -87,118 +77,12 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         node_id: options.dev_node_id.clone(),
     });
 
-    struct DesktopIrohRuntime {
-        identity: IrohIdentity,
-        endpoint: iroh::Endpoint,
-        relay_urls: Vec<String>,
-        relay_token: Option<String>,
-        server: IrohServerHandle,
-        shutdown: CancellationToken,
-        relay_watch_task: tokio::task::JoinHandle<()>,
-        relay_failure_rx: tokio::sync::mpsc::Receiver<String>,
-        relay_refresh_pending: bool,
-        last_relay_refresh_at: Option<tokio::time::Instant>,
-    }
-
-    fn spawn_relay_watcher(
-        endpoint: iroh::Endpoint,
-        cancel: CancellationToken,
-    ) -> (
-        tokio::task::JoinHandle<()>,
-        tokio::sync::mpsc::Receiver<String>,
-    ) {
-        let (tx, rx) = tokio::sync::mpsc::channel(1);
-        let task = tokio::spawn(async move {
-            tokio::select! {
-                _ = cancel.cancelled() => {}
-                reason = wait_home_relay_disconnected(&endpoint, Duration::from_secs(2)) => {
-                    if let Some(reason) = reason {
-                        let _ = tx.send(reason).await;
-                    }
-                }
-            }
-        });
-        (task, rx)
-    }
-
-    impl DesktopIrohRuntime {
-        async fn rebind_endpoint(
-            &mut self,
-            ctx: &Arc<NodeContext>,
-            relay_urls: Vec<String>,
-            relay_token: Option<String>,
-        ) -> Result<(), String> {
-            let new_ep = build_endpoint(
-                &self.identity,
-                &IrohEndpointConfig {
-                    relay_urls: relay_urls.clone(),
-                    relay_auth_token: relay_token.clone(),
-                    relay_only: false,
-                    bind_addr: None,
-                    accept_inbound: true,
-                },
-            )
-            .await?;
-            let new_server = spawn_server(new_ep.clone(), ctx.clone(), self.shutdown.clone());
-            let old_server = std::mem::replace(&mut self.server, new_server);
-            self.relay_watch_task.abort();
-            let old_ep = std::mem::replace(&mut self.endpoint, new_ep.clone());
-            old_server.shutdown().await;
-            let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
-            let (watch_task, failure_rx) = spawn_relay_watcher(new_ep, self.shutdown.clone());
-            self.relay_watch_task = watch_task;
-            self.relay_failure_rx = failure_rx;
-            self.relay_urls = relay_urls;
-            self.relay_token = relay_token;
-            self.relay_refresh_pending = false;
-            Ok(())
-        }
-
-        async fn shutdown(self) {
-            self.shutdown.cancel();
-            self.relay_watch_task.abort();
-            self.server.shutdown().await;
-            let _ = tokio::time::timeout(Duration::from_secs(2), self.endpoint.close()).await;
-        }
-    }
-
-    let mut iroh_runtime = {
-        let identity_path = options.home.join(".okou").join("iroh-identity.key");
-        let identity = IrohIdentity::load_or_create(&identity_path)
-            .map_err(|err| format!("Failed to initialize desktop iroh identity: {err}"))?;
-        ctx.update_state(|state| state.endpoint_id = Some(identity.endpoint_id_hex()));
-
-        let endpoint = build_endpoint(
-            &identity,
-            &IrohEndpointConfig {
-                relay_urls: Vec::new(),
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: None,
-                accept_inbound: true,
-            },
-        )
-        .await
-        .map_err(|err| format!("Failed to start desktop iroh endpoint: {err}"))?;
-
-        let shutdown = CancellationToken::new();
-        let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
-
-        let (relay_watch_task, relay_failure_rx) =
-            spawn_relay_watcher(endpoint.clone(), shutdown.clone());
-        DesktopIrohRuntime {
-            identity,
-            endpoint,
-            relay_urls: Vec::new(),
-            relay_token: None,
-            server,
-            shutdown,
-            relay_watch_task,
-            relay_failure_rx,
-            relay_refresh_pending: false,
-            last_relay_refresh_at: None,
-        }
-    };
+    let mut iroh_runtime = IrohHost::start(
+        &options.home.join(".okou").join("iroh-identity.key"),
+        ctx.clone(),
+        CancellationToken::new(),
+    )
+    .await?;
 
     #[cfg(target_os = "macos")]
     let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
@@ -207,9 +91,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let ready = serde_json::json!({
         "type": "ready",
-        "tunnelV3": true,
-        "endpointId": iroh_runtime.identity.endpoint_id_hex(),
-        "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
+        "tunnelV3Version": super::iroh::CONTROL_VERSION,
+        "endpointId": iroh_runtime.endpoint_id(),
     });
     let mut stdout = tokio::io::stdout();
     stdout
@@ -220,8 +103,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut installation_id = options.installation_id.clone();
 
-    let emit_iroh_transport = |rt: &DesktopIrohRuntime, install_id: &str| {
-        let reg = build_iroh_registration(&rt.identity, install_id, &rt.endpoint, &rt.relay_urls);
+    let emit_iroh_transport = |rt: &IrohHost, install_id: &str| {
+        let reg = rt.registration(install_id);
         serde_json::json!({
             "type": "irohTransport",
             "irohTransport": reg,
@@ -237,60 +120,43 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         stdout.flush().await.map_err(|e| e.to_string())?;
     }
 
-    let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut socket = None::<super::rendezvous::Connection>;
+    let mut presence = None;
+    let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
+    let mut pending = std::collections::HashMap::new();
     let mut preparing = false;
     let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
-    let mut proof_refresh = tokio::time::interval(Duration::from_secs(120));
-    proof_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // Skip the immediate tick; initial transport is emitted above once installation_id is set.
-    proof_refresh.tick().await;
     loop {
         let line = tokio::select! {
-            _ = proof_refresh.tick(), if installation_id.is_some() => {
-                if let Some(install_id) = installation_id.as_deref() {
-                    let msg = emit_iroh_transport(&iroh_runtime, install_id);
-                    stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                    stdout.flush().await.map_err(|e| e.to_string())?;
-                }
-                continue;
-            }
-            relay_err = iroh_runtime.relay_failure_rx.recv() => {
-                if let Some(reason) = relay_err {
-                    let now_inst = tokio::time::Instant::now();
-                    let cooled_down = iroh_runtime.last_relay_refresh_at.is_none_or(|prev| {
-                        now_inst.duration_since(prev) >= IROH_RELAY_REFRESH_COOLDOWN
-                    });
-                    if cooled_down {
-                        iroh_runtime.relay_refresh_pending = true;
-                        iroh_runtime.last_relay_refresh_at = Some(now_inst);
-                        let msg = serde_json::json!({
-                            "type": "irohRelayRefresh",
-                            "reason": reason,
-                        });
-                        stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                        stdout.flush().await.map_err(|e| e.to_string())?;
+            Some(event) = iroh_runtime.next_event() => {
+                match event {
+                    HostEvent::RefreshCredentials => {
+                        stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e| e.to_string())?;
                     }
-                    // Rearm watcher in case Desktop cannot immediately reach the API.
-                    let (watch_task, failure_rx) =
-                        spawn_relay_watcher(iroh_runtime.endpoint.clone(), iroh_runtime.shutdown.clone());
-                    iroh_runtime.relay_watch_task = watch_task;
-                    iroh_runtime.relay_failure_rx = failure_rx;
+                    HostEvent::AddressChanged => {
+                        let Some(install_id) = installation_id.as_deref() else { continue };
+                        let msg = emit_iroh_transport(&iroh_runtime, install_id);
+                        stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                    }
                 }
+                stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
             }
-            event = async {
-                match &mut socket {
-                    Some(active) => active.next(&ctx, &mut wakes, !update_ready).await,
+            Some(request) = async {
+                match &mut requests {
+                    Some(rx) => rx.recv().await,
                     None => std::future::pending().await,
                 }
             } => {
-                if event == "disconnected" {
-                    socket = None;
-                }
-                let message = serde_json::json!({"type":"rendezvous","event":event});
+                let id = uuid::Uuid::new_v4();
+                let message = serde_json::json!({
+                    "type": "v3Request",
+                    "id": id,
+                    "route": request.route,
+                });
+                pending.insert(id, request.reply);
+                pending.retain(|_, reply| !reply.is_closed());
                 stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                 stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
@@ -300,8 +166,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 _ => break,
             },
             _ = retry.tick(), if preparing => {
-                if wakes.idle() && !ctx.has_active_sessions()
-                    && ctx.terminals.is_empty() && super::exec_job::idle() {
+                if !ctx.has_active_sessions() && ctx.terminals.is_empty() && super::exec_job::idle() {
                     update_ready = true;
                     preparing = false;
                     stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
@@ -343,6 +208,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
                 });
+                let iroh_runtime = &mut iroh_runtime;
                 let mut should_emit_transport = false;
                 if let Some(new_id) = configured_install_id
                     && !new_id.is_empty()
@@ -351,86 +217,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     installation_id = Some(new_id);
                     should_emit_transport = true;
                 }
-                if !iroh_relays.is_empty() {
-                    let mut validated_relays = Vec::with_capacity(iroh_relays.len());
-                    let mut relays_valid = true;
-                    for raw in &iroh_relays {
-                        match validate_relay_url(raw) {
-                            Ok(parsed) => {
-                                let normalized = parsed.as_str().trim_end_matches('/').to_string();
-                                if !validated_relays.contains(&normalized) {
-                                    validated_relays.push(normalized);
-                                }
-                            }
-                            Err(err) => {
-                                tracing::warn!(
-                                    error = %err,
-                                    "Ignoring invalid API-delivered iroh relay URLs in desktop configure"
-                                );
-                                relays_valid = false;
-                                break;
-                            }
-                        }
-                    }
-                    if relays_valid && !validated_relays.is_empty() {
-                        if iroh_runtime.relay_urls.is_empty() {
-                            match apply_relay_urls(
-                                &iroh_runtime.endpoint,
-                                &validated_relays,
-                                iroh_relay_token.as_deref(),
-                            )
-                            .await
-                            {
-                                Ok(applied) => {
-                                    iroh_runtime.relay_urls = applied;
-                                    iroh_runtime.relay_token = iroh_relay_token;
-                                    let _ = wait_relay_online(
-                                        &iroh_runtime.endpoint,
-                                        Duration::from_secs(2),
-                                    )
-                                    .await;
-                                    should_emit_transport = true;
-                                }
-                                Err(err) => {
-                                    tracing::warn!(
-                                        error = %err,
-                                        "Failed applying initial API-delivered iroh relays"
-                                    );
-                                }
-                            }
-                        } else if iroh_runtime.relay_refresh_pending
-                            || !is_home_relay_connected(&iroh_runtime.endpoint)
-                            || iroh_runtime.relay_urls != validated_relays
-                        {
-                            // Rebuild with the same IrohIdentity ONLY when disconnected/errored
-                            // or when the relay list itself changed (never on a timer while connected).
-                            match iroh_runtime
-                                .rebind_endpoint(&ctx, validated_relays, iroh_relay_token)
-                                .await
-                            {
-                                Ok(()) => {
-                                    let _ = wait_relay_online(
-                                        &iroh_runtime.endpoint,
-                                        Duration::from_secs(2),
-                                    )
-                                    .await;
-                                    should_emit_transport = true;
-                                }
-                                Err(err) => {
-                                    tracing::warn!(
-                                        error = %err,
-                                        "Failed rebinding desktop iroh endpoint after relay refresh"
-                                    );
-                                }
-                            }
-                        } else {
-                            // Relay is already connected; keep the active connection untouched.
-                            iroh_runtime.relay_token = iroh_relay_token;
-                        }
+                match iroh_runtime
+                    .configure(&iroh_relays, iroh_relay_token, Duration::from_secs(2))
+                    .await
+                {
+                    Ok(changed) => should_emit_transport |= changed,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed applying desktop iroh relay configuration")
                     }
                 }
                 if should_emit_transport && let Some(install_id) = installation_id.as_deref() {
-                    let msg = emit_iroh_transport(&iroh_runtime, install_id);
+                    let msg = emit_iroh_transport(iroh_runtime, install_id);
                     stdout
                         .write_all(format!("{msg}\n").as_bytes())
                         .await
@@ -448,24 +245,26 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     stdout.flush().await.map_err(|e| e.to_string())?;
                 }
             }
-            ControlMessage::Rendezvous { credentials } => {
-                if !update_ready && socket.is_none() {
-                    socket = Some(super::rendezvous::Connection::start(credentials));
+            ControlMessage::V3Presence { channel } => {
+                let (client, rx, task) = super::v3_presence::Client::start(channel);
+                ctx.set_v3(client);
+                requests = Some(rx);
+                pending.clear();
+                drop(presence.replace(task));
+            }
+            ControlMessage::V3Response { id, body } => {
+                if let Some(reply) = pending.remove(&id) {
+                    let _ = reply.send(body);
                 }
             }
             ControlMessage::PrepareUpdate => preparing = !update_ready,
-            ControlMessage::DevPipeWake { payload } => {
-                if interop && !update_ready {
-                    wakes.rendezvous(&payload, None);
-                }
-            }
             ControlMessage::DevAgentAccessRevoked => {
                 if interop {
                     ctx.revoke_agents();
                 }
             }
             ControlMessage::AccessRevoked => {
-                tracing::warn!("Access revoked; closing tunnel sessions and pipes");
+                tracing::warn!("Access revoked; closing tunnel sessions");
                 ctx.revoke_all();
             }
             ControlMessage::Goaway { reason } => ctx.send_goaway(&reason),
@@ -477,8 +276,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
     ctx.shutdown();
     iroh_runtime.shutdown().await;
-    let grace_deadline = tokio::time::Instant::now() + EXEC_TERMINATION_GRACE;
-    wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
-    tokio::time::sleep_until(grace_deadline).await;
+    tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
     Ok(())
 }

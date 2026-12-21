@@ -33,8 +33,12 @@ export default defineConfig({
       // These labels are selected by normalized file kind and recovery reason.
       "artifacts.kinds.*",
       "chat.errors.recovery.*",
+      // Brand guide captions are selected by the stable catalog slug.
+      "chat.templates.brandGuides.*",
       // Desktop connection status is selected by the active phase.
       "remoteDesktop.*",
+      // The network diagram localizes region codes supplied by the API.
+      "remoteDevices.usage.relayRegions.*",
       // Bounce notices select the contract-defined delivery failure at runtime.
       "chat.mail.bounceReason.*",
       // Document purposes are selected from the shared catalog at runtime.

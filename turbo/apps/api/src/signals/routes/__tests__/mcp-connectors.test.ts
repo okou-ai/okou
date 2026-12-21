@@ -1561,4 +1561,96 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
       });
     },
   );
+
+  it(
+    "mcp-connectors-013 allows step-up reauthorization for refreshable static OAuth MCP accounts inside or past the refresh leeway",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
+      mockEnv("APP_URL", "https://app.okou.ai");
+
+      const baseTimeMs = now();
+      mockNow(baseTimeMs);
+
+      const envSetup = prepareMcpRunEnv();
+      const { actor } = envSetup;
+      const endpoint = `https://leeway-static-mcp-${randomUUID().slice(0, 8)}.example.test/mcp`;
+      const provider = mockCustomConnectorOAuth2Provider(context, {
+        initialExpiresIn: 300,
+      });
+
+      const connector = await connectors.createCustomConnector(actor, {
+        kind: "mcp",
+        displayName: "Leeway Static OAuth MCP",
+        endpoint,
+        transport: "streamable-http",
+        authMode: "oauth",
+        fields: [],
+        headerInjections: [
+          {
+            name: "Authorization",
+            valueTemplate: "Bearer {{oauth.access_token}}",
+          },
+        ],
+        queryInjections: [],
+        oauthConfig: {
+          providerAdapter: "standard",
+          clientId: "leeway-mcp-client",
+          authorizationUrl: provider.authorizationUrl,
+          tokenUrl: provider.tokenUrl,
+          tokenEndpointAuthMethod: "none",
+          pkceMethod: "S256",
+          scopes: ["mcp.read"],
+          authorizationParams: { resource: endpoint },
+        },
+      });
+      const initialAuthUrl = await connectors.startCustomConnectorOAuth2(
+        actor,
+        connector.id,
+      );
+      const initialState = new URL(initialAuthUrl).searchParams.get("state");
+      if (!initialState) {
+        throw new Error("Expected initial state");
+      }
+      const initialCallback =
+        await connectors.completeCustomConnectorOAuth2CallbackResult({
+          state: initialState,
+          code: "leeway-initial-code",
+        });
+      expect(initialCallback.body.status).toBe("success");
+
+      const started = await envSetup.startRun({
+        prompt: "Use leeway static OAuth MCP",
+      });
+
+      // Advance clock into the 60s refresh leeway (30s before token expiry).
+      mockNow(baseTimeMs + 270 * 1000);
+      const leewayReauth = await accept(
+        mcpApi.reauthorizeOAuth({
+          headers: bearerHeaders(started.okouToken),
+          body: {
+            target: { kind: "custom", customConnectorId: connector.id },
+            scopes: ["mcp.write"],
+          },
+        }),
+        [200],
+      );
+      expect(leewayReauth.body.kind).toBe("oauth");
+
+      // Advance clock past access-token expiry while refresh token remains stored.
+      mockNow(baseTimeMs + 600 * 1000);
+      const expiredRefreshableReauth = await accept(
+        mcpApi.reauthorizeOAuth({
+          headers: bearerHeaders(started.okouToken),
+          body: {
+            target: { kind: "custom", customConnectorId: connector.id },
+            scopes: ["mcp.admin"],
+          },
+        }),
+        [200],
+      );
+      expect(expiredRefreshableReauth.body.kind).toBe("oauth");
+      clearMockNow();
+    },
+  );
 });

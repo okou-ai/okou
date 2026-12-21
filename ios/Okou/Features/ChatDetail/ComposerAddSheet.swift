@@ -10,9 +10,8 @@ enum ComposerAddAction {
   case camera, photos, scan, files, connectors
 }
 
-/// "Add to chat", in the manner of Manus and Claude: the camera and the latest photos in one
-/// sideways strip (pick several, then Add), then the other ways in as rows, All photos first. The
-/// close button stays in the toolbar's trailing corner, as on every sheet.
+/// Camera and recent media share a strip above the other attachment sources. Pick several
+/// items in the strip, then use Add to import them together.
 struct ComposerAddSheet: View {
   let attachments: AttachmentDraftStore
   let connectorSelection: ComposerConnectorStore?
@@ -61,7 +60,7 @@ struct ComposerAddSheet: View {
       .safeAreaInset(edge: .bottom) {
         if !picked.isEmpty {
           Button {
-            attachments.importLibraryPhotos(library.assets(for: picked))
+            attachments.importLibraryAssets(library.assets(for: picked))
             dismiss()
           } label: {
             Text("Add \(picked.count)")
@@ -83,8 +82,8 @@ struct ComposerAddSheet: View {
     .okouSheetBackground(OkouColor.background)
   }
 
-  /// Camera first, then the latest photos when the library is open to Okou; every photo is
-  /// the first row under the strip, through the system picker.
+  /// Camera first, then recent media when the library is open to Okou. The system picker
+  /// remains available below the strip regardless of library access.
   private var strip: some View {
     ScrollView(.horizontal) {
       LazyHStack(spacing: OkouSpace.sm) {
@@ -98,7 +97,7 @@ struct ComposerAddSheet: View {
         .opacity(cameraAvailable ? 1 : 0.4)
         .accessibilityIdentifier("composer-camera")
         ForEach(library.recent, id: \.localIdentifier) { asset in
-          RecentPhotoTile(
+          RecentMediaTile(
             asset: asset, library: library, isSelected: picked.contains(asset.localIdentifier)
           ) {
             if let index = picked.firstIndex(of: asset.localIdentifier) {
@@ -146,8 +145,8 @@ struct ComposerAddSheet: View {
   }
 }
 
-/// A recent photo in the strip: tapping picks it (or unpicks it) for the Add button.
-private struct RecentPhotoTile: View {
+/// A recent item in the strip: tapping picks it (or unpicks it) for the Add button.
+private struct RecentMediaTile: View {
   let asset: PHAsset
   let library: RecentPhotoLibrary
   let isSelected: Bool
@@ -155,12 +154,41 @@ private struct RecentPhotoTile: View {
   @State private var image: UIImage?
   @Environment(\.displayScale) private var displayScale
 
+  private var duration: Text? {
+    guard asset.mediaType == .video else { return nil }
+    let seconds = max(1, asset.duration.rounded())
+    let duration = Duration.seconds(seconds)
+    return Text(
+      duration, format: .time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+  }
+
   var body: some View {
+    let duration = self.duration
     Button(action: toggle) {
       OkouMediaThumbnail(image: image.map { Image(uiImage: $0) }, isSelected: isSelected)
+        .overlay {
+          if duration != nil, image == nil {
+            OkouIcon("video", size: OkouIconSize.standard)
+              .foregroundStyle(OkouColor.mutedForeground)
+          }
+        }
+        .overlay(alignment: .bottomTrailing) {
+          if let duration {
+            duration
+              .font(.okou(.caption2).weight(.semibold))
+              .monospacedDigit()
+              .lineLimit(1)
+              .minimumScaleFactor(0.7)
+              .foregroundStyle(OkouMediaColor.foreground)
+              .padding(.horizontal, OkouSpace.six)
+              .padding(.vertical, OkouSpace.two)
+              .background(OkouMediaColor.scrim.opacity(0.75), in: Capsule())
+              .padding(OkouSpace.six)
+          }
+        }
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("Photo")
+    .accessibilityLabel(duration.map { Text("\(Text("Video")) \($0)") } ?? Text("Photo"))
     .accessibilityValue(
       asset.creationDate.map { Text($0, format: .dateTime.month().day().hour().minute()) }
         ?? Text(verbatim: "")
@@ -175,7 +203,7 @@ private struct RecentPhotoTile: View {
   }
 }
 
-/// The newest photos in the library, once the reader lets Okou see it (all or a chosen few).
+/// The newest photos and videos in the library, once the reader lets Okou see it (all or a chosen few).
 /// Without that the strip keeps Camera and All photos, which needs no access.
 @MainActor @Observable
 final class RecentPhotoLibrary {
@@ -184,7 +212,7 @@ final class RecentPhotoLibrary {
   @ObservationIgnored private var images: PhotoLibraryImageManager?
 
   func load() async {
-    let snapshot = await Self.readRecentPhotos()
+    let snapshot = await Self.readRecentMedia()
     guard !Task.isCancelled else { return }
     images = snapshot.images
     recent = snapshot.assets
@@ -193,7 +221,7 @@ final class RecentPhotoLibrary {
   /// PhotoKit's synchronous setup and fetch must not hold up the sheet's first frames.
   /// A sending result transfers the immutable assets to this presentation's main-actor owner.
   @concurrent
-  private nonisolated static func readRecentPhotos() async -> sending Snapshot {
+  private nonisolated static func readRecentMedia() async -> sending Snapshot {
     guard !Task.isCancelled else { return ([], nil) }
     var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     if status == .notDetermined {
@@ -203,13 +231,16 @@ final class RecentPhotoLibrary {
     let options = PHFetchOptions()
     options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
     options.fetchLimit = 24
-    let result = PHAsset.fetchAssets(with: .image, options: options)
+    options.predicate = NSPredicate(
+      format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue,
+      PHAssetMediaType.video.rawValue)
+    let result = PHAsset.fetchAssets(with: options)
     return (
       result.objects(at: IndexSet(integersIn: 0..<result.count)), PhotoLibraryImageManager()
     )
   }
 
-  /// The picked photos, in the order they were picked.
+  /// The picked assets, in the order they were picked.
   func assets(for identifiers: [String]) -> [PHAsset] {
     var picked: [PHAsset] = []
     for identifier in identifiers {
@@ -225,7 +256,8 @@ final class RecentPhotoLibrary {
     let options = PHImageRequestOptions()
     options.deliveryMode = .highQualityFormat
     options.resizeMode = .fast
-    options.isNetworkAccessAllowed = true
+    // Only ask for a local poster while browsing. A cloud video can download after Add.
+    options.isNetworkAccessAllowed = asset.mediaType != .video
     // A missing thumbnail keeps the existing placeholder; cancellation never updates the tile.
     return try? await images.read { manager, complete in
       manager.requestImage(
@@ -239,6 +271,9 @@ final class RecentPhotoLibrary {
 
   /// The importer owns all files; edited photos keep their original encoded bytes and extension.
   static func attachment(for asset: PHAsset) async throws -> ImportedAttachmentFile {
+    if asset.mediaType == .video {
+      return try await AttachmentFileImporter.shared.video(for: asset)
+    }
     let options = PHImageRequestOptions()
     options.isNetworkAccessAllowed = true
     options.version = .current

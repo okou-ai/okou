@@ -16,13 +16,11 @@ import {
   launchFrameworkForProviderType,
   type LaunchFramework,
 } from "../launch-framework";
-import { createSystemSkills } from "../system-skills-context.service";
 import type { ThreadContext } from "../thread-context.signals";
 import { createAgentPrompt } from "./agent";
 import { createAgentPhoneThreadPrompt } from "./agentphone";
 import { createAutomationThreadPrompt } from "./automation";
 import { createComputerUsePrompt } from "./computer-use";
-import { createThreadWorkspacePrompt } from "./thread-workspace";
 import { createDiscordThreadPrompt } from "./discord";
 import { createFeishuThreadPrompt } from "./feishu";
 import { createRotatedPrompt } from "./rotated";
@@ -88,15 +86,9 @@ function createIntegrationPrompts(
       }
       const suggestionsDisabledBrief =
         source.task === "morning-brief" && !source.suggestionsEnabled;
-      const instruction =
-        source.task === "reflection"
-          ? buildReflectionInstruction({
-              locale: source.locale,
-              previousReflection: source.previousReflection,
-            })
-          : suggestionsDisabledBrief
-            ? MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION
-            : proactiveInstructions[source.task];
+      const instruction = suggestionsDisabledBrief
+        ? MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION
+        : proactiveInstructions[source.task];
       const permission = suggestionsDisabledBrief
         ? "\nSuggestions are disabled for this Morning Brief. Skip all Suggestions maintenance."
         : "";
@@ -104,6 +96,7 @@ function createIntegrationPrompts(
         userPromptVariables: {
           message: [
             instruction,
+            source.includeReflection ? buildReflectionInstruction(source) : "",
             `Scheduled occurrence (UTC): ${source.scheduledAt.toISOString()}`,
             permission,
           ]
@@ -211,6 +204,11 @@ function createSharedPromptSources(
     return event.contextType;
   });
   const authorizedConnectors$ = computed(async (get) => {
+    // The background hint owns MCP discovery on this path. The prompt and
+    // packages can finish without waiting for the runtime account selection.
+    if (await get(bootstrap.onDemandConnectorSkills$)) {
+      return [];
+    }
     const timing = get(threadContext.dispatchTiming$);
     const startedAt = performance.now();
     const [authorized, selection] = await Promise.all([
@@ -254,27 +252,10 @@ function createSharedPromptSources(
       return null;
     }
     const templates = await get(threadContext.templates$);
-    if ("error" in templates) {
+    if (templates.error) {
       throw new RunPromptError(templates.error.code, templates.error.message);
     }
     return templates;
-  });
-  const systemSkills$ = createSystemSkills(
-    disabledPaidTools$,
-    threadContext.executionPackageSources$,
-  );
-  const packageSources$ = computed(async (get) => {
-    const [templates, connectors, systemSkills] = await Promise.all([
-      get(templates$),
-      get(connectors$),
-      get(systemSkills$),
-    ]);
-    return {
-      templateGuidanceBundles: templates?.templateGuidanceBundles ?? [],
-      customConnectorSkills: connectors.customConnectorSkills,
-      builtinConnectorSkills: connectors.builtinConnectorSkills,
-      systemSkills,
-    };
   });
   return {
     featureSwitches$,
@@ -283,11 +264,10 @@ function createSharedPromptSources(
     contextType$,
     connectors$,
     templates$,
-    packageSources$,
   };
 }
 
-/** Share template and Connector contributions between the prompt and package plans. */
+/** Build prompt guidance and the remaining startup packages. */
 export function createPromptAndPackageSignals(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
@@ -329,7 +309,7 @@ export function createPromptAndPackageSignals(
     threadContext,
   );
   const userPrompt$ = createUserPrompt(memberMetadata$);
-  const deviceUsePrompt$ = createDeviceUsePrompt(pickedEvent$);
+  const deviceUsePrompt$ = createComputerUsePrompt(pickedEvent$);
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
@@ -406,23 +386,9 @@ export function createPromptAndPackageSignals(
   });
   return {
     prompt$,
-    packageSources$: shared.packageSources$,
+    packageSources$: shared.connectors$,
     suggestionsPrompt$,
   };
-}
-
-function createDeviceUsePrompt(
-  event$: Parameters<typeof createComputerUsePrompt>[0],
-) {
-  const computerUsePrompt$ = createComputerUsePrompt(event$);
-  const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$);
-  return computed(async (get) => {
-    const parts = await Promise.all([
-      get(computerUsePrompt$),
-      get(threadWorkspacePrompt$),
-    ]);
-    return mergeRunPrompt(parts);
-  });
 }
 
 function createLaunchFramework(

@@ -1,6 +1,5 @@
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
-  ComputerSectionHeader,
   computerRowRadius,
   computerSectionClassName,
 } from "./computer-section.tsx";
@@ -37,13 +36,17 @@ import { ResourcePreview } from "./node-resources.tsx";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
+  RemoteAudience,
   RemoteDeviceAccess,
   RemoteDeviceConnection,
   RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
-  Badge,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -437,13 +440,7 @@ function RenameRemoteDevice({
         }
       }}
     >
-      <DialogContent
-        maxWidth="md"
-        showCloseButton={false}
-        finalFocus={() => {
-          return document.getElementById(`device-options-${device.id}`);
-        }}
-      >
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -505,10 +502,7 @@ function DevicePermissions({
   readonly row: DeviceRow;
 }) {
   const { t } = useTranslation();
-  // Put the indefinite grant after the time-limited choices.
-  const options = [...useAccessPolicyOptions()].sort(([left], [right]) => {
-    return Number(left === "allow-always") - Number(right === "allow-always");
-  });
+  const options = useAccessPolicyOptions();
   const selected = !row.allowed
     ? "deny"
     : device.accessExpiresAt
@@ -554,7 +548,6 @@ function DeviceMenuTrigger({
     <DropdownMenuTrigger
       ref={mount}
       data-device-id={device.id}
-      id={`device-options-${device.id}`}
       render={
         <IconButton
           className="size-8 shrink-0"
@@ -570,6 +563,17 @@ function DeviceMenuTrigger({
       <MoreHorizontal size={16} aria-hidden />
     </DropdownMenuTrigger>
   );
+}
+
+function SharingScope({ scope }: { readonly scope: RemoteAudience["scope"] }) {
+  const { t } = useTranslation();
+  return t(($) => {
+    return scope === "private"
+      ? $.remoteDevices.onlyMe
+      : scope === "organization"
+        ? $.remoteDevices.wholeOrganization
+        : $.remoteDevices.specificMembers;
+  });
 }
 
 function ShareDeviceMenuItem({
@@ -594,13 +598,7 @@ function ShareDeviceMenuItem({
         return $.remoteDevices.shareDevice;
       })}
       <span className="ml-auto pl-2 text-right text-xs text-muted-foreground">
-        {t(($) => {
-          return scope === "private"
-            ? $.remoteDevices.onlyMe
-            : scope === "organization"
-              ? $.remoteDevices.wholeOrganization
-              : $.remoteDevices.specificMembers;
-        })}
+        <SharingScope scope={scope} />
       </span>
     </DropdownMenuItem>
   );
@@ -710,13 +708,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <DialogContent
-        maxWidth="md"
-        showCloseButton={false}
-        finalFocus={() => {
-          return document.getElementById(`device-options-${device.id}`);
-        }}
-      >
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(
@@ -1288,15 +1280,6 @@ function DirectoryIdentity({
           >
             {device.displayName}
           </span>
-          {!device.sharedWithMe &&
-            device.sharing &&
-            device.sharing.scope !== "private" && (
-              <Badge className="text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.remoteDevices.shared;
-                })}
-              </Badge>
-            )}
           {paired?.kind === "desktop" && host?.status !== "offline" && (
             <ChevronRight
               aria-hidden
@@ -1400,6 +1383,7 @@ function DeviceCardContent({
   row,
   showMenu,
 }: DeviceOptionsProps & { readonly showMenu: boolean }) {
+  const { t } = useTranslation();
   const directoryPath =
     useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const sidebar = useLastResolved(computersEnabled$);
@@ -1455,6 +1439,16 @@ function DeviceCardContent({
           identity
         )}
       </ComputerIdentityWithVersion>
+      {sidebar && !device.sharedWithMe && device.sharing && (
+        <span className="col-span-full mb-2 pl-13 text-xs text-muted-foreground @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1 @3xl:mb-0 @3xl:px-3 @3xl:text-sm">
+          <span className="@3xl:sr-only">
+            {t(($) => {
+              return $.remoteDevices.sharingScope;
+            })}{" "}
+          </span>
+          <SharingScope scope={device.sharing.scope} />
+        </span>
+      )}
       <DirectoryActions
         device={device}
         row={row}
@@ -1540,7 +1534,7 @@ function ComputerRowActions({
       {(desktop || device.services) && (
         // 40px of inset puts the New chat glyph (12px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-10 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0">
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-10 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
             {desktop && !offline && (
@@ -1594,7 +1588,7 @@ function ComputerRowActions({
           )}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8">
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @3xl:col-start-4">
         {showMenu && <DeviceMenuTrigger device={device} />}
       </div>
     </>
@@ -1660,7 +1654,7 @@ function DeviceEntry({
           ? cn(
               // Bleeds 8px past the section inset so the tile and name sit on
               // the heading's line and the hover fill keeps an even margin.
-              "-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected @xl:grid-cols-[minmax(0,1fr)_auto_auto]",
+              "-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected @xl:grid-cols-[minmax(0,1fr)_auto_auto] @3xl:col-span-full @3xl:grid-cols-subgrid",
               computerRowRadius,
             )
           : surfaceVariants({ className: "flex min-w-0 flex-col" })
@@ -1704,6 +1698,88 @@ export function useDeviceExpiry(
   );
 }
 
+function DeviceGroupList({
+  items,
+  received,
+  searching,
+  directory,
+  children,
+}: {
+  readonly items: readonly RemoteDeviceDirectoryItem[];
+  readonly received: boolean;
+  readonly searching?: boolean;
+  readonly directory?: boolean;
+  readonly children: (device: RemoteDeviceDirectoryItem) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (items.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return searching
+            ? $.remoteDevices.noMatches
+            : received
+              ? $.computers.noneShared
+              : $.remoteDevices.empty;
+        })}
+      </p>
+    );
+  }
+  if (!directory) {
+    return (
+      <div className="min-w-0 divide-y divide-divider/50">
+        {items.map(children)}
+      </div>
+    );
+  }
+  return (
+    <div className="min-w-0 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+      {!received &&
+        items.some((item) => {
+          return !!item.sharing;
+        }) && (
+          <div className="col-span-full hidden grid-cols-subgrid text-xs text-muted-foreground @3xl:grid">
+            <span>
+              {t(($) => {
+                return $.remoteDevices.name;
+              })}
+            </span>
+            <span className="px-3">
+              {t(($) => {
+                return $.remoteDevices.sharingScope;
+              })}
+            </span>
+          </div>
+        )}
+      {items.map(children)}
+    </div>
+  );
+}
+
+function DeviceGroupHint({ received }: { readonly received: boolean }) {
+  const { t } = useTranslation();
+  const allowance = useLastResolved(computerAllowance$);
+  return (
+    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <p>
+        {t(($) => {
+          return received ? $.computers.teamHint : $.computers.myHint;
+        })}
+      </p>
+      {!received && allowance && (
+        <span className="text-xs tabular-nums">
+          {t(
+            ($) => {
+              return $.computers.registered;
+            },
+            { used: allowance.used, limit: allowance.limit },
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ComputerGroups({
   devices,
   children,
@@ -1717,91 +1793,104 @@ export function ComputerGroups({
 }) {
   const allowance = useLastResolved(computerAllowance$);
   const { t } = useTranslation();
-  return (
-    <div className="grid min-w-0 gap-6">
-      {[false, true].map((shared) => {
-        const group = devices.filter((device) => {
-          return Boolean(device.sharedWithMe) === shared;
-        });
-        const list = group.length ? (
-          <div className={cn("min-w-0", !add && "divide-y divide-divider/50")}>
-            {group.map(children)}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return searching
-                ? $.remoteDevices.noMatches
-                : shared
-                  ? $.computers.noneShared
-                  : $.remoteDevices.empty;
-            })}
-          </p>
-        );
-        if (add) {
+  const mine = devices.filter((device) => {
+    return !device.sharedWithMe;
+  });
+  const shared = devices.filter((device) => {
+    return device.sharedWithMe;
+  });
+  const groups = [
+    {
+      value: "mine",
+      items: mine,
+      title: t(($) => {
+        return $.computers.mine;
+      }),
+    },
+    {
+      value: "shared",
+      items: shared,
+      title: t(($) => {
+        return $.computers.team;
+      }),
+    },
+  ];
+  if (!add) {
+    return (
+      <div className="grid min-w-0 gap-6">
+        {groups.map(({ value, items, title }) => {
           return (
-            <section
-              key={shared ? "team" : "mine"}
-              className={computerSectionClassName}
-            >
-              <ComputerSectionHeader
-                title={t(($) => {
-                  return shared ? $.computers.teamTitle : $.computers.myTitle;
-                })}
-                count={
-                  !shared && allowance && !searching
-                    ? t(
-                        ($) => {
-                          return $.computers.registered;
-                        },
-                        { used: allowance.used, limit: allowance.limit },
-                      )
-                    : group.length
-                }
-                description={
-                  searching
-                    ? undefined
-                    : t(($) => {
-                        return shared
-                          ? $.computers.teamHint
-                          : $.computers.myHint;
-                      })
-                }
-                actions={
-                  !shared && (
-                    <>
-                      <RemoteGuideButton variant="neutral" />
-                      <AddNodeDialog />
-                    </>
-                  )
-                }
-              />
-              {list}
+            <section key={value} className="grid min-w-0 gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold">{title}</h2>
+                <span className="text-xs text-muted-foreground">
+                  {value === "mine" && allowance
+                    ? `${allowance.used}/${allowance.limit}`
+                    : items.length}
+                </span>
+              </div>
+              <DeviceGroupList items={items} received={value === "shared"}>
+                {children}
+              </DeviceGroupList>
             </section>
           );
-        }
+        })}
+      </div>
+    );
+  }
+  // A search with results in just one tab should reveal those devices immediately.
+  const onlyMatch = searching && (!mine.length || !shared.length);
+  const initial = onlyMatch && !mine.length ? "shared" : "mine";
+  return (
+    <Tabs
+      key={onlyMatch ? initial : "both"}
+      defaultValue={initial}
+      className={computerSectionClassName}
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <TabsList
+          activateOnFocus
+          aria-label={t(($) => {
+            return $.remoteDevices.title;
+          })}
+          className="h-auto max-w-full flex-wrap justify-start"
+        >
+          {groups.map(({ value, items, title }) => {
+            return (
+              <TabsTrigger
+                key={value}
+                value={value}
+                disabled={searching && !items.length}
+                className="h-auto min-h-8 min-w-0 shrink whitespace-normal py-1"
+              >
+                {title}
+                <span className="text-xs tabular-nums">{items.length}</span>
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+        <div className="flex shrink-0 items-center gap-2">
+          <RemoteGuideButton variant="neutral" />
+          <AddNodeDialog />
+        </div>
+      </div>
+      {groups.map(({ value, items }) => {
+        const received = value === "shared";
         return (
-          <section
-            key={shared ? "team" : "mine"}
-            className="grid min-w-0 gap-2"
-          >
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold">
-                {t(($) => {
-                  return shared ? $.computers.team : $.computers.mine;
-                })}
-              </h2>
-              <span className="text-xs text-muted-foreground">
-                {!shared && allowance
-                  ? `${allowance.used}/${allowance.limit}`
-                  : group.length}
-              </span>
-            </div>
-            {list}
-          </section>
+          <TabsContent key={value} value={value} className="min-w-0">
+            {!searching && <DeviceGroupHint received={received} />}
+            <DeviceGroupList
+              items={items}
+              received={received}
+              searching={searching}
+              directory
+            >
+              {children}
+            </DeviceGroupList>
+          </TabsContent>
         );
       })}
-    </div>
+    </Tabs>
   );
 }
 

@@ -250,6 +250,26 @@ class StructuredUserMessageLayoutTest {
             .assertIsDisplayed()
     }
 
+    @Test
+    fun bodyAndFeedbackArtifactTitlesRenderLiterallyWithoutNavigation() {
+        val title = "https://example.test/report"
+        val noteTitle = "**Report** [final](https://example.test/final)"
+        val artifact =
+            """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":${JsonPrimitive(title)}}"""
+        val noteArtifact =
+            """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":${JsonPrimitive(noteTitle)}}"""
+        val feedback = """{"type":"feedback","quote":"Quoted passage","note":[$noteArtifact]}"""
+        val entry = entry(artifact, feedback)
+        compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
+
+        for (text in listOf(title, "Quoted passage", noteTitle)) {
+            compose
+                .onNodeWithText(text, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assertHasNoClickAction()
+        }
+    }
+
     private fun entry(vararg parts: String): ConversationMessage {
         val event =
             HistoryEvent.decode(

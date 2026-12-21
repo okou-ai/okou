@@ -1,4 +1,3 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
 import {
   ServicePermissionButton,
@@ -418,17 +417,7 @@ export function useComposerDevices() {
   return { mount, load, devices, time, allowed, expiry };
 }
 
-export function ComposerRemoteDevicesMenu(
-  props: Parameters<typeof LegacyDeviceMenu>[0],
-) {
-  const computers = useLastResolved(computersEnabled$);
-  return computers ? (
-    <ChatConnectorMenu {...props} footer={null} />
-  ) : (
-    <LegacyDeviceMenu {...props} />
-  );
-}
-function LegacyDeviceMenu({
+export function ComposerRemoteDevicesMenu({
   signals,
   onOpenAddDialog,
 }: {
@@ -440,7 +429,7 @@ function LegacyDeviceMenu({
   const focusControl = useSet(focusDeviceMenuControl$);
   const ui = useGet(signals.connector.connectorUiState$);
   const setUi = useSet(signals.connector.updateConnectorUiState$);
-  const closeTarget = useSet(signals.connector.chatAccess.closeTarget$);
+  const openDevicesPane = useSet(signals.connector.openDevicesPane$);
   const showingDevices = ui.popoverPane === "devices";
   const title = t(($) => {
     return $.remoteDevices.title;
@@ -464,8 +453,7 @@ function LegacyDeviceMenu({
                 type="button"
                 className="min-w-0"
                 onClick={() => {
-                  closeTarget();
-                  setUi({ popoverPane: "devices" });
+                  openDevicesPane();
                 }}
               >
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">

@@ -4,6 +4,7 @@ import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.settingsRowRipple
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -156,7 +157,8 @@ private fun MentionRow(
     val shape = RoundedCornerShape(8.dp)
     var focused by remember { mutableStateOf(false) }
     val active =
-        highlighted || focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
+            (highlighted || focusable && focused)
     val title =
         remember(candidate) {
             buildAnnotatedString {
@@ -178,15 +180,22 @@ private fun MentionRow(
                     if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
                     else Modifier,
                 )
-                .focusProperties { canFocus = focusable && interactive }
+                .focusProperties { if (!focusable || !interactive) canFocus = false }
                 .onFocusChanged { focused = it.isFocused }
                 .then(
-                    if (interactive) Modifier.clickable(role = Role.Button) { select(target) }
-                    else Modifier,
+                    if (interactive) {
+                        Modifier.clickable(
+                            interactionSource = null,
+                            indication = settingsRowRipple,
+                            role = Role.Button,
+                        ) {
+                            select(target)
+                        }
+                    } else Modifier,
                 )
                 .semantics {
                     contentDescription = description
-                    selected = highlighted
+                    selected = active && highlighted
                 }
                 .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,

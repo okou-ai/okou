@@ -8,7 +8,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ConnectorAuthorizationCardStore
 import ai.okou.android.chat.ConnectorCardPhase
 import ai.okou.android.chat.browserSessionWire
-import ai.okou.android.chat.mailDraft
+import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.share.IncomingShare
@@ -31,7 +31,6 @@ import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -70,7 +69,7 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
                     jsonResponse(browserSessionWire(name = "Restored browser"))
                 "/api/mail/drafts/$StartupMailId" ->
                     jsonResponse(
-                        """{"mailDraftId":"$StartupMailId","mailDraft":${Json.encodeToString(mailDraft("Restored draft"))}}""",
+                        """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[],"provider":"gmail"}}""",
                     )
                 "/api/mail/batches/$StartupBatchId" -> {
                     batchReads.incrementAndGet()
@@ -142,7 +141,7 @@ internal class ConversationCardStartupRootTest {
                     hasAnyAncestor(hasTestTag("browser-session-card")),
                 useUnmergedTree = true,
             )
-        val browserFailure = app.getString(R.string.conversation_browser_session_read_failed)
+        val browserFailure = app.getString(BrowserR.string.conversation_browser_session_read_failed)
         compose.waitUntilExactlyOneExists(waiting, 5_000)
         compose.onNode(waiting).assertExists()
         compose.onNodeWithTag("browser-session-skeleton", useUnmergedTree = true).assertExists()

@@ -5,10 +5,12 @@ import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,16 +39,9 @@ interface ArtifactCatalogCache {
 
     suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources?
 
-    suspend fun saveWorkflowResources(threadId: String, data: ConfirmedWorkflowResources)
+    suspend fun saveWorkflowResources(threadId: String, data: ConfirmedWorkflowResources?)
 
     suspend fun deleteRelatedResources(threadId: String?)
-}
-
-interface ArtifactCatalogChanges {
-    val resync: Boolean
-    val list: Boolean
-    val messageThreads: Set<String>
-    val artifactThreads: Set<String>
 }
 
 data class ArtifactCatalogChange(
@@ -118,6 +113,8 @@ enum class ArtifactPreviewEdge {
 class ArtifactPreviewMediaState(
     val opened: MutableState<Boolean> = mutableStateOf(false),
     val position: MutableLongState = mutableLongStateOf(0L),
+    val speed: MutableFloatState = mutableFloatStateOf(1f),
+    val muted: MutableState<Boolean> = mutableStateOf(false),
 )
 
 class ArtifactPreviewVisit(

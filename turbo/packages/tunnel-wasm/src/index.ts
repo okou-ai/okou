@@ -1,6 +1,7 @@
 import {
   NodeTunnelError,
   type NativeTunnelLink,
+  type IrohNetworkStats,
 } from "@okouai/core/node-tunnel/session";
 import type {
   PureBrowserIrohDialParams,
@@ -32,9 +33,9 @@ export interface WasmBiStreamLike {
 }
 
 export interface WasmConnectionLike {
+  networkStats(): IrohNetworkStats & { free(): void };
   remoteEndpointId(): string;
   openBiStream(): Promise<WasmBiStreamLike>;
-  sendDatagram(payload: Uint8Array): void;
   waitClosed(): Promise<string>;
   close(reason: string): Promise<void>;
 }
@@ -199,14 +200,8 @@ function ensureBundledWasm(wasmUrl?: string | URL): Promise<void> {
 function raceWithAbort<T>(
   promise: Promise<T>,
   signal: AbortSignal,
+  disposeLate?: (value: T) => void,
 ): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(
-      signal.reason instanceof Error
-        ? signal.reason
-        : new NodeTunnelError("cancelled", "Aborted"),
-    );
-  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => {
       reject(
@@ -216,9 +211,15 @@ function raceWithAbort<T>(
       );
     };
     signal.addEventListener("abort", onAbort, { once: true });
+    // The operation itself can synchronously abort before we subscribe.
+    if (signal.aborted) onAbort();
     promise.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
+        if (signal.aborted) {
+          disposeLate?.(value);
+          return;
+        }
         resolve(value);
       },
       (error: unknown) => {
@@ -229,11 +230,19 @@ function raceWithAbort<T>(
   });
 }
 
+function closeAborted(conn: WasmConnectionLike): void {
+  void conn.close("aborted").catch(() => {
+    // The transport may already have closed.
+  });
+}
+
 function wrapBiStream(
   bi: WasmBiStreamLike,
   onClosed: () => void,
 ): ByteDuplexStream {
   let closed = false;
+  let readFinished = false;
+  let writeFinished = false;
   const closeListeners: (() => void)[] = [];
   const notifyClosed = () => {
     if (closed) return;
@@ -244,6 +253,7 @@ function wrapBiStream(
     }
   };
   const abortStream = () => {
+    if (closed) return;
     notifyClosed();
     void bi.reset(0).catch(() => {
       // ignore stream already reset/closed
@@ -255,13 +265,14 @@ function wrapBiStream(
       try {
         const chunk = await bi.readChunk(DEFAULT_READ_CHUNK_BYTES);
         if (chunk === undefined) {
-          notifyClosed();
+          readFinished = true;
+          if (writeFinished) notifyClosed();
           controller.close();
           return;
         }
         controller.enqueue(chunk);
       } catch (error) {
-        notifyClosed();
+        abortStream();
         controller.error(error);
       }
     },
@@ -272,10 +283,22 @@ function wrapBiStream(
 
   const writable = new WritableStream<Uint8Array>({
     async write(chunk) {
-      await bi.writeBytes(chunk);
+      try {
+        await bi.writeBytes(chunk);
+      } catch (error) {
+        abortStream();
+        throw error;
+      }
     },
     async close() {
-      await bi.finishWrite();
+      try {
+        await bi.finishWrite();
+      } catch (error) {
+        abortStream();
+        throw error;
+      }
+      writeFinished = true;
+      if (readFinished) notifyClosed();
     },
     abort() {
       abortStream();
@@ -303,7 +326,6 @@ function wrapConnection(
   expectedEndpointId: string,
 ): {
   readonly link: NativeTunnelLink;
-  readonly sendDatagram: (payload: Uint8Array) => void;
 } {
   const actualEndpointId = conn.remoteEndpointId().toLowerCase();
   if (actualEndpointId !== expectedEndpointId.toLowerCase()) {
@@ -323,6 +345,15 @@ function wrapConnection(
 
   const link: NativeTunnelLink = {
     closed,
+    networkStats() {
+      const snapshot = conn.networkStats();
+      try {
+        const { direct, rttMs, homeRelay, pathRelay } = snapshot;
+        return { direct, rttMs, homeRelay, pathRelay };
+      } finally {
+        snapshot.free();
+      }
+    },
     get streamCount() {
       return activeStreams;
     },
@@ -345,12 +376,7 @@ function wrapConnection(
     },
   };
 
-  return {
-    link,
-    sendDatagram(payload: Uint8Array) {
-      conn.sendDatagram(payload);
-    },
-  };
+  return { link };
 }
 
 /**
@@ -401,11 +427,10 @@ export function createIrohWasmDialer(
     const conn = await raceWithAbort(
       dial(params.target.endpointId, relayUrls, params.target.relayToken),
       params.signal,
+      closeAborted,
     );
     if (params.signal.aborted) {
-      void conn.close("aborted").catch(() => {
-        // ignore cleanup error
-      });
+      closeAborted(conn);
       params.signal.throwIfAborted();
     }
     return wrapConnection(conn, params.target.endpointId);

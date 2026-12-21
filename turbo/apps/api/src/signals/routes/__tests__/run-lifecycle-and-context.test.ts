@@ -5,6 +5,7 @@ import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-conne
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +25,9 @@ import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { projectRoutes } from "../projects";
 import { usageMembersRoutes } from "../usage-members";
 import { usageRecordRoutes } from "../usage-record";
+import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createConnectorBddApi,
@@ -153,6 +156,10 @@ describe("run lifecycle and context", () => {
   const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
     usageRecordContract,
   );
+  const userPreferencesApi = setupApp({
+    context,
+    routes: userPreferencesRoutes,
+  })(userPreferencesContract);
   const automaticConnectorApi = setupApp({
     context,
     routes: builtinConnectorsAutomaticRoutes,
@@ -677,9 +684,14 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).toContain(
+          expect(execution.appendSystemPrompt).not.toContain(
             "okou mcp list --json",
           );
+          const hint = await connectorWhisper(context, {
+            authorization: `Bearer ${execution.sandboxToken}`,
+          });
+          expect(hint).toContain("okou mcp list --json");
+          expect(hint).not.toContain(fixture.slug);
           expect(execution.appendSystemPrompt).not.toContain(fixture.slug);
           expect(mergedEnv.AUTOMATIC_NONE_ACCESS_TOKEN).toBeUndefined();
           expect(mergedEnv.AUTOMATIC_NONE_REFRESH_TOKEN).toBeUndefined();
@@ -863,9 +875,14 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).toContain(
+          expect(execution.appendSystemPrompt).not.toContain(
             "okou mcp list --json",
           );
+          const hint = await connectorWhisper(context, {
+            authorization: `Bearer ${execution.sandboxToken}`,
+          });
+          expect(hint).toContain("okou mcp list --json");
+          expect(hint).not.toContain(fixture.slug);
           expect(execution.appendSystemPrompt).not.toContain(fixture.slug);
           expect(mergedEnv.AUTOMATIC_ACCESS_TOKEN).toBeUndefined();
           expect(mergedEnv.AUTOMATIC_REFRESH_TOKEN).toBeUndefined();
@@ -1269,9 +1286,11 @@ describe("run lifecycle and context", () => {
     );
   });
 
+  // Redaction exception (docs/testing.md): verify the shared sanitizer masks
+  // both Runner credentials and values matching API-only secrets.
   describe("run-context-diagnostics", () => {
     it(
-      "run-context-diagnostics-001 masks API-only data router credentials in captured diagnostics",
+      "run-context-diagnostics-001 masks Runner and API-only credentials in captured diagnostics",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const appUrl = env("APP_URL");
@@ -1280,6 +1299,13 @@ describe("run lifecycle and context", () => {
 
         const actor = await prepareFastRunActor({ keyTag: "diag-1" });
         await createBddIntegrationApi(context).enableOkouDebug(actor);
+        await accept(
+          userPreferencesApi.update({
+            headers: authenticateSession(actor),
+            body: { debugRunDuration: "1min" },
+          }),
+          [200],
+        );
         const diagnostics = installRunContextDiagnosticCapture();
         const owner = publicRunOwner(context, actor);
 
@@ -1293,10 +1319,14 @@ describe("run lifecycle and context", () => {
 
           const snapshot = diagnostics.snapshotFor(launched.runId);
 
-          expect(snapshot.prompt).toBe(execution.prompt);
-          expect(snapshot.appendSystemPrompt).toBe(
-            execution.appendSystemPrompt,
-          );
+          expect(snapshot.environmentEntries).toContainEqual({
+            name: "OKOU_TOKEN",
+            value: "***",
+          });
+          expect(snapshot.environmentEntries).toContainEqual({
+            name: "OKOU_CHAT_THREAD_ID",
+            value: launched.threadId,
+          });
           expect(snapshot.environmentEntries).toContainEqual({
             name: "OKOU_APP_URL",
             value: "***",

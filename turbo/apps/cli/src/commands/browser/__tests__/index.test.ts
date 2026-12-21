@@ -369,7 +369,7 @@ describe("okou browser command", () => {
     );
   });
 
-  it("opens the thread browser, reports its reclaim time, and hides connection secrets", async () => {
+  it("opens the thread browser and explains native input before the viewer link without connected email", async () => {
     await browserCommand.parseAsync(["node", "cli", "use"]);
 
     expect(rpcRequests()).toStrictEqual([
@@ -382,6 +382,9 @@ describe("okou browser command", () => {
     );
     const output = consoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("2026-07-24T10:10:00.000Z");
+    expect(output).toMatch(
+      /okou browser input-request --help.*take over.*\[Open live browser\]/s,
+    );
     expect(output).not.toContain("Connected-email login:");
   });
 
@@ -512,6 +515,13 @@ describe("okou browser command", () => {
 
       const output = consoleLog.mock.calls.flat().join("\n");
       expect(output).toContain(`https://app.okou.ai/browsers/${THREAD_ID}`);
+      if (json) {
+        expect(JSON.parse(output)).toMatchObject({
+          inputGuidance: expect.stringContaining(
+            "okou browser input-request --help",
+          ),
+        });
+      }
       if (admitted && connected && slug !== "github") {
         const guidance = json
           ? (JSON.parse(output) as { loginGuidance: string }).loginGuidance

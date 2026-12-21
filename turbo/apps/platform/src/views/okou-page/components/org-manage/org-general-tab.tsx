@@ -2,8 +2,6 @@ import { useLoadable, useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
 import { computerDurationLabel } from "../../../computer-access-duration.ts";
 import { ChevronDown, LockKeyhole, Upload } from "lucide-react";
@@ -38,7 +36,7 @@ import {
   settingsDialogSignal$,
 } from "../../../../signals/okou-page/settings/settings-dialog.ts";
 import {
-  clearPendingLogo$,
+  discardProfileChanges$,
   profileName$,
   setProfileName$,
   pendingLogoFile$,
@@ -255,7 +253,7 @@ function ProfileSection({
   const [saveLoadable, saveProfile] = useLoadableSet(saveOrgProfile$);
   const saving = saveLoadable.state === "loading";
   const pendingLogoFile = useGet(pendingLogoFile$);
-  const clearPendingLogo = useSet(clearPendingLogo$);
+  const discardProfileChanges = useSet(discardProfileChanges$);
   const modalSignal = useGet(settingsDialogSignal$);
   const hasChanges = name !== (org.name ?? "") || !!pendingLogoFile;
 
@@ -318,8 +316,7 @@ function ProfileSection({
             size="sm"
             className="rounded-lg text-muted-foreground"
             onClick={() => {
-              setName(org.name ?? "");
-              clearPendingLogo();
+              discardProfileChanges(org.name ?? "");
             }}
             disabled={saving}
           >
@@ -584,15 +581,11 @@ function SecuritySection({
   const openPlans = useSet(openSettingsBillingPlans$);
   const modalSignal = useGet(settingsDialogSignal$);
   const [save, update] = useLoadableSet(setOrgReverification$);
-  const switches = useLoadable(featureSwitches$);
-  const showLimit =
-    switches.state === "hasData" &&
-    switches.data[FeatureSwitchKey.ComputerAccessLimit];
   const canRequireVerification = org.requireReverification !== undefined;
   const showUpgrade =
     isAdmin &&
     org.tier !== "team" &&
-    (!canRequireVerification || (showLimit && !org.computerAccessLimit));
+    (!canRequireVerification || !org.computerAccessLimit);
   const locked = (
     <LockKeyhole
       size={16}
@@ -642,22 +635,15 @@ function SecuritySection({
             )
           }
         />
-        {showLimit && (
-          <>
-            <div className="mx-5 border-t border-divider" />
-            {org.computerAccessLimit ? (
-              <ComputerLimitRow
-                limit={org.computerAccessLimit}
-                isAdmin={isAdmin}
-              />
-            ) : (
-              <SettingsCardRow
-                title={labels.computerLimit}
-                description={labels.computerUpgradeDescription}
-                control={locked}
-              />
-            )}
-          </>
+        <div className="mx-5 border-t border-divider" />
+        {org.computerAccessLimit ? (
+          <ComputerLimitRow limit={org.computerAccessLimit} isAdmin={isAdmin} />
+        ) : (
+          <SettingsCardRow
+            title={labels.computerLimit}
+            description={labels.computerUpgradeDescription}
+            control={locked}
+          />
         )}
       </div>
     </section>

@@ -1,6 +1,7 @@
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnerBrowserContract } from "../contracts/runner-browser";
+import { runnerSessionBackupsContract } from "../contracts/runner-session-backups";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
   runnersCancellationContract,
@@ -8,6 +9,7 @@ import {
   runnersBuiltinFirewallCatalogContract,
   runnersHeartbeatContract,
   runnersSteerContract,
+  runInnerVoiceContract,
 } from "../contracts/runners";
 import {
   runWebhookContract,
@@ -27,6 +29,11 @@ export interface RustRouteBinding {
 }
 
 export const rustRouteBindings = [
+  {
+    route: runnerSessionBackupsContract.access,
+    rustModulePath: ["runners", "session_backups"],
+    rustConstName: "ACCESS",
+  },
   {
     route: runnersRunStartupContract.setStartup,
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
@@ -49,6 +56,16 @@ export const rustRouteBindings = [
     route: runnersCancellationContract.get,
     rustModulePath: ["runners", "runs", "by_run_id", "cancellation"],
     rustConstName: "GET",
+  },
+  {
+    route: runInnerVoiceContract.connectors,
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "CONNECTORS",
+  },
+  {
+    route: runInnerVoiceContract.suggestions,
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUGGESTIONS",
   },
   {
     route: runnersSteerContract.next,
@@ -115,13 +132,13 @@ export const rustRouteBindings = [
     rustConstName: "COMPLETE",
   },
   {
-    route: runWebhookContract.heartbeat,
-    rustModulePath: ["webhooks", "run", "heartbeat"],
+    route: runWebhookContract.activity,
+    rustModulePath: ["webhooks", "run", "activity"],
     rustConstName: "SEND",
   },
   {
-    route: runWebhookContract.telemetry,
-    rustModulePath: ["webhooks", "run", "telemetry"],
+    route: runWebhookContract.heartbeat,
+    rustModulePath: ["webhooks", "run", "heartbeat"],
     rustConstName: "SEND",
   },
   {

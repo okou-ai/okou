@@ -1,4 +1,6 @@
 mod debug_events;
+mod session_output;
+mod telemetry;
 use super::{Run, Runtime};
 use async_trait::async_trait;
 use runner_rpc_proto::ResponseReader;
@@ -181,6 +183,7 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
     for (method, code) in [
         ("run.usage", "unavailable"),
         (runner_rpc_proto::debug_events::METHOD, "unavailable"),
+        (runner_rpc_proto::SESSION_OUTPUT_METHOD, "unavailable"),
         ("connector.account.sync", "unavailable"),
         ("run.usage.extra", "unknown_method"),
         ("unrelated.query", "unknown_method"),

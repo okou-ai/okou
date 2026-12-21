@@ -114,6 +114,11 @@ before_workflow=$(git rev-parse HEAD)
 echo workflow > .github/workflows/ios.yml
 commit own-workflow
 expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_workflow"
+before_worker=$(git rev-parse HEAD)
+echo workflow > .github/workflows/ios-simulator.yml
+commit simulator-worker
+expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_worker"
+selection=scripts-needed expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_worker"
 before_helper=$(git rev-parse HEAD)
 echo '# Shared base detection changed.' >> .github/scripts/checks/changed-base-ref.sh
 commit shared-helper
@@ -125,6 +130,12 @@ for path in .github/workflows/ios-build-cache.yml .github/actions/setup-ios-buil
   commit cache-configuration
   expect true EVENT_NAME=push PUSH_BEFORE_SHA="$before_cache"
 done
+before_hook=$(git rev-parse HEAD)
+mkdir -p ops/ios-simulator-runner
+echo hook > ops/ios-simulator-runner/job-started.sh
+commit simulator-hook
+selection=scripts-needed expect true EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_hook"
+expect false EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_hook"
 expect false EVENT_NAME=push PUSH_BEFORE_SHA="$(git rev-parse HEAD)"
 reject EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA=missing-ref
 reject EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$pr_head"
@@ -167,6 +178,7 @@ gate() {
   if [[ "$2" == false ]]; then preview_result=skipped; fi
   EVENT_NAME=pull_request DETECT_RESULT=$1 SCRIPT_CHECKS_RESULT=${5-success} LINT_RESULT=${6-$lint_result} PREVIEW_RESULT=${7-$preview_result} IOS_NEEDED=$2 RELEASE_RESULT=skipped BUILD_RESULT=$3 PACKAGES_RESULT=${4-$3} ARCHIVE_RESULT=skipped PUBLISH_RESULT=skipped bash "$script_dir/ci-gate.sh"
 }
+export MINI_RESULT=skipped NATIVE_MINI_RESULT=skipped
 gate success true success
 gate success false skipped
 SCRIPTS_NEEDED=false gate success false skipped skipped skipped
@@ -227,6 +239,47 @@ fi
 export LINT_RESULT=success
 export PREVIEW_RESULT=skipped
 export RELEASE_RESULT=skipped
+native_gate() {
+  env EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
+    NATIVE_MINI_RESULT=success LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped MINI_RESULT=skipped \
+    ARCHIVE_RESULT=skipped PUBLISH_RESULT=success "$@" bash "$script_dir/ci-gate.sh"
+}
+native_gate
+for conflict in LINT_RESULT=success LINT_RESULT=failure LINT_RESULT=cancelled LINT_RESULT= \
+  PACKAGES_RESULT=success BUILD_RESULT=success MINI_RESULT=success ARCHIVE_RESULT=success \
+  BUILD_RESULT=failure ARCHIVE_RESULT=cancelled NATIVE_MINI_RESULT=skipped NATIVE_MINI_RESULT=failure \
+  PUBLISH_RESULT=skipped PUBLISH_RESULT=failure EVENT_NAME=pull_request EVENT_NAME=push; do
+  if native_gate "$conflict" > "$test_root/rejected.log" 2>&1; then
+    echo "Gate accepted inconsistent full worker results: $conflict" >&2
+    exit 1
+  fi
+done
+simulator_gate() {
+  EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
+    PACKAGES_RESULT=success BUILD_RESULT=$1 MINI_RESULT=$2 ARCHIVE_RESULT=success PUBLISH_RESULT=success \
+    bash "$script_dir/ci-gate.sh"
+}
+simulator_gate skipped success
+for lint in failure cancelled skipped ''; do
+  if LINT_RESULT="$lint" simulator_gate skipped success > "$test_root/rejected.log" 2>&1 ||
+    LINT_RESULT="$lint" simulator_gate success skipped > "$test_root/rejected.log" 2>&1; then
+    echo "Gate accepted hosted native jobs without successful Linux lint: $lint" >&2
+    exit 1
+  fi
+done
+for hosted in success skipped failure cancelled; do
+  for mini in success skipped failure cancelled ''; do
+    if [[ "$hosted:$mini" == success:skipped || "$hosted:$mini" == skipped:success ]]; then continue; fi
+    if simulator_gate "$hosted" "$mini" > "$test_root/rejected.log" 2>&1; then
+      echo "Gate accepted unexpected simulator outcomes: $hosted/$mini" >&2
+      exit 1
+    fi
+  done
+done
+if MINI_RESULT=success gate success true skipped success > "$test_root/rejected.log" 2>&1; then
+  echo 'Gate accepted the mini on a pull request' >&2
+  exit 1
+fi
 EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true PACKAGES_RESULT=success BUILD_RESULT=success ARCHIVE_RESULT=success PUBLISH_RESULT=success bash "$script_dir/ci-gate.sh"
 EVENT_NAME=push DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true PACKAGES_RESULT=skipped BUILD_RESULT=skipped ARCHIVE_RESULT=skipped PUBLISH_RESULT=skipped bash "$script_dir/ci-gate.sh"
 for result in failure cancelled skipped; do

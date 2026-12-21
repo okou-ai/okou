@@ -9,6 +9,9 @@ import {
   USER_PREFERENCES_UNINITIALIZED,
   userPreferencesContract,
 } from "@okouai/api-contracts/contracts/user-preferences";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { now, withMockNowForTest } from "../../../lib/time";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { cliAuthRoutes } from "../cli-auth";
@@ -110,6 +113,51 @@ async function issueCliToken(userId: string, orgId: string) {
 }
 
 describe("/api/user-preferences", () => {
+  it("sets a member’s debug deadline from the latest click and preserves it across other edits", async () => {
+    const actor = { userId: newUser(), orgId: newOrg() };
+    signIn(actor.userId, actor.orgId);
+    await initialize({ timezone: "UTC", locale: "en-US" });
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.OkouDebug]: true,
+    });
+    const start = now();
+    const first = await withMockNowForTest(start, () => {
+      return save({ debugRunDuration: "7d" });
+    });
+    expect(first.debugRunUntil).toBe(
+      new Date(start + 7 * 86_400_000).toISOString(),
+    );
+    const renewed = await withMockNowForTest(start + 30_000, () => {
+      return save({ debugRunDuration: "1h" });
+    });
+    expect(renewed.debugRunUntil).toBe(
+      new Date(start + 30_000 + 3_600_000).toISOString(),
+    );
+    await save({ theme: "dark" });
+    expect((await read()).debugRunUntil).toBe(renewed.debugRunUntil);
+    signIn(actor.userId, newOrg());
+    expect((await initialize({ locale: "en-US" })).debugRunUntil).toBeNull();
+  });
+
+  it("rejects a CLI attempt to enable logging even when Debug is visible", async () => {
+    const userId = newUser();
+    const orgId = newOrg();
+    signIn(userId, orgId);
+    await initialize({ locale: "en-US" });
+    const cli = await issueCliToken(userId, orgId);
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId, orgId },
+      {
+        [FeatureSwitchKey.OkouDebug]: true,
+      },
+    );
+    await expect(
+      rejectSave({ debugRunDuration: "24h" }, cli),
+    ).resolves.toContain("human session");
+    expect((await read()).debugRunUntil).toBeNull();
+  });
+
   it("user-preferences-001 requires initialization and keeps the first saved timezone and locale", async () => {
     signIn(newUser(), newOrg());
 

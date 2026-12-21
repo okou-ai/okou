@@ -100,8 +100,11 @@ mod wasm_client {
     use iroh::endpoint::{
         Connection, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
     };
-    use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr};
+    use iroh::{
+        Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr, Watcher,
+    };
     use js_sys::Uint8Array;
+    use tokio_util::sync::CancellationToken;
     use wasm_bindgen::prelude::*;
 
     use super::{TUNNEL_V3_ALPN, validate_relay_url};
@@ -117,6 +120,7 @@ mod wasm_client {
     /// A native QUIC bidirectional stream opened on a [`WasmIrohConnection`].
     #[wasm_bindgen]
     pub struct WasmIrohBiStream {
+        cancel: CancellationToken,
         send: Arc<Mutex<Option<SendStream>>>,
         recv: Arc<Mutex<Option<RecvStream>>>,
     }
@@ -132,7 +136,12 @@ mod wasm_client {
                 return Ok(None);
             };
             let mut buf = vec![0u8; size];
-            match recv.read(&mut buf).await {
+            match self
+                .cancel
+                .run_until_cancelled(recv.read(&mut buf))
+                .await
+                .ok_or_else(|| js_err("stream reset"))?
+            {
                 Ok(Some(0)) => Ok(Some(Uint8Array::new_with_length(0))),
                 Ok(Some(n)) => {
                     let slice = buf.get(..n).unwrap_or_default();
@@ -160,8 +169,10 @@ mod wasm_client {
             let Some(send) = guard.as_mut() else {
                 return Err(js_err("iroh-wasm send stream already closed"));
             };
-            send.write_all(&bytes)
+            self.cancel
+                .run_until_cancelled(send.write_all(&bytes))
                 .await
+                .ok_or_else(|| js_err("stream reset"))?
                 .map_err(|err| js_err(format!("iroh-wasm stream write error: {err}")))
         }
 
@@ -170,7 +181,8 @@ mod wasm_client {
         pub async fn finish_write(&self) -> Result<(), JsValue> {
             let mut guard = self.send.lock().await;
             if let Some(mut send) = guard.take() {
-                let _ = send.finish();
+                send.finish()
+                    .map_err(|err| js_err(format!("iroh-wasm FIN failed: {err}")))?;
             }
             Ok(())
         }
@@ -178,6 +190,8 @@ mod wasm_client {
         /// Abruptly resets both directions of the QUIC stream.
         #[wasm_bindgen]
         pub async fn reset(&self, code: u32) {
+            // Wake blocked reads and writes before waiting for the half locks.
+            self.cancel.cancel();
             let var_code = VarInt::from_u32(code);
             if let Some(mut send) = self.send.lock().await.take() {
                 let _ = send.reset(var_code);
@@ -186,6 +200,19 @@ mod wasm_client {
                 let _ = recv.stop(var_code);
             }
         }
+    }
+
+    /// A point-in-time view. Never export credentials, full URLs or direct peer IPs.
+    #[wasm_bindgen(getter_with_clone)]
+    pub struct WasmNetworkStats {
+        #[wasm_bindgen(readonly, js_name = rttMs)]
+        pub rtt_ms: Option<f64>,
+        #[wasm_bindgen(readonly, js_name = homeRelay)]
+        pub home_relay: Option<String>,
+        #[wasm_bindgen(readonly, js_name = pathRelay)]
+        pub path_relay: Option<String>,
+        #[wasm_bindgen(readonly)]
+        pub direct: bool,
     }
 
     /// An active end-to-end encrypted `iroh` QUIC connection in the browser.
@@ -203,6 +230,29 @@ mod wasm_client {
             self.conn.remote_id().to_string()
         }
 
+        /// Read the selected path afresh, including after relay changes.
+        #[wasm_bindgen(js_name = networkStats)]
+        pub fn network_stats(&self) -> WasmNetworkStats {
+            let paths = self.conn.paths();
+            let selected = paths.iter().find(|path| path.is_selected());
+            let statuses = self.endpoint.home_relay_status().get();
+            WasmNetworkStats {
+                home_relay: statuses
+                    .iter()
+                    .find(|s| s.is_connected())
+                    .and_then(|s| s.url().host_str())
+                    .map(str::to_owned),
+                rtt_ms: selected
+                    .as_ref()
+                    .map(|path| path.rtt().as_secs_f64() * 1000.0),
+                direct: selected.as_ref().is_some_and(|path| path.is_ip()),
+                path_relay: selected.and_then(|path| match path.remote_addr() {
+                    TransportAddr::Relay(url) => url.host_str().map(str::to_owned),
+                    _ => None,
+                }),
+            }
+        }
+
         /// Opens a new native QUIC bidirectional stream.
         #[wasm_bindgen(js_name = openBiStream)]
         pub async fn open_bi_stream(&self) -> Result<WasmIrohBiStream, JsValue> {
@@ -212,18 +262,10 @@ mod wasm_client {
                 .await
                 .map_err(|err| js_err(format!("iroh-wasm open_bi failed: {err}")))?;
             Ok(WasmIrohBiStream {
+                cancel: CancellationToken::new(),
                 send: Arc::new(Mutex::new(Some(send))),
                 recv: Arc::new(Mutex::new(Some(recv))),
             })
-        }
-
-        /// Sends an unreliable QUIC datagram over the connection.
-        #[wasm_bindgen(js_name = sendDatagram)]
-        pub fn send_datagram(&self, payload: Uint8Array) -> Result<(), JsValue> {
-            let bytes = payload.to_vec();
-            self.conn
-                .send_datagram(bytes.into())
-                .map_err(|err| js_err(format!("iroh-wasm send_datagram failed: {err}")))
         }
 
         /// Resolves with a reason string once the QUIC connection closes.

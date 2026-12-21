@@ -1874,6 +1874,7 @@ export async function refreshMcpAutomaticOAuthToken(
         accessToken: result.accessToken,
         idToken: refreshed.value.id_token,
         fetchFn: args.fetchFn,
+        boundedForRefresh: true,
       },
       signal,
     ),

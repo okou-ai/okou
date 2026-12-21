@@ -9,29 +9,28 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
+import ai.okou.android.WorkspaceFormPaneLayout
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowDetail
-import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -45,11 +44,10 @@ import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
-import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +57,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -73,18 +70,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -127,9 +119,6 @@ private const val WORKFLOW_CATALOG_HEADER = "workflow_catalog_header"
 private const val WORKFLOW_CREATE_ERROR = "workflow_create_error"
 private const val WORKFLOW_GROUP_SHARED = "workflow_group_shared"
 private val workflowDirectoryListPadding = PaddingValues(bottom = workspaceHubListBottomPadding)
-
-// Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
-internal val WorkflowFilledActionFocusInset = 6.dp
 
 @Composable
 fun WorkflowScopeFilterButton(
@@ -176,12 +165,13 @@ fun WorkflowDetailHost(
     detailReadAnnouncements: PaneReadAnnouncements,
     detailPaneFeedback: @Composable (List<PaneFeedbackError>, SnackbarHostState) -> Unit,
     onBack: () -> Unit,
-    onUse: (WorkflowDetail, Boolean) -> Unit,
+    onUse: (WorkflowUseTarget, Boolean) -> Unit,
     onDraftFocusRestored: () -> Unit,
     onViewConnection: ((slug: String, ruleId: String?) -> Unit)?,
     connectionReturn: WorkflowConnectorVisit?,
     onConnectionFocusRestored: () -> Unit,
     modifier: Modifier = Modifier,
+    initialRuleId: String? = null,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingDiscardAction: (() -> Unit)? = null,
@@ -255,7 +245,8 @@ fun WorkflowDetailHost(
     val detailFeedback: @Composable () -> Unit = {
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
-    var editorReturnFocus by rememberWorkflowEditorReturnFocus(workflowId, tab)
+    var editorReturnFocus by
+        rememberWorkflowEditorReturnFocus(workflowId, initialRuleId?.let(::ruleEditorFocusKey))
     val savedRuleId =
         state.savedRuleId?.takeIf { id ->
             editing == null &&
@@ -340,16 +331,6 @@ fun WorkflowDetailHost(
         backStack = backStack,
         modifier = modifier.fillMaxSize(),
         onBack = if (cleanEditorBack) ::exitEditor else null,
-        transition = { from, to ->
-            when {
-                from.workflowId != to.workflowId -> null
-                from.editorPageKey == null && to.editorPageKey != null ->
-                    WorkspacePageTransition(WorkspacePageDirection.Push)
-                from.editorPageKey != null && to.editorPageKey == null ->
-                    WorkspacePageTransition(WorkspacePageDirection.Pop)
-                else -> null
-            }
-        },
     ) { page ->
         val editor =
             if (page.editorPageKey != null) {
@@ -364,7 +345,7 @@ fun WorkflowDetailHost(
             if (!wide || editor != null) {
                 WorkspaceDetailTopBar(
                     title =
-                        if (editor != null) stringResource(R.string.workflow_edit)
+                        if (editor != null) stringResource(UiR.string.okou_action_edit)
                         else stringResource(R.string.workspace_workflows),
                     onBack = ::back,
                     backEnabled = !state.writing,
@@ -407,7 +388,12 @@ fun WorkflowDetailHost(
                         wide = wide,
                         timezone = timezone,
                         feedback = detailFeedback,
-                        onTab = { if (it != tab) onTab(it) },
+                        onTab = {
+                            if (it != tab) {
+                                editorReturnFocus = null
+                                onTab(it)
+                            }
+                        },
                         editorReturnFocus =
                             (savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus).takeIf {
                                 editing == null
@@ -434,7 +420,9 @@ fun WorkflowDetailHost(
                         handoffPending = handoffPending,
                         actionsEnabled = actionsEnabled,
                         useError = useError,
-                        onUse = { focused -> onUse(detail, focused) },
+                        onUse = { focused ->
+                            onUse(WorkflowUseTarget(detail.id, detail.name), focused)
+                        },
                         restoreUseFocus =
                             !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
                         keepUseFocus =
@@ -476,9 +464,14 @@ private fun WorkflowCatalogHeaderRow(
     onCreateFocusRestored: () -> Unit,
     onCreate: (Boolean) -> Unit,
 ) {
-    val enabled = canCreate && (canNavigate || keepCreateFocus) && !unavailable
+    val actionEnabled = canCreate && canNavigate && !keepCreateFocus && !unavailable
+    val pending = canCreate && keepCreateFocus && !unavailable
     val actionFocus =
-        rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
+        rememberWorkflowReturnFocus(
+            restoreCreateFocus,
+            actionEnabled || pending,
+            onCreateFocusRestored,
+        )
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -490,33 +483,28 @@ private fun WorkflowCatalogHeaderRow(
             topPadding = 0.dp,
             bottomPadding = 0.dp,
         )
-        TextButton(
-            onClick = { if (!keepCreateFocus) onCreate(actionFocus.keyboardFocused) },
-            enabled = enabled,
-            modifier =
-                actionFocus.modifier
-                    .semantics { if (keepCreateFocus) disabled() }
-                    .updateFocusOutline(
-                        ButtonDefaults.textShape,
-                        MaterialTheme.colorScheme.onBackground,
-                    )
-                    .testTag("workflow_create"),
-            contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_add),
-                null,
-                Modifier.size(ButtonDefaults.IconSize),
-            )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.workflow_new))
-        }
+        OkouActionButton(
+            label = stringResource(R.string.workflow_new),
+            onClick = { onCreate(actionFocus.keyboardFocused) },
+            modifier = actionFocus.modifier.testTag("workflow_create"),
+            enabled = actionEnabled,
+            treatment = OkouActionTreatment.Text,
+            pending = pending,
+            announcePending = false,
+            leadingIcon = {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_add),
+                    null,
+                    Modifier.size(ButtonDefaults.IconSize),
+                )
+            },
+        )
     }
 }
 
 internal fun workflowReturnRowPosition(
-    privateRows: List<WorkflowSummary>,
-    sharedRows: List<WorkflowSummary>,
+    privateRows: List<WorkflowCatalogItem>,
+    sharedRows: List<WorkflowCatalogItem>,
     scope: WorkflowScope,
     hasCreateError: Boolean,
     hasAccessFeedback: Boolean,
@@ -612,19 +600,19 @@ fun WorkflowCatalogBody(
         }
     val privateRows =
         remember(rows) {
-            rows.filter { it.visibility == WorkflowSummaryVisibility.PRIVATE }
+            rows.filter { it.visibility == WorkflowVisibility.Private }
         }
     val sharedRows =
         remember(rows) {
-            rows.filter { it.visibility == WorkflowSummaryVisibility.PUBLIC }
+            rows.filter { it.visibility == WorkflowVisibility.Public }
         }
     val leadingHeading =
         when (scope) {
-            WorkflowScope.Private -> R.string.workflow_private
+            WorkflowScope.Private -> UiR.string.okou_access_only_me
             WorkflowScope.Shared -> R.string.workflow_shared
             WorkflowScope.All ->
                 when {
-                    privateRows.isNotEmpty() -> R.string.workflow_private
+                    privateRows.isNotEmpty() -> UiR.string.okou_access_only_me
                     sharedRows.isNotEmpty() -> R.string.workflow_shared
                     else -> R.string.workspace_workflows
                 }
@@ -779,25 +767,15 @@ fun WorkflowCatalogBody(
                                 .coerceAtLeast(0.dp)
                         @Composable
                         fun rowModifier(id: String): Modifier =
-                            when {
-                                returnRow?.key == id ->
-                                    Modifier.then(PreserveReturnRowPosition)
-                                        .focusRequester(rowFocus)
-                                        .onFocusChanged {
-                                            if (
-                                                !it.hasFocus &&
-                                                    returnRequest?.refreshRow?.key == id &&
-                                                    rowStillPresent(id)
-                                            ) {
-                                                returnFocus.finish(returnRequest)
-                                            }
-                                        }
-                                canChooseAlternative ->
-                                    with(returnFocus) {
-                                        PreserveReturnRowPosition.alternativeRow(id)
-                                    }
-                                else -> Modifier
-                            }
+                            Modifier.directoryReturnRowFocus(
+                                returnFocus = returnFocus,
+                                rowKey = id,
+                                returnRowKey = returnRow?.key,
+                                requester = rowFocus,
+                                canChooseAlternative = canChooseAlternative,
+                                request = returnRequest,
+                                rowStillPresent = { rowStillPresent(id) },
+                            )
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             state = position,
@@ -925,12 +903,12 @@ fun WorkflowCatalogBody(
     }
 }
 
-fun WorkflowSummary.matches(scope: WorkflowScope, query: String): Boolean {
+fun WorkflowCatalogItem.matches(scope: WorkflowScope, query: String): Boolean {
     val visible =
         when (scope) {
             WorkflowScope.All -> true
-            WorkflowScope.Private -> visibility == WorkflowSummaryVisibility.PRIVATE
-            WorkflowScope.Shared -> visibility == WorkflowSummaryVisibility.PUBLIC
+            WorkflowScope.Private -> visibility == WorkflowVisibility.Private
+            WorkflowScope.Shared -> visibility == WorkflowVisibility.Public
         }
     return visible &&
         (displayName?.contains(query, ignoreCase = true) == true ||
@@ -941,8 +919,8 @@ fun WorkflowSummary.matches(scope: WorkflowScope, query: String): Boolean {
 private val WorkflowScope.label: Int
     get() =
         when (this) {
-            WorkflowScope.All -> R.string.workflow_all
-            WorkflowScope.Private -> R.string.workflow_private
+            WorkflowScope.All -> UiR.string.chat_search_all
+            WorkflowScope.Private -> UiR.string.okou_access_only_me
             WorkflowScope.Shared -> R.string.workflow_shared
         }
 
@@ -968,18 +946,16 @@ private fun WorkflowEmpty(
         if (!hasQuery && !scoped) null
         else {
             {
-                TextButton(
-                    onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
-                    modifier = Modifier.workspaceSearchFocusOutline(ButtonDefaults.textShape),
-                    enabled = enabled,
-                ) {
-                    Text(
+                OkouActionButton(
+                    label =
                         stringResource(
                             if (hasQuery) UiR.string.chat_search_clear
                             else R.string.workflow_show_all,
                         ),
-                    )
-                }
+                    onClick = { if (hasQuery) reset() else onScope(WorkflowScope.All) },
+                    enabled = enabled,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         }
     ContentEmpty(
@@ -997,7 +973,7 @@ private fun WorkflowEmpty(
 
 @Composable
 private fun WorkflowRow(
-    item: WorkflowSummary,
+    item: WorkflowCatalogItem,
     rules: List<WorkflowAutomation>?,
     connections: Set<String>?,
     selected: Boolean,
@@ -1012,7 +988,7 @@ private fun WorkflowRow(
     val glyph = sources.singleOrNull()?.icon ?: UiR.drawable.okou_ic_account_tree
     val scope =
         stringResource(
-            if (item.visibility == WorkflowSummaryVisibility.PRIVATE) R.string.workflow_private
+            if (item.visibility == WorkflowVisibility.Private) UiR.string.okou_access_only_me
             else R.string.workflow_shared,
         )
     val trigger =
@@ -1061,7 +1037,7 @@ private fun WorkflowRow(
 }
 
 private fun workflowDetailPadding(wide: Boolean): PaddingValues {
-    val horizontal = workflowPaneHorizontalInset(wide)
+    val horizontal = workspaceDetailHorizontalInset(wide)
     return PaddingValues(
         start = horizontal,
         end = horizontal,
@@ -1126,6 +1102,8 @@ private fun WorkflowDetailPane(
             (tab == WorkflowTab.Automations &&
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
+                // A newly bound rule can be missing from the cached workflow until refresh.
+                state.detailReadStart == null &&
                 detail.canAddAutomation)
     LaunchedWhenInteractive(
         targetRuleId,
@@ -1178,7 +1156,7 @@ private fun WorkflowDetailPane(
         }
         sectionRevealed = true
     }
-    WorkflowPaneLayout(
+    WorkspaceFormPaneLayout(
         modifier = Modifier.testTag("workflow_detail"),
         minimumBodyHeight = minimumBodyHeight,
         feedback = feedback,
@@ -1253,7 +1231,9 @@ private fun WorkflowDetailPane(
                         if (detail.automations.isEmpty())
                             item(key = "workflow_no_rules") {
                                 Box(bodyFade) {
-                                    WorkflowSecondary(stringResource(R.string.workflow_no_rules))
+                                    WorkflowSecondary(
+                                        stringResource(R.string.workflow_no_rules),
+                                    )
                                 }
                             }
                         items(detail.automations, key = { it.id }) { rule ->
@@ -1306,14 +1286,14 @@ private fun WorkflowPendingDetail(
     feedback: @Composable () -> Unit,
 ) {
     val listPadding = workflowDetailPadding(wide)
-    WorkflowPaneLayout(
+    WorkspaceFormPaneLayout(
         minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding(),
         feedback = feedback,
         body = {
             when (failure) {
                 null -> {
                     if (startupRecovery != null) {
-                        Box(Modifier.padding(horizontal = workflowPaneHorizontalInset(wide))) {
+                        Box(Modifier.padding(horizontal = workspaceDetailHorizontalInset(wide))) {
                             startupRecovery()
                         }
                     } else if (showSkeleton) {
@@ -1325,7 +1305,7 @@ private fun WorkflowPendingDetail(
                 is WorkflowReadFailure.Failed ->
                     WorkflowReadFailureContent(
                         Modifier.fillMaxSize()
-                            .padding(horizontal = workflowPaneHorizontalInset(wide)),
+                            .padding(horizontal = workspaceDetailHorizontalInset(wide)),
                     )
             }
         },
@@ -1345,32 +1325,24 @@ private fun WorkflowUseBar(
     onUse: (Boolean) -> Unit,
 ) {
     HorizontalDivider()
-    val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
-            .padding(horizontal = workflowPaneHorizontalInset(wide))
+            .padding(horizontal = workspaceDetailHorizontalInset(wide))
             .padding(top = 8.dp, bottom = 10.dp),
         horizontalAlignment = if (wide) Alignment.End else Alignment.CenterHorizontally,
     ) {
         if (notice != null) WorkflowNotice(notice, PaddingValues(bottom = 8.dp))
         val actionFocus = rememberWorkflowReturnFocus(restoreFocus, enabled, onFocusRestored)
-        WorkflowActionRipple(pending) {
-            OkouActionButton(
-                stringResource(R.string.workflow_use_in_chat),
-                { onUse(actionFocus.keyboardFocused) },
-                enabled = enabled && !pending,
-                retainDisabledFocus = enabled && pending,
-                modifier =
-                    actionFocus.modifier
-                        .updateFocusOutline(
-                            ButtonDefaults.shape,
-                            if (pending) colors.onBackground else colors.onPrimary,
-                            outlineInset = WorkflowFilledActionFocusInset,
-                        )
-                        .then(if (wide) Modifier else Modifier.fillMaxWidth())
-                        .testTag("workflow_use"),
-            )
-        }
+        OkouActionButton(
+            stringResource(R.string.workflow_use_in_chat),
+            { onUse(actionFocus.keyboardFocused) },
+            enabled = enabled && !pending,
+            pending = enabled && pending,
+            modifier =
+                actionFocus.modifier
+                    .then(if (wide) Modifier else Modifier.fillMaxWidth())
+                    .testTag("workflow_use"),
+        )
     }
 }
 
@@ -1406,7 +1378,7 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail) {
                 stringResource(
                     when {
                         detail.visibility == WorkflowDetailVisibility.PRIVATE ->
-                            R.string.workflow_private
+                            UiR.string.okou_access_only_me
                         detail.canManage -> R.string.workflow_shared_manageable
                         else -> R.string.workflow_shared_usable
                     },
@@ -1471,67 +1443,47 @@ internal fun WorkflowAction(
     enabled: Boolean = true,
     @StringRes pendingStatus: Int? = null,
     showPendingProgress: Boolean = true,
-) =
-    WorkflowActionRipple(pendingStatus != null) {
-        val colors = MaterialTheme.colorScheme
-        val pending = pendingStatus != null
-        val showProgress = pending && showPendingProgress
-        val pendingSemantics =
-            if (pendingStatus != null) {
-                val status = stringResource(pendingStatus)
-                Modifier.semantics {
-                    contentDescription = label
-                    stateDescription = status
-                    if (showProgress) liveRegion = LiveRegionMode.Polite
-                    disabled()
-                }
-            } else Modifier
-        val defaults = ButtonDefaults.outlinedButtonColors()
-        // Keep the initiating keyboard target while the model confirms the change.
-        OutlinedButton(
-            { if (!pending) onClick() },
-            modifier
-                .updateFocusOutline(
-                    ButtonDefaults.outlinedShape,
-                    colors.onBackground,
-                    keyboardOnly = true,
-                )
-                .then(pendingSemantics),
-            enabled = enabled,
-            colors =
-                if (pending) defaults.copy(contentColor = defaults.disabledContentColor)
-                else defaults,
-            border = ButtonDefaults.outlinedButtonBorder(enabled && !pending),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    label,
-                    modifier = if (pending) Modifier.clearAndSetSemantics {} else Modifier,
-                    color = if (showProgress) Color.Transparent else Color.Unspecified,
-                    textAlign = TextAlign.Center,
-                )
-                if (showProgress) {
-                    // Keep button measurement tied to the label while the request is pending.
-                    Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
-                        OkouCircularProgressIndicator(
-                            Modifier.size(16.dp).clearAndSetSemantics {},
-                            color = LocalContentColor.current,
-                            strokeWidth = 2.dp,
-                        )
-                    }
+) {
+    val isPending = pendingStatus != null
+    val showProgress = isPending && showPendingProgress
+    val pendingSemantics =
+        if (pendingStatus != null) {
+            val status = stringResource(pendingStatus)
+            Modifier.semantics {
+                contentDescription = label
+                stateDescription = status
+                if (showProgress) liveRegion = LiveRegionMode.Polite
+                disabled()
+            }
+        } else Modifier
+    // Keep the initiating keyboard target while the model confirms the change.
+    OkouActionSurface(
+        onClick = onClick,
+        modifier = modifier.then(pendingSemantics),
+        enabled = enabled && !isPending,
+        treatment = OkouActionTreatment.Outline,
+        pending = enabled && isPending,
+        announcePending = false,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                modifier = if (isPending) Modifier.clearAndSetSemantics {} else Modifier,
+                color = if (showProgress) Color.Transparent else Color.Unspecified,
+                textAlign = TextAlign.Center,
+            )
+            if (showProgress) {
+                // Keep button measurement tied to the label while the request is pending.
+                Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
+                    OkouCircularProgressIndicator(
+                        Modifier.size(16.dp).clearAndSetSemantics {},
+                        color = LocalContentColor.current,
+                        strokeWidth = 2.dp,
+                    )
                 }
             }
         }
     }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun WorkflowActionRipple(pending: Boolean, content: @Composable () -> Unit) {
-    // Pending actions retain the Material button's focus target and draw their own focus outline.
-    CompositionLocalProvider(
-        LocalRippleConfiguration provides if (pending) null else LocalRippleConfiguration.current,
-        content = content,
-    )
 }
 
 @Composable

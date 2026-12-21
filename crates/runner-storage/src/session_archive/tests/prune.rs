@@ -1,0 +1,384 @@
+use std::time::{Duration, UNIX_EPOCH};
+
+use guest_contracts::session_files::canonical_session_relative_path;
+use proptest::prelude::*;
+use serde_json::Value;
+
+use super::*;
+
+fn pack(
+    session: &SessionSource,
+    bytes: &[u8],
+    limit: usize,
+) -> Result<Vec<u8>, SessionArchiveError> {
+    let source = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let relative = canonical_session_relative_path(session)
+        .unwrap()
+        .unwrap_or_else(|| {
+            let ext = if bytes.starts_with(b"\x28\xb5\x2f\xfd") {
+                "jsonl.zst"
+            } else {
+                "jsonl"
+            };
+            format!(".codex/sessions/2026/12/18/rollout-2026-12-18T10-00-00-{CODEX_PLAIN_ID}.{ext}")
+                .into()
+        });
+    let path = source.path().join(&relative);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, bytes).unwrap();
+    let stamp = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    File::open(&path).unwrap().set_modified(stamp).unwrap();
+    let mut archive = Vec::new();
+    let result = pack_extracted_session_archive_with_limits(
+        source.path(),
+        session,
+        scratch.path(),
+        &mut archive,
+        limit as u64,
+        u64::MAX,
+    );
+    assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), stamp);
+    let export = match result {
+        Ok(export) => export,
+        Err(error) => {
+            assert!(archive.is_empty());
+            return Err(error);
+        }
+    };
+    let (stored, _, mtime, body) = decode_single_entry_tar_zst(&archive);
+    assert_eq!(Path::new(&stored), relative);
+    assert_eq!(mtime, 1_700_000_000);
+    assert!(body.len() <= limit);
+    assert_eq!(export.stored_bytes, body.len() as u64);
+    assert_eq!(export.session_sha256, hex::encode(Sha256::digest(&body)));
+    Ok(body)
+}
+
+fn skipped(session: &SessionSource, input: &[u8], limit: usize) {
+    assert!(matches!(
+        pack(session, input, limit).unwrap_err(),
+        SessionArchiveError::LimitExceeded(_)
+    ));
+}
+
+fn jsonl(records: &[Value]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for record in records {
+        writeln!(bytes, "{record}").unwrap();
+    }
+    bytes
+}
+
+fn claude_generation() -> Vec<Value> {
+    vec![
+        json!({"type":"system","subtype":"compact_boundary","sessionId":CLAUDE_ID,
+            "uuid":CODEX_PLAIN_ID,"parentUuid":null,"logicalParentUuid":AGY_ID,
+            "isSidechain":false,"version":"2.1"}),
+        json!({"type":"user","isCompactSummary":true,"sessionId":CLAUDE_ID,
+            "uuid":CODEX_ZST_ID,"parentUuid":CODEX_PLAIN_ID,
+            "message":{"role":"user","content":"Native summary"}}),
+        json!({"type":"assistant","uuid":CODEX_ROLLOUT_ID,"parentUuid":CODEX_ZST_ID,
+            "message":{"role":"assistant","content":[{"type":"tool_use","id":"read"}]}}),
+        json!({"type":"user","uuid":AGY_ID,"parentUuid":CODEX_ROLLOUT_ID,
+            "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"read"}]}}),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+    #[test]
+    fn claude_keeps_exact_latest_complete_generation(prefix in 1..2048usize, slack in 0..512usize) {
+        let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+        let generation = jsonl(&claude_generation());
+        let mut bytes = jsonl(&[json!({"type":"file-history-snapshot","old":"x".repeat(prefix)})]);
+        bytes.extend(&generation);
+        bytes.extend(&generation);
+        let actual = pack(&session, &bytes, generation.len() + slack).unwrap();
+        prop_assert_eq!(&actual, &generation);
+        skipped(&session, &bytes, generation.len() - 1);
+    }
+}
+
+#[test]
+fn claude_rejects_broken_latest_summary_ancestry_and_tool_pairs() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    for (line, field, value) in [
+        (0, "/isSidechain", json!(true)),
+        (1, "/message/content", json!("  ")),
+        (1, "/parentUuid", json!(AGY_ID)),
+        (2, "/parentUuid", json!(AGY_ID)),
+        (3, "/message/content/0/tool_use_id", json!("other")),
+    ] {
+        let mut records = claude_generation();
+        *records[line].pointer_mut(field).unwrap() = value;
+        let mut bytes = jsonl(&[json!({"type":"file-history-snapshot","old":"x".repeat(4096)})]);
+        bytes.extend(jsonl(&claude_generation()));
+        bytes.extend(jsonl(&records));
+        skipped(&session, &bytes, 3000);
+    }
+    let mut records = claude_generation();
+    records.pop();
+    let bytes = [
+        jsonl(&[json!({"type":"file-history-snapshot"})]),
+        jsonl(&records),
+    ]
+    .concat();
+    skipped(&session, &bytes, bytes.len() - 1);
+}
+
+fn codex_rollout() -> Vec<Value> {
+    let old: String = (0..3000).map(|n| format!("{n:04}")).collect();
+    let mut records = vec![
+        json!({"type":"session_meta","payload":{"id":CODEX_PLAIN_ID,"timestamp":STAMP,
+            "cwd":"/home/user/workspace","originator":"codex_cli_rs","cli_version":"0.178.0","history_mode":"paginated"}}),
+        json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":old}]}}),
+        json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}),
+        json!({"type":"turn_context","payload":{"turn_id":"t","cwd":"/home/user/workspace","model":"gpt-5"}}),
+        json!({"type":"event_msg","payload":{"type":"user_message","turn_id":"t","message":"question"}}),
+        json!({"type":"compacted","payload":{"message":"summary","replacement_history":[
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":"summary"}]}
+        ]}}),
+        json!({"type":"event_msg","payload":{"type":"task_complete","turn_id":"t"}}),
+        json!({"type":"event_msg","payload":{"type":"token_count"}}),
+    ];
+    for (index, record) in records.iter_mut().enumerate() {
+        record["timestamp"] = json!(STAMP);
+        record["ordinal"] = json!(index);
+    }
+    records
+}
+
+#[test]
+fn codex_keeps_header_and_complete_turn_in_both_native_encodings() {
+    let session = SessionSource::Codex(CODEX_PLAIN_ID.into());
+    let mut records = codex_rollout();
+    let raw = jsonl(&records);
+    records.remove(1);
+    let expected = jsonl(&records);
+    assert_eq!(pack(&session, &raw, expected.len()).unwrap(), expected);
+    skipped(&session, &raw, expected.len() - 1);
+    let zst = zstd::encode_all(raw.as_slice(), 1).unwrap();
+    let file = pack(&session, &zst, 512).unwrap();
+    assert_eq!(zstd::decode_all(file.as_slice()).unwrap(), expected);
+    skipped(&session, &zst, file.len() - 1);
+    assert_eq!(pack(&session, &zst, zst.len()).unwrap(), zst);
+}
+
+#[test]
+fn codex_selects_a_new_compaction_after_rollback_and_never_revives_an_older_one() {
+    let session = SessionSource::Codex(CODEX_PLAIN_ID.into());
+    let mut records = codex_rollout();
+    records[7]["payload"]["type"] = json!("thread_rolled_back");
+    let mut new_turn = records[2..7].to_vec();
+    for (index, record) in new_turn.iter_mut().enumerate() {
+        record["ordinal"] = json!(index + records.len());
+        if record["payload"].get("turn_id").is_some() {
+            record["payload"]["turn_id"] = json!("second");
+        }
+    }
+    let expected = [jsonl(&records[..1]), jsonl(&new_turn)].concat();
+    records.extend(new_turn);
+    assert_eq!(pack(&session, &jsonl(&records), 3000).unwrap(), expected);
+    records[7]["payload"]["type"] = json!("token_count");
+    records[11]["payload"]["replacement_history"] = json!([]);
+    skipped(&session, &jsonl(&records), 3000);
+}
+
+#[test]
+fn codex_requires_a_self_contained_compacting_turn() {
+    let session = SessionSource::Codex(CODEX_PLAIN_ID.into());
+    for (line, field, value) in [
+        (3, "/payload/turn_id", json!("other")),
+        (4, "/payload/type", json!("token_count")),
+        (5, "/payload/replacement_history", json!([])),
+        (
+            5,
+            "/payload/replacement_history",
+            json!([{"type":"message"}]),
+        ),
+        (6, "/payload/turn_id", json!("other")),
+        (6, "/payload/type", json!("turn_aborted")),
+        (6, "/payload/type", json!("token_count")),
+        (7, "/payload/type", json!("thread_rolled_back")),
+        (7, "/ordinal", json!(2)),
+    ] {
+        let mut records = codex_rollout();
+        *records[line].pointer_mut(field).unwrap() = value;
+        skipped(&session, &jsonl(&records), 2048);
+    }
+}
+
+fn pi_session() -> SessionSource {
+    SessionSource::Pi {
+        id: PI_ID.to_owned(),
+        file: "/home/user/.pi/agent/sessions/--home-user-workspace--/native.jsonl".into(),
+    }
+}
+
+fn pi_branch() -> Vec<Value> {
+    vec![
+        json!({"type":"session","version":3,"id":PI_ID,"cwd":"/home/user/workspace"}),
+        json!({"type":"message","id":"old","parentId":null,"message":{"role":"user","content":"x".repeat(4096)}}),
+        json!({"type":"model_change","id":"m","parentId":"old","provider":"local","modelId":"model"}),
+        json!({"type":"thinking_level_change","id":"t","parentId":"m","thinkingLevel":"medium"}),
+        json!({"type":"session_info","id":"s","parentId":"t","name":"Current name"}),
+        json!({"type":"message","id":"drop","parentId":"s","message":{"role":"user","content":"summarized"}}),
+        json!({"type":"message","id":"kept","parentId":"drop","message":{"role":"user","content":"keep"}}),
+        json!({"type":"compaction","id":"cp","parentId":"kept","summary":"summary","firstKeptEntryId":"kept"}),
+        json!({"type":"message","id":"side","parentId":"old","message":{"role":"user","content":"other branch"}}),
+        json!({"type":"message","id":"last","parentId":"cp","message":{"role":"user","content":"continue"}}),
+    ]
+}
+
+#[test]
+fn pi_preserves_the_active_context_and_settings_across_the_cut() {
+    let mut records = pi_branch();
+    let bytes = [b"\xef\xbb\xbf\n".as_slice(), &jsonl(&records)].concat();
+    let retained = pack(&pi_session(), &bytes, 1024).unwrap();
+    let actual: Vec<Value> = serde_json::Deserializer::from_slice(&retained)
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    records[2]["parentId"] = Value::Null;
+    records[6]["parentId"] = json!("s");
+    records.retain(|r| !matches!(r["id"].as_str(), Some("old" | "drop" | "side")));
+    assert_eq!(actual, records);
+}
+
+#[test]
+fn pi_allows_a_checkpoint_with_no_earlier_messages_and_retains_extension_state() {
+    let mut records = pi_branch();
+    records[7]["firstKeptEntryId"] = json!("cp");
+    records[9] = json!({"type":"custom","id":"last","parentId":"cp","data":{"key":42}});
+    let bytes = pack(&pi_session(), &jsonl(&records), 1024).unwrap();
+    let kept: Vec<Value> = serde_json::Deserializer::from_slice(&bytes)
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(kept[4]["parentId"], "s");
+    assert_eq!(kept[4]["firstKeptEntryId"], "cp");
+    assert_eq!(kept[5], records[9]);
+}
+
+#[test]
+fn pi_rejects_lost_labels_extension_state_and_invalid_latest_cuts() {
+    for (index, change) in [
+        (5, json!({"type":"custom","data":{"extension":true}})),
+        (8, json!({"type":"label","targetId":"s"})),
+        (8, json!({"type":"session_info","name":"global title"})),
+        (7, json!({"summary":" "})),
+        (7, json!({"firstKeptEntryId":"side"})),
+        (9, json!({"type":"context_edit","targetId":"drop"})),
+    ] {
+        let mut records = pi_branch();
+        records[index]
+            .as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        skipped(&pi_session(), &jsonl(&records), 1024);
+    }
+}
+
+fn agy_database(extra: &str) -> Vec<u8> {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let db = Connection::open(file.path()).unwrap();
+    db.execute_batch(
+        "PRAGMA user_version=1;
+         PRAGMA journal_mode=WAL;
+         CREATE TABLE battle_mode_infos(idx INTEGER PRIMARY KEY, data BLOB);
+         CREATE TABLE executor_metadata(idx INTEGER PRIMARY KEY, data BLOB);
+         CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB, size INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE parent_references(idx INTEGER PRIMARY KEY, data BLOB);
+         CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL DEFAULT 0,
+            status INTEGER NOT NULL DEFAULT 0, has_subtrajectory NUMERIC NOT NULL DEFAULT false,
+            metadata BLOB, error_details BLOB, permissions BLOB, task_details BLOB,
+            render_info BLOB, step_payload BLOB, step_format INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX idx_steps_status ON steps(status);
+         CREATE INDEX idx_steps_step_type ON steps(step_type);
+         CREATE TABLE trajectory_meta(trajectory_id TEXT PRIMARY KEY, cascade_id TEXT,
+            trajectory_type INTEGER, source INTEGER);
+         CREATE TABLE trajectory_metadata_blob(id TEXT PRIMARY KEY DEFAULT 'main', data BLOB);
+         INSERT INTO executor_metadata VALUES(1, zeroblob(100000));
+         INSERT INTO gen_metadata(idx, data) VALUES(1, zeroblob(100000));
+         INSERT INTO steps(idx, step_type, status, step_payload) VALUES
+            (0,14,3,x'01'), (1,23,3,x'02'), (2,132,3,x'03'), (3,23,3,x'04'), (4,15,3,x'05');"
+    ).unwrap();
+    db.execute_batch(extra).unwrap();
+    db.close().unwrap();
+    fs::read(file.path()).unwrap()
+}
+
+const DB_LIMIT: usize = 80 * 1024;
+
+#[test]
+fn agy_vacuums_metadata_first_and_only_then_uses_the_latest_completed_checkpoint() {
+    for (setup, expected) in [
+        (
+            "UPDATE steps SET step_type = 15 WHERE step_type = 23",
+            vec![0, 1, 2, 3, 4],
+        ),
+        (
+            "UPDATE steps SET step_payload = zeroblob(100000) WHERE idx = 2;
+          INSERT INTO steps(idx,step_type,status) VALUES(5,23,2)",
+            vec![3, 4, 5],
+        ),
+    ] {
+        let bytes = agy_database(setup);
+        let session = SessionSource::Antigravity(AGY_ID.into());
+        let output = pack(&session, &bytes, DB_LIMIT).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), output).unwrap();
+        let db = Connection::open(file.path()).unwrap();
+        let ids = db
+            .prepare("SELECT idx FROM steps ORDER BY idx")
+            .unwrap()
+            .query_map([], |row| row.get::<_, i64>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(ids, expected);
+        assert_eq!(
+            db.query_row("SELECT step_payload FROM steps WHERE idx = 3", [], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })
+            .unwrap(),
+            [4]
+        );
+        assert!(db.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM gen_metadata) AND NOT EXISTS (SELECT 1 FROM executor_metadata)",
+            [], |row| row.get::<_, bool>(0)).unwrap());
+    }
+}
+
+#[test]
+fn agy_refuses_unknown_schema_or_nonportable_state_before_removing_metadata() {
+    let session = SessionSource::Antigravity(AGY_ID.into());
+    for change in [
+        "PRAGMA user_version=2",
+        "ALTER TABLE steps ADD COLUMN future_data BLOB",
+        "ALTER TABLE gen_metadata RENAME COLUMN size TO other",
+        "INSERT INTO parent_references VALUES(0, NULL)",
+        "INSERT INTO battle_mode_infos VALUES(0, NULL)",
+        "UPDATE steps SET has_subtrajectory=1 WHERE idx=0",
+        "CREATE TRIGGER clear_steps AFTER DELETE ON gen_metadata BEGIN DELETE FROM steps; END",
+    ] {
+        skipped(&session, &agy_database(change), DB_LIMIT);
+    }
+}
+
+#[test]
+fn agy_never_cuts_at_a_failed_checkpoint_or_truncates_the_retained_history() {
+    let session = SessionSource::Antigravity(AGY_ID.into());
+    for change in [
+        "UPDATE steps SET status=2 WHERE step_type=23;
+         UPDATE steps SET step_payload=zeroblob(100000) WHERE idx=0",
+        "UPDATE steps SET step_payload=zeroblob(100000) WHERE idx=3",
+        "DELETE FROM steps WHERE step_type=23;
+         UPDATE steps SET step_payload=zeroblob(100000) WHERE idx=0",
+    ] {
+        skipped(&session, &agy_database(change), DB_LIMIT);
+    }
+}

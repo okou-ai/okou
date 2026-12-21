@@ -58,6 +58,8 @@ fun Modifier.spaceAfterFinalFrame() = layout { measurable, constraints ->
 
 val LocalConversationCardModelsPending = compositionLocalOf { false }
 
+val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Unit)?> { null }
+
 data class ActionStatusNote(@get:StringRes val labelRes: Int, val error: Boolean = false)
 
 fun followupStatusCopy(

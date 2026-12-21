@@ -17,7 +17,8 @@ type AuxiliaryFeature =
   | "chat_initial_thinking"
   | "recommended_followups"
   | "notification_summary"
-  | "run_estimate";
+  | "run_estimate"
+  | "inner_voice_connectors";
 type Outcome = "success" | "degraded" | "cancelled" | "error" | "skipped";
 type Reason =
   | OpenRouterTextError["reason"]

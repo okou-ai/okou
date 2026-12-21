@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.rememberSystemTimeFormatRevision
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
@@ -97,7 +98,7 @@ internal fun ConversationReplySummary(
     val label =
         when {
             elapsedLabel != null && stepLabel != null ->
-                stringResource(R.string.conversation_feedback_pair, elapsedLabel, stepLabel)
+                stringResource(UiR.string.artifact_metadata, elapsedLabel, stepLabel)
             elapsedLabel != null -> elapsedLabel
             stepLabel != null -> stepLabel
             else ->
@@ -294,13 +295,13 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
 
 @Composable
 private fun completionTimeLabel(completedAtMillis: Long): String {
+    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val twentyFourHours = DateFormat.is24HourFormat(LocalContext.current)
-    val timeZoneId = TimeZone.getDefault().id
-    return remember(completedAtMillis, locale, twentyFourHours, timeZoneId) {
-        val skeleton = if (twentyFourHours) "MMMdHm" else "MMMdhm"
+    val revision = rememberSystemTimeFormatRevision()
+    return remember(context, completedAtMillis, locale, revision) {
+        val skeleton = if (DateFormat.is24HourFormat(context)) "MMMdHm" else "MMMdhm"
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-            .apply { timeZone = TimeZone.getTimeZone(timeZoneId) }
+            .apply { timeZone = TimeZone.getDefault() }
             .format(Date(completedAtMillis))
     }
 }

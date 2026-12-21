@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">अभी कोई चैट संसाधन नहीं है</string>
+    <string name="chat_resources">चैट के संसाधन</string>
+    <string name="chat_resources_back">चैट के संसाधनों पर वापस जाएँ</string>
+    <string name="artifact_title">आर्टिफ़ैक्ट</string>
+    <string name="chat_resources_syncing">चैट संसाधन सिंक हो रहे हैं</string>
+    <string name="chat_resources_related">संबंधित चैट</string>
+    <string name="chat_resources_related_access_lost">संबंधित चैट अब उपलब्ध नहीं हैं</string>
+    <string name="chat_resources_origin">स्रोत</string>
+    <string name="chat_resources_workflows">पहले ट्रिगर हुए वर्कफ़्लो</string>
     <string name="artifact_scope_document_media">दस्तावेज़ का मीडिया</string>
     <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
-    <string name="artifact_all">सभी</string>
     <string name="artifact_filter_files">फ़ाइलें</string>
     <string name="artifact_filter_sites">वेबसाइटें</string>
     <string name="artifact_filter_images">चित्र</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">लिंक के ऐक्सेस की जाँच नहीं हो सकी</string>
     <string name="artifact_link_save_failed">ऐक्सेस की पुष्टि नहीं हो पाई।</string>
     <string name="artifact_link_handoff_failed">Android शेयर पैनल नहीं खुल सका</string>
-    <string name="artifact_link_who_can_access">किसे ऐक्सेस है</string>
     <string name="artifact_workspace_link_hint">%1$s के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_unnamed_hint">मूल वर्कस्पेस के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_role_hint">वर्कस्पेस की पिछली भूमिका बदलने के लिए एक भूमिका चुनें।</string>
@@ -66,15 +73,13 @@
     <string name="artifact_pdf_unavailable">PDF उपलब्ध नहीं है</string>
     <string name="artifact_pdf_password_title">पासवर्ड आवश्यक है</string>
     <string name="artifact_pdf_password_message">इस PDF को खोलने के लिए पासवर्ड दर्ज करें।</string>
-    <string name="artifact_pdf_password_label">पासवर्ड</string>
     <string name="artifact_pdf_password_incorrect">गलत पासवर्ड। फिर से प्रयास करें।</string>
     <string name="artifact_pdf_password_unlock">अनलॉक करें</string>
     <string name="artifact_pdf_password_locked">यह PDF पासवर्ड से सुरक्षित है</string>
     <string name="artifact_pdf_password_unsupported">इस डिवाइस पर पासवर्ड से सुरक्षित PDF समर्थित नहीं हैं</string>
     <string name="artifact_pdf_link_title">लिंक खोलें?</string>
-    <string name="artifact_pdf_link_open">खोलें</string>
     <string name="artifact_pdf_link_unsupported">यह लिंक नहीं खुल सका।</string>
-    <string name="artifact_zip">ZIP संग्रह</string>
+    <string name="artifact_zip">संग्रह</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="one">%d फ़ाइल</item>
         <item quantity="other">%d फ़ाइलें</item>
@@ -87,6 +92,79 @@
     <string name="artifact_zip_all_encrypted_notice">इस संग्रह की सभी फ़ाइलें एन्क्रिप्टेड हैं और उनका पूर्वावलोकन नहीं किया जा सकता।</string>
     <string name="artifact_zip_empty">यह संग्रह खाली है</string>
     <string name="artifact_zip_too_large">32 MB से बड़े संग्रह का पूर्वावलोकन नहीं किया जा सकता</string>
-    <string name="artifact_zip_invalid">यह ZIP संग्रह नहीं खुल सका</string>
+    <string name="artifact_zip_invalid">यह संग्रह नहीं खुल सका</string>
     <string name="artifact_zip_too_many_entries">इस संग्रह में पूर्वावलोकन के लिए बहुत अधिक फ़ाइलें हैं</string>
+    <string name="artifact_text_truncated_of_total_exportable">कुल %2$s में से पहले %1$s दिखाए जा रहे हैं। पूरी सामग्री देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_text_truncated_of_total">कुल %2$s में से पहले %1$s दिखाए जा रहे हैं।</string>
+    <string name="artifact_text_truncated_exportable">पहले %1$s दिखाए जा रहे हैं। पूरी सामग्री देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_text_truncated">पहले %1$s दिखाए जा रहे हैं।</string>
+    <string name="artifact_table_truncated_of_total_exportable">%2$s में से पहली %1$s पंक्तियाँ दिखाई जा रही हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_table_truncated_of_total">%2$s में से पहली %1$s पंक्तियाँ दिखाई जा रही हैं।</string>
+    <string name="artifact_table_truncated_exportable">पहली %1$s पंक्तियाँ दिखाई जा रही हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_table_truncated">पहली %1$s पंक्तियाँ दिखाई जा रही हैं।</string>
+    <string name="artifact_find_hint">प्रीव्यू में खोजें</string>
+    <string name="artifact_find_filter_files_hint">फ़ाइलें फ़िल्टर करें</string>
+    <string name="artifact_find_filter_rows_hint">पंक्तियाँ फ़िल्टर करें</string>
+    <string name="artifact_find_close">खोज बंद करें</string>
+    <string name="artifact_find_previous">पिछला मिलान</string>
+    <string name="artifact_find_next">अगला मिलान</string>
+    <string name="artifact_find_searching">खोज जारी है…</string>
+    <string name="artifact_find_no_matches">कोई मिलान नहीं</string>
+    <string name="artifact_find_no_matching_files">कोई मेल खाने वाली फ़ाइल नहीं</string>
+    <string name="artifact_find_no_matching_rows">कोई मेल खाने वाली पंक्ति नहीं</string>
+    <string name="artifact_find_match_position">%2$s में से मिलान %1$s</string>
+    <string name="artifact_find_match_position_capped">%2$s से अधिक में से मिलान %1$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%2$d में से %1$d फ़ाइल</item>
+        <item quantity="other">%2$d में से %1$d फ़ाइलें</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%2$d में से %1$d पंक्ति</item>
+        <item quantity="other">%2$d में से %1$d पंक्तियाँ</item>
+    </plurals>
+    <string name="artifact_database">SQLite डेटाबेस</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d तालिका</item>
+        <item quantity="other">%d तालिकाएँ</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d व्यू</item>
+        <item quantity="other">%d व्यू</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d कॉलम</item>
+        <item quantity="other">%d कॉलम</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s पंक्ति</item>
+        <item quantity="other">%1$s पंक्तियाँ</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ पंक्तियाँ</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ कॉलम</string>
+    <string name="artifact_sqlite_empty">इस डेटाबेस में कोई तालिका या व्यू नहीं है</string>
+    <string name="artifact_sqlite_too_large">32 MB से बड़े डेटाबेस का पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_sqlite_invalid">यह डेटाबेस नहीं खुल सका</string>
+    <string name="artifact_sqlite_table_load_failed">यह तालिका लोड नहीं हो सकी</string>
+    <string name="artifact_sqlite_table_empty">इस तालिका में कोई पंक्ति नहीं है</string>
+    <string name="artifact_sqlite_tables_section">तालिकाएँ</string>
+    <string name="artifact_sqlite_views_section">व्यू</string>
+    <string name="artifact_sqlite_unsupported_section">असमर्थित</string>
+    <string name="artifact_sqlite_view_label">व्यू</string>
+    <string name="artifact_sqlite_virtual_label">वर्चुअल तालिका · असमर्थित</string>
+    <string name="artifact_sqlite_schema_action">तालिका स्कीमा</string>
+    <string name="artifact_sqlite_schema_title">स्कीमा</string>
+    <string name="artifact_sqlite_schema_empty">कॉलम का कोई विवरण उपलब्ध नहीं है</string>
+    <string name="artifact_sqlite_primary_key">प्राथमिक कुंजी</string>
+    <string name="artifact_sqlite_back">डेटाबेस पर वापस जाएँ</string>
+    <string name="artifact_sqlite_truncated_objects">पहले %1$s आइटम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_columns">पहले %1$s कॉलम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">पहले %1$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_table_sort_ascending">आरोही क्रम में क्रमबद्ध करें</string>
+    <string name="artifact_table_sort_descending">अवरोही क्रम में क्रमबद्ध करें</string>
+    <string name="artifact_table_sort_clear">क्रमबद्धता साफ़ करें</string>
+    <string name="artifact_table_sorted_ascending">आरोही क्रम में क्रमबद्ध</string>
+    <string name="artifact_table_sorted_descending">अवरोही क्रम में क्रमबद्ध</string>
+    <string name="artifact_table_not_sorted">क्रमबद्ध नहीं</string>
 </resources>

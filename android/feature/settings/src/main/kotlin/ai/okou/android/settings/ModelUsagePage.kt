@@ -4,8 +4,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceFilterRow
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -60,8 +59,8 @@ import java.util.Locale
 val ModelUsageRange.labelRes: Int
     get() =
         when (this) {
-            ModelUsageRange.Today -> R.string.settings_model_usage_range_today
-            ModelUsageRange.Yesterday -> R.string.settings_model_usage_range_yesterday
+            ModelUsageRange.Today -> UiR.string.artifact_today
+            ModelUsageRange.Yesterday -> UiR.string.artifact_yesterday
             ModelUsageRange.Last24Hours -> R.string.settings_model_usage_range_24h
             ModelUsageRange.Last7Days -> R.string.settings_model_usage_range_7d
             ModelUsageRange.BillingPeriod -> R.string.settings_model_usage_range_billing_period
@@ -77,12 +76,13 @@ fun ModelUsagePage(
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
     if (activated) {
-        DisposableEffect(model) {
-            model.show(timezone = timezone, foreground = active)
-            onDispose { model.hide() }
-        }
+        DisposableEffect(model) { onDispose { model.hide() } }
         DisposableEffect(model, active) {
-            model.setForeground(active)
+            if (active) {
+                model.show(timezone = timezone, foreground = true)
+            } else {
+                model.setForeground(false)
+            }
             onDispose { model.setForeground(false) }
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
@@ -210,7 +210,7 @@ internal fun ModelUsageContent(
 }
 
 @Composable
-private fun ModelUsageSummaryHeader(totals: UsageSubscriptionTokensTotals, locale: Locale) {
+private fun ModelUsageSummaryHeader(totals: ModelUsageTotals, locale: Locale) {
     val stacked = settingsDetailsStacked()
     val totalValue = formatTokenCount(totals.totalTokens, locale)
     val breakdown =
@@ -312,7 +312,7 @@ private fun UsageMetricBlock(
 
 @Composable
 private fun ModelUsageModelRow(
-    item: UsageSubscriptionTokensModelsItem,
+    item: ModelUsageModelSummary,
     dotColor: Color,
     highlighted: Boolean,
     locale: Locale,
@@ -336,7 +336,7 @@ private fun ModelUsageModelRow(
         )
     val rowModifier =
         Modifier.fillMaxWidth()
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+            .updateFocusOutline(shape, colors.onSurface)
             .then(if (highlighted) Modifier.background(colors.surfaceContainer) else Modifier)
             .semantics(mergeDescendants = true) { selected = highlighted }
             .clickable(

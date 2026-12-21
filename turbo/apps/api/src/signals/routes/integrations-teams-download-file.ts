@@ -239,7 +239,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
       tenantId: payload.tenantId,
       url: payload.url,
       downloadInfo: payload.downloadInfo,
-      redirect: "manual",
+      returnDownloadUrl: true,
       downloadMode:
         payload.downloadMode ??
         (payload.contentType === "reference" ? "graph" : undefined),

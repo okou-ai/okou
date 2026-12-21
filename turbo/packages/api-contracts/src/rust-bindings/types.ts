@@ -20,7 +20,6 @@ import {
 } from "../contracts/integrations-heartbeat";
 import { fileEntryWithHashSchema } from "../contracts/storages";
 import {
-  runCompletionMetadataSchema,
   webhookCompleteContract,
   webhookMemoryArchiveContract,
   webhookStoragesCommitContract,
@@ -517,6 +516,9 @@ export const rustTypeBindings = [
         fields: {
           eventId: ["Source chat-event identity to declare steered."],
           prompt: ["Materialized prompt sent to the active Guest."],
+          innerVoice: [
+            "Internal reminder that still requires a steered declaration.",
+          ],
           voice: ["Ordered voice attachment metadata for native audio input."],
         },
       },
@@ -674,10 +676,7 @@ export const rustTypeBindings = [
     ],
   },
   {
-    // Guests write only storage outputs. The API also accepts older identities.
-    schema: webhookCompleteContract.complete.body.extend({
-      completion: runCompletionMetadataSchema.optional(),
-    }),
+    schema: webhookCompleteContract.complete.body,
     rustModulePath: ["webhooks", "agent", "complete"],
     rustTypeName: "Request",
     direction: "request",
@@ -733,6 +732,9 @@ export const rustTypeBindings = [
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
           diagnostics: ["Optional aggregate counters for the completed run."],
+          finalActivityFollows: [
+            "The Guest will submit activity independently after completion.",
+          ],
           completion: ["Writeback Storage outputs published with completion."],
         },
       },

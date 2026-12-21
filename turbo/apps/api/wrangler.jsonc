@@ -3,8 +3,18 @@
   "name": "okou-api",
   "main": "dist-worker/worker.js",
   "compatibility_date": "2026-09-02",
-  "compatibility_flags": ["nodejs_compat"],
+  // Allow same-account fetch() to workers.dev services (Data Router staging)
+  // and R2 custom domains without hitting Cloudflare Error 1042.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "no_bundle": true,
+  "find_additional_modules": true,
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": ["slack.js", "yjs.js", "archiver.js"],
+      "fallthrough": true,
+    },
+  ],
   "workers_dev": false,
   "preview_urls": false,
   "upload_source_maps": true,

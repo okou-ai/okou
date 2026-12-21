@@ -1,3 +1,5 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import type {
   ConnectorAuthMethodId,
@@ -16,7 +18,11 @@ import {
   connectedConnectorsContract,
   type ConnectedConnectors,
 } from "@okouai/api-contracts/contracts/connected-connectors";
-import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
+import {
+  builtinConnectorManualGrantContract,
+  builtinConnectorsSearchContract,
+  connectorSkillContract,
+} from "@okouai/api-contracts/contracts/connectors";
 import {
   type PublicConnectorCatalogListResponse,
   type PublicConnectorCatalogPermissionDetail,
@@ -155,6 +161,47 @@ export async function inspectConnectorAccounts(
   handleError(result, "Failed to inspect connector accounts for this run");
 }
 
+export async function onDemandConnectorSkillsEnabled() {
+  const client = initClient(featureSwitchesContract, await getClientConfig());
+  const response = await client.enabled({});
+  if (response.status !== 200) {
+    handleError(response, "Failed to check connector search availability");
+  }
+  return response.body.enabled.includes(
+    FeatureSwitchKey.OnDemandConnectorSkills,
+  );
+}
+
+export async function searchConnectors(keyword: string, limit?: number) {
+  const config = await getClientConfig();
+  const client = initClient(builtinConnectorsSearchContract, {
+    ...config,
+    validateResponse: true,
+  });
+  const result = await client.search({
+    headers: {},
+    query: { keyword, limit, includeCustom: "true" },
+  });
+  if (result.status !== 200) handleError(result, "Failed to search connectors");
+  if (!("total" in result.body)) {
+    throw new Error(
+      "Connector search availability changed. Run the search again.",
+    );
+  }
+  return result.body;
+}
+
+export async function getConnectorSkill(slug: string) {
+  const config = await getClientConfig();
+  const client = initClient(connectorSkillContract, {
+    ...config,
+    validateResponse: true,
+  });
+  const result = await client.download({ headers: {}, query: { slug } });
+  if (result.status === 200) return result.body;
+  handleError(result, "Failed to download connector skill");
+}
+
 export async function listConnectorCatalog(): Promise<ConnectorCatalogListResponse> {
   const config = await getClientConfig();
   const client = initClient(connectorCatalogContract, config);
@@ -184,36 +231,6 @@ export async function getConnectorCatalogDetail(
     throw new Error("Connector catalog response identity mismatch.");
   }
   return result.body.connector;
-}
-
-export async function getConnectorCatalogPermissions(
-  connectorSlug: string,
-): Promise<ConnectorCatalogPermissionDetail | null> {
-  const config = await getClientConfig();
-  const client = initClient(connectorCatalogContract, config);
-
-  const result = await client.permissions({
-    params: { connectorSlug },
-  });
-
-  if (result.status === 200) {
-    const permissions = result.body.permissions;
-    if (permissions.connectorSlug !== connectorSlug) {
-      throw new Error(
-        `Permission metadata connector slug mismatch: expected ${connectorSlug}, got ${permissions.connectorSlug}`,
-      );
-    }
-    return permissions;
-  }
-
-  if (result.status === 404) {
-    return null;
-  }
-
-  handleError(
-    result,
-    `Failed to get connector permission metadata for "${connectorSlug}"`,
-  );
 }
 
 export interface ConnectorCheckWithContext {

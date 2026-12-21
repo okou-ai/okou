@@ -394,7 +394,7 @@ describe("POST /api/connectors/:connectorSlug/manual-grant", () => {
 
     expect(
       channelsPublishedTo(context.mocks, "connector:changed"),
-    ).toStrictEqual([`user:${member.userId}`]);
+    ).toStrictEqual([`user-org:${member.userId}:${member.orgId}:member`]);
     expect(context.mocks.ably.publish).toHaveBeenCalledWith(
       "connector:changed",
       { connectorSlug: "openai" },

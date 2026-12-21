@@ -335,7 +335,7 @@ export const setupChatDatabaseRealtime$ = command(
     set(
       setAblyLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: "billing:changed",
         loopCommand$: reloadQueueDataFromRealtime$,
         options: { onError },

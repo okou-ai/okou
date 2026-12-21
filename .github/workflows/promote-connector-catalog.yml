@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      API_ORIGIN: https://staging-api.vm6.ai
+      API_ORIGIN: https://okou-api-preview-staging.vm0.workers.dev
       PREVIEW_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps: &promote
       - name: Promote the verified catalog
@@ -51,7 +51,7 @@ jobs:
           fi
           payload=$(jq -cn '{baselineHash:env.BASELINE_HASH, catalogHash:env.CATALOG_HASH}')
           headers=(--header "Authorization: Bearer ${CRON_SECRET:?}")
-          if [[ "$API_ORIGIN" == https://staging-api.vm6.ai ]]; then
+          if [[ "$API_ORIGIN" == https://okou-api-preview-staging.vm0.workers.dev ]]; then
             headers+=(--header "x-vercel-protection-bypass: ${PREVIEW_SECRET:?}")
           fi
           status=$(curl --disable --silent --show-error --max-time 315 \

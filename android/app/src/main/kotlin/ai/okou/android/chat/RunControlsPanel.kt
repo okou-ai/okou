@@ -3,10 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
-import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -206,9 +204,7 @@ internal fun ConversationStopButton(controls: ConversationRunControls) {
     IconButton(
         onClick = controls::stop,
         modifier =
-            Modifier.size(ConversationStopTouchSize)
-                .updateFocusOutline(CircleShape, colors.onSurface)
-                .semantics { contentDescription = label },
+            Modifier.size(ConversationStopTouchSize).semantics { contentDescription = label },
     ) {
         Icon(
             painterResource(R.drawable.ic_stop_circle),

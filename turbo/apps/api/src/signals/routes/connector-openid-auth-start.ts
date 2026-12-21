@@ -1,3 +1,4 @@
+import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 import { buildConnectorOpenIdAuthAuthorizationUrlWithMethod } from "@okouai/connectors/auth-providers";
 import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-flow-types";
@@ -27,7 +28,7 @@ export function prepareBuiltinConnectorOpenIdAuthStartWithMethod(args: {
   readonly connectorSlug: string;
   readonly method: ConnectorAuthMethodRuntimeConfig;
   readonly origin: string;
-  readonly nativeCallback?: "ios-https";
+  readonly nativeCallback?: ConnectorNativeCallback;
 }): PrepareResolvedBuiltinConnectorOpenIdAuthStartResult {
   if (args.method.grant.kind !== "openid-auth") {
     throw new Error("OpenID auth method required");

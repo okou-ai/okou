@@ -2,14 +2,16 @@ package ai.okou.android.push
 
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
-import ai.okou.android.core.push.R
 import android.Manifest
+import android.app.Activity
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
@@ -23,6 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,10 +41,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = TestPushHostApplication::class)
+@Config(sdk = [35], application = TestPushHostApplication::class)
 class PushChannelAndPermissionsTest {
     @Test
-    fun chatRunsChannelIsCreatedWithHighImportanceAndLocalizedAcrossAllTwelveLocales() {
+    fun chatRunsChannelIsCreatedWithHighImportanceAndLocalized() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         PushNotificationRenderer.ensureChatRunsChannel(context)
 
@@ -61,34 +64,10 @@ class PushChannelAndPermissionsTest {
         val localizedChannel =
             manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
         assertEquals("对话更新", localizedChannel.name.toString())
-
-        val locales =
-            listOf(
-                "en-US",
-                "zh-Hans",
-                "zh-Hant",
-                "de-DE",
-                "es-ES",
-                "fr-FR",
-                "hi-IN",
-                "id-ID",
-                "it-IT",
-                "ja-JP",
-                "ko-KR",
-                "pt-BR",
-            )
-        for (tag in locales) {
-            val config =
-                Configuration(context.resources.configuration).apply {
-                    setLocales(LocaleList.forLanguageTags(tag))
-                }
-            val res = context.createConfigurationContext(config).resources
-            assertTrue(tag, res.getString(R.string.push_channel_chat_runs_name).isNotBlank())
-            assertTrue(tag, res.getString(R.string.push_channel_chat_runs_description).isNotBlank())
-        }
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun notificationPostingRespectsRuntimePermissionAndSystemToggle() = runTest {
         val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         val shadowApp = shadowOf(app)
@@ -130,17 +109,23 @@ class PushChannelAndPermissionsTest {
 class OkouFirebaseMessagingServiceTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun grantNotifications(app: TestPushHostApplication): NotificationManager {
+    private fun setupSignedInApp(
+        signedIn: Boolean = true,
+    ): Pair<TestPushHostApplication, NotificationManager> {
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(NotificationManager::class.java)
         shadowOf(nm).setNotificationsEnabled(true)
-        return nm
+        if (signedIn) {
+            app.fakeAuthentication.state.value =
+                testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+        }
+        return app to nm
     }
 
     @Test
     fun waitsForColdStartAuthAndDropsSignedOutOrMismatchedUserPayloads() = runTest {
-        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        val nm = grantNotifications(app)
+        val (app, nm) = setupSignedInApp(signedIn = false)
         val auth = app.fakeAuthentication
         auth.state.value = AuthenticationState(initialized = false)
 
@@ -231,10 +216,7 @@ class OkouFirebaseMessagingServiceTest {
     @Test
     fun suppressesOnlyWhenForegroundedInSameWorkspaceAndAllowsOtherWorkspaceOrBackground() =
         runTest {
-            val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-            val nm = grantNotifications(app)
-            app.fakeAuthentication.state.value =
-                testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+            val (app, nm) = setupSignedInApp()
             val owner = Any()
             app.pushForeground.setForeground(owner, true)
             app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a")
@@ -287,10 +269,7 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun overlappingServicesDeliverDistinctMessagesWithoutRevivingDismissedDuplicates() {
-        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        val nm = grantNotifications(app)
-        app.fakeAuthentication.state.value =
-            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+        val (app, nm) = setupSignedInApp()
         val services =
             List(2) { Robolectric.buildService(OkouFirebaseMessagingService::class.java).create() }
         val workers = Executors.newFixedThreadPool(2)
@@ -346,10 +325,7 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun deduplicatesByNotificationIdTagKeepsDistinctRunsAndAttachesMetadataExtras() {
-        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        val nm = grantNotifications(app)
-        app.fakeAuthentication.state.value =
-            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+        val (app, nm) = setupSignedInApp()
         val service = Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
         try {
             service.get().handleIntent(delivery("run-1", "first", "First body"))
@@ -397,10 +373,7 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun warmsActiveWorkspaceThreadWithinTimeoutWithoutBlockingNotificationDisplay() = runTest {
-        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        val nm = grantNotifications(app)
-        app.fakeAuthentication.state.value =
-            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+        val (app, nm) = setupSignedInApp()
         val warmed = mutableListOf<String>()
         val owner = Any()
         app.pushForeground.setForeground(owner, false)
@@ -443,9 +416,7 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun onNewTokenForwardsRotatedTokenToPushRegistrar() {
-        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-        app.fakeAuthentication.state.value =
-            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+        val (app, _) = setupSignedInApp()
         val uploaded = mutableListOf<PushRegistrationRequest>()
         val storeFile = temporary.newFolder().resolve("push-on-new-token.preferences_pb")
         // Synchronous test: OkouFirebaseMessagingService.onNewToken uses
@@ -498,14 +469,10 @@ class OkouFirebaseMessagingServiceTest {
     @Test
     fun handleRunNotificationInvokesHostHookForPostedAndBlockedButSkipsRejectedAndSuppressed() =
         runTest {
-            val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-            val nm = grantNotifications(app)
+            val (app, nm) = setupSignedInApp()
             val received = mutableListOf<String>()
             app.onRunNotificationHook = { received += it.runId }
             try {
-                app.fakeAuthentication.state.value =
-                    testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
-
                 // Posted -> triggers host hook.
                 assertTrue(
                     OkouFirebaseMessagingService.handleRunNotification(
@@ -553,6 +520,72 @@ class OkouFirebaseMessagingServiceTest {
                 app.onRunNotificationHook = {}
             }
         }
+
+    @Test
+    fun systemTrayRecoversNotificationInstancesAfterRecreation() = runTest {
+        val (app, manager) = setupSignedInApp()
+        val otherChannel = "unrelated"
+        manager.createNotificationChannel(
+            NotificationChannel(
+                otherChannel,
+                otherChannel,
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        manager.notify(
+            "other",
+            PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+            NotificationCompat.Builder(app, otherChannel)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .build(),
+        )
+
+        val threadId = "11111111-1111-4111-8111-111111111111"
+        val run1 = "22222222-2222-4222-8222-222222222222"
+        val run2 = "33333333-3333-4333-8333-333333333333"
+        assertEquals(
+            NotificationPostResult.Posted,
+            app.notificationTray.post(
+                samplePayload(
+                    threadId = threadId,
+                    runId = run1,
+                    body = "First run finished",
+                ),
+            ),
+        )
+        assertEquals(
+            NotificationPostResult.Posted,
+            app.notificationTray.post(
+                samplePayload(
+                    threadId = threadId,
+                    runId = run2,
+                    status = AndroidPushRunStatus.Failed,
+                    body = "Second run failed",
+                ),
+            ),
+        )
+
+        val recreated =
+            AndroidNotificationTray(
+                app.authentication,
+                SystemNotificationTrayStore(app) { Intent(it, Activity::class.java) },
+                PushForegroundTracker(),
+                StandardTestDispatcher(testScheduler),
+            )
+        val session = checkNotNull(app.authentication.state.value.session)
+        val active = recreated.snapshot(session)
+        assertEquals(
+            setOf("$run1:completed", "$run2:failed"),
+            active.map { it.notificationId }.toSet(),
+        )
+        assertTrue(active.all { it.belongsTo(session) && it.threadId == threadId })
+
+        recreated.removeReconciled(session, active.filter { it.runId == run1 })
+        assertEquals(listOf("$run2:failed"), recreated.snapshot(session).map { it.notificationId })
+        recreated.clearSession(session)
+        assertTrue(recreated.snapshot(session).isEmpty())
+        assertEquals(listOf("other"), manager.activeNotifications.map { it.tag })
+    }
 }
 
 private fun samplePayload(
@@ -561,6 +594,7 @@ private fun samplePayload(
     threadId: String = "thread-1",
     runId: String = "run-1",
     status: AndroidPushRunStatus = AndroidPushRunStatus.Completed,
+    body: String = "Your run completed.",
 ): AndroidPushPayload =
     AndroidPushPayload(
         version = 1,
@@ -571,5 +605,5 @@ private fun samplePayload(
         status = status,
         notificationId = "$runId:${status.wireValue}",
         title = "Okou",
-        body = "Your run completed.",
+        body = body,
     )

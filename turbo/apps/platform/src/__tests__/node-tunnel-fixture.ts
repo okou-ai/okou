@@ -1,16 +1,16 @@
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
-import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
+import {
+  nodeTunnelContract,
+  threadNodeContract,
+} from "@okouai/api-contracts/contracts/node-tunnel";
+import { MAX_STREAMS } from "@okouai/core/node-tunnel/protocol";
 import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { literal, number, object, string, tuple, enum as zEnum } from "zod";
 
 import { now } from "../lib/time.ts";
 import type { TestContext } from "../signals/__tests__/test-helpers.ts";
-import type { BrowserWebSocketPeer } from "../signals/__tests__/test-mocks.ts";
-
-const RELAY_URL = "wss://pipe.okou.test";
-const RELAY_PIPE_PREFIX = `${RELAY_URL}/v1/pipes/`;
+import { setPureBrowserIrohDialer$ } from "../signals/node-tunnel-transport.ts";
+const endpointId = "a".repeat(64);
 const TICKET_TTL_SECONDS = 300;
 const HEAD_END = "\r\n\r\n";
 
@@ -43,113 +43,122 @@ interface NodeFsResponse {
 
 interface NodeOptions {
   readonly nodeId: string;
+  readonly threadRun?: () => string;
   readonly diagnostics?: LiveRunDiagnostics;
+  readonly hasAgent?: (runId: string) => boolean;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
+    disconnect: () => void,
   ) => void;
   readonly resources?: readonly unknown[];
-  readonly bundleResourceGrant?: boolean;
-  readonly serviceSessions?: boolean;
-  /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
-  readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
-  /** The node received a request that `fs` leaves unanswered. */
-  readonly onUnansweredRequest?: () => void;
+  readonly direct?: boolean;
+  readonly fs: (request: NodeFsRequest) => NodeFsResponse;
   /** Lifetime of the tickets the API issues; five minutes by default. */
   readonly ticketTtlSeconds?: number;
-  /** Whether the node joins the pipe of wake n (from 1). */
-  readonly answersWake?: (wake: number) => boolean;
-  readonly onMissedWake?: () => void;
 }
 
-interface NodeConnection {
-  /** The session's ticket: the hello ticket, then the newest `reauth` one. */
-  ticket: string;
-}
-
-export function mockRelayNode(context: TestContext, options: NodeOptions) {
+export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const tickets = new Map<string, number>();
-  const nodes = new Map<number, TestNode>();
   const encoder = new TextEncoder();
-  const reauthTickets: string[] = [];
-  const requestBearers: string[] = [];
-  let wakes = 0;
+  const fsSessionTickets: string[] = [];
+  const active = new Set<TestNode>();
+
+  const target = {
+    nodeId: options.nodeId,
+    endpointId,
+    relayUrls: ["https://wnam.relay.okou.site"],
+    directAddrs: [],
+  };
 
   function unexpired(ticket: string): boolean {
     const ticketExp = tickets.get(ticket);
     return ticketExp !== undefined && ticketExp * 1000 > now();
   }
 
-  context.mocks.api(
-    nodeTunnelContract.createTicket,
-    ({ body, query, respond }) => {
-      if (body.connectionId !== options.nodeId) {
-        return respond(404, {
-          error: {
-            code: "NOT_FOUND",
-            message: "Remote Device connection not found",
-          },
-        });
-      }
-      if (options.serviceSessions && query.service !== "control") {
-        throw new Error("Expected a Control ticket");
-      }
-      const ticket = `node-ticket-${tickets.size + 1}`;
-      const ticketExp =
-        Math.floor(now() / 1000) +
-        (options.ticketTtlSeconds ?? TICKET_TTL_SECONDS);
-      tickets.set(ticket, ticketExp);
-      return respond(200, {
-        ticket,
-        ticketExp,
-        service: query.service,
-        nodeId: options.nodeId,
-        localPort: null,
-        ...(options.bundleResourceGrant && query.wake === "resources"
-          ? { grant: grant() }
-          : {}),
-      });
-    },
-  );
-
-  function grant() {
-    wakes += 1;
-    return {
-      mode: "tunnel" as const,
-      pipeId: pipeIdOf(wakes),
-      sub: "org_test:user_test",
-      port: 1,
-      exp: Math.floor(now() / 1000) + TICKET_TTL_SECONDS,
-      clientSig: "C".repeat(43),
-      relayUrl: RELAY_URL,
-    };
-  }
-  context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-    return respond(200, grant());
-  });
-  if (options.diagnostics) {
-    context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
-      const pipe = grant();
-      const ticket = "agent-" + pipe.pipeId;
-      tickets.set(ticket, pipe.exp);
-      return respond(200, {
-        authorization: {
+  const agentTarget = options.threadRun ? "svc:agent:context" : "svc:agent";
+  if (options.threadRun) {
+    const threadRun = options.threadRun;
+    context.mocks.api(
+      threadNodeContract.connectV3,
+      ({ body, query, respond }) => {
+        if (
+          body.threadId !== options.nodeId ||
+          body.target !== agentTarget ||
+          query.service !== "sandbox"
+        ) {
+          throw new Error("Unexpected Thread target");
+        }
+        const ticket = "thread-" + tickets.size;
+        const ticketExp = Math.floor(now() / 1000) + 60;
+        tickets.set(ticket, ticketExp);
+        return respond(200, {
           ticket,
-          ticketExp: pipe.exp,
-          nodeId: options.nodeId,
-          localPort: null,
-        },
-        grant: pipe,
-      });
-    });
+          ticketExp,
+          target: { ...target, runId: threadRun() },
+        });
+      },
+    );
+  } else {
+    context.mocks.api(
+      nodeTunnelContract.connectV3,
+      ({ body, query, respond }) => {
+        if (body.connectionId !== options.nodeId) {
+          return respond(404, {
+            error: {
+              code: "NOT_FOUND",
+              message: "Remote Device connection not found",
+            },
+          });
+        }
+        if (query.service !== "control") {
+          throw new Error("Expected a Control ticket");
+        }
+        const ticket = `node-ticket-${tickets.size + 1}`;
+        const ticketExp =
+          Math.floor(now() / 1000) +
+          (options.ticketTtlSeconds ?? TICKET_TTL_SECONDS);
+        tickets.set(ticket, ticketExp);
+        return respond(200, {
+          ticket,
+          ticketExp,
+          service: query.service,
+          target,
+        });
+      },
+    );
   }
 
-  function createNode(peer: BrowserWebSocketPeer) {
-    const connection: NodeConnection = { ticket: "" };
-    return new TestNode(
-      (bytes) => {
-        peer.receiveBinary(bytes);
+  if (options.diagnostics) {
+    context.mocks.api(
+      nodeTunnelContract.openAgentContext,
+      ({ body, respond }) => {
+        if (options.hasAgent && !options.hasAgent(body.runId)) {
+          return respond(404, {
+            error: { code: "NOT_FOUND", message: "No published service" },
+          });
+        }
+        const ticket = "agent-" + tickets.size;
+        const ticketExp = Math.floor(now() / 1000) + 300;
+        tickets.set(ticket, ticketExp);
+        return respond(200, {
+          authorization: {
+            ticket,
+            ticketExp,
+            nodeId: options.nodeId,
+          },
+          v3: { target },
+        });
       },
+    );
+  }
+
+  function createNode() {
+    let sessionTicket: string | undefined;
+    return new TestNode(
       {
+        onClose(closed) {
+          active.delete(closed);
+        },
         control(message) {
           if (message.type === "hello") {
             const { ticket } = helloSchema.parse(message);
@@ -157,27 +166,23 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
             if (ticketExp === undefined) {
               throw new Error("hello carried a ticket the API did not issue");
             }
-            connection.ticket = ticket;
+            sessionTicket = ticket;
             return {
               type: "welcome",
-              version: PROTOCOL_VERSION,
+              version: 3,
+              endpointId,
+              transportPath: options.direct ? "direct" : "relay",
               nodeId: options.nodeId,
               kind: options.diagnostics ? "sandbox" : "desktop",
               nodeVersion: "1.8.0",
-              services: options.serviceSessions
-                ? ["svc:control"]
-                : options.diagnostics
-                  ? ["svc:agent"]
-                  : options.resources
-                    ? ["svc:resources"]
-                    : ["svc:meta", "svc:fs"],
+              sessionHttp: true,
+              services: options.diagnostics ? [agentTarget] : ["svc:control"],
               limits: { maxStreams: MAX_STREAMS },
-              sessionId: `session-${peer.id}`,
+              sessionId: crypto.randomUUID(),
               ticketExp,
             };
           }
           const { ticket } = reauthSchema.parse(message);
-          reauthTickets.push(ticket);
           if (!unexpired(ticket)) {
             return {
               type: "error",
@@ -185,11 +190,11 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
               message: "Ticket is invalid or expired",
             };
           }
-          connection.ticket = ticket;
+          sessionTicket = ticket;
           return { type: "reauthOk", ticketExp: tickets.get(ticket) };
         },
         async open(stream, header) {
-          const { target } = options.serviceSessions
+          const { target } = !options.diagnostics
             ? {
                 target:
                   "svc:" +
@@ -199,13 +204,15 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
                   }).parse(header).operation,
               }
             : openSchema.parse(header);
-          if (target === "svc:agent" && options.diagnostics) {
+          if (target === agentTarget && options.diagnostics) {
             await stream.accept();
             const send = (frame: LiveRunDiagnostics) => {
               stream.send(encoder.encode(JSON.stringify(frame) + "\n"));
             };
             send(options.diagnostics);
-            options.onDiagnosticsOpen?.(send);
+            options.onDiagnosticsOpen?.(send, () => {
+              stream.end();
+            });
             return;
           }
           if (target === "svc:resources" && options.resources) {
@@ -243,53 +250,31 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
             });
             return;
           }
+          // The node authorizes the stream at open using Hello or the latest Reauth.
+          if (sessionTicket === undefined || !unexpired(sessionTicket)) {
+            await stream.sendHeader({
+              type: "error",
+              code: "unauthorized",
+              message: "Ticket is invalid or expired",
+            });
+            return;
+          }
+          fsSessionTickets.push(sessionTicket);
           await stream.accept();
           const { readable, writable } = stream.body();
           const request = await new Response(readable).text();
-          const response = serve(connection, request);
-          if (response === null) {
-            options.onUnansweredRequest?.();
-            return;
-          }
+          const response = serve(request);
           await answer(response).pipeTo(writable);
         },
       },
+      options.direct,
     );
   }
 
-  /**
-   * Runs one request head through `fs`, unless its bearer is not the
-   * session's current ticket or that ticket has expired.
-   */
-  function serve(
-    connection: NodeConnection,
-    head: string,
-  ): NodeFsResponse | null {
+  function serve(head: string): NodeFsResponse {
     const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(head)?.[1];
     if (target === undefined) {
       throw new Error(`The fake node only serves GET, got "${head}"`);
-    }
-    const ticket = head
-      .split("\r\n")
-      .map((line) => {
-        return /^authorization: Bearer (\S+)$/iu.exec(line)?.[1];
-      })
-      .find((value) => {
-        return value !== undefined;
-      });
-    if (ticket !== undefined) {
-      requestBearers.push(ticket);
-    }
-    if (ticket !== connection.ticket || !unexpired(ticket)) {
-      return {
-        status: 401,
-        body: {
-          error: {
-            code: "unauthorized",
-            message: "Ticket is invalid or expired",
-          },
-        },
-      };
     }
     const url = new URL(target, "http://okou-node");
     return options.fs({ path: url.pathname, query: url.searchParams });
@@ -309,67 +294,23 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
     return new Blob([head, body]).stream();
   }
 
-  const urls = new Set<string>();
-  const sockets = context.mocks.browser.webSocket(
-    () => {
-      // A node ignores text messages.
-      return null;
-    },
-    {
-      onConnecting: (url, socket) => {
-        if (!url.startsWith(RELAY_PIPE_PREFIX)) {
-          return;
-        }
-        urls.add(url);
-        const wake = wakeOfPipeUrl(url);
-        if (options.answersWake && !options.answersWake(wake)) {
-          options.onMissedWake?.();
-          return;
-        }
-        queueMicrotask(() => {
-          socket.open();
-          socket.receive(JSON.stringify({ type: "paired" }));
-        });
-      },
-      onBinary: (bytes, url, peer) => {
-        // A real socket never answers inside the caller's own send.
-        queueMicrotask(() => {
-          if (!url.startsWith(RELAY_PIPE_PREFIX)) {
-            throw new Error(`Unexpected node tunnel endpoint ${url}`);
-          }
-          const node = nodes.get(peer.id) ?? createNode(peer);
-          nodes.set(peer.id, node);
-          node.onData(bytes);
-        });
-      },
-    },
-  );
-
+  context.store.set(setPureBrowserIrohDialer$, () => {
+    const link = createNode();
+    active.add(link);
+    return Promise.resolve({ link });
+  });
   return {
-    /** Closes every open session without a close handshake, as a crashed node does. */
-    crash(): void {
-      for (const url of urls) {
-        sockets.disconnect(url, { code: 1006, wasClean: false });
+    activeConnections() {
+      return active.size;
+    },
+    crash() {
+      for (const node of active) {
+        node.close("Node offline");
       }
-      urls.clear();
     },
-    /** Tickets the client re-authenticated its sessions with, in order. */
-    reauthTickets(): readonly string[] {
-      return [...reauthTickets];
-    },
-    /** Bearer tickets of the `svc:fs` requests the node received, in order. */
-    requestBearers(): readonly string[] {
-      return [...requestBearers];
+    /** Session tickets that authorized the file streams, in order. */
+    fsSessionTickets(): readonly string[] {
+      return [...fsSessionTickets];
     },
   };
-}
-
-/** The 43-character pipe ID the API grants for wake `wake`. */
-function pipeIdOf(wake: number): string {
-  return `pipe-${String(wake).padStart(38, "0")}`;
-}
-
-function wakeOfPipeUrl(url: string): number {
-  const pipeId = new URL(url).pathname.replace("/v1/pipes/", "");
-  return Number(pipeId.replace("pipe-", ""));
 }

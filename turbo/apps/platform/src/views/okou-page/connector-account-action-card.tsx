@@ -1,3 +1,4 @@
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   connectorAccountEffectiveLabel,
@@ -5,7 +6,8 @@ import {
 } from "@okouai/api-contracts/validators/connector-accounts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { Button, cn } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
+import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
+import { useSet, useGet, useLastLoadable, useLoadable } from "ccstate-react";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -212,6 +214,8 @@ function ReadyConnectorAccountActionCard({
   readonly status: Extract<ConnectorAccountActionStatus, { kind: "ready" }>;
 }) {
   const { t } = useTranslation();
+  const duration = useGet(signals.duration$);
+  const select = useSet(signals.duration$);
   const pageSignal = useGet(pageSignal$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const connectorLoadable = useLastLoadable(signals.connector$);
@@ -293,29 +297,39 @@ function ReadyConnectorAccountActionCard({
         </div>
       </div>
       {followup ? null : (
-        <Button
-          size="sm"
-          className="w-full shrink-0 @[640px]:w-auto"
-          disabled={submitting}
-          onClick={() => {
-            detach(confirm(!allowed, pageSignal), Reason.DomCallback);
-          }}
-        >
-          {submitting ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : null}
-          {submitting
-            ? t(($) => {
-                return $.chat.connectorAccountApproval.continuing;
-              })
-            : allowed
+        <div className="flex items-center justify-end gap-2">
+          {!allowed && (
+            <PermissionGrantDurationSelect
+              value={duration}
+              onValueChange={select}
+              disabled={submitting}
+              ariaLabel={t(($) => {
+                return $.authorization.permission.durationLabel;
+              })}
+            />
+          )}
+          <Button
+            size="sm"
+            className="shrink-0"
+            disabled={submitting}
+            onClick={() => {
+              detach(confirm(!allowed, pageSignal), Reason.DomCallback);
+            }}
+          >
+            {submitting ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : null}
+            {submitting
               ? t(($) => {
-                  return $.chat.connectorAccountApproval.continue;
+                  return $.chat.connectorAccountApproval.continuing;
                 })
-              : t(($) => {
-                  return $.chat.connectorAccountApproval.allowForHour;
-                })}
-        </Button>
+              : allowed
+                ? t(($) => {
+                    return $.chat.connectorAccountApproval.continue;
+                  })
+                : allowDurationMenuLabel(duration)}
+          </Button>
+        </div>
       )}
     </div>
   );

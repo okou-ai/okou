@@ -34,8 +34,6 @@ pub fn validate_workflow_skill_name(name: &str) -> Result<(), String> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StorageEntry {
-    /// Present only for an explicitly captured immutable template bundle.
-    pub template_guidance: Option<guest_contracts::storage_manifest::TemplateGuidanceReference>,
     pub name: String,
     pub mount_path: String,
     pub vas_storage_name: String,

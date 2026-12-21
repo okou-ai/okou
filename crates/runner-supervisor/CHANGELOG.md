@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.36.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.12...runner-supervisor-v0.36.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.35.12](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.11...runner-supervisor-v0.35.12) (2026-12-20)
+
+## [0.35.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.10...runner-supervisor-v0.35.11) (2026-12-20)
+
+## [0.35.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.9...runner-supervisor-v0.35.10) (2026-12-20)
+
+## [0.35.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.8...runner-supervisor-v0.35.9) (2026-12-20)
+
+## [0.35.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.7...runner-supervisor-v0.35.8) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.35.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.6...runner-supervisor-v0.35.7) (2026-12-19)
+
+
+### Refactoring
+
+* **runner:** send dispatch timings to axiom and remove the legacy telemetry webhook ([#57813](https://github.com/okou-ai/okou/issues/57813)) ([bea99cd](https://github.com/okou-ai/okou/commit/bea99cdc155f06db9cb9d10f79393942671d6343))
+
+## [0.35.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.5...runner-supervisor-v0.35.6) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
+## [0.35.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.4...runner-supervisor-v0.35.5) (2026-12-18)
+
 ## [0.35.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.3...runner-supervisor-v0.35.4) (2026-12-18)
 
 ## [0.35.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.2...runner-supervisor-v0.35.3) (2026-12-18)

@@ -40,3 +40,62 @@ test("an industry website template follows its own package skill", () => {
   expect(prompt).not.toContain("compose.mjs");
   expect(prompt).not.toContain("checks/verify.sh");
 });
+
+test("social placements bind the known composition and requested pixel size", () => {
+  const template = {
+    type: "illustration",
+    selection: { illustrationStyleId: "social-image:solar-veil:X:header" },
+  } as const;
+  const result = buildGenerationTemplatePrompt(template);
+  expect(result).toMatchObject({
+    status: "resolved",
+    prompt: expect.stringContaining("1500x500"),
+  });
+  expect(result).toMatchObject({
+    prompt: expect.stringContaining(
+      "--image-url https://static.vm0.io/vm0/artifact-templates/illustration/social-v1/solar-veil/header.webp",
+    ),
+  });
+  expect(
+    buildGenerationTemplatePrompt(template, {
+      includeManagedImageInstructions: false,
+    }),
+  ).toMatchObject({ prompt: expect.not.stringContaining("okou generate") });
+  expect(
+    buildGenerationTemplatePrompt({
+      ...template,
+      selection: {
+        illustrationStyleId: "social-image:solar-veil:X:header:invalid",
+      },
+    }),
+  ).toMatchObject({ status: "invalid" });
+});
+
+test("a brand guide uses exactly the selected reference set and preserves the user's logo", () => {
+  const template = {
+    type: "illustration",
+    selection: { illustrationStyleId: "brand-guide:folio" },
+  } as const;
+  const result = buildGenerationTemplatePrompt(template);
+  expect(result.status).toBe("resolved");
+  if (result.status === "resolved") {
+    expect(result.prompt).toContain("1600x900");
+    expect(result.prompt).toContain("Preserve the supplied logo");
+    expect(
+      result.prompt.match(/brand-guides-v1\/folio\/\d\.webp/gu),
+    ).toHaveLength(6);
+  }
+  expect(
+    buildGenerationTemplatePrompt(template, {
+      includeManagedImageInstructions: false,
+    }),
+  ).toMatchObject({
+    prompt: expect.not.stringContaining("okou generate"),
+  });
+  expect(
+    buildGenerationTemplatePrompt({
+      ...template,
+      selection: { illustrationStyleId: "brand-guide:folio/other" },
+    }),
+  ).toMatchObject({ status: "invalid" });
+});

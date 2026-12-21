@@ -2,7 +2,6 @@ import {
   contentBundleSchema,
   type ContentBundle,
 } from "@okouai/api-contracts/contracts/content-bundle";
-import type { StoredTemplateGuidanceBundle } from "@okouai/api-contracts/contracts/template-guidance-bundle";
 import { logger } from "../../lib/log";
 import type {
   ExecutionPackageScope,
@@ -19,8 +18,7 @@ export interface CapturedExecutionPackages {
 }
 
 export interface ExecutionPackageMounts {
-  readonly seedSkillBundles: readonly NamedSkillBundle[];
-  readonly templateGuidanceBundles: readonly StoredTemplateGuidanceBundle[];
+  readonly connectorSkillBundles: readonly NamedSkillBundle[];
 }
 
 export function resolveOrdinaryAutomationWorkflowName(
@@ -92,25 +90,21 @@ export function selectExecutionPackages(
 
 export function prepareRunPackageMounts(sources: {
   readonly customConnectorSkills: readonly NamedSkillBundle[];
-  readonly systemSkills: readonly NamedSkillBundle[];
   readonly builtinConnectorSkills: readonly NamedSkillBundle[];
-  readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
 }): ExecutionPackageMounts {
-  const seedSkills = new Map<string, NamedSkillBundle>();
-  // Built-in connector Skills win over system Skills, then custom connector
-  // Skills. Reinsert a winner to keep its position in the source order.
+  const connectorSkills = new Map<string, NamedSkillBundle>();
+  // Built-in connectors win over custom connectors. Reinsert the winner
+  // to keep its position in the source order.
   for (const group of [
     sources.customConnectorSkills,
-    sources.systemSkills,
     sources.builtinConnectorSkills,
   ]) {
     for (const bundle of group) {
-      seedSkills.delete(bundle.name);
-      seedSkills.set(bundle.name, bundle);
+      connectorSkills.delete(bundle.name);
+      connectorSkills.set(bundle.name, bundle);
     }
   }
   return {
-    seedSkillBundles: [...seedSkills.values()],
-    templateGuidanceBundles: sources.templateGuidanceBundles,
+    connectorSkillBundles: [...connectorSkills.values()],
   };
 }

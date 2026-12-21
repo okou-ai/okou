@@ -32,9 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "今回の実行中に更新",
-      "computers": "アクセス中のコンピュータ",
-      "connectors": "使用したコネクタ",
+      "computers": "デバイス",
+      "connectors": "コネクター",
+      "subagents": "サブエージェント",
       "tasks": "タスク",
       "title": "実行状況"
     },
@@ -45,7 +45,6 @@
     "peak": "最大 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "partial": "計画の一部を表示",
       "pending": "未着手",
       "title": "実行計画"
     },
@@ -777,8 +776,8 @@
       "durationOptions": {
         "always": "いつも",
         "oneHour": "1時間",
-        "sevenDays": "7日間",
-        "twentyFourHours": "24時間"
+        "twentyFourHours": "24時間",
+        "twoHours": "2 時間"
       },
       "errors": {
         "loadGrants": "権限付与のロードに失敗しました",
@@ -1510,8 +1509,6 @@
       "institutionFallback": "金融機関",
       "loadFailed": "銀行アクセスを読み込めませんでした",
       "noAccounts": "利用可能な正常な口座がありません。まず金融機関を再接続または修復してください。",
-      "oneDay": "24時間",
-      "oneHour": "1時間",
       "popupBlocked": "{{assistantName}}のポップアップを許可してから、もう一度お試しください。",
       "readOnly": "口座、残高、取引 · 読み取り専用",
       "repair": "修復",
@@ -1519,8 +1516,6 @@
       "revoke": "取り消す",
       "revokeConfirm": "このワークスペースの銀行アクセスを取り消しますか？",
       "selectAccounts": "口座を選択",
-      "sevenDays": "7日間",
-      "thirtyDays": "30日間",
       "title": "銀行アクセスのリクエスト",
       "waiting": "Mastercard Data Connectでの操作を待っています。そこで完了してから、チャットに戻ってください。"
     },
@@ -1797,7 +1792,6 @@
       "accountFallback": "コネクターアカウント",
       "actionFailed": "アカウントへのアクセスを確認できませんでした。",
       "allowed": "{{account}} へのアクセスを許可済み",
-      "allowForHour": "1時間許可",
       "continuationSent": "続行リクエストを送信しました",
       "continue": "続ける",
       "continuing": "続行中…",
@@ -1849,6 +1843,7 @@
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "nextQuestion": "次の質問",
+      "no": "いいえ",
       "notifyApproval": "保存済みの承認をチャットに送信",
       "notifyRefusal": "保存済みの拒否をチャットに送信",
       "openConversation": "会話を開く",
@@ -1856,6 +1851,7 @@
       "selectPlaceholder": "オプションを選択",
       "skip": "スキップ",
       "skipForm": "このフォームをスキップ",
+      "skipped": "スキップ済み",
       "submit": "送信",
       "submitFailed": "回答を送信できませんでした。もう一度お試しください。",
       "submitted": "回答を送信しました",
@@ -1877,7 +1873,8 @@
         "minNumber": "{{min}} 以上にしてください",
         "required": "この項目は必須です",
         "selectAtLeastOne": "1つ以上選択してください"
-      }
+      },
+      "yes": "はい"
     },
     "errors": {
       "genericTitle": "この実行を完了できませんでした",
@@ -2650,20 +2647,82 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "宿泊 · Alder Fell",
+        "axiom": "建築 · AXIOM",
+        "bytebloom": "生花 · bytebloom",
+        "cairn": "出版 · cairn",
+        "coda": "演劇 · Coda",
+        "deka": "工業デザイン · Deka",
+        "fallow": "ワイン · Fallow",
+        "folio": "ソフトウェア · Folio",
+        "iriel": "宝飾 · IRIEL",
+        "kiln": "陶芸 · Kiln",
+        "kumo": "小売 · kumo",
+        "limone": "飲食 · limone",
+        "mingle": "ソフトウェア · mingle",
+        "noctelle": "オペラ · NOCTELLE",
+        "onda": "ガラス · Onda",
+        "orika": "生花 · Orika",
+        "pace": "ソフトウェア · PACE",
+        "parall": "光学 · Parall",
+        "phase": "ソフトウェア · Phase",
+        "pomp": "デザイン · POMP",
+        "puffin": "インテリア · Puffin",
+        "relai": "自転車 · Relai",
+        "revia": "ダンス · Revia",
+        "selo": "繊維 · Selo",
+        "sovra": "音楽 · SOVRA",
+        "tally": "ソフトウェア · Tally",
+        "twice": "展示 · TWICE",
+        "velin": "香水 · Velin"
+      },
       "categories": {
+        "brandGuides": "ブランドガイド",
         "illustration": "イラストレーション",
         "poster": "ポスター",
         "presentation": "プレゼンテーション",
         "productMaterial": "プロダクト・素材",
+        "social": "SNS",
         "technical": "3D・技術図解",
         "video": "ビデオ",
         "website": "ウェブサイト",
         "workflow": "ワークフロー"
       },
+      "noMatches": "一致するテンプレートがありません",
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
       "removeWebsite": "Web サイト テンプレート {{title}} を削除します",
       "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します",
+      "search": "テンプレートを検索",
+      "searchCharts": "グラフを検索",
+      "socialFormats": {
+        "articleCover": "記事カバー",
+        "cover": "ページカバー",
+        "eventCover": "イベントカバー",
+        "hdThumbnail": "高画質サムネイル",
+        "header": "ヘッダー",
+        "landscapeCarousel": "横長カルーセル",
+        "landscapePhoto": "横長写真",
+        "landscapePost": "横長投稿",
+        "linkPreview": "リンクプレビュー",
+        "pin": "標準ピン",
+        "podcastCover": "ポッドキャストカバー",
+        "portraitAd": "縦長広告",
+        "portraitCarousel": "縦長カルーセル",
+        "portraitPhoto": "縦長写真",
+        "portraitPost": "縦長投稿",
+        "profileCover": "プロフィールカバー",
+        "singleAd": "シングル画像広告",
+        "squareAd": "正方形広告",
+        "squareCarousel": "正方形カルーセル",
+        "squarePin": "正方形ピン",
+        "squarePost": "正方形投稿",
+        "story": "ストーリーズ",
+        "storyReel": "ストーリーズ / リールカバー",
+        "tallAd": "縦長広告（ロング）",
+        "thumbnail": "動画サムネイル"
+      },
       "use": "使用",
       "useTemplate": "テンプレート {{title}} を使用"
     },
@@ -2878,7 +2937,6 @@
     "workspace": {
       "back": "戻る",
       "browseFailed": "フォルダを読み込めませんでした。",
-      "browseTimeout": "フォルダの読み込みがタイムアウトしました。",
       "chooseComputer": "コンピュータを選択",
       "computerOffline": "コンピューターはオフラインです。",
       "enterPath": "パスを入力",
@@ -2901,40 +2959,37 @@
     "buy": "同時使用の上限を増やす · {{price}}/月",
     "capacityDescription": "Okou コンピューターはクラウドでウェブの閲覧やコードの実行ができます。コンピューターを使うのは実行中のタスクだけです。タスクが完了すると、コンピューターは自動的に解放されます。",
     "cloud": "Okou のクラウドコンピュータ",
-    "connect": "コンピューターを接続",
-    "description": "Okou はクラウドで作業するほか、接続したコンピュータのアプリやファイルも使えます。",
+    "connect": "デバイスを接続",
+    "description": "Okou はクラウドで作業するほか、接続したデバイスのアプリやファイルも使えます。",
     "empty": "実行中のチャットはありません。新しいチャットで Okou に仕事を依頼しましょう。",
     "fullAdmin": "ワークスペースの管理者にアップグレードを依頼してください。",
-    "fullRemove": "接続できるパソコンは 1 人あたり {{limit}} 台までです。新しいパソコンを接続するには、先に 1 台削除してください。",
-    "fullTitle": "接続できるパソコンの上限に達しました",
+    "fullRemove": "接続できるデバイスは 1 人あたり {{limit}} 台までです。新しいデバイスを接続するには、先に 1 台削除してください。",
+    "fullTitle": "接続できるデバイスの上限に達しました",
     "fullUpgrade": "現在のプランでは 1 人あたり {{limit}} 台まで接続できます。{{plan}} にアップグレードすると、1 人あたり {{next}} 台まで接続できます。",
     "increase": "同時使用の上限を増やす",
     "limit": "Okou コンピューターの同時使用上限",
     "manage": "同時使用の上限を管理",
     "members": "使用状況を見る",
-    "mine": "自分のコンピューター",
-    "myHint": "接続したコンピュータでチャットを始めると、ローカルのアプリやファイルを使えます。",
-    "myTitle": "自分のコンピュータ",
-    "noChats": "該当するチャットはありません",
-    "noneShared": "共有されたコンピューターはありません",
+    "mine": "自分のデバイス",
+    "myHint": "接続したデバイスでチャットを始めると、ローカルのアプリやファイルを使えます。",
+    "noneShared": "共有されたデバイスはありません",
     "okou": "Okou コンピューター",
     "one": "実行中のタスクごとに Okou コンピューターが 1 台必要です。終了したタスクは上限にカウントされません。",
     "others": "他のメンバー",
     "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
+    "privacy": "組織内の全員で Okou Cloud Computer を共有しますが、ユーザーごとのデータは完全に分離されています。クラウドコンピュータを共有しても、他のメンバーにあなたのデータやチャットの内容が見えることはありません。",
     "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
     "quantity_other": "{{count}} Okou コンピューター",
     "queued": "タスクは待機中です。空きができると自動で開始します。",
-    "reconnect": "コンピュータのスリープを解除し、インターネット接続と Okou の起動を確認してください。",
+    "reconnect": "デバイスのスリープを解除し、インターネット接続と Okou の起動を確認してください。",
     "registered": "{{limit}} 台中 {{used}} 台を登録済み",
     "rule": "各タスクは完了までクラウドコンピュータを 1 台使います。",
     "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
-    "search": "チャットとコンピュータを検索",
-    "team": "チームのコンピューター",
-    "teamHint": "所有者が許可した範囲で共有コンピュータを使えます。",
-    "teamTitle": "チームのコンピュータ",
-    "title": "コンピューター",
+    "team": "共有されたデバイス",
+    "teamHint": "所有者が許可した範囲で共有デバイスを使えます。",
+    "title": "コンピュータ",
     "usage": "ワークスペースで {{active}} / {{limit}} 台を使用中",
-    "view": "コンピューターを見る",
+    "view": "クラウドコンピュータとデバイスを表示",
     "waitHint": "すべて使用中です。空きができると新しいタスクが自動的に始まります。",
     "waiting": "Okou コンピューターの空きを待っています",
     "working": "自分が使用中"
@@ -2946,7 +3001,6 @@
     "memberSettingsDescription": "Okou がすべてのチャットで使用できる {{connector}} アカウントを選択します。",
     "permissions": "権限",
     "permissionsDescription": "このルールは、すべてのチャットとアカウントでこのコネクタに適用されます。",
-    "sidebarAccounts_other": "{{count}} 個のアカウント",
     "totalAccounts": "{{value}} 個のアカウント"
   },
   "connectors": {
@@ -3364,10 +3418,7 @@
         "mixed": "混合"
       },
       "allowDuration": {
-        "always": "常に許可する",
-        "oneHour": "1時間お待ちください",
-        "sevenDays": "7日ほどお待ちください",
-        "twentyFourHours": "24時間待つ"
+        "always": "常に許可する"
       },
       "allowOptions": "{{permission}} 許可オプション",
       "always": "いつも",
@@ -5054,7 +5105,6 @@
     "description": "関連するチャットをまとめます。",
     "empty": "No chats here yet",
     "expand": "展開",
-    "folderAlreadyLinked": "このフォルダはすでに「{{name}}」に関連付けられています。",
     "fromChat": "Create a Project from this chat",
     "hidePath": "パスを隠す",
     "localFolder": "ローカルフォルダ（任意）",
@@ -5069,7 +5119,6 @@
     "new": "新規プロジェクト",
     "noMatches": "プロジェクトが見つかりません",
     "noProject": "プロジェクトなし",
-    "openExistingProject": "プロジェクトを開く",
     "openHome": "{{name}} で新しいチャット",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5150,7 +5199,7 @@
   },
   "remoteDesktop": {
     "automatic": "自動",
-    "buffer": "ジッターバッファ",
+    "browserRelay": "ブラウザーのホームリレー",
     "clipCopy": "リモートからコピー",
     "clipDisconnected": "クリップボードの接続が切れました",
     "clipFailed": "クリップボードの転送に失敗しました",
@@ -5159,11 +5208,11 @@
     "clipTooLarge": "クリップボードの内容が大きすぎます",
     "clipTransfer": "転送中",
     "clipTryAgain": "もう一度コピーして転送し直してください。",
+    "computerRelay": "コンピューターのホームリレー",
     "connecting": "デスクトップに接続しています…",
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
     "controlling": "操作中",
-    "decode": "デコード",
     "denied": "リモートデバイスでアクセスを許可してから再試行してください。",
     "disconnect": "切断",
     "disconnected": "切断されました。デバイスのアクセス権を確認して再接続してください。",
@@ -5177,9 +5226,9 @@
     "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
     "options": "デスクトップのオプション",
+    "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
     "received": "受信済み",
-    "relay": "リレー",
     "release": "操作を終了",
     "resolution": "キャプチャ解像度",
     "resolutionFailed": "選択した解像度で接続できませんでした。",
@@ -5197,15 +5246,14 @@
     "watching": "表示のみ"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessOff": "アクセスなし",
-    "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessStillActive": "アクセスはまだ有効です",
     "accessUntil": "{{time}} まで",
     "addNode": "ノードを追加",
     "agentAccess": "エージェントの権限",
     "allowDuration": "{{duration}} 許可",
-    "allowOneHour": "1 時間許可",
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
     "approvalReason": "アクセスの理由",
@@ -5213,6 +5261,8 @@
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",
     "authorizedCount": "{{value}} 台を許可済み",
+    "batchDevices_other": "デバイス {{count}} 台",
+    "batchScope": "すべてのチャットに適用されます。既存の権限の有効期限は変わりません。",
     "blockAccess": "アクセスをブロック",
     "blocked": "ブロック中",
     "cancel": "キャンセル",
@@ -5234,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
     "mac": "Mac",
-    "macAccessScope": "すべてのチャットで、エージェントはコマンドの実行、ファイルとネットワークへのアクセス、このMacの操作、リソース使用状況の確認ができます。",
     "manage": "デバイスを管理",
     "minutesLeft": "残り {{minutes}} 分",
     "moreOptions": "{{name}} のその他のオプション",
@@ -5265,26 +5314,26 @@
       "resources": "リソース"
     },
     "shared": "共有中",
-    "shareDevice": "コンピュータを共有",
+    "shareDevice": "デバイスを共有",
     "sharedWithMe": "自分と共有",
-    "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このデバイスから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
+    "sharingScope": "共有範囲",
     "specificMembers": "指定したメンバー",
     "stopAndAsk": "停止して次回確認する",
     "stopNetworkAccess": "ネットワークアクセスを停止",
-    "taskHint": "このコンピュータで何をしますか？",
+    "taskHint": "このデバイスで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "updateDesktopManually": "この Mac で Okou を開き、Okou → Check for Updates… を選択してください。",
-    "updateNodeManually": "このコンピュータで okou-node update を実行してください。コマンドがない場合は最新版を再インストールしてください。",
-    "updateOffline": "このコンピュータがオンラインになってから更新してください。",
+    "updateNodeManually": "このデバイスで okou-node update を実行してください。コマンドがない場合は最新版を再インストールしてください。",
+    "updateOffline": "このデバイスがオンラインになってから更新してください。",
     "updateTitle": "「{{name}}」を更新しますか？",
-    "updateUnconfirmed": "更新を確認できません。コンピュータでバージョンを確認してください。",
+    "updateUnconfirmed": "更新を確認できません。デバイスでバージョンを確認してください。",
     "updateWarning": "アプリが再起動し、リモート接続が一時的に切れる場合があります。",
     "updating": "更新中…",
     "usage": {
       "browser": "ブラウザ",
       "computer": "Computer",
-      "computerEgress": "コンピューターの接続元",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直接接続",
@@ -5294,10 +5343,19 @@
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
-      "relay": "中継",
-      "relayNode": "中継ノード",
+      "relay": "リレー",
+      "relayRegions": {
+        "ap-cn2": "アジア太平洋 CN2",
+        "apac": "アジア太平洋",
+        "cn-beijing": "北京",
+        "eeur": "東欧",
+        "enam": "北米東部",
+        "sam": "南米",
+        "us-cn2": "米国 CN2",
+        "weur": "西欧",
+        "wnam": "北米西部"
+      },
       "unavailable": "リソース情報を取得できません",
-      "unknownLocation": "不明",
       "upload": "↑ アップロード"
     },
     "wholeOrganization": "組織全体"
@@ -5343,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "アカウント設定",
       "addAccount": "アカウントを追加",
       "creditBalance_one": "{{value}} クレジット",
       "creditBalance_other": "{{value}} クレジット",
@@ -5667,7 +5726,6 @@
       "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
       "imageModel": {
-        "description": "組み込みの画像生成は、あなたのタスクでこのモデルを使用します。",
         "label": "モデル",
         "saveError": "画像モデルを保存できませんでした。"
       },
@@ -5676,8 +5734,6 @@
       "openSettings": "設定を開く",
       "saveError": "変更を保存できませんでした。",
       "saving": "保存中…",
-      "scope": "この設定は {{workspace}} のあなたにのみ適用されます。",
-      "timing": "変更は今後の実行に適用されます。実行中または準備済みのタスクには以前の設定が適用される場合があります。",
       "title": "組み込みツール",
       "tools": {
         "image-generation": {
@@ -5692,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
-        "sectionTitle": "アカウントとセキュリティ"
+        "manage": "管理"
       },
       "appearance": {
         "colorTheme": {
@@ -5761,6 +5816,12 @@
           "title": "OpenRouter プリセット",
           "unavailable": "利用できません"
         },
+        "runLogs": {
+          "deadline": "終了日時は {{time}} です",
+          "description": "選択した期間内に開始したタスクのデバッグログをアップロードします。クリックするたびに期間がリセットされます。",
+          "title": "実行時のデバッグログ",
+          "warning": "Okou 社内の開発者専用です。Okou チーム以外の方は絶対に有効にしないでください。有効にすると、終了時刻までゼロデータ保持（ZDR）の保証を放棄することになり、その間に開始したすべてのタスクの内容がログに記録されます。"
+        },
         "welcomeThread": {
           "create": "ウェルカムチャットを作成",
           "creating": "作成中…",
@@ -5775,7 +5836,7 @@
         "sectionTitle": "メール配信設定",
         "title": "メール通知",
         "unavailable": "メールを利用できません",
-        "unavailableDescription": "「アカウントとセキュリティ」でメールアドレスを確認してください。配信がブロックされている場合はサポートにお問い合わせください。"
+        "unavailableDescription": "「アカウント設定」でメールアドレスを確認してください。配信がブロックされている場合はサポートにお問い合わせください。"
       },
       "language": {
         "description": "{{brandName}}のインターフェースで使用する言語を選択します",

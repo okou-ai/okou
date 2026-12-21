@@ -62,7 +62,7 @@ function visit() {
 }
 async function preview(label: string) {
   const rail = await action(label);
-  click(rail);
+  await userEvent.click(rail);
   return { rail, panel: await screen.findByRole("dialog", { name: ordinary }) };
 }
 

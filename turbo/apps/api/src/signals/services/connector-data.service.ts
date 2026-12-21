@@ -21,7 +21,8 @@ import type {
   BuiltinConnectorResponse,
   ScopeDiffResponse,
 } from "@okouai/api-contracts/contracts/connector-schemas";
-import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
+import type { SearchableConnector } from "./connector-search";
+import type { BuiltinConnectorSearchResponse } from "@okouai/api-contracts/contracts/connectors";
 import { revokeConnectorAuthMethodAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
 import {
   connectorAuthMethodGrantMetadata,
@@ -104,10 +105,7 @@ import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
 } from "./crypto.utils";
-import {
-  userFeatureSwitchContext,
-  userFeatureSwitchOverrides,
-} from "./feature-switches.service";
+import { userFeatureSwitchContext } from "./feature-switches.service";
 import {
   prepareGoogleCalendarWatchStopForConnector$,
   stopPreparedGoogleCalendarWatches,
@@ -405,6 +403,7 @@ function throwCapturedAbort(error: unknown): void {
 
 async function finalizeConnectorStateChangeAfterCommit(
   args: {
+    readonly orgId: string;
     readonly userId: string;
     readonly connectorSlug: ConnectorSlug;
     readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
@@ -445,6 +444,7 @@ async function finalizeConnectorStateChangeAfterCommit(
 
   await publishBuiltinConnectorInvalidationAfterCommit(
     {
+      orgId: args.orgId,
       userId: args.userId,
       connectorSlug: args.connectorSlug,
       ...(postCommitAbort === null
@@ -919,6 +919,7 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
     }
     await finalizeConnectorStateChangeAfterCommit(
       {
+        orgId: args.orgId,
         userId: args.userId,
         connectorSlug: args.connectorSlug,
         pendingTokenRevoke: deleteResult.pendingTokenRevoke,
@@ -1181,6 +1182,7 @@ const completeLocalBuiltinConnection$ = command(
     }
     await finalizeConnectorStateChangeAfterCommit(
       {
+        orgId: args.orgId,
         userId: args.userId,
         connectorSlug: args.runtimeMethod.connectorSlug,
         pendingTokenRevoke: committed.pendingTokenRevoke,
@@ -1834,6 +1836,7 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
     postCommitAbort ??= automationCleanupAbort;
     await finalizeConnectorStateChangeAfterCommit(
       {
+        orgId: prepared.orgId,
         userId: prepared.userId,
         connectorSlug: prepared.runtimeMethod.connectorSlug,
         pendingTokenRevoke: connectionResult.pendingTokenRevoke,
@@ -2117,24 +2120,22 @@ export function builtinConnectorScopeDiff(
 
 export const builtinConnectorSearch$ = command(
   async (
-    { get, set },
+    { set },
     args: {
-      readonly orgId: string | undefined;
-      readonly userId: string;
+      readonly features: FeatureSwitchContext;
       readonly keyword: string | undefined;
+      readonly limit: number | undefined;
+      readonly custom: readonly SearchableConnector[];
+      readonly skillSlugs: ReadonlySet<string> | null;
     },
-  ): Promise<BuiltinConnectorSearchItem[]> => {
-    const overrides = args.orgId
-      ? await get(userFeatureSwitchOverrides(args.orgId, args.userId))
-      : {};
-    const featureStates = getAllFeatureStates({
-      userId: args.userId,
-      orgId: args.orgId,
-      overrides,
-    });
+  ): Promise<BuiltinConnectorSearchResponse> => {
+    const featureStates = getAllFeatureStates(args.features);
     const catalog = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
     return connectorCatalogSearchFromSnapshot({
       keyword: args.keyword,
+      custom: args.custom,
+      skillSlugs: args.skillSlugs,
+      limit: args.limit,
       featureStates,
       catalog,
     });

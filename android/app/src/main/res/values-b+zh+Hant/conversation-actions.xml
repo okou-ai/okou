@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">雲端瀏覽器權限</string>
-    <string name="conversation_browser_description">允許此對話使用雲端瀏覽器。</string>
-    <string name="conversation_browser_allow">允許使用雲端瀏覽器</string>
-    <string name="conversation_browser_read_failed">無法檢查這項雲端瀏覽器請求。</string>
-    <string name="conversation_browser_approving">正在檢查雲端瀏覽器權限…</string>
-    <string name="conversation_browser_allow_failed">無法允許雲端瀏覽器存取。</string>
-    <string name="conversation_browser_allowed">已允許使用雲端瀏覽器</string>
     <string name="conversation_reset_title">重設 Codex 用量</string>
     <string name="conversation_reset_reconnect">請重新連接此 Codex 帳戶以重設用量。</string>
     <string name="conversation_reset_unsupported">此帳戶無法重設用量。</string>
@@ -16,4 +9,11 @@
     <string name="conversation_reset_done">已重設 Codex 用量</string>
     <string name="conversation_reset_nothing">沒有需要重設的用量。</string>
     <string name="conversation_reset_already_redeemed">此重設請求已經兌換。</string>
+    <string name="options_action_select_option">選項</string>
+    <string name="options_action_confirmed">已提交選擇</string>
+    <string name="options_action_read_failed">無法檢查這項請求，但仍可直接提交。</string>
+    <string name="options_action_write_failed">無法提交你的選擇，請重試。</string>
+    <string name="gmail_attachment_title">新增 Gmail 附件</string>
+    <string name="gmail_attachment_hint">選擇已儲存的檔案，在聊天框確認後傳送。</string>
+    <string name="gmail_attachment_choose_file">選擇檔案</string>
 </resources>

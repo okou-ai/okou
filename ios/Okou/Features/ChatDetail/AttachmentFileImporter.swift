@@ -3,6 +3,7 @@ import ChatDomain
 import CoreTransferable
 import Foundation
 import ImageIO
+import Photos
 import QuickLookThumbnailing
 import Synchronization
 import UIKit
@@ -52,6 +53,113 @@ actor AttachmentFileImporter {
     let source = folder.appending(path: filename)
     try data.write(to: source, options: .atomic)
     return try Self.copyFile(source, temporaryDirectory: temporaryDirectory)
+  }
+
+  /// Resolve resources only after Add. Never attach an untrimmed original in place of an edit.
+  func video(for asset: PHAsset) async throws -> ImportedAttachmentFile {
+    try Task.checkCancellation()
+    let resources = PHAssetResource.assetResources(for: asset)
+    let current = resources.first { $0.type == .fullSizeVideo }
+    let original = resources.first { $0.type == .video }
+    guard let resource = current ?? (asset.hasAdjustments ? nil : original) else {
+      throw ChatError.invalidContract("This photo or video could not be loaded. Select it again.")
+    }
+    let manager = PHAssetResourceManager.default()
+    let options = PHAssetResourceRequestOptions()
+    options.isNetworkAccessAllowed = true
+    let type = resource.contentType
+    let source = original ?? resource
+    let name: String
+    if #available(iOS 27, *) {
+      if let size = resource.dataSize, size > ChatAttachment.maximumUploadSize {
+        throw ChatError.invalidContract("File too large (max 512 MB).")
+      }
+      name = source.filename ?? "Video"
+    } else {
+      name = source.originalFilename
+    }
+    let base = (name as NSString).lastPathComponent
+    let filename: String
+    if UTType(filenameExtension: (base as NSString).pathExtension) != type,
+      let suffix = type.preferredFilenameExtension
+    {
+      filename = (base as NSString).deletingPathExtension + "." + suffix
+    } else {
+      filename = base
+    }
+    return try await video(
+      filename: filename, contentType: type,
+      start: { receive, finish in
+        manager.requestData(
+          for: resource, options: options, dataReceivedHandler: receive, completionHandler: finish)
+      },
+      cancel: { manager.cancelDataRequest($0) })
+  }
+
+  /// PhotoKit delivers ordered chunks on a private queue. Write directly to the draft's
+  /// protected file, bounding disk use even when the resource size isn't known up front.
+  func video(
+    filename: String, contentType: UTType,
+    start: (
+      @escaping @Sendable (Data) -> Void, @escaping @Sendable (Error?) -> Void
+    ) -> PHAssetResourceDataRequestID,
+    cancel: @escaping @Sendable (PHAssetResourceDataRequestID) -> Void
+  ) async throws -> ImportedAttachmentFile {
+    try Task.checkCancellation()
+    guard !filename.isEmpty, filename.utf16.count <= 255 else {
+      throw ChatError.invalidContract("The filename is too long. Rename the file and try again.")
+    }
+    let directory = try Self.attachmentDirectory(in: temporaryDirectory)
+    do {
+      let url = directory.appending(component: filename)
+      try Data().write(to: url, options: .withoutOverwriting)
+      let output = Mutex<FileHandle?>(try FileHandle(forWritingTo: url))
+      defer {
+        output.withLock { handle in
+          try? handle?.close()
+          handle = nil
+        }
+      }
+      try await PhotoLibraryRequest<Void>.read(
+        cancelOnFailure: true,
+        start: { complete in
+          let receive: @Sendable (Data) -> Void = { data in
+            do {
+              try output.withLock { handle in
+                guard let handle else { return }
+                let end = try handle.offset() + UInt64(data.count)
+                guard end <= UInt64(ChatAttachment.maximumUploadSize) else {
+                  throw ChatError.invalidContract("File too large (max 512 MB).")
+                }
+                try handle.write(contentsOf: data)
+              }
+            } catch { complete(.failure(error)) }
+          }
+          return start(receive) { error in
+            if let error {
+              complete(.failure(error))
+            } else {
+              complete(.success(()))
+            }
+          }
+        }, cancel: cancel)
+      let size = try output.withLock { handle in
+        guard let file = handle else { throw CocoaError(.fileWriteUnknown) }
+        let count = try file.offset()
+        guard count > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        try file.close()
+        handle = nil
+        return Int(count)
+      }
+      try Task.checkCancellation()
+      return ImportedAttachmentFile(
+        url: url, filename: filename,
+        contentType: contentType.preferredMIMEType ?? "application/octet-stream", size: size,
+        thumbnail: nil)
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
   }
 
   @MainActor static func image(
@@ -134,13 +242,7 @@ actor AttachmentFileImporter {
     }
   }
 
-  private nonisolated static func copyFile(
-    _ source: URL, filename: String? = nil, contentType: UTType? = nil,
-    temporaryDirectory: URL = FileManager.default.temporaryDirectory
-  ) throws -> ImportedAttachmentFile {
-    try Task.checkCancellation()
-    let access = source.startAccessingSecurityScopedResource()
-    defer { if access { source.stopAccessingSecurityScopedResource() } }
+  private nonisolated static func attachmentDirectory(in temporaryDirectory: URL) throws -> URL {
     let directory =
       temporaryDirectory
       .appending(path: "OkouAttachments/\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -151,6 +253,17 @@ actor AttachmentFileImporter {
     var backup = URLResourceValues()
     backup.isExcludedFromBackup = true
     try mutable.setResourceValues(backup)
+    return directory
+  }
+
+  private nonisolated static func copyFile(
+    _ source: URL, filename: String? = nil, contentType: UTType? = nil,
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory
+  ) throws -> ImportedAttachmentFile {
+    try Task.checkCancellation()
+    let access = source.startAccessingSecurityScopedResource()
+    defer { if access { source.stopAccessingSecurityScopedResource() } }
+    let directory = try attachmentDirectory(in: temporaryDirectory)
     do {
       var result: ImportedAttachmentFile?
       var failure: Error?

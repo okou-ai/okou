@@ -23,7 +23,6 @@ async function redeemToken(
         Accept: "application/json",
       },
       body: JSON.stringify(tokenRequest),
-      redirect: "error",
       signal,
     },
   );

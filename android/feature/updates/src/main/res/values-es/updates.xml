@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates_title">Actualizaciones de la aplicación</string>
+    <string name="updates_installed">Versión actual: %1$s</string>
+    <string name="updates_current">Tienes la versión más reciente</string>
+    <string name="updates_preparing">Preparando…</string>
+    <string name="updates_installing">Instalando…</string>
+    <string name="updates_check">Buscar actualizaciones</string>
+    <string name="updates_toolbar">Actualizar</string>
+    <string name="updates_download">Descargar actualización</string>
+    <string name="updates_download_failed">Error de descarga</string>
+    <string name="updates_check_compatible">Consultar versiones</string>
+    <string name="updates_required_incompatible">Este dispositivo no puede actualizar Okou</string>
+    <string name="updates_newer_android_required">Esta actualización requiere una versión más reciente de Android.</string>
+    <string name="updates_required_incompatible_description">Esta versión de Okou ya no es compatible. Actualiza Android y vuelve a buscar una versión disponible.</string>
+    <string name="updates_required_incompatible_short">No se puede actualizar</string>
+    <string name="updates_required_short">Actualización necesaria</string>
+    <string name="updates_ready">Continuar la instalación</string>
+    <string name="updates_required">Actualiza Okou para continuar</string>
+    <string name="updates_required_description">Esta versión ya no es compatible. Actualiza para seguir trabajando.</string>
+    <string name="updates_downloading">Descargando · %1$s</string>
+    <string name="updates_needed">Nueva versión</string>
+    <string name="updates_not_needed">Al día</string>
+    <string name="updates_status_check_failed">Error al buscar</string>
+    <string name="updates_package_size">Paquete: %1$s</string>
+    <string name="updates_version">Nueva versión: %1$s</string>
+    <string name="updates_error_check">No se pudieron buscar actualizaciones.</string>
+    <string name="updates_error_download">La descarga no terminó.</string>
+    <string name="updates_error_integrity">No se pudo verificar el paquete.</string>
+    <string name="updates_error_identity">Este paquete no puede actualizar la instalación actual de Okou.</string>
+    <string name="updates_error_storage">No se pudo guardar la actualización.</string>
+    <string name="updates_error_interrupted">La descarga se interrumpió.</string>
+    <string name="updates_error_install">Android no pudo instalar la actualización.</string>
+    <string name="updates_unavailable">Todavía no hay una actualización adecuada.</string>
+    <string name="updates_android_unsupported">Actualiza Android a una versión más reciente y vuelve a comprobar.</string>
+    <string name="updates_waiting_to_install">Esperando para instalar</string>
+    <string name="updates_retry_download">Reintentar descarga</string>
+    <string name="updates_retry_check">Volver a comprobar</string>
+</resources>

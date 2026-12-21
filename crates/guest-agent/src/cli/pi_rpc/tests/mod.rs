@@ -1221,12 +1221,13 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
     let mut stdout = BufReader::new(stdout);
     let http = HttpClient::with_api_config(server.base_url(), "test-token", "run", Duration::ZERO)
         .expect("declaration HTTP client should build");
-    let active_input = ActiveInputRuntime::new("run", "initial prompt", http);
+    let active_input = ActiveInputRuntime::new("run", "initial prompt", http.clone());
     let controller = active_input.controller();
     let mut projection =
         PiRpcProjection::new("run", "session").with_active_input(controller.clone());
     let payload = guest_contracts::active_input::encode_active_input(event_id, "steer this turn")
         .expect("active input should encode");
+    let input = active_input.into_writer();
     assert_eq!(
         controller.handle_control_payload(&payload),
         ActiveInputControlOutcome::Accepted
@@ -1237,7 +1238,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
         stdin,
         "run",
         "initial prompt",
-        active_input.into_writer(),
+        input,
         response_rx,
         startup_rx,
         CancellationToken::new(),
@@ -1322,7 +1323,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
     projection
         .project(
             json!({
-                "id": event_id,
+                "id": steer["id"],
                 "type": "response",
                 "command": "steer",
                 "success": success,

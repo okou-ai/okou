@@ -36,10 +36,6 @@ import {
 } from "../services/project-reference.service";
 import { userMessageReferences } from "../services/chat-user-message.service";
 import {
-  artifactMentionResourcesAvailable$,
-  type ArtifactMentionInput,
-} from "../services/artifact-mention.service";
-import {
   projectDestinationUnavailable,
   readProjectFirstInputReceipt$,
 } from "../services/project-first-input.service";
@@ -117,64 +113,6 @@ function referencedProject({
       : undefined;
 }
 
-function prepareArtifactMentions(
-  auth: AuthContext & { readonly orgId: string },
-  { data, projectId, firstInputDestination }: ValidatedChatEventInput,
-  hasBootstrap: boolean,
-) {
-  const document = data.userMessage;
-  if (!document) {
-    return null;
-  }
-  const references = userMessageReferences(document).artifacts;
-  if (references.length === 0) {
-    return null;
-  }
-  if (
-    !hasBootstrap ||
-    firstInputDestination?.kind === "new_project" ||
-    !canAccessPersonalProjects(auth) ||
-    (auth.tokenType === "agent" && !auth.capabilities.includes("artifact:read"))
-  ) {
-    return resourceUnavailable("Artifact reference is unavailable");
-  }
-  const destination = data.threadId
-    ? { threadId: data.threadId }
-    : {
-        projectId:
-          firstInputDestination?.kind === "project"
-            ? firstInputDestination.projectId
-            : (projectId ?? null),
-      };
-  const input: ArtifactMentionInput = {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    document,
-    destination,
-  };
-  return { references, input };
-}
-
-function concurrentRouteEnqueueReads(
-  auth: AuthContext,
-  input: ValidatedChatEventInput,
-): number {
-  const project = referencedProject(input);
-  const document = input.data.userMessage;
-  const hasProjectQuery =
-    Boolean(auth.orgId) &&
-    (project?.kind === "bound" ||
-      Boolean(
-        document &&
-        userMessageReferences(document).projects.length > 0 &&
-        canAccessPersonalProjects(auth),
-      ));
-  const hasSuggestionQuery =
-    auth.tokenType === "session" &&
-    Boolean(document && suggestionFeedbacks(document).length > 0);
-  return (hasProjectQuery ? 1 : 0) + (hasSuggestionQuery ? 1 : 0);
-}
-
 export const sendValidatedChatEvent$ = command(
   async ({ get, set }, input: ValidatedChatEventInput, signal: AbortSignal) => {
     const { data, projectId, firstInputDestination, requireVisibleThread } =
@@ -196,7 +134,6 @@ export const sendValidatedChatEvent$ = command(
         auth,
         requireVisibleThread,
         enqueueTiming: timing,
-        concurrentEnqueueReads: concurrentRouteEnqueueReads(auth, input),
       },
       signal,
     );
@@ -216,6 +153,8 @@ export const sendValidatedChatEvent$ = command(
     if (suggestionRead) {
       waitUntil(suggestionRead);
     }
+    const hasArtifactReferences =
+      document && userMessageReferences(document).artifacts.length > 0;
     const response = (async () => {
       const projectReferences = await referenceRead;
       signal.throwIfAborted();
@@ -236,21 +175,15 @@ export const sendValidatedChatEvent$ = command(
       if (suggestion && "status" in suggestion) {
         return suggestion;
       }
-      const mentions = prepareArtifactMentions(auth, input, !!bootstrap);
-      if (mentions && "status" in mentions) {
-        return mentions;
-      }
-      if (mentions && bootstrap) {
-        const libraryReferences = auth.tokenType === "session";
-        const available = await set(
-          artifactMentionResourcesAvailable$,
-          { ...mentions.input, allowStandalone: libraryReferences },
-          mentions.references,
-          signal,
-        );
-        if (!available) {
-          return resourceUnavailable("Artifact reference is unavailable");
-        }
+      if (
+        hasArtifactReferences &&
+        (!bootstrap ||
+          firstInputDestination?.kind === "new_project" ||
+          !canAccessPersonalProjects(auth) ||
+          (auth.tokenType === "agent" &&
+            !auth.capabilities.includes("artifact:read")))
+      ) {
+        return resourceUnavailable("Artifact reference is unavailable");
       }
       let acceptedDocument = suggestion?.acceptedDocument;
       const result = await set(

@@ -12,7 +12,6 @@ import {
 import {
   connectorHasSavedAccounts,
   type ConnectorDiscoveryDefinition,
-  type ConnectorDiscoveryItem,
 } from "./discovery";
 import type { ConnectorAccountInspectionResult } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountCliLabel } from "./account-label";
@@ -91,7 +90,7 @@ export function runConnectorSearchAction(
 }
 
 export function currentConnectorSearchAction(
-  connector: ConnectorDiscoveryItem,
+  connector: ConnectorDiscoveryDefinition,
   directory: ConnectedConnectors,
 ): ConnectorSearchAction {
   return connectorHasSavedAccounts(connector, directory)

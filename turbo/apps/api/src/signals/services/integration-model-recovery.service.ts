@@ -303,7 +303,7 @@ export const saveIntegrationModelChoice$ = command(
     if (result.kind !== "ok") {
       return { message: MODEL_RECOVERY_STALE, input: null };
     }
-    await publishChatThreadDetailChangedSafely(args.userId, recovery.threadId);
+    await publishChatThreadDetailChangedSafely(args, recovery.threadId);
     signal.throwIfAborted();
     await publishThreadListChanged({
       userId: args.userId,

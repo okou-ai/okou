@@ -541,7 +541,7 @@ internal constructor(
 
         override suspend fun saveWorkflowResources(
             threadId: String,
-            data: ConfirmedWorkflowResources,
+            data: ConfirmedWorkflowResources?,
         ) {
             updateChatRelations(threadId) { it.copy(workflows = data) }
         }

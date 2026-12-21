@@ -67,7 +67,7 @@ export const swiftConstantBindings = [
     swiftName: "computerUseWorkspacesChangedEvent",
     value: computerUseWorkspacesChangedEvent,
     doc: [
-      "Node rendezvous event notifying Desktop that workspace bindings changed.",
+      "Node presence event notifying Desktop that workspace bindings changed.",
     ],
   },
   {
@@ -79,7 +79,7 @@ export const swiftConstantBindings = [
     swiftName: "computerUseAccessChangedEvent",
     value: computerUseAccessChangedEvent,
     doc: [
-      "Node rendezvous event notifying Desktop that remote device access changed.",
+      "Node presence event notifying Desktop that remote device access changed.",
     ],
   },
 ] as const satisfies readonly SwiftConstantBinding[];

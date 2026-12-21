@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
@@ -13,19 +14,23 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
+import ai.okou.android.artifacts.rememberLocalAnimatedImage
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.workspaceSearchFocusOutline
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -35,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,11 +59,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -204,7 +213,7 @@ internal fun ChatMessageAttachments(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painterResource(attachmentIcon(resolvedType)),
+                    painterResource(attachmentIcon(resolvedType, file.filename)),
                     null,
                     Modifier.size(20.dp),
                     tint = colors.onSurfaceVariant,
@@ -217,7 +226,7 @@ internal fun ChatMessageAttachments(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        attachmentSummary(resolvedType, file.size),
+                        attachmentSummary(resolvedType, file.size, file.filename),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -239,6 +248,7 @@ private fun Modifier.attachmentAction(
     open: ((String) -> Unit)? = null,
 ): Modifier {
     if (actions == null) return this
+    val inputMode = LocalInputModeManager.current
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
     val interactive = LocalDestinationInteractive.current
@@ -251,13 +261,16 @@ private fun Modifier.attachmentAction(
                 attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index)
         )
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (latestInteractive && focus.requestFocus()) actions.restored()
+                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) actions.restored()
             }
         else Modifier
-    return focusProperties { canFocus = interactive }
-        .workspaceSearchFocusOutline(shape)
+    return focusProperties { if (!interactive) canFocus = false }
         .then(restoration)
-        .clickable(role = Role.Button) {
+        .clickable(
+            interactionSource = null,
+            indication = ripple(focusRingShape = shape),
+            role = Role.Button,
+        ) {
             if (!latestInteractive) return@clickable
             if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
         }
@@ -277,21 +290,7 @@ internal fun ChatAttachmentImage(
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    BoxWithConstraints(
-        modifier
-            .clip(shape)
-            .then(
-                if (isVideo)
-                    Modifier.background(colors.surface).border(1.dp, colors.outlineVariant, shape)
-                else Modifier,
-            )
-            .then(interaction)
-            .then(
-                if (describe) Modifier.semantics { contentDescription = file.filename }
-                else Modifier,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    BoxWithConstraints(modifier) {
         val hasLocal = localFile != null && !localFailed
         val remoteState =
             if (images == null) null
@@ -307,41 +306,87 @@ internal fun ChatAttachmentImage(
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
         val showLocal = !unavailable && image == null && hasLocal
-        if (image != null) {
-            Image(
-                remember(image) { image.asImageBitmap() },
-                null,
-                Modifier.matchParentSize().testTag("chat_attachment_image_content"),
-                contentScale = ContentScale.Fit,
-            )
-            if (isVideo) {
-                VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+        val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
+        val isAnimated =
+            when {
+                isVideo -> false
+                image != null -> remoteState.isAnimated
+                showLocal -> localAnimated
+                else -> false
             }
-        } else if (showLocal) {
-            val context = LocalContext.current
-            val model =
-                if (isVideo)
-                    remember(context, localFile) { localVideoFrameRequest(context, localFile) }
-                else localFile
-            AsyncImage(
-                model,
-                null,
-                Modifier.matchParentSize().testTag("chat_attachment_local_image"),
-                contentScale = ContentScale.Fit,
-                onError = { localFailed = true },
-            )
-            if (isVideo) {
+        val animatedState =
+            if (isAnimated && describe) stringResource(MediaR.string.artifact_image_animated_state)
+            else null
+        Box(
+            Modifier.fillMaxSize()
+                .clip(shape)
+                .then(
+                    if (isVideo)
+                        Modifier.background(colors.surface)
+                            .border(1.dp, colors.outlineVariant, shape)
+                    else Modifier,
+                )
+                .then(interaction)
+                .then(
+                    if (describe) {
+                        Modifier.semantics {
+                            contentDescription = file.filename
+                            if (animatedState != null) stateDescription = animatedState
+                        }
+                    } else Modifier,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (image != null) {
+                Image(
+                    remember(image) { image.asImageBitmap() },
+                    null,
+                    Modifier.matchParentSize().testTag("chat_attachment_image_content"),
+                    contentScale = ContentScale.Fit,
+                )
+                if (isVideo) {
+                    VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+                } else if (isAnimated) {
+                    AnimatedImageBadge(
+                        modifier =
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .testTag("chat_attachment_animated_badge"),
+                    )
+                }
+            } else if (showLocal) {
+                val context = LocalContext.current
+                val model =
+                    if (isVideo)
+                        remember(context, localFile) { localVideoFrameRequest(context, localFile) }
+                    else localFile
+                AsyncImage(
+                    model,
+                    null,
+                    Modifier.matchParentSize().testTag("chat_attachment_local_image"),
+                    contentScale = ContentScale.Fit,
+                    onError = { localFailed = true },
+                )
+                if (isVideo) {
+                    VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+                } else if (isAnimated) {
+                    AnimatedImageBadge(
+                        modifier =
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .testTag("chat_attachment_animated_badge"),
+                    )
+                }
+            } else if (isVideo) {
                 VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+            } else {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_image),
+                    null,
+                    Modifier.testTag("chat_attachment_image_placeholder"),
+                    tint = colors.onSurfaceVariant,
+                )
             }
-        } else if (isVideo) {
-            VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
-        } else {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_image),
-                null,
-                Modifier.testTag("chat_attachment_image_placeholder"),
-                tint = colors.onSurfaceVariant,
-            )
         }
     }
 }

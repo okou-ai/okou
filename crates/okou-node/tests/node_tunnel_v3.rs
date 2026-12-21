@@ -1,7 +1,7 @@
 //! End-to-end integration tests for Okou Tunnel v3:
 //! - Native `iroh` QUIC direct multi-stream (`meta`, `fs`, `exec`, revocation, `eid` enforcement)
 //! - Forced loopback standard `iroh-relay` + TCP tap proving `relayedBytes > 0` and `markerHits == 0`
-//! - 1-RTT pipelined stream open, QUIC datagram RS-FEC video, and token-expiry recovery
+//! - 1-RTT pipelined stream open and token-expiry recovery
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -25,7 +25,7 @@ use okou_node::node::iroh::endpoint::{
 };
 #[cfg(feature = "dev-relay")]
 use okou_node::node::iroh::endpoint::{
-    apply_relay_urls, is_home_relay_connected, wait_home_relay_disconnected,
+    apply_relay_urls, is_home_relay_connected, wait_relay_auth_failure,
 };
 use okou_node::node::iroh::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
@@ -71,7 +71,8 @@ impl TestSigner {
             "aud": node_id,
             "sub": "org_test:user_test",
             "owner": false,
-            "scope": scopes,
+            "scope": [if scopes == ["tcp"] { "svc:network" } else { "svc:control" }],
+            "operations": scopes.iter().map(|s| s.trim_start_matches("svc:")).collect::<Vec<_>>(),
             "exp": now_unix() + 300,
             "jti": uuid::Uuid::new_v4().to_string(),
         });
@@ -227,15 +228,38 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     );
     assert_eq!(session.path_info().transport_path, "direct");
 
+    // A diagnostic run must not report a digest of the HTTP error payload.
+    let missing = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "iroh",
+            "dial",
+            "--endpoint-id",
+            &server_id.endpoint_id_hex(),
+            "--ticket",
+            &ticket,
+        ])
+        .arg("--direct-addr")
+        .arg(endpoint_direct_addrs(&server_ep).first().unwrap())
+        .arg("--read-file")
+        .arg(temp.path().join("missing.bin"))
+        .output()
+        .await
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("HTTP 404"),
+        "{missing:?}"
+    );
+
     // Concurrent 1 MiB file read + meta + exec on independent QUIC streams.
     let encoded_path: String =
         url::form_urlencoded::byte_serialize(big_file.to_string_lossy().as_bytes()).collect();
     let fs_path = format!("/v1/fs/read?path={encoded_path}");
 
     let (meta_res, fs_res, exec_res) = tokio::join!(
-        session.http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None),
-        session.http_request(SCOPE_FS, "GET", &fs_path, &ticket, None, None),
-        session.exec_script(&ticket, "echo iroh-v3-ok"),
+        session.http_request(SCOPE_META, "GET", "/v1/meta", None, None),
+        session.http_request(SCOPE_FS, "GET", &fs_path, None, None),
+        session.exec_script("echo iroh-v3-ok"),
     );
 
     let (meta_status, meta_body) = meta_res.unwrap();
@@ -251,6 +275,44 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     let exec_out = exec_res.unwrap();
     assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
     assert!(exec_out.stdout.contains("iroh-v3-ok"), "{exec_out:?}");
+
+    // The child produces output before consuming its input. Queue more than the
+    // exec stdin budget while the two QUIC halves flow independently.
+    tokio::time::timeout(Duration::from_secs(15), async {
+        use okou_node::node::exec_codec::{self, Decoder};
+        let mut stream = session.open_target(&OpenPayload {
+            target: "svc:control".into(), authorization: None, operation: Some("exec".into()),
+            address: None, reason: None, thread_id: None, thread_title: None,
+        }).await.unwrap();
+        let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
+        let req = format!("POST /v1/exec HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\nUpgrade: okou-exec/1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let (recv,send) = stream.into_inner();
+        let mut reader = tokio::io::BufReader::new(recv);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert!(line.starts_with("HTTP/1.1 101"),"{line}");
+        while line != "\r\n" {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(),0);
+        }
+        let mut send = send;
+        let input = exec_codec::encode(exec_codec::STDIN,&vec![7;65536]);
+        for _ in 0..64 { send.write_all(&input).await.unwrap(); }
+        send.write_all(&exec_codec::encode(exec_codec::STDIN_EOF,&[])).await.unwrap();
+        let mut decoder = Decoder::default();
+        let mut stdout = Vec::new();
+        let mut buf = vec![0;65536];
+        loop {
+            let n = reader.read(&mut buf).await.unwrap();
+            if n==0 { break; }
+            decoder.push(&buf[..n]);
+            while let Some((kind, payload))=decoder.next_message().unwrap(){
+                if kind == exec_codec::STDOUT { stdout.extend_from_slice(&payload); }
+            }
+        }
+        assert_eq!(std::str::from_utf8(&stdout[2097152..]).unwrap().trim(),"4194304");
+    }).await.expect("QUIC exec must resume when the child drains stdin");
 
     // Revoking access closes the QUIC connection immediately.
     let closed_fut = session.connection().closed();
@@ -310,6 +372,48 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
     )
     .await
     .unwrap();
+
+    for (versions, expected) in [
+        ([2, 2], None),
+        ([2, 3], Some(3)),
+        ([3, 3], Some(3)),
+        ([4, 4], None),
+        ([3, 2], None),
+    ] {
+        use okou_node::node::frame::{read_json, write_json};
+        use okou_node::node::iroh::TUNNEL_V3_ALPN;
+        let conn = client_ep
+            .connect(server_ep.addr(), TUNNEL_V3_ALPN)
+            .await
+            .unwrap();
+        let (send, recv) = conn.open_bi().await.unwrap();
+        let mut stream = tokio::io::join(recv, send);
+        let ticket = signer.sign_node_ticket(
+            "node-sec",
+            Some(&server_id.endpoint_id_hex()),
+            &[SCOPE_META],
+        );
+        write_json(
+            &mut stream,
+            &json!({
+                "type": "hello", "versions": versions, "ticket": ticket,
+                "client":{"kind":"cli","version":"test"}
+            }),
+        )
+        .await
+        .unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(5), read_json::<Value>(&mut stream))
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(version) = expected {
+            assert_eq!(reply["type"], "welcome");
+            assert_eq!(reply["version"], version);
+            assert_eq!(reply["endpointId"], server_id.endpoint_id_hex());
+        } else {
+            assert_eq!(reply["code"], "unsupported_version");
+        }
+    }
 
     // 1. Ticket missing `eid` claim must be rejected on LinkKind::Iroh.
     let no_eid_ticket = signer.sign_node_ticket("node-sec", None, &[SCOPE_META]);
@@ -428,7 +532,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
     assert_eq!(session.path_info().transport_path, "relay");
 
     let exec_out = session
-        .exec_script(&ticket, &format!("echo {tap_probe}"))
+        .exec_script(&format!("echo {tap_probe}"))
         .await
         .unwrap();
     assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
@@ -441,7 +545,6 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
             SCOPE_FS,
             "GET",
             &format!("/v1/fs/read?path={encoded_path}"),
-            &ticket,
             None,
             None,
         )
@@ -466,7 +569,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
 }
 
 #[tokio::test]
-async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
+async fn desktop_node_emits_iroh_transport() {
     ensure_crypto_provider();
     let signer = TestSigner::new([66u8; 32], "k-desk");
     let temp = tempfile::tempdir().unwrap();
@@ -490,7 +593,6 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
             keys_path.to_str().unwrap(),
         ])
         .env("HOME", temp.path())
-        .env_remove("OKOU_TUNNEL_V3")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -506,7 +608,7 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         .unwrap();
     let v3_ready: Value = serde_json::from_str(&v3_ready_line).unwrap();
     assert_eq!(v3_ready["type"], "ready");
-    assert_eq!(v3_ready["tunnelV3"], true);
+    assert_eq!(v3_ready["tunnelV3Version"], 3);
     let endpoint_id_hex = v3_ready["endpointId"].as_str().unwrap().to_string();
 
     // Send Configure with installationId -> node emits signed irohTransport.
@@ -514,7 +616,7 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         "type": "configure",
         "hostId": "desktop-v3-on",
         "installationId": "install-desktop-v3",
-        "workspaces": [],
+        "workspaces": [{"id": "project", "path": "/tmp/project"}],
         "permissions": { "accessibility": false, "screenRecording": false }
     });
     v3_stdin
@@ -560,16 +662,14 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         .await
         .unwrap();
     let (status, body) = session
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
     let meta: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(meta["kind"], "desktop");
     assert_eq!(meta["nodeId"], "desktop-v3-on");
-
-    session.close();
-    client_ep.close().await;
+    assert_eq!(meta["workspaces"], configure["workspaces"]);
 
     // Request an on-demand proof refresh and verify fresh proofTimestamp emission.
     let initial_ts = transport["proofTimestamp"].as_u64().unwrap();
@@ -597,37 +697,190 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         let local_relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
             .await
             .unwrap();
-        let relay_cfg = serde_json::json!({
-            "type": "configure",
-            "hostId": "desktop-v3-on",
-            "installationId": "install-desktop-v3",
-            "workspaces": [],
-            "permissions": { "accessibility": false, "screenRecording": false },
-            "irohRelays": [local_relay.url()],
-        });
-        v3_stdin
-            .write_all(format!("{relay_cfg}\n").as_bytes())
+        let alternate = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
             .await
             .unwrap();
-        v3_stdin.flush().await.unwrap();
-        let relay_transport_line =
-            tokio::time::timeout(Duration::from_secs(10), v3_lines.next_line())
+        let mut send_relays = async |urls: &[String]| {
+            let mut cfg = configure.clone();
+            cfg["irohRelays"] = json!(urls);
+            v3_stdin
+                .write_all(format!("{cfg}\n").as_bytes())
+                .await
+                .unwrap();
+            v3_stdin.flush().await.unwrap();
+        };
+        let mut wait_for_relays = async |urls: &[String]| {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let line = v3_lines.next_line().await.unwrap().unwrap();
+                    let msg: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(msg["type"], "irohTransport");
+                    let advertised: Vec<String> =
+                        serde_json::from_value(msg["irohTransport"]["relayUrls"].clone()).unwrap();
+                    if advertised.len() == urls.len()
+                        && urls.iter().all(|url| advertised.contains(url))
+                    {
+                        break advertised;
+                    }
+                }
+            })
+            .await
+            .expect("desktop must publish the configured relays")
+        };
+        let both = [local_relay.url(), alternate.url()];
+        send_relays(&both).await;
+        let initial = wait_for_relays(&both).await;
+
+        // Split a real HTTP request across reordering, removing the home relay and
+        // adding it back. Rebinding with the same endpoint ID still breaks the stream.
+        assert!(session.path_info().is_direct);
+        let mut stream = session
+            .open_target(&OpenPayload {
+                target: "svc:control".into(),
+                authorization: None,
+                operation: Some("meta".into()),
+                address: None,
+                reason: None,
+                thread_id: None,
+                thread_title: None,
+            })
+            .await
+            .unwrap();
+        stream
+            .write_all(b"GET /v1/meta HTTP/1.1\r\nHost: node\r\n")
+            .await
+            .unwrap();
+        send_relays(&[alternate.url(), local_relay.url()]).await;
+        let remaining = [initial[1].clone()];
+        send_relays(&remaining).await;
+        wait_for_relays(&remaining).await;
+        send_relays(&both).await;
+        let advertised_relays = wait_for_relays(&both).await;
+        stream
+            .write_all(b"Connection: close\r\n\r\n")
+            .await
+            .unwrap();
+        stream.shutdown().await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        assert!(response.starts_with(b"HTTP/1.1 200 OK"));
+
+        let (active, standby) = if advertised_relays[0] == local_relay.url() {
+            (local_relay, alternate)
+        } else {
+            (alternate, local_relay)
+        };
+        assert_eq!(advertised_relays, [active.url(), standby.url()]);
+        // No Configure, token refresh or direct route.
+        let _ = active.shutdown().await;
+        let switched = tokio::time::timeout(Duration::from_secs(35), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                if msg["irohTransport"]["relayUrls"][0] == standby.url() {
+                    break msg;
+                }
+            }
+        })
+        .await
+        .expect("desktop must report a new home relay");
+        assert_eq!(switched["irohTransport"]["endpointId"], endpoint_id_hex);
+        let urls = vec![standby.url()];
+        let dialer = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: urls.clone(),
+                relay_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let addr = build_endpoint_addr(target_id, &urls, &[]).unwrap();
+        let ticket =
+            signer.sign_node_ticket("desktop-v3-on", Some(&endpoint_id_hex), &[SCOPE_META]);
+        let reconnected = IrohSession::connect(&dialer, addr, &ticket, "web")
+            .await
+            .unwrap();
+        assert_eq!(reconnected.path_info().transport_path, "relay");
+        assert_eq!(
+            reconnected
+                .http_request("svc:meta", "GET", "/v1/meta", None, None)
                 .await
                 .unwrap()
+                .0,
+            200
+        );
+        reconnected.close();
+        dialer.close().await;
+        // Exercise the real child IPC boundary, including a relay rejection
+        // and the parent's replacement grant, with the original direct session open.
+        let rejected = httpmock::MockServer::start_async().await;
+        rejected
+            .mock_async(|when, then| {
+                when.path("/ping");
+                then.status(200);
+            })
+            .await;
+        rejected
+            .mock_async(|when, then| {
+                when.path("/relay");
+                then.status(401);
+            })
+            .await;
+        let mut cfg = configure.clone();
+        cfg["irohRelays"] = json!([rejected.base_url()]);
+        cfg["irohRelayToken"] = json!("okr1.expired");
+        v3_stdin
+            .write_all(format!("{cfg}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let message: Value = serde_json::from_str(&line).unwrap();
+                if message["type"] == "irohRelayRefresh" {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("relay rejection must reach Desktop");
+        cfg["irohRelays"] = json!([standby.url()]);
+        cfg["irohRelayToken"] = json!("okr1.renewed");
+        v3_stdin
+            .write_all(format!("{cfg}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let message: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(message["type"], "irohTransport");
+                let renewed = &message["irohTransport"];
+                if renewed["relayUrls"] == cfg["irohRelays"]
+                    && renewed["directAddrs"] != transport["directAddrs"]
+                {
+                    assert_eq!(renewed["endpointId"], endpoint_id_hex);
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("replacement endpoint must advertise its new address");
+        assert_eq!(
+            session
+                .http_request("svc:meta", "GET", "/v1/meta", None, None)
+                .await
                 .unwrap()
-                .unwrap();
-        let relay_transport_msg: Value = serde_json::from_str(&relay_transport_line).unwrap();
-        assert_eq!(relay_transport_msg["type"], "irohTransport");
-        let advertised_relays: Vec<String> = relay_transport_msg["irohTransport"]["relayUrls"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect();
-        assert_eq!(advertised_relays, vec![local_relay.url().to_string()]);
-        let _ = local_relay.shutdown().await;
+                .0,
+            200
+        );
+        let _ = standby.shutdown().await;
     }
 
+    session.close();
+    client_ep.close().await;
     drop(v3_stdin);
     let _ = tokio::time::timeout(Duration::from_secs(5), v3_child.wait()).await;
 }
@@ -704,7 +957,7 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
         .await
         .unwrap();
     let (status, _) = session
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
@@ -715,6 +968,85 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
     client_ep.close().await;
     server_ep.close().await;
     let _ = relay.shutdown().await;
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn control_subscriber_follows_the_computer_home_relay_on_a_live_connection() {
+    use okou_node::node::frame::{read_json, write_json};
+    use okou_node::node::iroh::TUNNEL_V3_ALPN;
+
+    ensure_crypto_provider();
+    let signer = TestSigner::new([66; 32], "relay-watch");
+    let temp = tempfile::tempdir().unwrap();
+    let identity = IrohIdentity::ephemeral();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-watch".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
+    let config = IrohEndpointConfig {
+        bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+        accept_inbound: true,
+        ..Default::default()
+    };
+    let host = build_endpoint(&identity, &config).await.unwrap();
+    let server = spawn_server(host.clone(), ctx, CancellationToken::new());
+    let client = build_endpoint(&IrohIdentity::ephemeral(), &config)
+        .await
+        .unwrap();
+    let conn = client.connect(host.addr(), TUNNEL_V3_ALPN).await.unwrap();
+    let ticket = signer.sign_jws(
+        &json!({"alg":"EdDSA", "typ":TICKET_TYPE, "kid":signer.kid}),
+        &json!({
+            "iss":"okou-api", "aud":"node-watch", "sub":"org_test:user_test",
+            "owner":true, "scope":["svc:control"], "operations":["resources"],
+            "exp":now_unix()+300, "jti":uuid::Uuid::new_v4().to_string(),
+            "eid":identity.endpoint_id_hex()
+        }),
+    );
+    let (send, recv) = conn.open_bi().await.unwrap();
+    let mut stream = tokio::io::join(recv, send);
+    write_json(
+        &mut stream,
+        &json!({
+            "type":"hello", "versions":[3,3], "ticket":ticket,
+            "client":{"kind":"web","version":"test"}, "watchRelay":true
+        }),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        assert_eq!(
+            read_json::<Value>(&mut stream).await.unwrap()["type"],
+            "welcome"
+        );
+        assert_eq!(
+            read_json::<Value>(&mut stream).await.unwrap(),
+            json!({"type":"homeRelay","host":null})
+        );
+        let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+            .await
+            .unwrap();
+        apply_relay_urls(&host, &[relay.url()], None).await.unwrap();
+        loop {
+            let notification = read_json::<Value>(&mut stream).await.unwrap();
+            assert_eq!(notification["type"], "homeRelay");
+            if !notification["host"].is_null() {
+                assert_eq!(notification["host"], "127.0.0.1");
+                break;
+            }
+        }
+        let _ = relay.shutdown().await;
+    })
+    .await
+    .unwrap();
+    server.shutdown().await;
+    client.close().await;
+    host.close().await;
 }
 
 #[tokio::test]
@@ -794,10 +1126,10 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
         .unwrap();
     let mut tcp_stream = session
         .open_target(&OpenPayload {
-            target: format!("tcp://127.0.0.1:{echo_port}"),
-            pair_id: None,
-            operation: None,
-            address: None,
+            target: "svc:network".into(),
+            authorization: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{echo_port}")),
             reason: None,
             thread_id: None,
             thread_title: None,
@@ -901,7 +1233,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     assert_eq!(vanilla_session.path_info().transport_path, "relay");
 
     let (meta_status, meta_body) = vanilla_session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+        .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(meta_status, 200);
@@ -915,7 +1247,6 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
             SCOPE_FS,
             "GET",
             &format!("/v1/fs/read?path={encoded_path}"),
-            &ticket,
             None,
             None,
         )
@@ -1005,7 +1336,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     );
 
     let (status, _) = direct_session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &direct_ticket, None, None)
+        .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
@@ -1431,8 +1762,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
             .send_window(send_window)
             .max_concurrent_bidi_streams(VarInt::from_u32(256))
             .max_concurrent_uni_streams(VarInt::from_u32(64))
-            .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
-            .datagram_send_buffer_size(2 * 1024 * 1024)
             .keep_alive_interval(p.keep_alive)
             .max_idle_timeout(Some(VarInt::from_u32(60_000).into()))
             .enable_segmentation_offload(true);
@@ -1607,7 +1936,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                     SCOPE_FS,
                     "GET",
                     &format!("/v1/fs/read?path={encoded_64m}"),
-                    &ticket,
                     None,
                     None,
                 )
@@ -1758,7 +2086,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                     SCOPE_FS,
                     "GET",
                     &format!("/v1/fs/read?path={warm_enc}"),
-                    &ticket,
                     None,
                     None,
                 )
@@ -1778,7 +2105,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                 SCOPE_FS,
                 "GET",
                 &format!("/v1/fs/read?path={encoded_path}"),
-                &ticket,
                 None,
                 None,
             ),
@@ -2012,29 +2338,38 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let ticket = signer.sign_node_ticket(
         "node-1rtt-errors",
         Some(&server_id.endpoint_id_hex()),
-        &[SCOPE_META, "tcp"],
+        &[SCOPE_META],
     );
     let session = IrohSession::connect(&client_ep, addr.clone(), &ticket, "cli")
         .await
         .unwrap();
 
-    // 1. policy_denied: ticket has only svc:meta + tcp, pipelined request asks for svc:fs.
+    // 1. policy_denied: ticket has only svc:meta, pipelined request asks for svc:fs.
     let denied = session
-        .http_request(SCOPE_FS, "GET", "/v1/fs/list", &ticket, None, None)
+        .http_request(SCOPE_FS, "GET", "/v1/fs/list", None, None)
         .await
         .expect_err("unauthorized scope must be rejected");
     assert!(denied.contains("policy_denied"), "{denied}");
+
+    let network_ticket = signer.sign_node_ticket(
+        "node-1rtt-errors",
+        Some(&server_id.endpoint_id_hex()),
+        &["tcp"],
+    );
+    let network = IrohSession::connect(&client_ep, addr.clone(), &network_ticket, "cli")
+        .await
+        .unwrap();
 
     // 2. refused: pipelined TCP stream to a guaranteed-closed loopback port.
     let closed_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let closed_port = closed_listener.local_addr().unwrap().port();
     drop(closed_listener);
-    let mut pending_tcp = session
+    let mut pending_tcp = network
         .open_target_pipelined(&OpenPayload {
-            target: format!("tcp://127.0.0.1:{closed_port}"),
-            pair_id: None,
-            operation: None,
-            address: None,
+            target: "svc:network".into(),
+            authorization: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{closed_port}")),
             reason: None,
             thread_id: None,
             thread_title: None,
@@ -2045,8 +2380,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let refused = pending_tcp
         .finish_open()
         .await
-        .err()
-        .expect("closed TCP port must return refused");
+        .expect_err("closed TCP port must return refused");
     assert!(refused.contains("refused"), "{refused}");
 
     // 3. draining: keep one active stream open so the session stays in draining mode
@@ -2061,12 +2395,12 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             drop(sock);
         }
     });
-    let active_tcp = session
+    let active_tcp = network
         .open_target(&OpenPayload {
-            target: format!("tcp://127.0.0.1:{hold_port}"),
-            pair_id: None,
-            operation: None,
-            address: None,
+            target: "svc:network".into(),
+            authorization: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{hold_port}")),
             reason: None,
             thread_id: None,
             thread_title: None,
@@ -2075,12 +2409,21 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .unwrap();
     ctx.send_goaway("upgrade");
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let draining = session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+    let draining = network
+        .open_target(&OpenPayload {
+            target: "svc:network".into(),
+            authorization: None,
+            operation: Some("tcp".into()),
+            address: Some(format!("127.0.0.1:{hold_port}")),
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        })
         .await
         .expect_err("draining session must reject new streams");
     assert!(draining.contains("draining"), "{draining}");
     drop(active_tcp);
+    network.close();
     hold_accept.abort();
 
     session.close();
@@ -2127,7 +2470,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         "aud": "node-1rtt-exp",
         "sub": "org_test:user_test",
         "owner": false,
-        "scope": [SCOPE_META],
+        "scope": ["svc:control"], "operations":["meta"],
         "exp": short_exp,
         "jti": uuid::Uuid::new_v4().to_string(),
         "eid": exp_server_id.endpoint_id_hex(),
@@ -2144,7 +2487,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .unwrap();
     exp_clock.store(short_exp, std::sync::atomic::Ordering::Release);
     let expired = exp_session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &short_ticket, None, None)
+        .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
         .await
         .expect_err("expired ticket must reject new pipelined stream");
     assert!(expired.contains("unauthorized"), "{expired}");
@@ -2216,23 +2559,22 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
 
         // Warm-up request.
         let (status, _) = wan_session
-            .http_request(SCOPE_META, "GET", "/v1/meta", &wan_ticket, None, None)
+            .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
             .await
             .unwrap();
         assert_eq!(status, 200);
 
         let open_meta = OpenPayload {
-            target: SCOPE_META.to_string(),
-            pair_id: None,
-            operation: None,
+            target: "svc:control".into(),
+            authorization: None,
+            operation: Some("meta".into()),
             address: None,
             reason: None,
             thread_id: None,
             thread_title: None,
         };
-        let http_req = format!(
-            "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {wan_ticket}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-        );
+        let http_req =
+            "GET /v1/meta HTTP/1.1\r\nHost: node\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
         let rounds = 3u32;
         let t2 = std::time::Instant::now();
@@ -2249,7 +2591,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         let t1 = std::time::Instant::now();
         for _ in 0..rounds {
             let (st, _) = wan_session
-                .http_request(SCOPE_META, "GET", "/v1/meta", &wan_ticket, None, None)
+                .http_request(SCOPE_META, "GET", "/v1/meta", None, None)
                 .await
                 .unwrap();
             assert_eq!(st, 200);
@@ -2270,598 +2612,6 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         wan_server.shutdown().await;
         wan_client_ep.close().await;
         wan_server_ep.close().await;
-    }
-}
-
-/// Proves V3 remote-screen video over QUIC Datagrams + Adaptive GF(2^8) Cauchy RS-FEC (zero WebRTC):
-/// 1. Direct QUIC path: datagram video active (`reply == 1`), reports first-frame latency & FPS.
-/// 2. Relayed (`iroh-relay`) path: datagram video ALSO active over relay (`reply == 1`), reports latency & FPS.
-/// 3. Lossy WAN (`5%` loss): Cauchy RS-FEC recovers frames + receiver sends `KIND_REPORT` feedback.
-/// 4. Severe loss (`45%` s2c drop): receiver emits `KIND_KEYFRAME` and helper receives `I\n`.
-/// 5. Browser stream mode (`mode_token == 0`) & tiny-MTU fallback (`max_datagram_size < 1024` -> `0u8`).
-#[cfg(feature = "dev-relay")]
-#[tokio::test]
-async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallback() {
-    use iroh::endpoint::{QuicTransportConfig, presets};
-    use iroh::{Endpoint, RelayMap, RelayMode};
-    use okou_node::node::iroh::TUNNEL_V3_ALPN;
-    use okou_node::node::iroh::screen_dgram::{FRAME_DELTA, FRAME_KEY, ScreenDgramReceiver};
-    use okou_node::node::iroh::stream::IrohBiStream;
-    use okou_node::node::screen::serve_v3_with_helper;
-
-    ensure_crypto_provider();
-    let secret = [0xA5u8; 32];
-
-    fn make_frames(count: usize, key_size: usize, delta_size: usize) -> Vec<(u8, Vec<u8>)> {
-        (0..count)
-            .map(|idx| {
-                let kind = if idx == 0 { FRAME_KEY } else { FRAME_DELTA };
-                let size = if idx == 0 { key_size } else { delta_size };
-                let payload: Vec<u8> = (0..size)
-                    .map(|j| ((idx * 37 + j * 13 + 7) % 251) as u8)
-                    .collect();
-                (kind, payload)
-            })
-            .collect()
-    }
-
-    async fn spawn_screen_host(
-        server_ep: iroh::Endpoint,
-        frames: Vec<(u8, Vec<u8>)>,
-        frame_interval: Duration,
-        secret: [u8; 32],
-    ) -> (
-        tokio::sync::mpsc::UnboundedReceiver<String>,
-        tokio::task::JoinHandle<()>,
-    ) {
-        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-        let handle = tokio::spawn(async move {
-            let Some(incoming) = server_ep.accept().await else {
-                return;
-            };
-            let Ok(conn) = incoming.await else { return };
-            let Ok((send, recv)) = conn.accept_bi().await else {
-                return;
-            };
-            let mut stream = IrohBiStream::new(send, recv);
-            // QUIC bidi streams are materialized on the wire when the initiator writes
-            // its first bytes (OpenPayload in production); consume the 4-byte test preface.
-            let mut open_tag = [0u8; 4];
-            if stream.read_exact(&mut open_tag).await.is_err() || &open_tag != b"OPEN" {
-                return;
-            }
-            let (helper_in_w, helper_in_r) = tokio::io::duplex(4096);
-            let (mut helper_out_w, helper_out_r) = tokio::io::duplex(256 * 1024);
-
-            // Capture commands written by screen.rs to the mock helper's stdin (`1\n`, `D\n`, `I\n`).
-            // Mirror the real screen helper: when `I` arrives, emit the next frame as a keyframe.
-            let force_keyframe = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let force_keyframe_rx = force_keyframe.clone();
-            let cmd_reader = tokio::spawn(async move {
-                let mut lines = tokio::io::BufReader::new(helper_in_r).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if line == "I" {
-                        force_keyframe_rx.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    let _ = cmd_tx.send(line);
-                }
-            });
-
-            // Feed 5-byte OKS2 display header (1920x1080 AVC=1) then encoded frames.
-            let feeder = tokio::spawn(async move {
-                let mut hdr = [0u8; 5];
-                hdr[0..2].copy_from_slice(&1920u16.to_be_bytes());
-                hdr[2..4].copy_from_slice(&1080u16.to_be_bytes());
-                hdr[4] = 1; // AVC
-                if helper_out_w.write_all(&hdr).await.is_err() {
-                    return;
-                }
-                for (kind, payload) in frames {
-                    if !frame_interval.is_zero() {
-                        tokio::time::sleep(frame_interval).await;
-                    }
-                    let effective_kind =
-                        if force_keyframe.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                            FRAME_KEY
-                        } else {
-                            kind
-                        };
-                    if helper_out_w.write_u8(effective_kind).await.is_err()
-                        || helper_out_w.write_u32(payload.len() as u32).await.is_err()
-                        || helper_out_w.write_all(&payload).await.is_err()
-                    {
-                        break;
-                    }
-                }
-                // Keep helper stdout open briefly so receiver feedback / I-frame requests can settle.
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            });
-
-            let _ = serve_v3_with_helper(stream, helper_in_w, helper_out_r, secret, conn).await;
-            feeder.abort();
-            cmd_reader.abort();
-        });
-        (cmd_rx, handle)
-    }
-
-    async fn negotiate_oks2_client(
-        conn: &iroh::endpoint::Connection,
-        mode_token: u32,
-    ) -> (IrohBiStream, Option<u8>) {
-        let (send, recv) = conn.open_bi().await.unwrap();
-        let mut bi = IrohBiStream::new(send, recv);
-        bi.write_all(b"OPEN").await.unwrap();
-        bi.flush().await.unwrap();
-        let mut magic = [0u8; 4];
-        bi.read_exact(&mut magic).await.unwrap();
-        assert_eq!(&magic, b"OKS2");
-        bi.write_u8(1).await.unwrap(); // AVC
-        let mut hdr = [0u8; 5];
-        bi.read_exact(&mut hdr).await.unwrap();
-        assert_eq!(u16::from_be_bytes([hdr[0], hdr[1]]), 1920);
-        assert_eq!(u16::from_be_bytes([hdr[2], hdr[3]]), 1080);
-        assert_eq!(hdr[4], 1);
-        let _local_cursor = bi.read_u8().await.unwrap();
-        bi.write_u32(mode_token).await.unwrap();
-        bi.flush().await.unwrap();
-        let reply = if mode_token != 0 {
-            Some(bi.read_u8().await.unwrap())
-        } else {
-            None
-        };
-        (bi, reply)
-    }
-
-    // ---- 1. Direct Path (QUIC Datagram + RS-FEC, Zero WebRTC) ----
-    {
-        let frames = make_frames(30, 24 * 1024, 8 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            &[],
-            &endpoint_direct_addrs(&server_ep),
-        )
-        .unwrap();
-        let (mut cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let started = std::time::Instant::now();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x1020_3040;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(reply, Some(1), "direct V3 screen must use QUIC datagrams");
-
-        let mut first_frame_ms = 0u128;
-        let stream_start = std::time::Instant::now();
-        for (idx, (exp_kind, exp_payload)) in frames.iter().enumerate() {
-            let (kind, payload) = tokio::time::timeout(Duration::from_secs(5), rx.recv_frame())
-                .await
-                .expect("direct datagram frame timed out")
-                .unwrap();
-            if idx == 0 {
-                first_frame_ms = started.elapsed().as_millis();
-            }
-            assert_eq!(kind, *exp_kind);
-            assert_eq!(&payload, exp_payload);
-        }
-        let elapsed = stream_start.elapsed().as_secs_f64().max(0.001);
-        let fps = frames.len() as f64 / elapsed;
-        println!(
-            "[BENCH][V3-SCREEN][direct] frames={} first_frame_ms={} fps={fps:.1} stats={:?}",
-            frames.len(),
-            first_frame_ms,
-            rx.stats()
-        );
-        // Verify mock helper received mode "D" (direct/datagram).
-        let mut saw_d = false;
-        while let Ok(line) = cmd_rx.try_recv() {
-            if line == "D" {
-                saw_d = true;
-            }
-        }
-        assert!(saw_d, "helper must receive D command in datagram mode");
-
-        conn.close(0u32.into(), b"done");
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-
-    // ---- 2. Relayed Path (QUIC Datagram + RS-FEC over iroh-relay, Zero WebRTC) ----
-    {
-        let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
-            .await
-            .unwrap();
-        let relay_url = relay.url();
-        let frames = make_frames(30, 24 * 1024, 8 * 1024);
-
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![relay_url.clone()],
-                relay_auth_token: None,
-                relay_only: true,
-                bind_addr: None,
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(wait_relay_online(&server_ep, Duration::from_secs(5)).await);
-        let addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            std::slice::from_ref(&relay_url),
-            &[],
-        )
-        .unwrap();
-        let (_cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![relay_url],
-                relay_auth_token: None,
-                relay_only: true,
-                bind_addr: None,
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(wait_relay_online(&client_ep, Duration::from_secs(5)).await);
-
-        let started = std::time::Instant::now();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x2030_4050;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(
-            reply,
-            Some(1),
-            "relayed V3 screen must ALSO use QUIC datagrams (not fall back to stream)"
-        );
-
-        let mut first_frame_ms = 0u128;
-        let stream_start = std::time::Instant::now();
-        for (idx, (exp_kind, exp_payload)) in frames.iter().enumerate() {
-            let (kind, payload) = tokio::time::timeout(Duration::from_secs(10), rx.recv_frame())
-                .await
-                .expect("relayed datagram frame timed out")
-                .unwrap();
-            if idx == 0 {
-                first_frame_ms = started.elapsed().as_millis();
-            }
-            assert_eq!(kind, *exp_kind);
-            assert_eq!(&payload, exp_payload);
-        }
-        let elapsed = stream_start.elapsed().as_secs_f64().max(0.001);
-        let fps = frames.len() as f64 / elapsed;
-        println!(
-            "[BENCH][V3-SCREEN][relay] frames={} first_frame_ms={} fps={fps:.1} stats={:?}",
-            frames.len(),
-            first_frame_ms,
-            rx.stats()
-        );
-
-        conn.close(0u32.into(), b"done");
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-        let _ = relay.shutdown().await;
-    }
-
-    // ---- 3a. Packet-Loss Recovery (5% loss, 40ms RTT): RS-FEC recovery + KIND_REPORT ----
-    {
-        // Under default noq Cubic (no custom initial_window override), 40 ms RTT + 5% loss
-        // sustains ~160 KB/s; pace 35 frames (12 KiB key + 6 KiB deltas @ 50 ms = ~120 KB/s)
-        // so the test measures RS-FEC recovery rather than saturating default Cubic's cwnd.
-        let frames = make_frames(35, 12 * 1024, 6 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let server_udp = server_ep.bound_sockets()[0];
-        let wan_shutdown = CancellationToken::new();
-        let (proxy_addr, _) = spawn_udp_wan_proxy(
-            server_udp,
-            Duration::from_millis(20),
-            0,
-            50, // 5% server->client packet drop
-            wan_shutdown.clone(),
-        )
-        .await;
-        let (_cmd_rx, host_task) = spawn_screen_host(
-            server_ep.clone(),
-            frames.clone(),
-            Duration::from_millis(50),
-            secret,
-        )
-        .await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let addr =
-            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x3040_5060;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (mut bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(reply, Some(1));
-
-        let mut received = 0usize;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-        while received < frames.len() && tokio::time::Instant::now() < deadline {
-            match tokio::time::timeout(
-                Duration::from_millis(500),
-                rx.recv_frame_with_stream(&mut bi),
-            )
-            .await
-            {
-                Ok(Ok((kind, payload))) => {
-                    assert!(matches!(kind, FRAME_KEY | FRAME_DELTA));
-                    assert!(
-                        frames.iter().any(|(_, p)| p == &payload),
-                        "decoded frame must match an authentic transmitted frame"
-                    );
-                    received += 1;
-                }
-                _ => break,
-            }
-        }
-        let stats = rx.stats();
-        println!(
-            "[BENCH][V3-SCREEN][loss-5pct] sent={} delivered={} fec_recovered={} given_up={} reports={} kf_requests={}",
-            frames.len(),
-            stats.frames_delivered,
-            stats.frames_recovered_fec,
-            stats.frames_given_up,
-            stats.reports_sent,
-            stats.keyframe_requests
-        );
-        assert!(
-            stats.frames_delivered >= 20,
-            "5% loss must still deliver smooth video via RS-FEC: {stats:?}"
-        );
-        assert!(
-            stats.frames_recovered_fec >= 1,
-            "Cauchy RS-FEC must recover dropped shards under 5% loss: {stats:?}"
-        );
-        assert!(
-            stats.reports_sent >= 1,
-            "receiver must emit KIND_REPORT loss feedback: {stats:?}"
-        );
-
-        conn.close(0u32.into(), b"done");
-        wan_shutdown.cancel();
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-
-    // ---- 3b. Severe Bidirectional Loss (45% s2c + 30% c2s drop): reliable stream opcode 6 -> helper stdin `I` ----
-    {
-        let frames = make_frames(18, 24 * 1024, 16 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let server_udp = server_ep.bound_sockets()[0];
-        let wan_shutdown = CancellationToken::new();
-        let (proxy_addr, _) = spawn_udp_wan_proxy(
-            server_udp,
-            Duration::from_millis(10),
-            300, // 30% c2s loss proves reliable OKS2 stream opcode 6 still delivers `I\n`
-            450, // 45% s2c drop exceeds RS-FEC ceiling
-            wan_shutdown.clone(),
-        )
-        .await;
-        let (mut cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames, Duration::from_millis(25), secret).await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let addr =
-            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x4050_6070;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (mut bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(reply, Some(1));
-
-        let mut saw_i = false;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-        while !saw_i && tokio::time::Instant::now() < deadline {
-            tokio::select! {
-                _ = tokio::time::timeout(Duration::from_millis(100), rx.recv_frame_with_stream(&mut bi)) => {}
-                maybe_cmd = cmd_rx.recv() => {
-                    if maybe_cmd.as_deref() == Some("I") {
-                        saw_i = true;
-                    }
-                }
-            }
-        }
-        let stats = rx.stats();
-        println!(
-            "[BENCH][V3-SCREEN][loss-45pct-s2c-30pct-c2s-stream-kf] delivered={} given_up={} kf_requests={} helper_received_I={saw_i}",
-            stats.frames_delivered, stats.frames_given_up, stats.keyframe_requests
-        );
-        assert!(
-            stats.keyframe_requests >= 1,
-            "unrecoverable loss must trigger reliable stream keyframe request: {stats:?}"
-        );
-        assert!(
-            saw_i,
-            "host screen.rs must write I\\n to helper stdin upon reliable OKS2 stream opcode 6"
-        );
-
-        conn.close(0u32.into(), b"done");
-        wan_shutdown.cancel();
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-
-    // ---- 4. Browser Stream Mode (mode_token == 0 -> OKS2 stream, Zero WebRTC) ----
-    // ---- 5. Tiny-MTU Fallback (datagrams disabled -> reply 0 -> OKS2 stream) ----
-    for (label, mode_token, disable_dgrams) in [
-        ("browser-stream-mode", 0u32, false),
-        ("tiny-mtu-fallback", 0x5566_7788u32, true),
-    ] {
-        let frames = make_frames(5, 8 * 1024, 4 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            &[],
-            &endpoint_direct_addrs(&server_ep),
-        )
-        .unwrap();
-        let (_cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
-
-        let client_ep = if disable_dgrams {
-            let cfg = QuicTransportConfig::builder()
-                .datagram_receive_buffer_size(None)
-                .build();
-            Endpoint::builder(presets::Minimal)
-                .secret_key(IrohIdentity::ephemeral().secret_key())
-                .clear_address_lookup()
-                .clear_ip_transports()
-                .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
-                .unwrap()
-                .relay_mode(RelayMode::Custom(RelayMap::empty()))
-                .transport_config(cfg)
-                .bind()
-                .await
-                .unwrap()
-        } else {
-            build_endpoint(
-                &IrohIdentity::ephemeral(),
-                &IrohEndpointConfig {
-                    relay_urls: vec![],
-                    relay_auth_token: None,
-                    relay_only: false,
-                    bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                    accept_inbound: false,
-                },
-            )
-            .await
-            .unwrap()
-        };
-
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let (mut bi, reply) = negotiate_oks2_client(&conn, mode_token).await;
-        if disable_dgrams {
-            assert_eq!(
-                reply,
-                Some(0),
-                "{label}: host must reply 0 when QUIC datagrams are unavailable / < 1024 B"
-            );
-        } else {
-            assert_eq!(reply, None, "{label}: mode_token == 0 has no reply byte");
-        }
-
-        // Stream mode begins with 5-byte RTT probe [0; 5]; ack with 0u8 then read frames.
-        let mut probe = [0u8; 5];
-        bi.read_exact(&mut probe).await.unwrap();
-        assert_eq!(probe, [0; 5], "{label}: expected OKS2 stream RTT probe");
-        bi.write_u8(0).await.unwrap();
-        bi.flush().await.unwrap();
-
-        for (exp_kind, exp_payload) in &frames {
-            let kind = bi.read_u8().await.unwrap();
-            let len = bi.read_u32().await.unwrap() as usize;
-            let mut payload = vec![0u8; len];
-            bi.read_exact(&mut payload).await.unwrap();
-            bi.write_u8(0).await.unwrap();
-            assert_eq!(kind, *exp_kind, "{label}");
-            assert_eq!(&payload, exp_payload, "{label}");
-        }
-        println!(
-            "[BENCH][V3-SCREEN][{label}] frames={} verified=ok",
-            frames.len()
-        );
-
-        conn.close(0u32.into(), b"done");
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
     }
 }
 
@@ -3204,13 +2954,13 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
         .expect("client1 should connect via token-gated relay");
     assert_eq!(session1.path_info().transport_path, "relay");
     let (status, _) = session1
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status, 200);
 
     // 2. Expire token v1 (past 10-min TTL) while connected: already-established relay
-    //    socket stays alive, `wait_home_relay_disconnected` MUST NOT fire, and active
+    //    socket stays alive, `wait_relay_auth_failure` MUST NOT fire, and active
     //    sessions keep serving without interruption.
     {
         let mut tokens = valid_tokens.lock().unwrap();
@@ -3219,7 +2969,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     }
     let premature = tokio::time::timeout(
         Duration::from_millis(400),
-        wait_home_relay_disconnected(&host_ep_v1, Duration::from_millis(150)),
+        wait_relay_auth_failure(&host_ep_v1),
     )
     .await;
     assert!(
@@ -3228,7 +2978,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     );
     assert!(is_home_relay_connected(&host_ep_v1));
     let (status_after_expiry, _) = session1
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status_after_expiry, 200);
@@ -3237,11 +2987,9 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
 
     // 3. Force-drop active relay TCP sockets (simulating network blip after token expiry).
     //    Host reconnect attempts reuse expired token v1 -> proxy returns HTTP 401 ->
-    //    `wait_home_relay_disconnected` wakes promptly so host refreshes its token.
+    //    `wait_relay_auth_failure` wakes promptly so host refreshes its token.
     let watcher_ep = host_ep_v1.clone();
-    let disconnect_watch = tokio::spawn(async move {
-        wait_home_relay_disconnected(&watcher_ep, Duration::from_secs(2)).await
-    });
+    let disconnect_watch = tokio::spawn(async move { wait_relay_auth_failure(&watcher_ep).await });
     for token in active_tunnels.lock().unwrap().drain(..) {
         token.cancel();
     }
@@ -3299,7 +3047,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
         .expect("client2 should connect to recovered host via token v2");
     assert_eq!(session2.path_info().transport_path, "relay");
     let (status2, _) = session2
-        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .http_request("svc:meta", "GET", "/v1/meta", None, None)
         .await
         .unwrap();
     assert_eq!(status2, 200);
@@ -3319,7 +3067,7 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     .unwrap();
     let bad_err = tokio::time::timeout(
         Duration::from_secs(5),
-        wait_home_relay_disconnected(&bad_client_ep, Duration::from_secs(1)),
+        wait_relay_auth_failure(&bad_client_ep),
     )
     .await
     .expect("expired-token client should report relay failure")
@@ -3336,4 +3084,31 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     proxy_shutdown.cancel();
     let _ = proxy_task.await;
     let _ = upstream_relay.shutdown().await;
+}
+
+#[tokio::test]
+async fn desktop_reports_an_unreadable_iroh_identity_without_overwriting_it() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".okou");
+    std::fs::create_dir(&config).unwrap();
+    let key = config.join("iroh-identity.key");
+    std::fs::write(&key, b"invalid").unwrap();
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.0.0-test",
+            "--dev-ticket-keys",
+        ])
+        .arg(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/node-tunnel/tickets.json"),
+        )
+        .env("HOME", home.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read(&key).unwrap(), b"invalid");
 }

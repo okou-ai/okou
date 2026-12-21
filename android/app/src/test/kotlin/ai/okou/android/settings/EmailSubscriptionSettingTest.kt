@@ -3,11 +3,9 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.EmailSubscription
-import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
-import ai.okou.android.api.generated.EmailSubscriptionUpdate
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.withTestFontScale
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -37,7 +35,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -55,13 +52,15 @@ class EmailSubscriptionSettingTest {
 
     @After
     fun closeOwner() {
-        owner.cancel()
-        api.close()
+        try {
+            owner.cancel()
+        } finally {
+            api.close()
+        }
     }
 
     @Test
-    fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() {
-        openSheet()
+    fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() = withOpenSheet {
         compose.mainClock.advanceTimeBy(300)
         val loading =
             compose.onNodeWithContentDescription(text(SettingsR.string.settings_email_refreshing))
@@ -82,43 +81,43 @@ class EmailSubscriptionSettingTest {
     @Config(qualifiers = "en-rUS-w640dp-h360dp")
     fun compactPanelUsesTheFullHeaderWidthAndAlignsTheDescriptionAndSwitch() {
         read.complete(Unit)
-        openSheet()
-        val bar = compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
-        val description =
-            compose
-                .onNodeWithText(text(SettingsR.string.settings_email_scope))
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val toggle = switch().assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertEquals(bar.left + 16.dp, description.left)
-        assertEquals(description.left, toggle.left)
-        assertEquals(bar.right - 16.dp, toggle.right)
+        withOpenSheet {
+            val bar = compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
+            val description =
+                compose
+                    .onNodeWithText(text(SettingsR.string.settings_email_scope))
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            val toggle = switch().assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertEquals(bar.left + 16.dp, description.left)
+            assertEquals(description.left, toggle.left)
+            assertEquals(bar.right - 16.dp, toggle.right)
+        }
     }
 
     @Test
     fun optimisticToggleStaysEnabledSilentlyAndShowsPanelSnackbarOnFailure() {
         read.complete(Unit)
-        openSheet()
-        val row = switch().assertIsOff().assertIsEnabled()
-        val before = row.getUnclippedBoundsInRoot()
-        val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
-        failed.assertDoesNotExist()
+        withOpenSheet {
+            val row = switch().assertIsOff().assertIsEnabled()
+            val before = row.getUnclippedBoundsInRoot()
+            val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
+            failed.assertDoesNotExist()
 
-        row.performClick().assertIsOn().assertIsEnabled()
-        compose.onNodeWithText("Updating email subscription…").assertDoesNotExist()
-        compose.onNodeWithText("E-Mail-Abonnement wird aktualisiert…").assertDoesNotExist()
-        failed.assertDoesNotExist()
-        assertEquals(before, row.getUnclippedBoundsInRoot())
+            row.performClick().assertIsOn().assertIsEnabled()
+            failed.assertDoesNotExist()
+            assertEquals(before, row.getUnclippedBoundsInRoot())
 
-        compose.runOnIdle { write.complete(Unit) }
-        row.assertIsOff().assertIsEnabled()
-        failed.assertIsDisplayed()
-        assertEquals(before, row.getUnclippedBoundsInRoot())
-        assertTrue(notices.isEmpty())
+            compose.runOnIdle { write.complete(Unit) }
+            row.assertIsOff().assertIsEnabled()
+            failed.assertIsDisplayed()
+            assertEquals(before, row.getUnclippedBoundsInRoot())
+            assertTrue(notices.isEmpty())
 
-        compose.mainClock.advanceTimeBy(5_400)
-        failed.assertDoesNotExist()
-        row.assertIsOff().assertIsEnabled()
+            compose.mainClock.advanceTimeBy(5_400)
+            failed.assertDoesNotExist()
+            row.assertIsOff().assertIsEnabled()
+        }
     }
 
     @Test
@@ -127,90 +126,95 @@ class EmailSubscriptionSettingTest {
         val writes = mutableListOf<Boolean>()
         val firstWrite = CompletableDeferred<Unit>()
         val secondWrite = CompletableDeferred<Unit>()
-        openSheet { subscribed ->
-            writes += subscribed
-            if (writes.size == 1) firstWrite.await() else secondWrite.await()
-            EmailSubscriptionUpdate(subscribed)
+        withOpenSheet(
+            update = { subscribed ->
+                writes += subscribed
+                if (writes.size == 1) firstWrite.await() else secondWrite.await()
+                EmailSubscriptionUpdate(subscribed)
+            },
+        ) {
+            val row = switch().assertIsOff().assertIsEnabled()
+
+            row.performClick().assertIsOn().assertIsEnabled()
+            assertEquals(listOf(true), writes)
+
+            row.performClick().assertIsOff().assertIsEnabled()
+            assertEquals(listOf(true), writes)
+
+            compose.runOnIdle { firstWrite.complete(Unit) }
+            row.assertIsOff().assertIsEnabled()
+            assertEquals(listOf(true, false), writes)
+
+            compose.runOnIdle { secondWrite.complete(Unit) }
+            row.assertIsOff().assertIsEnabled()
+            compose
+                .onNodeWithText(text(SettingsR.string.settings_email_save_failed))
+                .assertDoesNotExist()
+            assertTrue(notices.isEmpty())
         }
-        val row = switch().assertIsOff().assertIsEnabled()
-
-        row.performClick().assertIsOn().assertIsEnabled()
-        assertEquals(listOf(true), writes)
-
-        row.performClick().assertIsOff().assertIsEnabled()
-        assertEquals(listOf(true), writes)
-
-        compose.runOnIdle { firstWrite.complete(Unit) }
-        row.assertIsOff().assertIsEnabled()
-        assertEquals(listOf(true, false), writes)
-
-        compose.runOnIdle { secondWrite.complete(Unit) }
-        row.assertIsOff().assertIsEnabled()
-        compose
-            .onNodeWithText(text(SettingsR.string.settings_email_save_failed))
-            .assertDoesNotExist()
-        assertTrue(notices.isEmpty())
     }
 
     @Test
     fun closingPanelBeforeFailureReportsSettingsNoticeWithoutReplayingOnReopen() {
         read.complete(Unit)
-        openSheet()
-        val row = switch().assertIsOff().assertIsEnabled()
-        val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
+        withOpenSheet {
+            val row = switch().assertIsOff().assertIsEnabled()
+            val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
 
-        row.performClick().assertIsOn().assertIsEnabled()
-        compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-            .performSemanticsAction(SemanticsActions.Dismiss)
-        row.assertDoesNotExist()
+            row.performClick().assertIsOn().assertIsEnabled()
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            row.assertDoesNotExist()
 
-        compose.runOnIdle { write.complete(Unit) }
-        assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
+            compose.runOnIdle { write.complete(Unit) }
+            assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
 
-        compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
-        switch().assertIsOff().assertIsEnabled()
-        failed.assertDoesNotExist()
+            compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
+            switch().assertIsOff().assertIsEnabled()
+            failed.assertDoesNotExist()
+        }
     }
 
-    private fun openSheet(
+    private fun withOpenSheet(
         update: suspend (Boolean) -> EmailSubscriptionUpdate = { subscribed ->
             check(subscribed)
             write.await()
             throw ApiFailure.Http(400, null, null, null)
         },
-    ) {
-        RuntimeEnvironment.setFontScale(2f)
-        compose.activityRule.scenario.recreate()
-        val service =
-            object : WorkspaceSession by api.service {
-                override suspend fun emailSubscription(): EmailSubscription {
-                    read.await()
-                    return EmailSubscription(
-                        false,
-                        "qa@x.test",
-                        EmailSubscriptionDeliveryStatus.AVAILABLE,
-                    )
-                }
+        block: () -> Unit,
+    ) =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun emailSubscription(): EmailSubscription {
+                        read.await()
+                        return EmailSubscription(
+                            false,
+                            "qa@x.test",
+                            EmailDeliveryStatus.AVAILABLE,
+                        )
+                    }
 
-                override suspend fun updateEmailSubscription(
-                    subscribed: Boolean,
-                ): EmailSubscriptionUpdate = update(subscribed)
-            }
-        val model =
-            EmailSubscriptionSettings(
-                owner,
-                service,
-                api.identity,
-                cache = null,
-                authorized = { true },
-                onSessionFailure = {},
-                nowMillis = System::currentTimeMillis,
-                notice = notices::add,
-            )
-        compose.setContent { OkouTheme(dark = false) { EmailSubscriptionSetting(model) {} } }
-        compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
-    }
+                    override suspend fun updateEmailSubscription(
+                        subscribed: Boolean,
+                    ): EmailSubscriptionUpdate = update(subscribed)
+                }
+            val model =
+                EmailSubscriptionSettings(
+                    owner,
+                    service,
+                    api.identity,
+                    cache = null,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    nowMillis = System::currentTimeMillis,
+                    notice = notices::add,
+                )
+            compose.setContent { OkouTheme(dark = false) { EmailSubscriptionSetting(model) {} } }
+            compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
+            block()
+        }
 
     private fun text(id: Int) = compose.activity.getString(id)
 

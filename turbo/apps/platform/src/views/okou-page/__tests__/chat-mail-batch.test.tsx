@@ -4,7 +4,10 @@ import {
   type MailDraft,
   type GmailApproval,
 } from "@okouai/api-contracts/contracts/mail";
-import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
+import {
+  mailDraftChangedEvent,
+  sessionOutputChannelName,
+} from "@okouai/api-contracts/validators/realtime";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -1856,12 +1859,13 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
     [first, batchGmailDraft(1)],
     [second, batchGmailDraft(2)],
   ]);
-  const calls: string[] = [];
+  const followUpId = crypto.randomUUID();
+  const answered = new Set<string>();
+
   context.mocks.api(
     mailContract.sendReviewedDraft,
     ({ params, body, respond }) => {
       const id = params.mailDraftId;
-      calls.push(id);
       const draft = mailbox.drafts.get(id);
       if (!draft) {
         throw new Error("Missing draft");
@@ -1869,8 +1873,20 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
       if (!body.answer) {
         return respond(202, gmailApproval(id, "Review " + draft.subject));
       }
+      if (answered.has(body.answer.requestId)) {
+        return respond(409, {
+          error: { code: "CONFLICT", message: "Approval already consumed" },
+        });
+      }
+      answered.add(body.answer.requestId);
       if (body.answer.choice === "DENY_ONCE") {
         return respond(204);
+      }
+      if (id === first && body.answer.requestId === first) {
+        return respond(202, gmailApproval(followUpId, "Confirm recipient"));
+      }
+      if (id === first && body.answer.requestId !== followUpId) {
+        throw new Error("Unexpected follow-up approval");
       }
       const sent: MailDraft = {
         ...draft,
@@ -1905,16 +1921,97 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   const panel = await openBatch();
   click(await findBatchSendButton(panel, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
-  await within(panel).findByText("Review Proposal 1");
-  expect(calls).toStrictEqual([first]);
+  await expect(
+    within(panel).findByText("Review Proposal 1"),
+  ).resolves.toBeInTheDocument();
+  const allow = await findMailButton("Allow once", panel);
+  click(allow);
+  click(allow);
+  await expect(
+    within(panel).findByText("Confirm recipient"),
+  ).resolves.toBeInTheDocument();
+  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
   click(await findMailButton("Allow once", panel));
-  await within(panel).findByText("Review Proposal 2");
-  expect(calls).toStrictEqual([first, first, second]);
+  await expect(
+    within(panel).findByText("Review Proposal 2"),
+  ).resolves.toBeInTheDocument();
+  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   click(await findMailButton("Deny", panel));
-  await waitFor(() => {
-    expect(calls).toStrictEqual([first, first, second, second]);
+  await expect(
+    within(panel).findByText("1 completed · 0 failed"),
+  ).resolves.toBeInTheDocument();
+  await findBatchStatus(panel, first, "Sent");
+  selectMail(panel, 2);
+  await expect(
+    findBatchSendButton(panel, "Send 1 email"),
+  ).resolves.toBeEnabled();
+});
+
+test("Ably completes a Gmail review sent in another page and advances to the next draft", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  context.mocks.api(
+    mailContract.sendReviewedDraft,
+    ({ params, body, respond }) => {
+      if (body.answer?.choice === "DENY_ONCE") {
+        return respond(204);
+      }
+      return respond(
+        202,
+        gmailApproval(params.mailDraftId, "Review " + params.mailDraftId),
+      );
+    },
+  );
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, [first, second], "Review emails"),
+    ),
   });
-  expect(mailbox.sends).toHaveLength(0);
+  const fixture = batchMailPageFixture();
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+    },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 2 emails"));
+  click(await findMailButton("Send", await sendConfirmation(2)));
+  await within(panel).findByText("Review " + first);
+
+  const channel = `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`;
+  mailbox.drafts.set(
+    first,
+    batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
+  );
+  context.mocks.ably.triggerOnChannel(channel, mailDraftChangedEvent(first));
+  await within(panel).findByText("Review " + second);
+  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
+  click(await findMailButton("Deny", panel));
+  await within(panel).findByText("1 completed · 0 failed");
+  await findBatchStatus(panel, first, "Sent");
+  selectMail(panel, 2);
+  await expect(
+    findBatchSendButton(panel, "Send 1 email"),
+  ).resolves.toBeEnabled();
 });
 
 test("Gmail batch recovery narrows the selection to ready drafts and never sends on open", async () => {

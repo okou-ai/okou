@@ -145,23 +145,33 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
 
 A `--tests` filter runs only after Gradle compiles the targeted module's
 complete main and unit-test source sets (`:core:api` for `:core:api:test`,
+`:core:api-artifacts` for `:core:api-artifacts:test`,
+`:core:api-banking` for `:core:api-banking:test`,
+`:core:api-browser` for `:core:api-browser:test`,
 `:core:api-common` for `:core:api-common:test`, `:core:api-connectors` for `:core:api-connectors:test`,
+`:core:api-mail` for `:core:api-mail:test`,
 `:core:api-push` for `:core:api-push:test`, `:core:api-remote-devices` for `:core:api-remote-devices:test`,
-`:core:auth` for `:core:auth:testDebugUnitTest`, `:core:markdown` for
+`:core:api-settings` for `:core:api-settings:test`, `:core:api-workflows` for `:core:api-workflows:test`,
+`:core:auth` for `:core:auth:testDebugUnitTest`, `:core:chat` for `:core:chat:test`,
+`:core:markdown` for
 `:core:markdown:testDebugUnitTest`, `:core:media` for `:core:media:testDebugUnitTest`,
-`:core:network` for `:core:network:test`, `:core:push` for `:core:push:testDebugUnitTest`, `:core:ui`
+`:core:network` for `:core:network:test`, `:core:push` for `:core:push:testDebugUnitTest`, `:core:realtime` for `:core:realtime:testDebugUnitTest`, `:core:ui`
 for `:core:ui:testDebugUnitTest`, `:feature:artifacts` for
-`:feature:artifacts:testDebugUnitTest`, `:feature:connectors` for
-`:feature:connectors:testDebugUnitTest`, `:feature:remote-devices` for
+`:feature:artifacts:testDebugUnitTest`, `:feature:banking` for
+`:feature:banking:testDebugUnitTest`, `:feature:browser` for
+`:feature:browser:testDebugUnitTest`, `:feature:connectors` for
+`:feature:connectors:testDebugUnitTest`, `:feature:mail` for
+`:feature:mail:testDebugUnitTest`, `:feature:remote-devices` for
 `:feature:remote-devices:testDebugUnitTest`, `:feature:settings` for
-`:feature:settings:testDebugUnitTest`, `:feature:workflows` for
+`:feature:settings:testDebugUnitTest`, `:feature:updates` for
+`:feature:updates:testDebugUnitTest`, `:feature:workflows` for
 `:feature:workflows:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
 for `:app:testDebugUnitTest`). It
 shortens test execution, not Kotlin compilation memory or cold build time within
@@ -181,7 +191,7 @@ check. Keep raw saveable APIs inside the explicit per-module boundary files list
 `android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `MediaSavedState.kt` in
 `:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ArtifactsSavedState.kt` in
 `:feature:artifacts`, `ConnectorsSavedState.kt` in
-`:feature:connectors`, `SettingsSavedState.kt` in `:feature:settings`, `WorkflowsSavedState.kt` in `:feature:workflows`). Do not add independent per-feature byte thresholds or treat a supported Saver type
+`:feature:connectors`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `UpdatesSavedState.kt` in `:feature:updates`, `WorkflowsSavedState.kt` in `:feature:workflows`). Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
 Use a real registered saved-state provider to establish that oversized nested
@@ -199,11 +209,12 @@ Keep diagnostics to sizes and approved structural metadata, never saved content.
 ## Multi-Module Localized Resources
 
 Keep each translatable string present across all 12 supported `values*` locale directories in
-its owning module (`:core:ui` for shared UI chrome, `:core:media` for shared media viewer/export
-copy, `:core:push` for push notification copy, `:app` or the owning `:feature:*` module for
-feature copy) with zero duplicate keys across modules. Run `:core:media:lintDebug` /
-`:core:ui:lintDebug` / `:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:connectors:lintDebug` /
-`:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
+its owning module (`:core:ui` for shared UI chrome, `:core:markdown` for shared code/Mermaid
+viewer copy, `:core:media` for shared media viewer/export copy, `:core:push` for push notification
+copy, `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
+modules. Run `:core:markdown:lintDebug` / `:core:media:lintDebug` / `:core:ui:lintDebug` /
+`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:connectors:lintDebug` /
+`:feature:mail:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
 `LocalizedResourcesTest` to verify merged 12-locale resolution.
 
 ## First Display With Pending API Requests

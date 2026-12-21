@@ -1,5 +1,6 @@
 import { appendFileSync, copyFileSync, writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
+import { pipeline } from "node:stream/promises";
 import {
   openNodeExec,
   type NodeExecChannel,
@@ -101,7 +102,6 @@ export async function handleTunnelExecRequest(
   let channel: NodeExecChannel;
   try {
     channel = await openNodeExec(tunnel.session, {
-      ticket: tunnel.ticket(),
       script: req.command,
       maxTransferBytes: req.maxTransferBytes,
       previewBytes: req.previewBytes,
@@ -196,7 +196,6 @@ export async function handleTunnelRsyncRequest(
   let channel: NodeExecChannel;
   try {
     channel = await openNodeExec(tunnel.session, {
-      ticket: tunnel.ticket(),
       argv: ["rsync", ...req.args],
       ...(tunnel.managed || req.reason === undefined
         ? {}
@@ -225,13 +224,9 @@ export async function handleTunnelRsyncRequest(
     }
     await channel.closeStdin();
   };
-  const fromNode = drainOutput(channel.stdout, async (chunk) => {
-    if (!socket.write(chunk)) {
-      await new Promise<void>((resolve) => {
-        socket.once("drain", resolve);
-      });
-    }
-  });
+  // Let pipeline handle backpressure and premature close. Keep the write
+  // half open until stderr and the remote exit have also arrived.
+  const fromNode = pipeline(channel.stdout, socket, { end: false });
   const stderr = drainOutput(channel.stderr, (chunk) => {
     log(`rsync: ${Buffer.from(chunk).toString("utf8").trimEnd()}`);
   });

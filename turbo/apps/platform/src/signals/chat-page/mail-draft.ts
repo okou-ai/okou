@@ -44,7 +44,11 @@ const MAIL_DRAFT_CHANGED_PREFIX = "mailDraftChanged:";
 const mailNoticeSchema = object({ name: string().nullable(), data: unknown() });
 
 /** The connectors a mail draft can be waiting for. */
-export const MAIL_CONNECTOR_SLUGS = ["gmail", "outlook-mail"] as const;
+export const MAIL_CONNECTOR_SLUGS = [
+  "gmail",
+  "google-gmail-mcp",
+  "outlook-mail",
+] as const;
 
 export function parseMailDraftChangedId(notice: unknown): string | null {
   const parsed = mailNoticeSchema.safeParse(notice);
@@ -680,6 +684,7 @@ export function createMailDraftSignals(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: reloadOnConnectorChange$,
       },
@@ -759,6 +764,7 @@ export function createMailDraftCardSignalsRegistry(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: onConnectorNotice$,
       },

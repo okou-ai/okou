@@ -1,5 +1,160 @@
 # Changelog
 
+## [0.115.1](https://github.com/okou-ai/okou/compare/ios-v0.115.0...ios-v0.115.1) (2026-12-20)
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+## [0.115.0](https://github.com/okou-ai/okou/compare/ios-v0.114.3...ios-v0.115.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
+## [0.114.3](https://github.com/okou-ai/okou/compare/ios-v0.114.2...ios-v0.114.3) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
+## [0.114.2](https://github.com/okou-ai/okou/compare/ios-v0.114.1...ios-v0.114.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **api:** use fetch defaults for outbound redirects across runtimes ([#57888](https://github.com/okou-ai/okou/issues/57888)) ([b0a4835](https://github.com/okou-ai/okou/commit/b0a483515ab5f585ca4fc216804d6557c5165415))
+
+## [0.114.1](https://github.com/okou-ai/okou/compare/ios-v0.114.0...ios-v0.114.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ios:** keep computer access entry points in settings ([#57880](https://github.com/okou-ai/okou/issues/57880)) ([8d2f1d1](https://github.com/okou-ai/okou/commit/8d2f1d131b38d571192f1daa8fdfc06f80256257))
+
+## [0.114.0](https://github.com/okou-ai/okou/compare/ios-v0.113.0...ios-v0.114.0) (2026-12-19)
+
+
+### Features
+
+* **ios:** open computer desktops and terminals from settings and chat ([#57745](https://github.com/okou-ai/okou/issues/57745)) ([6b4c548](https://github.com/okou-ai/okou/commit/6b4c54806237f037fbbd22c53c5fe1db56cee0fb))
+
+
+### Bug Fixes
+
+* **ci:** verify kosovo in ios app store availability checks ([#57812](https://github.com/okou-ai/okou/issues/57812)) ([f203485](https://github.com/okou-ai/okou/commit/f203485b19dd8b411465dd9b57650a459e0c1c20))
+* **ios:** include videos in recent chat attachments ([#57806](https://github.com/okou-ai/okou/issues/57806)) ([18eb2bf](https://github.com/okou-ai/okou/commit/18eb2bfe04e867a722f2f408821fc5622577fa6a))
+
+
+### CI
+
+* **ios:** allow unrelated changes in trusted mini queue builds ([#57814](https://github.com/okou-ai/okou/issues/57814)) ([125597b](https://github.com/okou-ai/okou/commit/125597befaf4dd9c04ae92f557439ba9c92436b4))
+
+
+### Refactoring
+
+* **chat:** remove instant mode and its stored data ([#57793](https://github.com/okou-ai/okou/issues/57793)) ([e0653a8](https://github.com/okou-ai/okou/commit/e0653a8bc2198d1ba017d8a23f9562c7c2fe1ddb))
+* remove expired deployment compatibility ([#57872](https://github.com/okou-ai/okou/issues/57872)) ([3bedc5d](https://github.com/okou-ai/okou/commit/3bedc5d776f7a9c689bcf2781fe61279833d568e))
+
+## [0.113.0](https://github.com/okou-ai/okou/compare/ios-v0.112.1...ios-v0.113.0) (2026-12-19)
+
+
+### Features
+
+* **android,api:** support google authorizationclient native oauth ([#57669](https://github.com/okou-ai/okou/issues/57669)) ([d13aa42](https://github.com/okou-ai/okou/commit/d13aa42c92977235446b1b90687ba1d0e5a82871))
+
+
+### CI
+
+* **ios:** verify queued predecessors before dispatching native builds ([#57756](https://github.com/okou-ai/okou/issues/57756)) ([97483b5](https://github.com/okou-ai/okou/commit/97483b5ceabef7a7d43cceca3d908d6abf9f38e8))
+
+## [0.112.1](https://github.com/okou-ai/okou/compare/ios-v0.112.0...ios-v0.112.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ios:** use native sheet dismissal for image previews ([#57751](https://github.com/okou-ai/okou/issues/57751)) ([b47b50d](https://github.com/okou-ai/okou/commit/b47b50d0feb042559f300319bf00c34636b2f906))
+
+
+### Performance Improvements
+
+* **ci:** reuse desktop third-party dependencies and native compilation caches ([#57761](https://github.com/okou-ai/okou/issues/57761)) ([d056567](https://github.com/okou-ai/okou/commit/d05656708f877a88233977e0fab0ffad72b41c6d))
+
+## [0.112.0](https://github.com/okou-ai/okou/compare/ios-v0.111.2...ios-v0.112.0) (2026-12-19)
+
+
+### Features
+
+* review remote permissions in batches and choose grant durations ([#57698](https://github.com/okou-ai/okou/issues/57698)) ([f8a4517](https://github.com/okou-ai/okou/commit/f8a4517addf30e0762f371198e6d663f7985648f))
+
+## [0.111.2](https://github.com/okou-ai/okou/compare/ios-v0.111.1...ios-v0.111.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* restore live plan updates and scope member events by workspace ([#57697](https://github.com/okou-ai/okou/issues/57697)) ([fedf570](https://github.com/okou-ai/okou/commit/fedf570f6bc9b2e8c5143425a95daa35cd2f0c5d))
+
+## [0.111.1](https://github.com/okou-ai/okou/compare/ios-v0.111.0...ios-v0.111.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ios:** upgrade clerk-ios to 1.8.2 for session reverification ([#57688](https://github.com/okou-ai/okou/issues/57688)) ([cbe273b](https://github.com/okou-ai/okou/commit/cbe273b489e7274de8fd4393cb87a71eeb3be654))
+
+## [0.111.0](https://github.com/okou-ai/okou/compare/ios-v0.110.0...ios-v0.111.0) (2026-12-18)
+
+
+### Features
+
+* **chat:** stream instant replies and let the agent accept them ([#57645](https://github.com/okou-ai/okou/issues/57645)) ([278a6d0](https://github.com/okou-ai/okou/commit/278a6d0ae9867fad1c1489c16a22b271f9a7c92e))
+* sync composer drafts across devices with yjs ([#57658](https://github.com/okou-ai/okou/issues/57658)) ([c14be49](https://github.com/okou-ai/okou/commit/c14be49ee985b8539127f232334aee7f42b52962))
+
+
+### CI
+
+* **ios:** import simulator results when release resolution is skipped ([#57653](https://github.com/okou-ai/okou/issues/57653)) ([419b04e](https://github.com/okou-ai/okou/commit/419b04e1e72980cba1c076ad2c93b153637ff512))
+
+
+### Documentation
+
+* **ios:** clarify simulator job limits and where to verify routing ([#57648](https://github.com/okou-ai/okou/issues/57648)) ([21eed7b](https://github.com/okou-ai/okou/commit/21eed7bd05194a2d560d3301a2f76c97bad64b19))
+
+## [0.110.0](https://github.com/okou-ai/okou/compare/ios-v0.109.2...ios-v0.110.0) (2026-12-18)
+
+
+### Features
+
+* **android,api,app-worker:** support native return for all android connector oauth flows ([#57558](https://github.com/okou-ai/okou/issues/57558)) ([9707601](https://github.com/okou-ai/okou/commit/9707601650748f946d6a56d1b5ec7bac6aa8c80f))
+
+
+### CI
+
+* **ios:** bound simulator shutdown before hosted fallback ([#57638](https://github.com/okou-ai/okou/issues/57638)) ([448b2e0](https://github.com/okou-ai/okou/commit/448b2e0e8a6190920155eeab99beb5eb5d74998b))
+
+## [0.109.2](https://github.com/okou-ai/okou/compare/ios-v0.109.1...ios-v0.109.2) (2026-12-18)
+
+
+### CI
+
+* **ios:** bound mini pickup to 20s and retry infrastructure failures ([#57631](https://github.com/okou-ai/okou/issues/57631)) ([e6dfc98](https://github.com/okou-ai/okou/commit/e6dfc9871cf18268d6a8b54961c6660ab5fff30f))
+
+## [0.109.1](https://github.com/okou-ai/okou/compare/ios-v0.109.0...ios-v0.109.1) (2026-12-18)
+
+
+### CI
+
+* **ios:** route eligible queue simulator tests to sea-mini-1 with hosted fallback ([#57586](https://github.com/okou-ai/okou/issues/57586)) ([db0f865](https://github.com/okou-ai/okou/commit/db0f865cf2d4e35016358f73f51ce63313568aeb))
+
+## [0.109.0](https://github.com/okou-ai/okou/compare/ios-v0.108.1...ios-v0.109.0) (2026-12-18)
+
+
+### Features
+
+* **ios:** receive attachments from the system share sheet ([#57262](https://github.com/okou-ai/okou/issues/57262)) ([dcee25c](https://github.com/okou-ai/okou/commit/dcee25c64b8415ea7afe2dfec1e4980ce38caaa1))
+
 ## [0.108.1](https://github.com/okou-ai/okou/compare/ios-v0.108.0...ios-v0.108.1) (2026-12-18)
 
 

@@ -117,6 +117,32 @@ class ArchiveProofTests(unittest.TestCase):
         )
         symbols.parent.mkdir(parents=True)
         symbols.write_bytes(b"widgets symbols")
+        self.share = self.app / "PlugIns/OkouShare.appex"
+        self.share_info = {
+            "CFBundleIdentifier": "ai.okou.ios.share",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": "1",
+            "CFBundleExecutable": "OkouShare",
+            "CFBundleSupportedPlatforms": ["iPhoneOS"],
+            "NSExtension": {
+                "NSExtensionPointIdentifier": "com.apple.share-services",
+                "NSExtensionPrincipalClass": "OkouShare.ShareViewController",
+                "NSExtensionAttributes": {"NSExtensionActivationRule": {
+                    f"NSExtensionActivationSupports{kind}WithMaxCount": 10
+                    for kind in ("File", "Image", "Movie")
+                }},
+            },
+        }
+        write_plist(self.share / "Info.plist", self.share_info)
+        (self.share / "OkouShare").write_bytes(
+            compiled_executable(b"compiled share code")
+        )
+        symbols = (
+            self.source
+            / "dSYMs/OkouShare.appex.dSYM/Contents/Resources/DWARF/OkouShare"
+        )
+        symbols.parent.mkdir(parents=True)
+        symbols.write_bytes(b"share symbols")
         privacy = {
             "NSPrivacyAccessedAPITypes": [
                 {
@@ -126,7 +152,7 @@ class ArchiveProofTests(unittest.TestCase):
                 for category, reason in (("UserDefaults", "CA92.1"), ("FileTimestamp", "C617.1"))
             ]
         }
-        for bundle in (self.app, self.extension, self.widgets):
+        for bundle in (self.app, self.extension, self.widgets, self.share):
             write_plist(bundle / "PrivacyInfo.xcprivacy", privacy)
         self.sdk_privacy = self.app / "ExampleSDK.bundle/PrivacyInfo.xcprivacy"
         write_plist(self.sdk_privacy, {"NSPrivacyTracking": False})
@@ -173,6 +199,8 @@ class ArchiveProofTests(unittest.TestCase):
         extension_executable=None,
         widgets_info=None,
         widgets_signed=True,
+        share_signed=True,
+        share_info=None,
         version=VERSION,
         omit_privacy=None,
     ):
@@ -224,6 +252,21 @@ class ArchiveProofTests(unittest.TestCase):
                 package.writestr(
                     prefix + "_CodeSignature/CodeResources", b"widgets signature"
                 )
+            prefix = "Payload/Okou.app/PlugIns/OkouShare.appex/"
+            package.writestr(
+                prefix + "Info.plist",
+                plistlib.dumps(
+                    share_info or {**self.share_info, **release}
+                ),
+            )
+            package.writestr(
+                prefix + "OkouShare", (self.share / "OkouShare").read_bytes()
+            )
+            if signed and share_signed:
+                package.writestr(prefix + "embedded.mobileprovision", b"share profile")
+                package.writestr(
+                    prefix + "_CodeSignature/CodeResources", b"share signature"
+                )
             for path in self.app.rglob("PrivacyInfo.xcprivacy"):
                 if path != omit_privacy:
                     value = plistlib.loads(path.read_bytes())
@@ -266,6 +309,7 @@ class ArchiveProofTests(unittest.TestCase):
                 str(APP_PATH / "Info.plist"),
                 str(APP_PATH / "PlugIns/OkouNotificationService.appex/Info.plist"),
                 str(APP_PATH / "PlugIns/OkouWidgets.appex/Info.plist"),
+                str(APP_PATH / "PlugIns/OkouShare.appex/Info.plist"),
             ):
                 self.assertEqual(copied[name], digest)
         app_info = plistlib.loads(
@@ -308,6 +352,7 @@ class ArchiveProofTests(unittest.TestCase):
             str(APP_PATH / "Info.plist"),
             str(APP_PATH / "PlugIns/OkouNotificationService.appex/Info.plist"),
             str(APP_PATH / "PlugIns/OkouWidgets.appex/Info.plist"),
+            str(APP_PATH / "PlugIns/OkouShare.appex/Info.plist"),
             str(package_bundle.relative_to(self.source)),
             str(nested_bundle.relative_to(self.source)),
         }
@@ -426,10 +471,20 @@ class ArchiveProofTests(unittest.TestCase):
         ipa = self.package(widgets_info={**self.widgets_info, "CFBundleVersion": "1"})
         self.assertIn("release identity", self.invoke("verify-export", ipa, success=False))
 
+    def test_export_rejects_unsigned_or_mismatched_share_extension(self):
+        self.assertIn(
+            "provisioning profile",
+            self.invoke(
+                "verify-export", self.package(share_signed=False), success=False
+            ),
+        )
+        ipa = self.package(share_info={**self.share_info, "CFBundleVersion": "1"})
+        self.assertIn("release identity", self.invoke("verify-export", ipa, success=False))
+
     def test_export_allows_signing_bytes_but_not_recompiled_sections(self):
         executable = (self.app / "Okou").read_bytes() + b"new code signature"
         result = self.invoke("verify-export", self.package(executable))
-        self.assertEqual(result["verifiedMachOFiles"], 3)
+        self.assertEqual(result["verifiedMachOFiles"], 4)
         ipa = self.package(compiled_executable(b"changed app code!"))
         self.assertIn(
             "compiled Mach-O", self.invoke("verify-export", ipa, success=False)
@@ -488,6 +543,7 @@ class ArchiveProofTests(unittest.TestCase):
                 "IOS_PROVISIONING_PROFILE_BASE64": "not-a-profile",
                 "IOS_NOTIFICATION_EXTENSION_PROFILE_BASE64": "not-an-extension-profile",
                 "IOS_WIDGETS_EXTENSION_PROFILE_BASE64": "not-a-widgets-profile",
+                "IOS_SHARE_EXTENSION_PROFILE_BASE64": "not-a-share-profile",
             },
             capture_output=True,
             text=True,

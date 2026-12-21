@@ -28,6 +28,7 @@ import {
   Plus,
   Route,
   Settings,
+  UserRoundCog,
   type LucideIcon,
 } from "lucide-react";
 import { assistantName$ } from "../../signals/branding.ts";
@@ -228,6 +229,17 @@ function MeNavigation({
           return $.settings.accountMenu.settings;
         })}
       </MeAction>
+
+      {profile.accountSettingsEnabled && (
+        <MeAction
+          icon={UserRoundCog}
+          onClick={actions.handleOpenAccountSettings}
+        >
+          {t(($) => {
+            return $.settings.accountMenu.accountSettings;
+          })}
+        </MeAction>
+      )}
 
       <MeLink icon={Route} pathname={ROUTES.workflows}>
         {t(($) => {

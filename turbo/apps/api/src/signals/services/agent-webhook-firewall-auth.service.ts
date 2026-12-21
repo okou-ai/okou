@@ -109,7 +109,6 @@ import { badRequestMessage, insufficientCredits } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
-import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { recordSandboxOperations } from "../external/sandbox-op-log";
 import { safeSync, settle, settleIncludingAbort, throwIfAbort } from "../utils";
@@ -168,7 +167,6 @@ const ACTIVE_FIREWALL_AUTH_RUN_STATUSES = ["pending", "running"] as const;
 
 export interface FirewallAuthBody {
   readonly mcpRequest?: FirewallMcpRequest;
-  readonly networkIntent?: CustomConnectorNetworkIntent;
   readonly authHeaders: Record<string, string>;
   readonly authBase?: string;
   readonly authQuery?: Record<string, string>;
@@ -3699,7 +3697,6 @@ const prepareCurrentCustomConnectorFirewallAuth$ = command(
       userId: args.auth.userId,
       customConnectorId: args.customConnectorId,
       sourceId: args.sourceId,
-      networkIntent: args.body.networkIntent,
     });
     if (authRefsResolution.kind === "unavailable") {
       return { ok: false, response: connectorNotConfigured() };

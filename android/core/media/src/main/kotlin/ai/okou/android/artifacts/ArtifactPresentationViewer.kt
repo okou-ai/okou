@@ -18,6 +18,7 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -296,7 +297,17 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                         it.destroy()
                     },
                     update = { view ->
-                        if (active) view.onResume() else view.onPause()
+                        view.descendantFocusability =
+                            if (active) ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                            else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        view.isFocusable = active
+                        view.isFocusableInTouchMode = active
+                        if (active) {
+                            view.onResume()
+                        } else {
+                            if (view.hasFocus()) view.clearFocus()
+                            view.onPause()
+                        }
                         view.importantForAccessibility =
                             if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                             else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -481,6 +492,11 @@ private fun isolatedPreview(
     onLoaded: (WebView) -> Unit,
 ): WebView =
     PresentationWebView(context).apply {
+        layoutParams =
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
         // Leave the themed frame visible until WebView can draw its first document.
         alpha = 0f
         settings.allowFileAccess = false

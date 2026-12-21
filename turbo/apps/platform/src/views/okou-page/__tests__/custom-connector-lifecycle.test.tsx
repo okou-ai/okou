@@ -14,6 +14,7 @@ import {
   chooseConnectorAuthentication,
   customConnectorAccount,
   getConnectorAction,
+  mcpCustomConnector,
   mockCustomConnectorStory,
 } from "./connector-page-test-helpers.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -334,7 +335,7 @@ test("custom-connector-delete-lifecycle-001 a late delete result updates the dir
   expect(field).toHaveValue("Second API draft");
 });
 
-test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and supports public OAuth creation without a client secret", async () => {
+test("custom-connector-oauth-public-client-001 enforces PKCE and clears confidential credentials when selecting a public client", async () => {
   const submitted = context.mocks.deferred<unknown>();
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [] });
@@ -389,6 +390,14 @@ test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and support
 
   expect(within(dialog).getByLabelText("Client secret")).toBeInTheDocument();
   expect(getConnectorAction("button", "Create", dialog)).toBeDisabled();
+  await fill(
+    within(dialog).getByLabelText("Client secret"),
+    "discard-confidential-secret",
+  );
+  click(within(dialog).getByText("OAuth options"));
+  const pkce = within(dialog).getByRole("combobox", { name: "PKCE" });
+  click(pkce);
+  click(await screen.findByRole("option", { name: "None" }));
 
   click(
     within(dialog).getByRole("combobox", {
@@ -400,6 +409,20 @@ test("custom-connector-oauth-public-client-001 defaults PKCE to S256 and support
   expect(
     within(dialog).queryByLabelText("Client secret"),
   ).not.toBeInTheDocument();
+  expect(pkce).toHaveTextContent("S256");
+  const authentication = within(dialog).getByRole("combobox", {
+    name: "Token endpoint authentication",
+  });
+  click(authentication);
+  click(
+    await screen.findByRole("option", {
+      name: "Client secret in request body",
+    }),
+  );
+  expect(within(dialog).getByLabelText("Client secret")).toHaveValue("");
+  expect(getConnectorAction("button", "Create", dialog)).toBeDisabled();
+  click(authentication);
+  click(await screen.findByRole("option", { name: "None (public client)" }));
   const createButton = getConnectorAction("button", "Create", dialog);
   expect(createButton).toBeEnabled();
 
@@ -469,5 +492,163 @@ test("custom-connector-oauth-public-client-002 requires entering a secret when s
   expect(getConnectorAction("button", "Save", dialog)).toBeDisabled();
 
   await fill(secretInput, "new-confidential-secret");
+  expect(getConnectorAction("button", "Save", dialog)).toBeEnabled();
+});
+
+test("custom-connector-oauth-edit-001 ignores authorizationParams key order on non-OAuth edits without disconnect confirmation", async () => {
+  const existing = customConnector({
+    displayName: "Key Order OAuth",
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "client-1",
+      authorizationUrl: "https://auth.example.test/authorize",
+      tokenUrl: "https://auth.example.test/token",
+      tokenEndpointAuthMethod: "client_secret_post",
+      pkceMethod: "S256",
+      scopes: ["read"],
+      // Simulate PostgreSQL jsonb key order (length ASC, then lexicographical).
+      authorizationParams: {
+        prompt: "consent",
+        resource: "https://api.example.test/v1/",
+        access_type: "offline",
+      },
+    },
+  });
+  let entries = [existing];
+  const submitted = context.mocks.deferred<unknown>();
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: entries });
+  });
+  context.mocks.api(customConnectorByIdContract.update, ({ body, respond }) => {
+    submitted.resolve(body);
+    const updated = { ...existing, displayName: body.displayName };
+    entries = [updated];
+    return respond(200, updated);
+  });
+
+  await setupPage({ context, path });
+  await screen.findByText("Key Order OAuth");
+  click(await findFastControl("button", "More options"));
+  click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
+  const dialog = await screen.findByRole("dialog");
+
+  await fill(within(dialog).getByPlaceholderText("Acme API"), "Renamed OAuth");
+
+  click(getConnectorAction("button", "Save", dialog));
+  const payload = (await submitted.promise) as {
+    readonly oauthConfig?: {
+      readonly authorizationParams: Readonly<Record<string, string>>;
+    };
+  };
+  expect(
+    Object.keys(payload.oauthConfig?.authorizationParams ?? {}),
+  ).toStrictEqual(["access_type", "prompt", "resource"]);
+
+  expect(
+    screen.queryByRole("dialog", {
+      name: "Disconnect existing OAuth connections?",
+    }),
+  ).not.toBeInTheDocument();
+  await expect(screen.findByText("Renamed OAuth")).resolves.toBeInTheDocument();
+});
+
+test("custom-connector-oauth-edit-002 confirms disconnecting OAuth accounts when editing an MCP endpoint", async () => {
+  const existing = mcpCustomConnector({
+    displayName: "OAuth MCP",
+    endpoint: "https://mcp-old.example.test/mcp",
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "mcp-client",
+      authorizationUrl: "https://auth.example.test/authorize",
+      tokenUrl: "https://auth.example.test/token",
+      tokenEndpointAuthMethod: "none",
+      pkceMethod: "S256",
+      scopes: ["mcp.read"],
+      authorizationParams: {},
+    },
+  });
+  let entries = [existing];
+  let updateCalls = 0;
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: entries });
+  });
+  context.mocks.api(customConnectorByIdContract.update, ({ body, respond }) => {
+    updateCalls += 1;
+    const updated =
+      body.kind === "mcp" ? { ...existing, endpoint: body.endpoint } : existing;
+    entries = [updated];
+    return respond(200, updated);
+  });
+
+  await setupPage({ context, path });
+  await screen.findByText("OAuth MCP");
+  click(await findFastControl("button", "More options"));
+  click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
+  const dialog = await screen.findByRole("dialog");
+
+  await fill(
+    within(dialog).getByLabelText(/^MCP endpoint/),
+    "https://mcp-new.example.test/mcp",
+  );
+  click(getConnectorAction("button", "Save", dialog));
+
+  const confirm = await screen.findByRole("dialog", {
+    name: "Disconnect existing OAuth connections?",
+  });
+  expect(updateCalls).toBe(0);
+
+  click(getConnectorAction("button", "Save and disconnect", confirm));
+  await waitFor(() => {
+    expect(updateCalls).toBe(1);
+  });
+});
+
+test("custom-connector-oauth-edit-003 requires a new client secret when changing confidential client identity or provider URLs", async () => {
+  const existing = customConnector({
+    displayName: "Confidential OAuth",
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "old-client-id",
+      authorizationUrl: "https://auth.example.test/authorize",
+      tokenUrl: "https://auth.example.test/token",
+      tokenEndpointAuthMethod: "client_secret_post",
+      pkceMethod: "S256",
+      scopes: ["read"],
+      authorizationParams: {},
+    },
+  });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [existing] });
+  });
+
+  await setupPage({ context, path });
+  await screen.findByText("Confidential OAuth");
+  click(await findFastControl("button", "More options"));
+  click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
+  const dialog = await screen.findByRole("dialog");
+
+  expect(
+    within(dialog).getByText(
+      "Leave the client secret blank to keep the stored value.",
+    ),
+  ).toBeInTheDocument();
+  expect(getConnectorAction("button", "Save", dialog)).toBeEnabled();
+
+  await fill(within(dialog).getByLabelText("Client ID"), "new-client-id");
+
+  expect(
+    within(dialog).queryByText(
+      "Leave the client secret blank to keep the stored value.",
+    ),
+  ).not.toBeInTheDocument();
+  expect(getConnectorAction("button", "Save", dialog)).toBeDisabled();
+
+  await fill(
+    within(dialog).getByLabelText("Client secret"),
+    "rotated-client-secret",
+  );
   expect(getConnectorAction("button", "Save", dialog)).toBeEnabled();
 });

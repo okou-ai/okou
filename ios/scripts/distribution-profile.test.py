@@ -164,6 +164,26 @@ class DistributionProfileTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(output.exists())
 
+    def test_prepares_the_share_signature_with_only_the_shared_app_group(self):
+        profile = self.profile("ai.okou.ios.share")
+        del profile["Entitlements"]["aps-environment"]
+        del profile["Entitlements"]["keychain-access-groups"]
+        result, output = self.invoke(profile, "ai.okou.ios.share")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        entitlements = plistlib.loads(output.read_bytes())
+        self.assertEqual(
+            entitlements["application-identifier"], f"{TEAM}.ai.okou.ios.share"
+        )
+        self.assertEqual(
+            entitlements["com.apple.security.application-groups"], ["group.ai.okou.ios"]
+        )
+        self.assertNotIn("aps-environment", entitlements)
+        self.assertNotIn("keychain-access-groups", entitlements)
+        profile["Entitlements"]["com.apple.security.application-groups"] = []
+        result, output = self.invoke(profile, "ai.okou.ios.share")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(output.exists())
+
     def test_rejects_profiles_that_cannot_share_the_cache_or_session(self):
         for capability in (
             "com.apple.security.application-groups",

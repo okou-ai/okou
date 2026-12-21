@@ -3,7 +3,7 @@
 //! Features:
 //! - Bounded parallel downloads using std::thread, with worker budgets selected
 //!   for local extraction and remote response waits
-//! - Streaming extraction; immutable template archives use bounded temporary verification
+//! - Streaming archive extraction
 //!
 //! ## Manifest application and failure semantics
 //!
@@ -77,7 +77,6 @@ mod readiness;
 mod source;
 mod tar_metadata;
 mod telemetry;
-mod template_guidance;
 
 use guest_contracts::storage_manifest::Manifest;
 use guest_telemetry::{log_error, log_info, telemetry::record_sandbox_op};

@@ -79,6 +79,7 @@ const mailDraftBaseSchema = mailReviewDraftSchema.extend({
 
 const gmailMailDraftSchema = mailDraftBaseSchema.extend({
   provider: literal("gmail"),
+  connectorSlug: literal(["gmail", "google-gmail-mcp"]).optional(),
   gmailDraftId: string(),
   gmailThreadId: string(),
   gmailMessageId: string(),
@@ -102,11 +103,19 @@ export const mailDraftSchema = discriminatedUnion("provider", [
 ]);
 
 export const linkMailDraftInputSchema = union([
+  // Keep the account-bound shape distinct. An older API must reject it
+  // instead of stripping the connection ID and linking the default mailbox.
+  object({
+    threadId: uuid(),
+    provider: literal("gmail"),
+    draftId: string().min(1),
+    connectionId: uuid(),
+  }).strict(),
   object({
     threadId: uuid(),
     provider: literal("gmail").optional(),
     gmailDraftId: string().min(1),
-  }),
+  }).strict(),
   object({
     threadId: uuid(),
     provider: literal("outlook"),

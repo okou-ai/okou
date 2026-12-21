@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::task::TaskTracker;
 
+pub mod archive;
 mod background;
 mod entry;
 mod fs;
@@ -43,6 +44,7 @@ mod tests;
 pub(crate) mod timing;
 mod types;
 mod watcher;
+pub use archive::{HomeArchiveError, HomeCacheExportTarget};
 use background::BackgroundGcActivity;
 #[cfg(any(test, feature = "test-support"))]
 pub use entry::CacheEntryPaths;

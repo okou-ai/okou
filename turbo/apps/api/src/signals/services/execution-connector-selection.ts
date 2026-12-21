@@ -13,8 +13,7 @@ import { customConnectorDefinitionForRun } from "./custom-connector.service";
 interface SelectedCustomConnector {
   readonly customConnectorId: string;
   readonly connectorSlug: string;
-  readonly hasSkill: boolean;
-  readonly skillContentBundle: ContentBundle | null;
+  readonly skillPublication: { readonly bundle: ContentBundle | null } | null;
   readonly permissionBundleRef: string | null;
   readonly isMcp: boolean;
 }
@@ -48,7 +47,7 @@ export function executionConnectorSelectionFromRows(
     .sort();
   const customConnectors: SelectedCustomConnector[] = [];
   const customConnectorDefinitions: CustomConnectorExecutionDefinition[] = [];
-  for (const { connector, oauthConfig } of customRows) {
+  for (const { connector, oauthConfig, skillPublication } of customRows) {
     const definition = customConnectorDefinitionForRun(connector, oauthConfig);
     if (!definition) {
       continue;
@@ -57,8 +56,7 @@ export function executionConnectorSelectionFromRows(
     customConnectors.push({
       customConnectorId: connector.id,
       connectorSlug: connector.slug,
-      hasSkill: connector.hasSkill,
-      skillContentBundle: connector.skillContentBundle,
+      skillPublication,
       permissionBundleRef: connector.permissionBundleRef,
       isMcp: definition.kind === "mcp",
     });
@@ -79,7 +77,7 @@ export function executionConnectorSelectionFromRows(
 }
 
 type SelectedDefinitionRow = {
-  readonly connector: CustomConnectorExecutionDefinitionRow &
-    Pick<SelectedCustomConnector, "hasSkill" | "skillContentBundle">;
+  readonly connector: CustomConnectorExecutionDefinitionRow;
+  readonly skillPublication: SelectedCustomConnector["skillPublication"];
   readonly oauthConfig: CustomConnectorExecutionOAuthConfig | null;
 };

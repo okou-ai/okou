@@ -31,6 +31,7 @@ import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.ts
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
+import { isCreateTask, useTemplatePages } from "./create-template-page.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { RunEstimateChip } from "./run-estimate-chip.tsx";
@@ -184,10 +185,11 @@ import {
 } from "./platform-assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
-  ChatConnectionActions,
+  ChatComputersAction,
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
+import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
@@ -352,7 +354,10 @@ import {
   chatThreadEmojiPendingJump$,
   chatThreadEmojiPreview$,
   chatThreadEmojiQuery$,
+  chatThreadEmojiScrollTarget,
+  chatThreadEmojiSectionId,
   filterChatThreadEmojiGroups,
+  jumpToChatThreadEmojiCategory$,
   setChatThreadEmojiActiveCategory$,
   setChatThreadEmojiPendingJump$,
   setChatThreadEmojiPreview$,
@@ -393,10 +398,7 @@ import {
   currentRightPane$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
-import {
-  chatThreadContainerElement$,
-  setChatKeyboardScrollRoot$,
-} from "../../signals/chat-page/chat-keyboard.ts";
+import { setChatKeyboardScrollRoot$ } from "../../signals/chat-page/chat-keyboard.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import { IconTooltip, IconTooltipButton } from "../components/icon-tooltip.tsx";
@@ -478,7 +480,6 @@ export function AutomationMenuButton({
   ariaLabel?: string;
 }) {
   const { t } = useTranslation();
-  const reloadAutomations = useSet(thread.headerAutomations.reloadAutomations$);
   const openAutomationSidebar = useSet(openThreadAutomations$);
   const sidebarTarget = useGet(thread.sidebar.target$);
 
@@ -499,7 +500,6 @@ export function AutomationMenuButton({
         kind: "sidebar",
         pressed: sidebarTarget?.type === "automations",
         onClick: () => {
-          reloadAutomations();
           openAutomationSidebar(thread);
         },
       }}
@@ -610,7 +610,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
             }}
           />
           <ChatResourcesButton thread={thread} />
-          <ChatConnectionActions thread={thread} />
+          <ChatComputersAction thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
         </div>
       </SettledChatThreadActions>
@@ -692,13 +692,8 @@ function ChatThreadEmojiMenuButton({
   title: string | null | undefined;
 }) {
   const { t } = useTranslation();
-  const chatThreadContainerElement = useSet(chatThreadContainerElement$);
   const { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji } =
     useChatThreadEmojiMenuActions({ threadId, title });
-  const setEmojiQuery = useSet(setChatThreadEmojiQuery$);
-  const setEmojiActiveCategory = useSet(setChatThreadEmojiActiveCategory$);
-  const setEmojiPendingJump = useSet(setChatThreadEmojiPendingJump$);
-  const setEmojiPreview = useSet(setChatThreadEmojiPreview$);
 
   return (
     <TooltipProvider delay={200}>
@@ -706,10 +701,6 @@ function ChatThreadEmojiMenuButton({
         open={open}
         onOpenChange={(nextOpen) => {
           if (nextOpen) {
-            setEmojiQuery("");
-            setEmojiActiveCategory(null);
-            setEmojiPendingJump(null);
-            setEmojiPreview(null);
             openChatThreadEmojiMenu({ threadId, title });
           } else {
             closeMenu();
@@ -762,22 +753,7 @@ function ChatThreadEmojiMenuButton({
             </kbd>
           </TooltipContent>
         </Tooltip>
-        <PopoverContent
-          align="start"
-          className="w-80 p-0"
-          finalFocus={() => {
-            // An open header replaced at a breakpoint keeps the new picker's focus.
-            if (!open) {
-              // Restore the keyboard root after the portal has detached.
-              queueMicrotask(() => {
-                chatThreadContainerElement(threadId)?.focus({
-                  preventScroll: true,
-                });
-              });
-            }
-            return false;
-          }}
-        >
+        <PopoverContent align="start" className="w-80 p-0">
           <ChatThreadEmojiPicker
             hasEmoji={Boolean(emoji)}
             onSelect={selectEmoji}
@@ -880,10 +856,6 @@ function chatThreadEmojiDisplayName(
   return shortcodeNames ? `:${name.replace(/\s+/g, "_")}:` : name;
 }
 
-function chatThreadEmojiSectionId(key: string): string {
-  return `chat-thread-emoji-section-${encodeURIComponent(key)}`;
-}
-
 // The category whose title is pinned right now: the last section that has
 // already reached the top of the feed.
 function pinnedChatThreadEmojiCategory(feed: HTMLElement): string | null {
@@ -898,32 +870,6 @@ function pinnedChatThreadEmojiCategory(feed: HTMLElement): string | null {
     pinned = section.dataset.chatThreadEmojiSection ?? null;
   }
   return pinned;
-}
-
-// Where the feed lands when it jumps to a section. A short final category
-// cannot scroll all the way to its own offset, so clamp to the last reachable
-// position: the jump and the arrival check have to agree on the same number.
-function chatThreadEmojiScrollTarget(
-  feed: HTMLElement,
-  section: HTMLElement,
-): number {
-  return Math.min(section.offsetTop, feed.scrollHeight - feed.clientHeight);
-}
-
-// Returns whether the feed will actually move. A jump that scrolls nowhere
-// emits no scroll event, so the caller must not wait for one.
-function scrollChatThreadEmojiCategoryIntoView(key: string): boolean {
-  const section = document.getElementById(chatThreadEmojiSectionId(key));
-  const feed = section?.closest<HTMLElement>("[data-chat-thread-emoji-feed]");
-  if (!section || !feed || typeof feed.scrollTo !== "function") {
-    return false;
-  }
-  const top = chatThreadEmojiScrollTarget(feed, section);
-  if (Math.abs(top - feed.scrollTop) <= 1) {
-    return false;
-  }
-  feed.scrollTo({ top, behavior: "smooth" });
-  return true;
 }
 
 function chatThreadEmojiCategories(
@@ -1022,12 +968,12 @@ function ChatThreadEmojiPicker({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
   const query = useGet(chatThreadEmojiQuery$);
   const setQuery = useSet(setChatThreadEmojiQuery$);
   const groups = useLastResolved(chatThreadEmojiGroups$) ?? null;
   const frequentlyUsedEmoji = useFrequentlyUsedEmoji();
-  const setActiveCategory = useSet(setChatThreadEmojiActiveCategory$);
-  const setPendingJump = useSet(setChatThreadEmojiPendingJump$);
+  const jumpToCategory = useSet(jumpToChatThreadEmojiCategory$);
 
   const isSearching = query.trim().length > 0;
   const searchResults =
@@ -1040,25 +986,14 @@ function ChatThreadEmojiPicker({
     frequentlyUsedEmoji,
     groups,
   );
-  function jumpToCategory(key: string): void {
-    if (isSearching) {
-      setQuery("");
-    }
-    setActiveCategory(key);
-    // The sections may only mount once the query clears, so scroll on the next
-    // frame rather than against the pre-clear layout. Only hold the highlight
-    // when the feed really moves — otherwise no scroll event would arrive to
-    // release the hold and the rail would stop following the feed for good.
-    window.requestAnimationFrame(() => {
-      setPendingJump(scrollChatThreadEmojiCategoryIntoView(key) ? key : null);
-    });
-  }
 
   return (
     <div className="flex flex-col">
       <ChatThreadEmojiCategoryRail
         categories={categories}
-        onSelect={jumpToCategory}
+        onSelect={(key) => {
+          jumpToCategory(key, pageSignal);
+        }}
       />
       <div
         // The gap below the field belongs to this row, because a search hides
@@ -3067,10 +3002,34 @@ function ChatThreadMainContent({
 }) {
   const empty = useEmptyThreadReady(thread);
   const sharingPhase = useGet(thread.sharing.phase$);
-  return empty && sharingPhase === "idle" ? (
-    <CapabilityHomeContent signals={thread.composer} />
-  ) : (
-    children
+  const pages = useTemplatePages();
+  const menu = useGet(thread.composer.taskChips.home.menuTask$);
+  if (empty && sharingPhase === "idle") {
+    return <CapabilityHomeContent signals={thread.composer} />;
+  }
+  // Keep the transcript mounted at its reading position while the catalog
+  // occupies the same space. The composer below remains the thread's own.
+  const browsing = pages && isCreateTask(menu);
+  return (
+    <div
+      className={
+        browsing ? "relative flex min-h-0 flex-1 flex-col" : "contents"
+      }
+    >
+      <div
+        inert={browsing}
+        className={
+          browsing ? "invisible flex min-h-0 flex-1 flex-col" : "contents"
+        }
+      >
+        {children}
+      </div>
+      {browsing && (
+        <div className="absolute inset-0 flex flex-col">
+          <CapabilityHomeContent signals={thread.composer} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -3456,7 +3415,9 @@ function ThreadComposerCapabilityTray({
 }: {
   thread: ChatPanelSignals;
 }) {
-  return useEmptyThreadReady(thread) ? null : (
+  const pages = useTemplatePages();
+  const menu = useGet(thread.composer.taskChips.home.menuTask$);
+  return useEmptyThreadReady(thread) || (pages && isCreateTask(menu)) ? null : (
     <ComposerCapabilityTray signals={thread.composer} />
   );
 }
@@ -3691,7 +3652,7 @@ function InlineThinkingRow({
   return isQueued ? (
     <div className={className}>{content}</div>
   ) : (
-    <ThinkingUsageRow className={className} diagnostics={thread.diagnostics}>
+    <ThinkingUsageRow className={className} activity={thread.agentActivity}>
       {content}
     </ThinkingUsageRow>
   );
@@ -3718,7 +3679,8 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
   // Before the first result, or when the summary request fails, show the
   // default thinking label.
   const indicators =
-    useLastResolved(thread.thinkingIndicators$) ?? DEFAULT_THINKING_INDICATORS;
+    useLastResolved(thread.agentActivity.summary$) ??
+    DEFAULT_THINKING_INDICATORS;
   const isQueued = indicators.kind === "queued";
   const serverThinkingLabel =
     indicators.kind === "thinking" && indicators.messages.length > 0
@@ -6287,6 +6249,22 @@ function UserMessageView({
     if (!renderPart) {
       break;
     }
+    if (renderPart.type === "ai_question_answer") {
+      renderedParts.push(
+        <dl key={renderPart.elicitationId} className="space-y-3">
+          {renderPart.items.map(({ key, question, answers }) => {
+            return (
+              <div key={key} className="space-y-1">
+                <dt className="text-sm text-muted-foreground">{question}</dt>
+                <dd className="font-medium">{answers.join("\n")}</dd>
+              </div>
+            );
+          })}
+        </dl>,
+      );
+      index += 1;
+      continue;
+    }
     if (renderPart.type === "feedback") {
       const feedbackParts: UserMessageFeedbackRenderPart[] = [renderPart];
       let nextIndex = index + 1;
@@ -6394,7 +6372,11 @@ function UserMessageContent({
           />,
         );
       }
-    } else if (entry.type === "inline" || entry.type === "feedback") {
+    } else if (
+      entry.type === "inline" ||
+      entry.type === "feedback" ||
+      entry.type === "ai_question_answer"
+    ) {
       bodyParts.push(entry);
     }
   }
@@ -6866,12 +6848,17 @@ function PagedRunWorkAssistantContent({
           thread={thread}
         />
       )}
-      {statusTailEvents?.length || statusRow !== undefined ? (
+      {group.question || statusTailEvents?.length || statusRow !== undefined ? (
         <div
           data-chat-run-status-tail
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
-          {statusTailEvents?.length ? (
+          {group.question ? (
+            <ElicitationActionCard
+              signals={group.question}
+              variant="question"
+            />
+          ) : statusTailEvents?.length ? (
             <AssistantMessages events={statusTailEvents} thread={thread} />
           ) : statusRow !== undefined ? (
             <RunStatusRowContent
@@ -6913,6 +6900,7 @@ function PagedAssistantGroup({
   const usesRunWorkPresentation =
     runWorkSection !== undefined ||
     statusRow !== undefined ||
+    group.question !== undefined ||
     (statusTailEvents?.length ?? 0) > 0;
 
   return (

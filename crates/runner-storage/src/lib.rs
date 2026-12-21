@@ -7,6 +7,7 @@ mod error;
 mod object_download_policy;
 pub mod r2_cache;
 pub mod r2_download;
+pub mod session_archive;
 mod stage_write_observation;
 pub mod storage_cache;
 pub mod storage_fingerprints;

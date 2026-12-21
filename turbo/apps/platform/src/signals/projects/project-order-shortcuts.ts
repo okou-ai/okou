@@ -4,15 +4,11 @@ import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { listShortcutOwner } from "../../lib/list-shortcut-owner.ts";
 import { shouldHandleShortcutPress } from "../okou-page/nav.ts";
 import { selectedProjectId$ } from "./project-navigation.ts";
-import { stepProject$ } from "./project-order.ts";
+import { projectReorderEnabled$, stepProject$ } from "./project-order.ts";
+import { projects$ } from "./projects.ts";
 
 export const setupProjectOrderShortcuts$ = command(
-  (
-    { get, set },
-    projectIds: readonly string[],
-    reorderEnabled: boolean,
-    signal: AbortSignal,
-  ) => {
+  ({ get, set }, signal: AbortSignal) => {
     const targetProjectId = (event: KeyboardEvent) => {
       const owner = listShortcutOwner(event.target);
       return owner
@@ -22,7 +18,7 @@ export const setupProjectOrderShortcuts$ = command(
         : get(selectedProjectId$);
     };
     const shouldHandle = (event: KeyboardEvent) => {
-      if (!shouldHandleShortcutPress(event) || !reorderEnabled) {
+      if (!shouldHandleShortcutPress(event) || !get(projectReorderEnabled$)) {
         return false;
       }
       // An unrelated menu retains its own keys, even on a Project page.
@@ -36,7 +32,12 @@ export const setupProjectOrderShortcuts$ = command(
         return false;
       }
       const id = targetProjectId(event);
-      return id !== null && projectIds.includes(id);
+      return (
+        id !== null &&
+        get(projects$).some((project) => {
+          return project.id === id;
+        })
+      );
     };
     const move = async (event: KeyboardEvent, direction: -1 | 1) => {
       const id = targetProjectId(event);
@@ -54,7 +55,7 @@ export const setupProjectOrderShortcuts$ = command(
         await set(stepProject$, id, direction, signal);
       }
     };
-    return setupGlobalShortcut(
+    setupGlobalShortcut(
       {
         [GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinUp.binding]: {
           allowInEditableTarget: true,

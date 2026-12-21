@@ -28,6 +28,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
@@ -809,9 +810,10 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou remote --help",
         "okou data tools",
         "okou connector search",
-        "workflow-setup first",
+        "okou workflow guide",
         "okou wallet guide",
         "okou generate <type> --help",
+        "okou generate --help",
         "okou host screenshot",
         "okou artifact --help",
         "Change Memory or Instructions only on explicit request",
@@ -994,6 +996,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const firstPrompt = firstExecution.appendSystemPrompt ?? "";
       expect(firstPrompt).not.toContain("okou data tools --family web-search");
       expect(firstPrompt).not.toContain("# Built-in image model");
+      expect(firstPrompt).not.toContain("okou generate image --help");
       expect(
         parseDisabledPaidTools(
           firstExecution.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR],
@@ -1024,6 +1027,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const secondPrompt = secondRun.execution.appendSystemPrompt ?? "";
       expect(secondPrompt).toContain("okou data tools --family web-search");
       expect(secondPrompt).toContain("# Built-in image model");
+      expect(secondPrompt).toContain("okou generate image --help");
       expect(
         parseDisabledPaidTools(
           secondRun.execution.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR],
@@ -1208,6 +1212,56 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
+    "scopes publish access to the admitted Run and lets members opt into Session restore independently",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupNativeRunMember();
+      const { execution, threadId, runId } = await setup.launchChatRun(
+        setup.actor,
+        {
+          prompt: "Describe the next release",
+          model: CLAUDE_MODEL,
+        },
+      );
+      expect(execution.featureFlags?.sessionOutputRpc).toBeTruthy();
+      expect(execution.featureFlags?.sessionRestore).toBeUndefined();
+      const publisher = execution.sessionOutputPublisher;
+      if (!publisher) {
+        throw new Error("Expected a Run publisher");
+      }
+      const channel = `run-output:${setup.actor.userId}:${setup.actor.orgId}:${runId}`;
+      expect(publisher.channel).toBe(channel);
+      expect(publisher.threadId).toBe(threadId);
+      const [keyName, secret] = env("ABLY_API_KEY").split(":");
+      const { protectedHeader, payload } = await jwtVerify(
+        publisher.token,
+        new TextEncoder().encode(secret),
+        {
+          algorithms: ["HS256"],
+          currentDate: new Date(now()),
+        },
+      );
+      expect(protectedHeader.kid).toBe(keyName);
+      expect(payload["x-ably-capability"]).toBe(
+        JSON.stringify({ [channel]: ["publish"] }),
+      );
+      expect(payload.exp).toBe(Number(payload.iat) + 3 * 60 * 60);
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.SessionOutputRpc]: false,
+        [FeatureSwitchKey.SessionRestore]: true,
+      });
+      const nextRun = await setup.launchChatRun(setup.actor, {
+        prompt: "Describe the current release",
+        model: CLAUDE_MODEL,
+      });
+      expect(nextRun.execution.sessionOutputPublisher).toBeUndefined();
+      expect(nextRun.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
+      expect(nextRun.execution.featureFlags?.sessionRestore).toBeTruthy();
+    },
+  );
+
+  it(
     "run-lifecycle-runner-context.bdd-021 asks the runner for live progress only while chat run activity is enabled",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -1230,6 +1284,12 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(secondRun.execution.featureFlags?.agentLiveProgress).toBeTruthy();
+      expect(
+        firstRun.execution.platformEnvironment.OKOU_RUN_ACTIVITY,
+      ).toBeUndefined();
+      expect(secondRun.execution.platformEnvironment.OKOU_RUN_ACTIVITY).toBe(
+        "1",
+      );
     },
   );
 

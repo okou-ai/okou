@@ -36,6 +36,7 @@ mod env;
 mod guest_state;
 mod reused_sandbox;
 mod sandbox_run;
+mod session_restore;
 mod startup;
 mod storage;
 mod telemetry;
@@ -194,6 +195,7 @@ pub struct ExecutorConfig {
     pub network_log_upload_health: crate::network_logs::NetworkLogUploadHealthTracker,
     pub mitm_jsonl_flush: Option<MitmJsonlFlushHandle>,
     pub connector_runtime_sync: Option<runner_provider::ConnectorRuntimeSyncHandle>,
+    pub session_backup_reader: Option<runner_provider::SessionBackupReader>,
     pub guest_rpc: Option<crate::guest_rpc::Runtime>,
     pub run_context_mounts: Option<crate::run_context_mounts::Sink>,
     pub active_runs: Option<runner_lifecycle::active_runs::ActiveRuns>,
@@ -715,12 +717,7 @@ fn initialize_execution_telemetry(
     pre_spawn_timing: Option<RunnerPreSpawnTiming>,
 ) -> (RunnerSpawnTiming, JobTelemetry) {
     let spawn_timing = RunnerSpawnTiming::start(pre_spawn_timing);
-    let mut telemetry = JobTelemetry::new(
-        config.http.clone(),
-        context.run_id,
-        context.sandbox_token.clone(),
-        config.runner_hostname.clone(),
-    );
+    let mut telemetry = JobTelemetry::for_context(config, context);
     telemetry.set_first_run(context.is_first_run);
     spawn_timing.record_acceptance_to_executor_start(&mut telemetry);
     record_api_latency("api_to_sandbox_start", context, &mut telemetry);

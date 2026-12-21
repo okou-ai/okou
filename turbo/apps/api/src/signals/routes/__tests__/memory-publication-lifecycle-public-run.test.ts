@@ -344,16 +344,11 @@ test(
         versionId: prepared.versionId,
         fileCount: 1,
       });
-      // Guests before #57068 still send their native identity. Remove this
-      // shape with identityRunCompletionMetadataSchema in webhooks.ts.
       await owner.webhooks.requestAgentComplete(
         {
           runId: first.run.runId,
           exitCode: 0,
           completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `memory-writer-${first.run.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
             storageOutputs: [
               {
                 name: "memory",

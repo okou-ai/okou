@@ -256,7 +256,6 @@ export async function hostedSiteAuthCallback(
   );
   const response = await fetch(exchange, {
     method: "POST",
-    redirect: "manual",
     cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -309,7 +308,6 @@ export function siteSessionToken(request: Request) {
 async function decision(endpoint: URL, signal: AbortSignal, token?: string) {
   const response = await fetch(endpoint, {
     cache: "no-store",
-    redirect: "manual",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
   });

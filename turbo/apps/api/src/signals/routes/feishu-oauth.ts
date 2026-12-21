@@ -514,7 +514,6 @@ const finishFeishuOAuthConnection$ = command(
           ? [args.installation.ownerUserId, args.state.userId]
           : [args.state.userId],
         useWriteDb: true,
-        skipWhenEmpty: true,
       },
       signal,
     );

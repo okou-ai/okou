@@ -1,61 +1,83 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.ProactiveSettingsApiFixture
-import ai.okou.android.SettingsApiFixture
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.state.SettingsDestination
+import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlin.time.TimeSource
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class BuiltInToolsCatalogCacheTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    private val finance = listOf(DataToolFamily("finance", emptyMap()))
+
+    private class Auth {
+        var ok = true
+
+        fun revoke() {
+            ok = false
+        }
+    }
+
+    private val BuiltInToolsSettings.cat
+        get() = state.value.catalog
+
+    private val DefaultModelSettings.ui
+        get() = state.value
+
+    private fun http(code: Int, retryAfter: Long? = null) =
+        ApiFailure.Http(code, null, null, retryAfter)
+
+    private fun TestScope.step(block: () -> Unit) {
+        block()
+        runCurrent()
+    }
+
+    private fun TestScope.reopenTools(s: BuiltInToolsSettings) {
+        s.hidePage()
+        s.show()
+        runCurrent()
+    }
+
+    private suspend fun DefaultModelSettings.openOverview(requireRecord: Boolean = false) {
+        showSettings(Dest.Overview)
+        foreground(true)
+        val _ = state.first { it.options != null && (!requireRecord || it.record != null) }
+    }
+
+    private fun BuiltInToolsSettings.assertCold() {
+        assertNull(cat.value)
+        assertFalse(cat.refreshing)
+        assertNotNull(cat.initialReadStartedAt)
+    }
+
+    private fun toolsCatalog(fn: suspend () -> List<DataToolFamily>): BuiltInToolsService =
+        object : FixtureService() {
+            override suspend fun catalog() = fn()
+        }
+
     @Test
     fun aRetiredCatalogDenialCannotEvictTheReplacementRead() = runTest {
-        val families = listOf(DataToolFamily("finance", emptyMap()))
         val oldResponse = CompletableDeferred<Unit>()
         var read: suspend () -> List<DataToolFamily> = {
             withContext(NonCancellable) {
@@ -63,21 +85,14 @@ class BuiltInToolsCatalogCacheTest {
                 throw HttpRejection(403, null, null)
             }
         }
-        val service =
-            object : FixtureService() {
-                override suspend fun catalog() = read()
-            }
-        val settings = builtInTools(service = service)
+        val s = builtInTools(service = toolsCatalog { read() })
         try {
-            settings.show()
-            runCurrent()
-            read = { families }
-            settings.refresh()
-            runCurrent()
-            assertEquals(families, settings.state.value.catalog.value)
-            oldResponse.complete(Unit)
-            runCurrent()
-            assertEquals(families, settings.state.value.catalog.value)
+            step { s.show() }
+            read = { finance }
+            step { s.refresh() }
+            assertEquals(finance, s.cat.value)
+            step { oldResponse.complete(Unit) }
+            assertEquals(finance, s.cat.value)
         } finally {
             oldResponse.complete(Unit)
         }
@@ -88,245 +103,176 @@ class BuiltInToolsCatalogCacheTest {
         runTest {
             val clock = TestTimeSource()
             var wallMillis = 1_000L
-            val initial = listOf(DataToolFamily("finance", emptyMap()))
             val refreshed = listOf(DataToolFamily("social", emptyMap()))
-            var nextCatalog = CompletableDeferred(initial)
+            var nextCatalog = CompletableDeferred(finance)
             var reads = 0
-            val service =
-                object : FixtureService() {
-                    override suspend fun catalog(): List<DataToolFamily> {
-                        reads++
-                        return nextCatalog.await()
-                    }
-                }
-            val settings =
-                builtInTools(service = service, nowMillis = { wallMillis }, catalogClock = clock)
-
-            settings.show()
-            runCurrent()
-            assertEquals(initial, settings.state.value.catalog.value)
+            val s =
+                builtInTools(
+                    service =
+                        toolsCatalog {
+                            reads++
+                            nextCatalog.await()
+                        },
+                    nowMillis = { wallMillis },
+                    catalogClock = clock,
+                )
+            step { s.show() }
+            assertEquals(finance, s.cat.value)
             assertEquals(1, reads)
-
-            // Wall clock jumps far forward, but monotonic clock is still within 10 minutes.
             wallMillis += 60 * 60_000L
             clock += 2.minutes
             nextCatalog = CompletableDeferred()
-            settings.hidePage()
-            settings.show()
-            runCurrent()
+            reopenTools(s)
             assertEquals(2, reads)
-            assertEquals(initial, settings.state.value.catalog.value)
-            assertFalse(settings.state.value.catalog.refreshing)
-            assertNull(settings.state.value.catalog.initialReadStartedAt)
-
-            nextCatalog.complete(refreshed)
-            runCurrent()
-            assertEquals(refreshed, settings.state.value.catalog.value)
+            assertEquals(finance, s.cat.value)
+            assertFalse(s.cat.refreshing)
+            assertNull(s.cat.initialReadStartedAt)
+            step { nextCatalog.complete(refreshed) }
+            assertEquals(refreshed, s.cat.value)
         }
 
     @Test
     fun openPageRetainsExpiredCatalogAcrossForegroundResumeWhileReentryResetsToColdRead() =
         runTest {
             val clock = TestTimeSource()
-            val families = listOf(DataToolFamily("finance", emptyMap()))
             var isAuthorized = true
-            var nextCatalog = CompletableDeferred(families)
-            val service =
-                object : FixtureService() {
-                    override suspend fun catalog() = nextCatalog.await()
-                }
-            val settings =
+            var nextCatalog = CompletableDeferred(finance)
+            val s =
                 builtInTools(
-                    service = service,
+                    service = toolsCatalog { nextCatalog.await() },
                     authorized = { isAuthorized },
                     catalogClock = clock,
                 )
-
-            settings.show()
-            runCurrent()
-            assertEquals(families, settings.state.value.catalog.value)
-
-            // Backgrounding and returning to foreground while the page stays open keeps content.
-            settings.setForeground(false)
+            step { s.show() }
+            assertEquals(finance, s.cat.value)
+            s.setForeground(false)
             clock += 10.minutes
             nextCatalog = CompletableDeferred()
-            settings.setForeground(true)
-            runCurrent()
-            assertEquals(families, settings.state.value.catalog.value)
-            assertTrue(settings.state.value.catalog.refreshing)
-            assertNull(settings.state.value.catalog.initialReadStartedAt)
-
-            // Losing authorization during an expired-while-open refresh clears refreshing cleanly.
+            step { s.setForeground(true) }
+            assertEquals(finance, s.cat.value)
+            assertTrue(s.cat.refreshing)
+            assertNull(s.cat.initialReadStartedAt)
             isAuthorized = false
-            nextCatalog.completeExceptionally(ApiFailure.Http(503, null, null, null))
-            runCurrent()
-            assertFalse(settings.state.value.catalog.refreshing)
+            step { nextCatalog.completeExceptionally(http(503)) }
+            assertFalse(s.cat.refreshing)
             isAuthorized = true
-
-            // Leaving and re-entering after expiry discards the snapshot for cold first-read.
-            settings.hidePage()
             nextCatalog = CompletableDeferred()
-            settings.show()
-            runCurrent()
-            assertNull(settings.state.value.catalog.value)
-            assertFalse(settings.state.value.catalog.refreshing)
-            val firstColdMark = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
-
-            // Re-entering again on the exact same monotonic tick produces a distinct TimeMark.
-            settings.hidePage()
-            settings.show()
-            runCurrent()
-            val secondColdMark = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
-            assertNotEquals(firstColdMark, secondColdMark)
-
-            // Calling show(foreground = false) while already open cancels active reads cleanly.
-            settings.show(foreground = false)
-            runCurrent()
-            assertNull(settings.state.value.catalog.initialReadStartedAt)
-            assertFalse(settings.state.value.catalog.refreshing)
+            reopenTools(s)
+            s.assertCold()
+            val firstColdMark = checkNotNull(s.cat.initialReadStartedAt)
+            reopenTools(s)
+            assertNotEquals(firstColdMark, checkNotNull(s.cat.initialReadStartedAt))
+            step { s.show(foreground = false) }
+            assertNull(s.cat.initialReadStartedAt)
+            assertFalse(s.cat.refreshing)
         }
 
     @Test
     fun catalog401And403EvictCachedSnapshot() = runTest {
         val clock = TestTimeSource()
-        val families = listOf(DataToolFamily("finance", emptyMap()))
         for (denial in
             listOf<Exception>(
-                ApiFailure.Http(403, null, null, null),
+                http(403),
                 HttpRejection(401, null, null),
                 ApiFailure.Unauthenticated(),
             )) {
+            val label = "denial=$denial"
             var failWith: Exception? = null
             var held: CompletableDeferred<List<DataToolFamily>>? = null
-            val service =
-                object : FixtureService() {
-                    override suspend fun catalog(): List<DataToolFamily> {
-                        held?.let {
-                            return it.await()
-                        }
-                        failWith?.let { throw it }
-                        return families
-                    }
+            val service = toolsCatalog {
+                val pending = held
+                if (pending != null) pending.await()
+                else {
+                    val err = failWith
+                    if (err != null) throw err
+                    finance
                 }
-            val settings = builtInTools(service = service, catalogClock = clock)
-            settings.show()
-            runCurrent()
-            assertEquals(families, settings.state.value.catalog.value)
-
+            }
+            val s = builtInTools(service = service, catalogClock = clock)
+            step { s.show() }
+            assertEquals(label, finance, s.cat.value)
             failWith = denial
-            settings.refresh()
-            runCurrent()
-            assertNull(settings.state.value.catalog.value)
-            assertTrue(settings.state.value.catalog.initialFailure)
-            assertNull(settings.state.value.catalog.refreshFailure)
-
-            // Re-entering after eviction starts a cold read rather than restoring evicted data.
+            step { s.refresh() }
+            assertNull(label, s.cat.value)
+            assertTrue(label, s.cat.initialFailure)
+            assertNull(label, s.cat.refreshFailure)
             failWith = null
             val next = CompletableDeferred<List<DataToolFamily>>()
             held = next
-            settings.hidePage()
-            settings.show()
-            runCurrent()
-            assertNull(settings.state.value.catalog.value)
-            assertNotNull(settings.state.value.catalog.initialReadStartedAt)
-            next.complete(families)
-            runCurrent()
-            assertEquals(families, settings.state.value.catalog.value)
+            reopenTools(s)
+            assertNull(label, s.cat.value)
+            assertNotNull(label, s.cat.initialReadStartedAt)
+            step { next.complete(finance) }
+            assertEquals(label, finance, s.cat.value)
         }
-
-        // Workspace preference 401 also evicts catalogSnapshot, cancels any concurrent pre-401
-        // public catalog read, and clears savingTools even when onSessionFailure synchronously
-        // flips authorized to false.
-        var isAuthorized = true
-        var failDisabledTools = false
+        val auth = Auth()
+        var failDisabled = false
         var failSetEnabled = false
         var holdCatalog: CompletableDeferred<List<DataToolFamily>>? = null
-        val workspaceService =
+        val wsService =
             object : FixtureService() {
-                override suspend fun catalog(): List<DataToolFamily> =
-                    holdCatalog?.await() ?: families
+                override suspend fun catalog() = holdCatalog?.await() ?: finance
 
-                override suspend fun disabledTools(): Set<String> {
-                    if (failDisabledTools) throw ApiFailure.Http(401, null, null, null)
-                    return emptySet()
-                }
+                override suspend fun disabledTools(): Set<String> =
+                    if (failDisabled) throw http(401) else emptySet()
 
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    if (failSetEnabled) throw ApiFailure.Http(401, null, null, null)
-                    return enabled
-                }
+                override suspend fun setEnabled(id: String, enabled: Boolean) =
+                    if (failSetEnabled) throw http(401) else enabled
             }
-        val workspaceTools =
+        val tools =
             builtInTools(
-                service = workspaceService,
-                authorized = { isAuthorized },
-                onSessionFailure = { isAuthorized = false },
+                service = wsService,
+                authorized = { auth.ok },
+                onSessionFailure = { auth.revoke() },
                 catalogClock = clock,
             )
-        workspaceTools.show()
-        runCurrent()
-        assertEquals(families, workspaceTools.state.value.catalog.value)
-
-        val pre401Catalog = CompletableDeferred<List<DataToolFamily>>()
-        holdCatalog = pre401Catalog
-        failDisabledTools = true
-        workspaceTools.refresh()
-        runCurrent()
-        assertFalse(isAuthorized)
-        assertNull(workspaceTools.state.value.catalog.value)
-
-        // Completing the pre-401 public catalog call after re-authorizing cannot resurrect the
-        // evicted snapshot before a new read is requested.
-        failDisabledTools = false
-        isAuthorized = true
-        pre401Catalog.complete(families)
-        runCurrent()
-        assertNull(workspaceTools.state.value.catalog.value)
-
-        // Recovering while the page remains open performs a cold first read rather than retaining
-        // evicted catalog content as an expired-while-open refresh.
+        step { tools.show() }
+        assertEquals(finance, tools.cat.value)
+        val pre401 = CompletableDeferred<List<DataToolFamily>>()
+        holdCatalog = pre401
+        failDisabled = true
+        step { tools.refresh() }
+        assertFalse(auth.ok)
+        assertNull(tools.cat.value)
+        failDisabled = false
+        auth.ok = true
+        step { pre401.complete(finance) }
+        assertNull(tools.cat.value)
         val reloaded = CompletableDeferred<List<DataToolFamily>>()
         holdCatalog = reloaded
-        workspaceTools.show()
-        runCurrent()
-        assertNull(workspaceTools.state.value.catalog.value)
-        assertFalse(workspaceTools.state.value.catalog.refreshing)
-        assertNotNull(workspaceTools.state.value.catalog.initialReadStartedAt)
-        reloaded.complete(families)
-        runCurrent()
-        assertEquals(families, workspaceTools.state.value.catalog.value)
-
-        // A 401 during a tool toggle evicts the catalog and clears savingTools so subsequent
-        // preference refreshes are not blocked on an orphaned pending toggle.
+        step { tools.show() }
+        tools.assertCold()
+        step { reloaded.complete(finance) }
+        assertEquals(finance, tools.cat.value)
         holdCatalog = null
         failSetEnabled = true
-        workspaceTools.toggle(webSearchTool, false)
-        runCurrent()
-        assertFalse(isAuthorized)
-        assertNull(workspaceTools.state.value.catalog.value)
-        assertTrue(workspaceTools.state.value.savingTools.isEmpty())
+        step { tools.toggle(webSearchTool, false) }
+        assertFalse(auth.ok)
+        assertNull(tools.cat.value)
+        assertTrue(tools.state.value.savingTools.isEmpty())
         failSetEnabled = false
-        isAuthorized = true
-        workspaceTools.show()
-        runCurrent()
-        assertEquals(families, workspaceTools.state.value.catalog.value)
-        assertEquals(true, workspaceTools.state.value.enabled(webSearchTool))
+        auth.ok = true
+        step { tools.show() }
+        assertEquals(finance, tools.cat.value)
+        assertEquals(true, tools.state.value.enabled(webSearchTool))
     }
 
     @Test
     fun persistedToolAndImageCacheTimestampsUseInjectedWallClock() = runTest {
         val file = temporary.newFolder().resolve("settings.preferences_pb")
         val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
-        val fixedWallMillis = 1_700_000_000_123L
-        val settings = builtInTools(cache = cache, nowMillis = { fixedWallMillis })
-        settings.show()
-        runCurrent()
-
-        val disabled =
-            cache.load(identity, "built-in-tools-disabled", SetSerializer(String.serializer()))
-        val image = cache.load(identity, "image-generation-model", String.serializer())
-        assertEquals(fixedWallMillis, disabled?.readAt)
-        assertEquals(fixedWallMillis, image?.readAt)
+        val fixed = 1_700_000_000_123L
+        step { builtInTools(cache = cache, nowMillis = { fixed }).show() }
+        assertEquals(
+            fixed,
+            cache
+                .load(identity, "built-in-tools-disabled", SetSerializer(String.serializer()))
+                ?.readAt,
+        )
+        assertEquals(
+            fixed,
+            cache.load(identity, "image-generation-model", String.serializer())?.readAt,
+        )
     }
 
     @Test
@@ -335,8 +281,8 @@ class BuiltInToolsCatalogCacheTest {
             ProactiveSettingsApiFixture(api)
             val file = temporary.newFolder().resolve("proactive.preferences_pb")
             val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
-            val fixedWallMillis = 1_700_000_000_456L
-            val model =
+            val fixed = 1_700_000_000_456L
+            val m =
                 ProactiveSettingsModel(
                     backgroundScope,
                     api.service.proactivePreferences,
@@ -345,77 +291,63 @@ class BuiltInToolsCatalogCacheTest {
                     authorized = { true },
                     onSessionFailure = {},
                     notice = {},
-                    nowMillis = { fixedWallMillis },
+                    nowMillis = { fixed },
+                    clock = TimeSource.Monotonic,
                 )
-            model.show()
-            model.morningBrief.state.first { it.confirmed != null }
-            val cached =
-                cache.load(
-                    api.identity,
-                    ProactiveSetting.MorningBrief.cacheKey,
-                    ProactivePreference.serializer(),
-                )
-            assertEquals(fixedWallMillis, cached?.readAt)
+            m.show()
+            val _ = m.morningBrief.state.first { it.confirmed != null }
+            assertEquals(
+                fixed,
+                cache
+                    .load(
+                        api.identity,
+                        ProactiveSetting.MorningBrief.cacheKey,
+                        ProactivePreference.serializer(),
+                    )
+                    ?.readAt,
+            )
         }
     }
 
     @Test
-    fun workspaceSettingsForwardsWallClockToDefaultModelRefresh() =
-        runWorkspaceSettingsTest { api, viewModels ->
-            val defaultStore = defaultModelStore("default-model.preferences_pb")
-            val fixedWallMillis = 1_700_000_000_789L
-            val families = listOf(DataToolFamily("finance", emptyMap()))
-            var rejectEmail = false
-            var isAuthorized = true
-            val service =
+    fun workspaceSettingsForwardsWallClockToDefaultModelRefresh() {
+        val fixed = 1_700_000_000_789L
+        var rejectEmail = false
+        runWorkspaceTest(
+            nowMillis = { fixed },
+            wrap = { api ->
                 object : WorkspaceSession by api.service {
-                    override val builtInTools: BuiltInToolsService =
-                        object : FixtureService() {
-                            override suspend fun catalog(): List<DataToolFamily> = families
-                        }
+                    override val builtInTools = toolsCatalog { finance }
 
                     override suspend fun emailSubscription() =
-                        if (rejectEmail) throw ApiFailure.Http(401, null, null, null)
-                        else api.service.emailSubscription()
+                        if (rejectEmail) throw http(401) else api.service.emailSubscription()
                 }
-            val workspaceSettings =
-                workspaceSettings(
-                    viewModels,
-                    api,
-                    service,
-                    defaultStore,
-                    authorized = { isAuthorized },
-                    onSessionFailure = { isAuthorized = false },
-                    nowMillis = { fixedWallMillis },
-                )
-            defaultStore.save(
+            },
+        ) { api, ws, store, auth ->
+            store.save(
                 api.identity,
                 DefaultModelRecord(
                     DefaultModelPreference(null, null, emptyMap()),
                     lastRefreshMillis = null,
                 ),
             )
-            workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
-            workspaceSettings.defaultModel.foreground(true)
-            workspaceSettings.defaultModel.state.first { it.options != null }
-            workspaceSettings.defaultModel.showSettings(null)
-            val refreshed =
-                workspaceSettings.defaultModel.state.first { it.record?.lastRefreshMillis != null }
-            assertEquals(fixedWallMillis, refreshed.record?.lastRefreshMillis)
-
-            val tools = checkNotNull(workspaceSettings.builtInTools)
+            val dm = ws.defaultModel
+            dm.openOverview()
+            dm.showSettings(null)
+            assertEquals(
+                fixed,
+                dm.state.first { it.record?.lastRefreshMillis != null }.record?.lastRefreshMillis,
+            )
+            val tools = checkNotNull(ws.builtInTools)
             tools.show()
-            tools.state.first { it.catalog.value == families }
-
-            // A 401 on a sibling settings resource evicts both defaultModel.options and
-            // builtInTools.catalog in memory before retiring the session.
+            val _ = tools.state.first { it.catalog.value == finance }
             rejectEmail = true
-            workspaceSettings.emailSubscription.visible(true)
-            runCurrent()
-            assertFalse(isAuthorized)
-            assertNull(workspaceSettings.defaultModel.state.value.options)
-            assertNull(tools.state.value.catalog.value)
+            step { ws.emailSubscription.visible(true) }
+            assertFalse(auth.ok)
+            assertNull(dm.ui.options)
+            assertNull(tools.cat.value)
         }
+    }
 
     @Test
     fun defaultModelCatalogEvictsOptionsOn401And403WhileKeepingCatalogOnWrite403() = runTest {
@@ -423,102 +355,90 @@ class BuiltInToolsCatalogCacheTest {
             DefaultModelApiFixture(api)
             var catalogError: Exception? = null
             var writeError: Exception? = null
-            var isAuthorized = true
+            val auth = Auth()
             val service =
                 object : WorkspaceSession by api.service {
                     override suspend fun userModels() =
                         catalogError?.let { throw it } ?: api.service.userModels()
 
                     override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
-                    ): DefaultModelPreference =
+                        update: DefaultModelPreferenceUpdate,
+                    ) =
                         writeError?.let { throw it }
                             ?: api.service.updateDefaultModelPreference(update)
                 }
-            val model =
+            val m =
                 defaultModelSettings(
                     api,
                     service,
                     "default-model-evict.preferences_pb",
-                    authorized = { isAuthorized },
-                    onUnauthorized = { isAuthorized = false },
+                    auth = auth,
                 )
-            model.showSettings(SettingsDestination.Overview)
-            model.foreground(true)
-            model.state.first { it.options != null && it.record != null }
-
-            // Catalog 403 evicts cached options without showing a stale-cache refresh snackbar.
-            catalogError = ApiFailure.Http(403, null, null, null)
-            model.foreground(false)
-            model.foreground(true)
-            runCurrent()
-            assertNull(model.state.value.options)
-            assertTrue(model.state.value.catalogUnavailable)
-            assertNull(model.state.value.settingsCatalogRefreshFailure)
-
-            // Recovering catalog access reloads options.
+            suspend fun checkCatalogError(
+                code: Int,
+                expectedAuth: Boolean,
+                unavailable: Boolean,
+                reload: Boolean = true,
+                checkNotUnavailable: Boolean = false,
+                trigger: () -> Unit,
+            ) {
+                if (reload) {
+                    catalogError = null
+                    writeError = null
+                    auth.ok = true
+                    m.showSettings(Dest.Overview)
+                    val _ = m.state.first { it.options != null }
+                    if (checkNotUnavailable) assertFalse(m.ui.catalogUnavailable)
+                }
+                catalogError = http(code)
+                step(trigger)
+                assertEquals(expectedAuth, auth.ok)
+                assertNull(m.ui.options)
+                assertEquals(unavailable, m.ui.catalogUnavailable)
+            }
+            fun reforeground() {
+                m.foreground(false)
+                m.foreground(true)
+            }
+            m.openOverview(requireRecord = true)
+            checkCatalogError(
+                403,
+                expectedAuth = true,
+                unavailable = true,
+                reload = false,
+                trigger = ::reforeground,
+            )
+            assertNull(m.ui.record)
+            assertNull(m.ui.settingsCatalogRefreshFailure)
             catalogError = null
-            model.foreground(false)
-            model.foreground(true)
-            model.state.first { it.options != null }
-
-            // A 403 on write rolls back the save while keeping the readable model catalog intact.
-            writeError = ApiFailure.Http(403, null, null, null)
-            model.select("gpt-test")
-            val rolledBack = model.state.first { it.saveFeedback != null }
+            reforeground()
+            val _ = m.state.first { it.options != null && it.record != null }
+            writeError = http(403)
+            m.select("claude-test")
+            val rolledBack = m.state.first { it.saveFeedback != null }
             assertNotNull(rolledBack.options)
             assertEquals(DefaultModelNotice.SaveRolledBack, rolledBack.saveFeedback?.value)
-
-            // A 401 on write evicts options, clears the unconfirmed pending save, and reloads
-            // cleanly when re-entering Settings Overview after authorization recovers.
-            writeError = ApiFailure.Http(401, null, null, null)
-            model.select("claude-test")
-            runCurrent()
-            assertFalse(isAuthorized)
-            assertNull(model.state.value.options)
-            assertNull(model.state.value.pending)
-
-            writeError = null
-            isAuthorized = true
-            model.showSettings(SettingsDestination.Overview)
-            model.state.first { it.options != null }
-
-            // A 401 on catalog refresh evicts options even when onFailure retires the session,
-            // without marking the catalog as 403-unavailable.
-            catalogError = ApiFailure.Http(401, null, null, null)
-            model.foreground(false)
-            model.foreground(true)
-            runCurrent()
-            assertFalse(isAuthorized)
-            assertNull(model.state.value.options)
-            assertFalse(model.state.value.catalogUnavailable)
-
-            // Background preference refresh 401 evicts options without setting catalogUnavailable,
-            // while a 403 on preference refresh evicts options and marks catalogUnavailable.
-            catalogError = null
-            isAuthorized = true
-            model.showSettings(SettingsDestination.Overview)
-            model.state.first { it.options != null }
-            assertFalse(model.state.value.catalogUnavailable)
-
-            catalogError = ApiFailure.Http(401, null, null, null)
-            model.showSettings(null)
-            runCurrent()
-            assertFalse(isAuthorized)
-            assertNull(model.state.value.options)
-            assertFalse(model.state.value.catalogUnavailable)
-
-            catalogError = null
-            isAuthorized = true
-            model.showSettings(SettingsDestination.Overview)
-            model.state.first { it.options != null }
-
-            catalogError = ApiFailure.Http(403, null, null, null)
-            model.showSettings(null)
-            runCurrent()
-            assertTrue(isAuthorized)
-            assertNull(model.state.value.options)
-            assertTrue(model.state.value.catalogUnavailable)
+            writeError = http(401)
+            step { m.select("claude-test") }
+            assertFalse(auth.ok)
+            assertNull(m.ui.options)
+            assertNull(m.ui.pending)
+            checkCatalogError(
+                401,
+                expectedAuth = false,
+                unavailable = false,
+                trigger = ::reforeground,
+            )
+            checkCatalogError(
+                401,
+                expectedAuth = false,
+                unavailable = false,
+                checkNotUnavailable = true,
+            ) {
+                m.showSettings(null)
+            }
+            checkCatalogError(403, expectedAuth = true, unavailable = true) { m.showSettings(null) }
+            assertNull(m.ui.record)
         }
     }
 
@@ -527,7 +447,7 @@ class BuiltInToolsCatalogCacheTest {
         ChatListApiFixture().use { api ->
             DefaultModelApiFixture(api)
             var catalogError: Exception? = null
-            var isAuthorized = true
+            val auth = Auth()
             val service =
                 object : WorkspaceSession by api.service {
                     override suspend fun userModels() =
@@ -536,29 +456,24 @@ class BuiltInToolsCatalogCacheTest {
             val immediateScope =
                 CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
             try {
-                val model =
+                val m =
                     defaultModelSettings(
                         api,
                         service,
                         "default-model-immediate.preferences_pb",
-                        scope = immediateScope,
-                        authorized = { isAuthorized },
-                        onUnauthorized = { isAuthorized = false },
+                        immediateScope,
+                        auth,
                     )
-                // Synchronous 401 on an immediate dispatcher (like Dispatchers.Main.immediate)
-                // during conversation-only catalog visibility must not leave a stale catalogRead
-                // handle blocking subsequent recovery when conversation stays visible.
-                catalogError = ApiFailure.Http(401, null, null, null)
-                model.foreground(true)
-                model.showConversation(true)
-                assertFalse(isAuthorized)
-                assertNull(model.state.value.options)
-                assertNull(model.state.value.catalogReadStartedAt)
-
+                catalogError = http(401)
+                m.foreground(true)
+                m.showConversation(true)
+                assertFalse(auth.ok)
+                assertNull(m.ui.options)
+                assertNull(m.ui.catalogReadStartedAt)
                 catalogError = null
-                isAuthorized = true
-                model.showConversation(true)
-                model.state.first { it.options != null }
+                auth.ok = true
+                m.showConversation(true)
+                val _ = m.state.first { it.options != null }
             } finally {
                 immediateScope.cancel()
             }
@@ -566,194 +481,138 @@ class BuiltInToolsCatalogCacheTest {
     }
 
     @Test
-    fun workspaceSettings401CancelsRetryingToolAndDefaultModelWrites() =
-        runWorkspaceSettingsTest { api, viewModels ->
-            val defaultStore = defaultModelStore("settings-cancel-writes.preferences_pb")
-            val families = listOf(DataToolFamily("finance", emptyMap()))
-            var toolSaveCalls = 0
-            var defaultModelSaveCalls = 0
-            var rejectEmail = false
-            var isAuthorized = true
-            val service =
+    fun workspaceSettings401CancelsRetryingToolAndDefaultModelWrites() {
+        var toolSaves = 0
+        var modelSaves = 0
+        var rejectEmail = false
+        runWorkspaceTest(
+            wrap = { api ->
                 object : WorkspaceSession by api.service {
-                    override val builtInTools: BuiltInToolsService =
+                    override val builtInTools =
                         object : FixtureService() {
-                            override suspend fun catalog(): List<DataToolFamily> = families
+                            override suspend fun catalog() = finance
 
-                            override suspend fun setEnabled(
-                                id: String,
-                                enabled: Boolean,
-                            ): Boolean {
-                                toolSaveCalls++
-                                throw ApiFailure.Http(429, null, null, retryAfterSeconds = 60)
+                            override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
+                                toolSaves++
+                                throw http(429, 60)
                             }
                         }
 
                     override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
+                        update: DefaultModelPreferenceUpdate,
                     ): DefaultModelPreference {
-                        defaultModelSaveCalls++
-                        throw ApiFailure.Http(429, null, null, retryAfterSeconds = 60)
+                        modelSaves++
+                        throw http(429, 60)
                     }
 
                     override suspend fun emailSubscription() =
-                        if (rejectEmail) throw ApiFailure.Http(401, null, null, null)
-                        else api.service.emailSubscription()
+                        if (rejectEmail) throw http(401) else api.service.emailSubscription()
                 }
-            val workspaceSettings =
-                workspaceSettings(
-                    viewModels,
-                    api,
-                    service,
-                    defaultStore,
-                    authorized = { isAuthorized },
-                    onSessionFailure = { isAuthorized = false },
-                )
-            workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
-            workspaceSettings.defaultModel.foreground(true)
-            workspaceSettings.defaultModel.state.first { it.options != null && it.record != null }
-
-            val tools = checkNotNull(workspaceSettings.builtInTools)
+            },
+        ) { _, ws, _, auth ->
+            val dm = ws.defaultModel
+            dm.openOverview(requireRecord = true)
+            val tools = checkNotNull(ws.builtInTools)
             tools.show()
-            tools.state.first { it.catalog.value == families && it.disabled != null }
-
+            val _ = tools.state.first { it.catalog.value == finance && it.disabled != null }
             tools.toggle(webSearchTool, false)
-            workspaceSettings.defaultModel.select("gpt-test")
+            dm.select("gpt-test")
             runCurrent()
-            assertEquals(1, toolSaveCalls)
-            assertEquals(1, defaultModelSaveCalls)
+            assertEquals(1, toolSaves)
+            assertEquals(1, modelSaves)
             assertFalse(tools.state.value.savingTools.isEmpty())
-            assertNotNull(workspaceSettings.defaultModel.state.value.pending)
-
-            // A sibling 401 immediately cancels retrying tool and default-model writes and
-            // clears their pending state without waiting for the 60s retry window.
+            assertNotNull(dm.ui.pending)
             rejectEmail = true
-            workspaceSettings.emailSubscription.visible(true)
-            runCurrent()
-            assertFalse(isAuthorized)
-            assertNull(tools.state.value.catalog.value)
+            step { ws.emailSubscription.visible(true) }
+            assertFalse(auth.ok)
+            assertNull(tools.cat.value)
             assertTrue(tools.state.value.savingTools.isEmpty())
-            assertNull(workspaceSettings.defaultModel.state.value.options)
-            assertNull(workspaceSettings.defaultModel.state.value.pending)
-
-            advanceTimeBy(120_000L)
-            runCurrent()
-            assertEquals(1, toolSaveCalls)
-            assertEquals(1, defaultModelSaveCalls)
+            assertNull(dm.ui.options)
+            assertNull(dm.ui.pending)
+            step { advanceTimeBy(120_000L) }
+            assertEquals(1, toolSaves)
+            assertEquals(1, modelSaves)
         }
+    }
 
     @Test
-    fun settings401ClearsSiblingPendingWritesAndOverviewReentryRetriesFailedModelCatalog() =
-        runWorkspaceSettingsTest { api, viewModels ->
-            SettingsApiFixture(api)
-            val proactiveFixture = ProactiveSettingsApiFixture(api)
-            proactiveFixture.morningWriteStatus = 429
-            val defaultStore = defaultModelStore("settings-sibling-401.preferences_pb")
-            var emailSaveCalls = 0
-            var rejectAccountSwitch401 = false
-            var failModelCatalog503 = false
-            var isAuthorized = true
-            val service =
+    fun settings401ClearsSiblingPendingWritesAndOverviewReentryRetriesFailedModelCatalog() {
+        var emailSaves = 0
+        var rejectSwitch401 = false
+        var failCatalog503 = false
+        runWorkspaceTest(
+            wrap = { api ->
                 object : WorkspaceSession by api.service {
                     override suspend fun updateEmailSubscription(subscribed: Boolean) = run {
-                        emailSaveCalls++
-                        throw ApiFailure.Http(429, null, null, retryAfterSeconds = 60)
+                        emailSaves++
+                        throw http(429, 60)
                     }
 
                     override suspend fun activateModelAccount(accountId: String) =
-                        if (rejectAccountSwitch401) {
-                            throw ApiFailure.Http(401, null, null, null)
-                        } else {
-                            api.service.activateModelAccount(accountId)
-                        }
+                        if (rejectSwitch401) throw http(401)
+                        else api.service.activateModelAccount(accountId)
 
                     override suspend fun userModels() =
-                        if (failModelCatalog503) {
-                            throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-                        } else {
-                            api.service.userModels()
-                        }
+                        if (failCatalog503) throw http(503, 0) else api.service.userModels()
                 }
-            val workspaceSettings =
-                workspaceSettings(
-                    viewModels,
-                    api,
-                    service,
-                    defaultStore,
-                    authorized = { isAuthorized },
-                    onSessionFailure = { isAuthorized = false },
-                )
-
-            workspaceSettings.visible(SettingsDestination.ModelAccounts)
-            workspaceSettings.uiState.first { it.accounts.value != null }
-
-            workspaceSettings.emailSubscription.visible(true)
-            workspaceSettings.emailSubscription.state.first { it.read.value != null }
+            },
+        ) { api, ws, _, auth ->
+            SettingsApiFixture(api)
+            val proactiveFixture =
+                ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
+            ws.visible(Dest.ModelAccounts)
+            val _ = ws.uiState.first { it.accounts.value != null }
+            val email = ws.emailSubscription
+            email.visible(true)
             val initialSubscribed =
-                workspaceSettings.emailSubscription.state.value.read.value!!.subscribed
-
-            val proactive = checkNotNull(workspaceSettings.proactive)
+                email.state.first { it.read.value != null }.read.value!!.subscribed
+            val proactive = checkNotNull(ws.proactive)
             proactive.show()
-            proactive.morningBrief.state.first { it.confirmed != null }
-            val initialMorning = proactive.morningBrief.state.value.confirmed!!.enabled
-
-            val proactiveWriteStarted = CountDownLatch(1)
-            val proactiveWriteRelease = CountDownLatch(1)
+            val initialMorning =
+                proactive.morningBrief.state.first { it.confirmed != null }.confirmed!!.enabled
+            val writeStarted = CountDownLatch(1)
+            val writeRelease = CountDownLatch(1)
             proactiveFixture.beforeMorningWrite = {
-                proactiveWriteStarted.countDown()
-                check(proactiveWriteRelease.await(10, TimeUnit.SECONDS))
+                writeStarted.countDown()
+                check(writeRelease.await(10, TimeUnit.SECONDS))
             }
             try {
                 proactive.morningBrief.choose(!initialMorning)
-                withContext(Dispatchers.IO) {
-                    assertTrue(proactiveWriteStarted.await(10, TimeUnit.SECONDS))
-                }
-                workspaceSettings.emailSubscription.subscribe(!initialSubscribed)
-                runCurrent()
-
-                assertEquals(1, emailSaveCalls)
+                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
+                step { email.subscribe(!initialSubscribed) }
+                assertEquals(1, emailSaves)
                 assertEquals(1, proactiveFixture.writes.size)
-                assertNotNull(workspaceSettings.emailSubscription.state.value.desired)
+                assertNotNull(email.state.value.desired)
                 assertNotNull(proactive.morningBrief.state.value.choice)
-
-                // A 401 during model-account activation clears its own switching state and
-                // immediately cancels and clears sibling pending email and proactive
-                // writes.
-                rejectAccountSwitch401 = true
-                workspaceSettings.activate(SettingsApiFixture.alternateAccount)
-                runCurrent()
-                assertFalse(isAuthorized)
-                assertTrue(workspaceSettings.uiState.value.switching.isEmpty())
-                assertNull(workspaceSettings.emailSubscription.state.value.desired)
+                rejectSwitch401 = true
+                step { ws.activate(SettingsApiFixture.alternateAccount) }
+                assertFalse(auth.ok)
+                assertTrue(ws.uiState.value.switching.isEmpty())
+                assertNull(email.state.value.desired)
                 assertNull(proactive.morningBrief.state.value.choice)
-
-                proactiveWriteRelease.countDown()
-                advanceTimeBy(120_000L)
-                runCurrent()
-                assertEquals(1, emailSaveCalls)
+                writeRelease.countDown()
+                step { advanceTimeBy(120_000L) }
+                assertEquals(1, emailSaves)
                 assertEquals(1, proactiveFixture.writes.size)
             } finally {
-                proactiveWriteRelease.countDown()
+                writeRelease.countDown()
             }
-
-            // After a cold catalog failure on Settings Overview, navigating to
-            // Instructions and back to Overview retries and recovers the model catalog.
-            rejectAccountSwitch401 = false
-            isAuthorized = true
-            failModelCatalog503 = true
-            workspaceSettings.defaultModel.foreground(true)
-            workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
+            rejectSwitch401 = false
+            auth.ok = true
+            failCatalog503 = true
+            val dm = ws.defaultModel
+            dm.foreground(true)
+            dm.showSettings(Dest.Overview)
             runCurrent()
-            assertTrue(workspaceSettings.defaultModel.state.value.catalogUnavailable)
-            assertNull(workspaceSettings.defaultModel.state.value.options)
-
-            workspaceSettings.defaultModel.showSettings(SettingsDestination.Instructions)
-            runCurrent()
-            failModelCatalog503 = false
-            workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
-            workspaceSettings.defaultModel.state.first { it.options != null }
-            assertFalse(workspaceSettings.defaultModel.state.value.catalogUnavailable)
+            assertTrue(dm.ui.catalogUnavailable)
+            assertNull(dm.ui.options)
+            step { dm.showSettings(Dest.Instructions) }
+            failCatalog503 = false
+            dm.showSettings(Dest.Overview)
+            val _ = dm.state.first { it.options != null }
+            assertFalse(dm.ui.catalogUnavailable)
         }
+    }
 
     private fun TestScope.builtInTools(
         service: BuiltInToolsService = FixtureService(),
@@ -767,55 +626,81 @@ class BuiltInToolsCatalogCacheTest {
             backgroundScope,
             service,
             identity,
-            cache = cache,
-            authorized = authorized,
-            onSessionFailure = onSessionFailure,
-            nowMillis = nowMillis,
-            catalogClock = catalogClock,
-            notice = {},
+            cache,
+            authorized,
+            onSessionFailure,
+            nowMillis,
+            catalogClock,
+            {},
         )
 
-    private fun TestScope.defaultModelStore(fileName: String): DefaultModelStore {
-        val file = temporary.newFolder().resolve(fileName)
-        return DefaultModelStore(
-            PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
+    private fun TestScope.defaultModelStore(fileName: String) =
+        DefaultModelStore(
+            PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                temporary.newFolder().resolve(fileName)
+            },
             backgroundScope,
         )
-    }
 
     private fun TestScope.defaultModelSettings(
         api: ChatListApiFixture,
         service: WorkspaceSession,
         fileName: String,
         scope: CoroutineScope = backgroundScope,
-        authorized: () -> Boolean,
-        onUnauthorized: () -> Unit,
+        auth: Auth,
     ) =
         DefaultModelSettings(
             scope,
             service,
             api.identity,
             defaultModelStore(fileName),
-            authorized = authorized,
-            nowMillis = { testScheduler.currentTime },
-        ) { error ->
-            if (
-                error is ApiFailure.Unauthenticated ||
-                    error is ApiFailure.Http && error.status == 401
-            ) {
-                onUnauthorized()
-            }
+            { auth.ok },
+            { testScheduler.currentTime },
+            clock = TimeSource.Monotonic,
+        ) {
+            if (it is ApiFailure.Unauthenticated || it is ApiFailure.Http && it.status == 401)
+                auth.revoke()
         }
 
-    private fun runWorkspaceSettingsTest(
-        block: suspend TestScope.(ChatListApiFixture, ViewModelStore) -> Unit,
+    private fun runWorkspaceTest(
+        nowMillis: (() -> Long)? = null,
+        wrap: (ChatListApiFixture) -> WorkspaceSession,
+        block:
+            suspend TestScope.(
+                ChatListApiFixture,
+                WorkspaceSettingsModel,
+                DefaultModelStore,
+                Auth,
+            ) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModels = ViewModelStore()
         try {
             ChatListApiFixture().use { api ->
                 DefaultModelApiFixture(api)
-                block(api, viewModels)
+                val store = defaultModelStore("default-model.preferences_pb")
+                val auth = Auth()
+                val service = wrap(api)
+                val model =
+                    ViewModelProvider(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                WorkspaceSettingsModel(
+                                    service,
+                                    api.identity,
+                                    store,
+                                    initialWorkspaceAdmin = false,
+                                    readWorkspaceAdmin = { false },
+                                    authorized = { auth.ok },
+                                    onSessionFailure = { auth.revoke() },
+                                    nowMillis = nowMillis ?: { testScheduler.currentTime },
+                                    monotonicMillis = { testScheduler.currentTime },
+                                )
+                            }
+                        },
+                    )[WorkspaceSettingsModel::class.java]
+                block(api, model, store, auth)
             }
         } finally {
             viewModels.clear()
@@ -823,34 +708,6 @@ class BuiltInToolsCatalogCacheTest {
             Dispatchers.resetMain()
         }
     }
-
-    private fun TestScope.workspaceSettings(
-        viewModels: ViewModelStore,
-        api: ChatListApiFixture,
-        service: WorkspaceSession,
-        defaultStore: DefaultModelStore,
-        authorized: () -> Boolean,
-        onSessionFailure: () -> Unit,
-        nowMillis: () -> Long = { testScheduler.currentTime },
-    ): WorkspaceSettingsModel =
-        ViewModelProvider(
-            viewModels,
-            viewModelFactory {
-                initializer {
-                    WorkspaceSettingsModel(
-                        service,
-                        api.identity,
-                        defaultStore,
-                        initialWorkspaceAdmin = false,
-                        readWorkspaceAdmin = { false },
-                        authorized = authorized,
-                        onSessionFailure = { onSessionFailure() },
-                        nowMillis = nowMillis,
-                        monotonicMillis = { testScheduler.currentTime },
-                    )
-                }
-            },
-        )[WorkspaceSettingsModel::class.java]
 
     private open class FixtureService : BuiltInToolsService {
         override suspend fun catalog(): List<DataToolFamily> = emptyList()

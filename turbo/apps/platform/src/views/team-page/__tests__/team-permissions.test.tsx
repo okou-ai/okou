@@ -37,7 +37,7 @@ test.each([
     id: "team-permissions-001",
     initial: "deny",
     duration: "24h",
-    label: "Allow for 24h",
+    label: "Allow for 24 hours",
   },
   {
     id: "team-permissions-006",
@@ -255,10 +255,10 @@ test("tool grants use the HTTP editor duration for groups and individual tools",
   click(policyButton(trash, "Allow"));
   click(policyButton(permissionRow(dialog, "create_filter"), "Allow"));
   expect(allowDuration(dialog, "Write")).toHaveTextContent("Always");
-  await chooseAllowDuration(dialog, "Write", "Allow for 1h");
+  await chooseAllowDuration(dialog, "Write", "Allow for 1 hour");
   expect(allowDuration(dialog, "Write")).toHaveTextContent("1h");
   await chooseAllowDuration(dialog, "Write", "Allow always");
-  await chooseAllowDuration(trash, "trash_message", "Allow for 7d");
+  await chooseAllowDuration(trash, "trash_message", "Allow for 7 days");
   await chooseAllowDuration(trash, "trash_message", "Allow always");
   expect(allowDuration(dialog, "Write")).toHaveTextContent("Always");
   click(dialogAction(dialog, "Apply"));
@@ -374,7 +374,7 @@ test("an in-flight refresh keeps bulk edits scoped to the tools originally shown
   await chooseAllowDuration(
     permissionRow(dialog, "trash_message"),
     "trash_message",
-    "Allow for 1h",
+    "Allow for 1 hour",
   );
   const refresh = context.mocks.deferred<void>();
   context.mocks.api(
@@ -522,7 +522,7 @@ test("restoring Cloudflare rules and editing them replaces old grants with only 
   await chooseAllowDuration(
     permissionRow(dialog, "zones.read"),
     "zones.read",
-    "Allow for 1h",
+    "Allow for 1 hour",
   );
   click(dialogAction(dialog, "Apply"));
   await waitFor(() => {

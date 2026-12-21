@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -242,6 +243,10 @@ internal fun ChatComposerFeedbackBlocks(
                             IconButton(
                                 onClick = { onRemoveFeedback(block.id) },
                                 enabled = editingEnabled,
+                                colors =
+                                    IconButtonDefaults.iconButtonColors(
+                                        contentColor = colors.onSurfaceVariant,
+                                    ),
                                 modifier =
                                     Modifier.size(48.dp)
                                         .testTag("composer_quote_remove_${block.id}"),
@@ -250,7 +255,6 @@ internal fun ChatComposerFeedbackBlocks(
                                     painter = painterResource(UiR.drawable.okou_ic_close),
                                     contentDescription = removeLabel,
                                     modifier = Modifier.size(18.dp),
-                                    tint = colors.onSurfaceVariant,
                                 )
                             }
                         }

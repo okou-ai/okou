@@ -217,7 +217,7 @@ describe("chat thread workspace routes and prompt injection", () => {
   });
 
   it(
-    "injects factual thread workspace context into the dispatched run system prompt",
+    "passes the current project ID for on-demand workspace lookup",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
@@ -310,18 +310,9 @@ describe("chat thread workspace routes and prompt injection", () => {
         owner.rememberExecution(run.runId, result.execution.sandboxToken);
         return result;
       });
-      const prompt = execution.appendSystemPrompt ?? "";
-
-      expect(prompt).toContain("# Thread workspace");
-      expect(prompt).toContain(
-        `Ethan's MacBook Air (Desktop connection ${host.hostId})`,
+      expect(execution.prompt).toContain(
+        `okou project get ${projectId} --json`,
       );
-      expect(prompt).toContain(
-        "- Folder: ~/Downloads/V60_Smooth90_ClearOpening",
-      );
-      expect(prompt).toContain("okou remote --help");
-      expect(prompt).toContain("Separate cloud filesystem");
-      expect(prompt).toContain("Remote writes affect real files immediately");
     },
   );
 

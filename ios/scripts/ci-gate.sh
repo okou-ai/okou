@@ -25,10 +25,12 @@ case "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${RELEASE_RESULT:?RE
     ;;
 esac
 
-case "${IOS_NEEDED:-}:$release_reuse:${LINT_RESULT:-}" in
-  true:false:success | true:true:skipped | false:false:skipped) ;;
+# A selected check needs exactly one producer. Only the full importer verifies lint.
+case "${IOS_NEEDED:-}:$release_reuse:${NATIVE_MINI_RESULT:-}:${LINT_RESULT:-}" in
+  true:false:skipped:success | true:false:success:skipped) ;;
+  true:true:skipped:skipped | false:false:skipped:skipped) ;;
   *)
-    echo "::error::Unexpected SwiftLint result: needed=${IOS_NEEDED:-missing}, lint=${LINT_RESULT:-missing}"
+    echo "::error::Unexpected SwiftLint result: needed=${IOS_NEEDED:-missing}, native=${NATIVE_MINI_RESULT:-missing}, lint=${LINT_RESULT:-missing}"
     exit 1
     ;;
 esac
@@ -37,6 +39,30 @@ case "$EVENT_NAME:${IOS_NEEDED:-}:${PREVIEW_RESULT:-}" in
   pull_request:true:success | workflow_dispatch:true:success | merge_group:true:skipped | push:true:skipped | *:false:skipped) ;;
   *)
     echo "::error::Unexpected staging device build: event=$EVENT_NAME, needed=${IOS_NEEDED:-missing}, preview=${PREVIEW_RESULT:-missing}"
+    exit 1
+    ;;
+esac
+
+# A full worker receipt covers lint, both test suites and the archive together.
+case "${NATIVE_MINI_RESULT:?NATIVE_MINI_RESULT is required}" in
+  success)
+    if [[ "$EVENT_NAME:$IOS_NEEDED:$RELEASE_RESULT:$PACKAGES_RESULT:$BUILD_RESULT:$MINI_RESULT:$ARCHIVE_RESULT:$PUBLISH_RESULT" != merge_group:true:skipped:skipped:skipped:skipped:skipped:success ]]; then
+      echo "::error::Unexpected producers or missing publication with native worker"
+      exit 1
+    fi
+    echo 'Verified native worker lint, tests, device archive and immutable publication passed.'
+    exit 0
+    ;;
+  skipped) ;;
+  *) echo "::error::Unexpected native worker result: $NATIVE_MINI_RESULT"; exit 1 ;;
+esac
+
+# Exactly one simulator producer may run. Never hide a failed test behind the other host.
+case "$EVENT_NAME:${BUILD_RESULT:?BUILD_RESULT is required}:${MINI_RESULT:?MINI_RESULT is required}" in
+  merge_group:skipped:success) BUILD_RESULT=success ;;
+  *:*:skipped) ;;
+  *)
+    echo "::error::Unexpected simulator results: event=$EVENT_NAME, hosted=$BUILD_RESULT, mini=$MINI_RESULT"
     exit 1
     ;;
 esac

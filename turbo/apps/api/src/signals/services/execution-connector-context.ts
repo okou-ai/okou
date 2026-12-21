@@ -1,11 +1,12 @@
-import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
+import type { SQL } from "drizzle-orm";
 import { computed, type Computed } from "ccstate";
 import {
   type ConnectorMember,
+  customSkillPublicationColumns,
   memberConnectorRuleColumns,
   memberConnectorSelectionQueries,
 } from "./member-connector-selection";
-import { array, boolean, object, string, unknown as zUnknown } from "zod";
+import { array, object, string, unknown as zUnknown } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { contextJsonRows, contextProjectionSchema } from "./context-rowset";
 import { executionConnectorSelectionFromRows } from "./execution-connector-selection";
@@ -16,10 +17,6 @@ import {
 
 const connectorDefinitionColumns =
   customConnectorExecutionDefinitionSelection();
-const connectorColumns = Object.freeze({
-  ...connectorDefinitionColumns,
-  skillContentBundle: orgCustomConnectors.skillContentBundle,
-});
 const oauthColumns = customConnectorExecutionOAuthSelection();
 const connectorSlugRow = object({ connectorSlug: string() });
 const permissionGrantRow = connectorSlugRow.and(
@@ -30,8 +27,13 @@ const permissionGrantRow = connectorSlugRow.and(
 export function memberConnectorContextColumns(
   member: ConnectorMember,
   at: Date,
+  onDemandConnectorSkills: SQL.Aliased,
 ) {
-  const { custom, permissions } = memberConnectorSelectionQueries(member, at);
+  const { custom, permissions } = memberConnectorSelectionQueries(
+    member,
+    at,
+    onDemandConnectorSkills,
+  );
   return {
     custom: contextJsonRows(custom).mapWith(zodDriverValueDecoder(zUnknown())),
     permissions: contextJsonRows(permissions).mapWith(
@@ -54,18 +56,21 @@ export function createExecutionConnectorContext(
     const row = await get(raw$);
     const custom = array(
       object({
-        connector: contextProjectionSchema(connectorColumns).and(
-          object({
-            hasSkill: boolean(),
-          }),
-        ),
+        connector: contextProjectionSchema(connectorDefinitionColumns),
+        skillPublication: contextProjectionSchema(
+          customSkillPublicationColumns,
+        ).nullable(),
         oauthConfig: contextProjectionSchema(oauthColumns).nullable(),
       }),
     ).parse(row.custom);
     return executionConnectorSelectionFromRows(
       row.accounts,
-      custom.map(({ connector, oauthConfig }) => {
-        return { connector: { ...connector, orgId }, oauthConfig };
+      custom.map(({ connector, oauthConfig, skillPublication }) => {
+        return {
+          connector: { ...connector, orgId },
+          oauthConfig,
+          skillPublication,
+        };
       }),
     );
   });

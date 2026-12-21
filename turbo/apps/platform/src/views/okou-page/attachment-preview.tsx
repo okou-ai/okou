@@ -203,7 +203,6 @@ function AttachmentAnchorChip({
           return;
         }
         event.preventDefault();
-        event.currentTarget.blur();
         openDocument(
           {
             kind,
@@ -383,7 +382,6 @@ function HtmlSitePreviewCard({
           return;
         }
         event.preventDefault();
-        event.currentTarget.blur();
         openDocument(
           { kind: "html", url, filename, preview, threadId },
           pageSignal,
@@ -519,14 +517,7 @@ function FileThumbnailPreview({
       {artwork}
     </a>
   ) : (
-    <button
-      {...props}
-      type="button"
-      onClick={(event) => {
-        event.currentTarget.blur();
-        onPreview();
-      }}
-    >
+    <button {...props} type="button" onClick={onPreview}>
       {artwork}
     </button>
   );
@@ -557,8 +548,7 @@ function AudioPreview({
   return (
     <button
       type="button"
-      onClick={(event) => {
-        event.currentTarget.blur();
+      onClick={() => {
         openAudioLightbox(
           { kind: "audio", url, filename, contentType, preview, threadId },
           pageSignal,
@@ -605,8 +595,7 @@ function VideoThumbnailPreview({
   return (
     <button
       type="button"
-      onClick={(event) => {
-        event.currentTarget.blur();
+      onClick={() => {
         openVideoLightbox(
           { kind: "video", url, filename, contentType, preview, threadId },
           pageSignal,

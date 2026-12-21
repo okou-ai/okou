@@ -1,191 +1,145 @@
 # Home screen and system quick entries
 
-Android provides native entry surfaces outside the app so people can start a
+Android provides native entry surfaces outside the app so users can capture a
 task or review active conversations with one tap: launcher App Shortcuts,
-Quick Settings Tiles, and resizable home-screen App Widgets. Every surface
-follows Material 3 defaults, honors system light/dark appearance and Android
-12+ Dynamic Color (falling back to the Okou Default Tonal Spot palette),
-protects private conversation data on the lock screen, and reuses existing
-app capabilities without adding server endpoints.
+Quick Settings Tiles, and resizable home-screen widgets. All surfaces follow
+Material 3 defaults, honor system light/dark appearance and Android 12+ Dynamic
+Color (falling back to Okou's default palette), protect private conversation
+titles on the lock screen, and reuse existing app capabilities.
+
+For manifest-export and entry-point security boundaries, see
+[Public Android Entry Points](../../../docs/android/android-development.md#public-android-entry-points).
 
 ## Shared entry routing
 
-All external entry points launch `MainActivity` with explicit internal actions
-(`ai.okou.android.action.ENTRY_*`) and deliver validated requests into a
-process-scoped handoff inbox (`AppEntryInbox`), outside Activity saved state.
+- **One-shot delivery:** Consume external launch actions once on arrival so
+  task switching, recents relaunch, or configuration recreation never replays
+  an action. Dismiss transient overlays and sheets before navigating.
+- **Draft safety:** Never overwrite an existing unsent new-chat draft and never
+  auto-send a message on launch.
+- **Workspace gating:** While signed out, restoring, picking a workspace,
+  signing out, or blocked by a required update, hold non-account-specific
+  actions until an active workspace becomes ready (discarding on session end or
+  access loss). For chat-specific launches, verify user identity and workspace
+  access—discarding silently on user mismatch and switching authorized
+  workspaces using the same verification and error feedback as
+  [notification taps](notifications.md#tap-routing-and-tray-sync).
+- **Composer handoff:** Run one-shot composer actions once the composer is
+  resumed and ready. If camera hardware or a camera app is unavailable, stay on
+  New Chat and show the standard `Couldn’t open a camera app.` Snackbar.
 
-- Strip entry extras and action immediately on ingestion in `MainActivity`
-  (`onCreate` when `savedInstanceState == null`, and `onNewIntent`). Ignore
-  `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` so task switching or configuration
-  recreation never replays an entry action.
-- Preserve existing unsent new-chat drafts when opening a new chat, voice
-  input, camera capture, photo picker, or file picker. Never send a message
-  automatically on launch.
-- Gate delivery on workspace readiness and access rules from
-  [Workspace](workspace.md):
-  - While signed out, restoring, choosing a workspace, signing out, or
-    blocked by a required update, hold non-account-specific quick-entry
-    requests until an active workspace becomes ready, or discard them when
-    the session ends or access is removed.
-  - For `OpenChat(userId, workspaceId, threadId)`, validate identifier format
-    at the boundary, discard on user mismatch or access removal, and switch
-    to an authorized target workspace using the same verification and failure
-    feedback rules as push notification taps.
-  - Dismiss transient overlays and secondary sheets before navigating to the
-    target destination.
-  - Execute one-shot composer actions (`NewChat` focus/IME, `VoiceInput`,
-    `TakePhoto`, `PickPhotos`, `PickFiles`) once when the composer is
-    interactive, resumed, and ready. If camera hardware or camera app launch
-    is unavailable, stay on the new-chat composer and surface the existing
-    camera-unavailable Snackbar.
-
-| Entry action | Destination and immediate behavior |
-| --- | --- |
-| `NewChat` | Open new chat, focus the composer editor, and show the keyboard. |
-| `VoiceInput` | Open new chat and start tap-to-record voice capture through the existing voice and microphone-permission flow. |
-| `TakePhoto` | Open new chat and launch system camera capture (`TakePicture`) attached to the new-chat draft. |
-| `PickPhotos` | Open new chat and launch the system photo picker (`PickMultipleVisualMedia`). |
-| `PickFiles` | Open new chat and launch the system document picker (`OpenMultipleDocuments`). |
-| `Search` | Open the unified [workspace search](inbox.md#workspace-search) omnibox with the search input focused. |
-| `OpenChat` | Verify workspace membership, resolve the chat thread, and open the conversation (or show the shared missing/failed list error if unavailable). |
+| Quick entry   | Destination and immediate behavior                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| New chat      | Open New Chat, focus the composer, and show the keyboard.                                             |
+| Voice input   | Open New Chat and start tap-to-record voice capture through the standard permission flow.             |
+| Take photo    | Open New Chat and launch system camera capture attached to the new-chat draft.                        |
+| Photos        | Open New Chat and launch the system photo/video picker.                                               |
+| Files         | Open New Chat and launch the system document picker.                                                  |
+| Search        | Open [Workspace search](workspace-search.md) with the search field focused.                           |
+| Open chat     | Verify workspace access, resolve the thread, and open the conversation (or show shared list error).   |
 
 ## App Shortcuts
 
-Long-pressing the Okou launcher icon exposes static quick actions plus
-dynamic shortcuts for the highest-priority confirmed chats in the active
-workspace. Do not add in-app "Pin to Home screen" (1×1 pinned shortcut) UI.
+Long-pressing the launcher icon exposes three static actions plus up to two
+dynamic chat shortcuts (staying within launchers capped at four visible slots).
+Do not add in-app "Pin to Home screen" shortcut UI.
 
-- **Static shortcuts (`shortcuts.xml`)**: Publish three static entries so
-  dynamic chat shortcuts remain visible inside launchers capped at four total
-  slots:
-  1. `New chat` (`ic_shortcut_new_chat`, `NewChat`)
-  2. `Voice input` (`ic_shortcut_voice`, `VoiceInput`)
-  3. `Take photo` (`ic_shortcut_camera`, `TakePhoto`)
-- **Dynamic shortcuts (`ShortcutManagerCompat`)**: Publish up to two
-  confirmed chats from the active workspace using the shared priority list
-  below. Each shortcut displays the chat title (falling back to `New chat`
-  when untitled) with `ic_shortcut_chat` and routes via `OpenChat(userId,
-  workspaceId, threadId)`.
-- **Privacy and clearing**: Remove all dynamic shortcuts immediately on sign
-  out, user change, workspace switch, or access removal.
-- **Icons**: Use Material 3 adaptive shortcut drawables (`minSdk 28`) with a
-  tinted container background and Material Symbols Outlined foreground glyphs
-  so shortcuts remain legible on light and dark launchers.
+- **Static shortcuts:** `New chat`, `Voice input`, and `Take photo`, using
+  adaptive Material 3 shortcut icons (tinted container with Material Symbols
+  Outlined glyphs legible on light and dark launchers).
+- **Dynamic shortcuts:** Up to two highest-priority confirmed chats from the
+  active workspace using the shared priority list below (untitled chats fall
+  back to `New chat`). Clear all dynamic shortcuts immediately on sign-out,
+  account change, workspace switch, or access loss.
 
 ## Quick Settings Tiles
 
-Provide two stateless `TileService` tiles guarded by
-`android.permission.BIND_QUICK_SETTINGS_TILE`:
+Provide two stateless one-shot Quick Settings tiles (always reported inactive):
 
-| Tile | Label | Subtitle (API 29+) | Monochrome icon | Action |
-| --- | --- | --- | --- | --- |
-| `OkouNewChatTileService` | `Okou Chat` | `New chat` | `ic_qs_okou_chat` (`okou_logomark` path) | `NewChat` |
-| `OkouVoiceTileService` | `Okou Voice` | `Voice input` | `ic_mic` | `VoiceInput` |
+| Label        | Subtitle (API 29+) | Monochrome icon | Action      |
+| ------------ | ------------------ | --------------- | ----------- |
+| `Okou Chat`  | `New chat`         | Okou mark       | New chat    |
+| `Okou Voice` | `Voice input`      | `mic`           | Voice input |
 
-- Report `Tile.STATE_INACTIVE` because both tiles perform one-shot launches
-  rather than persistent toggles.
-- Use `unlockAndRun` when the device is locked, and collapse the shade with
-  `startActivityAndCollapse(PendingIntent)` on API 34+ (falling back to
-  `startActivityAndCollapse(Intent)` on API 28–33).
+Prompt device unlock when triggered from a locked screen and collapse the
+notification shade when opening Okou.
 
 ## Home screen widgets
 
-Home-screen widgets are authored with native Android `AppWidgetProvider` and
-`RemoteViews` (zero third-party widget runtime dependencies), using Material 3
-surface/container tokens (`values` / `values-night` Okou Default palette and
-`values-v31` Dynamic Color) and at least 48 × 48dp touch targets for every
-interactive control.
+Author widgets with native Android widgets and Material 3 color tokens
+(supporting light, dark, and Android 12+ Dynamic Color) with `>= 48 × 48dp`
+touch targets on interactive controls (with the single named compact-list
+exception `status-chats-widget-compact-row` documented below).
 
 ### Quick Capture Bar widget
 
-A stateless, resizable launcher bar for fast capture. Because it displays no
-account or conversation data, it opts into both the home screen and lock
-screen (`widgetCategory="home_screen|keyguard"`).
+A stateless, resizable launcher bar for fast capture. Because it shows no
+account or private conversation data, it is allowed on both the home screen and
+lock screen.
 
-| Responsive size | Layout and controls |
-| --- | --- |
-| `2×1` (`110×40dp`) | Compact pill: `New chat` primary button + `Voice input` button. |
-| `4×1` (`250×40dp`, default) | Full pill: Okou mark + `What can I help with?` (`NewChat`) + `Voice input` + `Take photo`. |
-| `5×1` (`320×40dp`) | Full pill + progressive `Photos` and `Files` buttons. |
-| `2×2` (`110×110dp`) | Card: `New chat` pill over 2 tonal buttons (`Voice`, `Camera`). |
-| `4×2` (`250×110dp`) | Card: prompt pill (`NewChat`) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`). |
+| Size                      | Layout and controls                                                                     |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `2×1` (`110 × 40dp`)      | Compact pill: `New chat` primary button + `Voice input`.                                |
+| `4×1` (`250 × 40dp`, def) | Full pill: Okou mark + `What can I help with?` (New chat) + `Voice input` + `Take photo`. |
+| `5×1` (`320 × 40dp`)      | Full pill + `Photos` and `Files`.                                                       |
+| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 tonal buttons (`Voice`, `Camera`).                         |
+| `4×2` (`250 × 110dp`)     | Card: prompt pill (New chat) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`). |
 
 ### Status and Chats widget
 
-A resizable home-screen widget summarizing active and recent conversations
-from the confirmed workspace snapshot. To prevent private titles from leaking
-on the lock screen, it is restricted to the home screen
-(`widgetCategory="home_screen"`, excluding `keyguard`).
+A resizable home-screen widget summarizing active and recent chats from the
+active workspace's confirmed snapshot. Restrict it to the home screen only
+(never the lock screen) to protect private titles.
 
-- **Shared chat list filtering and ordering** (shared by dynamic App
-  Shortcuts and the Status and Chats widget):
-  - Source: confirmed chats from the active workspace, flattened across
-    non-archived Projects.
-  - Exclude `archived`, `hidden`, `muted`, and chats belonging to an archived
-    Project.
-  - Order groups by priority, newest `sortAt` first within each group (cap at
-    12 chats for the widget, 2 for dynamic shortcuts):
-    1. Unread results (non-muted, non-active)
-    2. Running chats (`ACTIVE` indicator)
-    3. Pinned chats (`pinnedAt != null`)
-    4. Recent remaining chats
-- **Presentation and sizes**:
-  - `2×2`: Shows the highest-priority unread or running chat (Okou avatar,
-    state label, up to 3 lines of title, relative time or `Updated HH:mm`);
-    when quiet, shows the Okou avatar with `What can I help with?` and
-    `Nothing running`.
-  - `4×2`: Unified header (Okou avatar, busy count summary `N unread · M
-    working` with `Updated HH:mm` or quiet `What can I help with?` with
-    `Nothing running`, and one circular `New chat` button) plus up to 2 chat
-    rows.
-  - `4×3` / `4×4+`: Same unified header plus a scrollable list filling to the
-    bottom edge (API 31+ `RemoteViews.RemoteCollectionItems` with a private
-    `BIND_REMOTEVIEWS` `RemoteViewsService` fallback on API 28–30). Do not
-    display decorative scroll or item-limit footer copy inside the widget.
-  - **Row alignment with [Inbox](inbox.md#chat-and-project-rows)**: Omit
-    redundant chat-bubble and pin leading icons; show leading `edit_note`
-    only on draft rows. Unread titles use SemiBold (`600`) with an 8dp solid
-    `Primary` trailing dot; running rows show a static 8dp hollow `Primary`
-    ring centered identically to the unread dot without a remote chronometer;
-    idle rows show a short relative time.
-  - **Empty and signed-out states**: Empty workspaces keep the header and
-    invite starting a new chat. Signed-out state clears all persisted titles
-    and displays `Sign in to Okou` / `Your chats will show up here` with
-    non-private placeholder rows and `Open Okou`.
-- **Snapshot persistence and refresh**:
-  - Store the compact confirmed snapshot under `noBackupFilesDir` (excluded
-    from cloud backup), keyed by active `userId` and `workspaceId`, and clear
-    it immediately on sign out, user change, workspace switch, or access
-    removal.
-  - Republish whenever the confirmed chat list or indicators change in the
-    app, and on background FCM `completed` / `failed` push receipts matching
-    the active user and workspace without introducing new backend endpoints.
+- **Shared filtering & priority** (shared with dynamic App Shortcuts): Take
+  confirmed chats from the active workspace flattened across active Projects;
+  exclude archived, hidden, muted, and archived-Project chats; order newest
+  first within priority tiers (capped at 12 rows for the widget, 2 for dynamic
+  shortcuts): (1) unread, (2) running, (3) pinned, (4) recent remaining.
+- **Responsive layouts:**
+  - `2×2`: Highest-priority unread or running chat (Okou avatar, state label,
+    up to 3 title lines, relative time or `Updated HH:mm`), or quiet state
+    (`What can I help with?` / `Nothing running`).
+  - `4×2` / `4×3+` (`widthDp >= 220`, unified scrollable list): Compact
+    single-line header (`36dp` minHeight: `22dp` Okou avatar, single-line
+    `14sp` bold busy summary `N unread · M working` with inline `12sp` muted
+    clock time `HH:mm`, or quiet `What can I help with?` with time hidden, plus
+    a pill-shaped `New chat` button — `44×30dp` pill inside a `48×36dp` frame)
+    over a scrollable `ListView` with native `1dp` `outlineVariant` inter-item
+    dividers (no outer header/footer dividers), `12dp` bottom `ListView`
+    padding with `clipToPadding="false"` (so scrolling rows use the full height
+    to the rounded card outline while the last row clears the bottom corner
+    radius cleanly), and no decorative scroll or item-limit footer copy.
+- **Named M3 touch-target exception (`status-chats-widget-compact-row`):** In
+  the unified `4×2` / `4×3+` Status and Chats widget only, full-width
+  scrollable chat rows (~`310dp` wide on standard phones) use `36dp`
+  `minHeight` (expanding via `wrap_content` at `200%` font scale without
+  clipping) and the compact header `New chat` pill uses a `48×36dp` frame so
+  3–4 rows remain immediately scannable in default `4×2`. Quick Capture widgets
+  and signed-out CTAs keep `>= 48 × 48dp`.
+- **Row alignment with Inbox:** Omit redundant chat/pin icons; show leading
+  `edit_note` only for draft rows. Unread rows use SemiBold (`600`) with an
+  `8dp` solid `Primary` trailing dot; running rows show a static `8dp` hollow
+  `Primary` ring; idle rows show short relative time.
+- **Empty & signed-out states:** Empty workspaces keep the header and invite a
+  new chat. Signed-out state clears all cached titles immediately and shows
+  `Sign in to Okou` / `Your chats will show up here` with non-private
+  placeholders and `Open Okou`.
+- **Privacy & refresh:** Scope persisted widget snapshots to active account and
+  workspace (excluded from cloud backup), clear immediately on sign-out,
+  account/workspace switch, or access loss, and refresh whenever confirmed chat
+  state changes or matching background run-completion/failure pushes arrive.
 
-## Acceptance scenarios
+## Verification
 
-1. **Static shortcut launch (cold and warm)**: Tapping `New chat`, `Voice
-   input`, or `Take photo` from the launcher icon opens `MainActivity`,
-   clears transient overlays, preserves any existing new-chat draft, and
-   focuses the composer, starts voice capture, or launches `TakePicture`
-   once. Rotating the device afterward does not replay the action.
-2. **Dynamic shortcut lifecycle**: When signed in to a workspace with
-   confirmed chats, up to two shortcuts appear ordered unread → working →
-   pinned → recent while excluding archived, hidden, muted, and
-   archived-Project chats. Signing out or switching workspaces immediately
-   clears the previous workspace's dynamic shortcuts.
-3. **Quick Settings tile launch**: Tapping `Okou Chat` or `Okou Voice` from
-   Quick Settings collapses the shade (prompting unlock first when locked)
-   and routes into `MainActivity` with the matching `NewChat` or `VoiceInput`
-   action.
-4. **Cross-workspace or wrong-user `OpenChat`**: Tapping a dynamic shortcut
-   or widget chat row for another authorized workspace switches to that
-   workspace before opening the thread; tapping a stale entry for a different
-   signed-in user discards the request without exposing data.
-5. **Security and privacy**: Only reviewed manifest entries (`MainActivity`
-   with `android.app.shortcuts` metadata, `ShareEntryActivity`,
-   `BIND_QUICK_SETTINGS_TILE` services, and audited widget providers) are
-   public; Status and Chats widgets never appear on the lock screen and
-   retain no titles after sign out.
-6. **Accessibility and scaling**: All widget controls keep ≥ 48 × 48dp touch
-   targets, localized TalkBack descriptions, and remain legible in light,
-   dark, Dynamic Color, and 200% font scale without clipping primary actions.
+- Verify cold and warm launches from static shortcuts, Quick Settings tiles
+  (locked and unlocked), and Quick Capture Bar preserve unsent drafts and do
+  not replay on rotation or recents return.
+- Verify dynamic shortcut and Status and Chats priority ordering, cross-workspace
+  switching, wrong-user discard, and immediate privacy clearing on sign-out or
+  workspace switch.
+- Verify lock-screen exclusion for Status and Chats, `>= 48 × 48dp` targets
+  outside the named `status-chats-widget-compact-row` exception (`36dp`
+  `minHeight` expanding with `wrap_content` on full-width Status and Chats list
+  rows and `48×36dp` on its compact header pill), and legibility across light,
+  dark, Dynamic Color, and `200%` font scale.

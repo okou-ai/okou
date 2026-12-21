@@ -1,18 +1,16 @@
-// A single renderer for the received video track and in-tunnel access units.
 // Frames are replaceable only *after* decoding. Dropping a delta before then
 // would corrupt the desktop until the next key frame.
 type Request =
   | {
       surface: OffscreenCanvas;
       codec: number;
-      stream?: ReadableStream<VideoFrame>;
     }
   | { key: boolean; data: ArrayBuffer };
 
 const scope = globalThis as unknown as {
   addEventListener(
     type: "message",
-    listener: (event: MessageEvent<Request>) => Promise<void>,
+    listener: (event: MessageEvent<Request>) => void,
   ): void;
   postMessage(status: "paint" | "ack" | "error"): void;
   requestAnimationFrame(callback: () => void): number;
@@ -104,34 +102,14 @@ function fail() {
   scope.postMessage("error");
 }
 
-async function readTrack(
-  stream: ReadableStream<VideoFrame>,
-  draw: (frame: VideoFrame) => void,
-) {
-  const reader = stream.getReader();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) {
-      return;
-    }
-    draw(value);
-  }
-}
-
 function listen() {
   let decode: ((bytes: ArrayBuffer, key: boolean) => void) | undefined;
 
-  async function start({
+  function start({
     surface,
     codec,
-    stream,
   }: Extract<Request, { surface: OffscreenCanvas }>) {
     const draw = renderer(surface);
-    if (stream) {
-      await readTrack(stream, draw);
-      fail();
-      return;
-    }
     function output(frame: VideoFrame) {
       draw(frame);
       scope.postMessage("ack");
@@ -154,9 +132,9 @@ function listen() {
   }
 
   globalThis.addEventListener("unhandledrejection", fail);
-  scope.addEventListener("message", async ({ data }) => {
+  scope.addEventListener("message", ({ data }) => {
     if ("surface" in data) {
-      await start(data);
+      start(data);
     } else {
       decode?.(data.data, data.key);
     }

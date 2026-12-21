@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.remotedevices.ApproveRemoteBatchRequest
+import ai.okou.android.api.generated.remotedevices.ApproveRemoteBatchRequestExpiresIn
 import ai.okou.android.api.generated.remotedevices.ApproveRemoteConnectionRequest
 import ai.okou.android.api.generated.remotedevices.RemoteDevice
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectory
@@ -13,7 +15,9 @@ import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesI
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4Action
+import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4Service
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 
 enum class RemoteDeviceService {
     CONTROL,
@@ -79,6 +83,7 @@ data class RemoteDeviceDirectoryEntry(
     val batchAccess: Boolean? = null,
     val services: List<RemoteDeviceServicePolicy>? = null,
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
+    val accessDurations: List<String>? = null,
 )
 
 data class RemoteDeviceDirectorySnapshot(
@@ -101,6 +106,8 @@ interface RemoteDeviceActionService {
         deviceId: String,
         target: RemoteDeviceAccessTarget,
         threadId: String,
+        duration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
+        batch: RemoteDeviceRequest? = null,
     )
 }
 
@@ -133,14 +140,32 @@ class CanonicalRemoteDeviceActionService(
         deviceId: String,
         target: RemoteDeviceAccessTarget,
         threadId: String,
+        duration: RemoteDeviceDuration,
+        batch: RemoteDeviceRequest?,
     ) {
         reverify()
+        if (batch != null) {
+            transport.writeNoContent(service) {
+                approveRemoteBatch(
+                    it,
+                    ApproveRemoteBatchRequest(
+                        batch.actionId,
+                        threadId,
+                        requireNotNull(batch.batch).encoded,
+                        requireNotNull(batch.callbackPrompt),
+                        duration.toBatchExpiresIn(),
+                    ),
+                )
+            }
+            return
+        }
         transport.writeNoContent(service) {
             setRemoteDeviceServiceAccess(
                 it,
                 deviceId,
                 SetRemoteDeviceServiceAccessRequestVariant4(
                     service = target.toApproveService(),
+                    expiresIn = duration.toApproveExpiresIn(),
                     action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
                     threadId = threadId,
                 ),
@@ -162,6 +187,7 @@ private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEn
         batchAccess = batchAccess,
         services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
         resourcePolicy = resourcePolicy?.toDomain(),
+        accessDurations = accessDurations,
     )
 
 private fun RemoteDeviceDirectoryDevicesItemServicesItem.toDomain(): RemoteDeviceServicePolicy =
@@ -210,6 +236,30 @@ private fun RemoteDevice.toDomain(): ApprovedRemoteDevice =
         accessAllowed = accessAllowed,
         accessExpiresAt = accessExpiresAt,
     )
+
+private fun RemoteDeviceDuration.toBatchExpiresIn(): ApproveRemoteBatchRequestExpiresIn =
+    when (this) {
+        RemoteDeviceDuration.HOUR_1 -> ApproveRemoteBatchRequestExpiresIn.VALUE_1H
+        RemoteDeviceDuration.HOURS_24 -> ApproveRemoteBatchRequestExpiresIn.VALUE_24H
+        RemoteDeviceDuration.DAYS_7 -> ApproveRemoteBatchRequestExpiresIn.VALUE_7D
+        RemoteDeviceDuration.DAYS_14 -> ApproveRemoteBatchRequestExpiresIn.VALUE_14D
+        RemoteDeviceDuration.DAYS_30 -> ApproveRemoteBatchRequestExpiresIn.VALUE_30D
+        RemoteDeviceDuration.ALWAYS -> ApproveRemoteBatchRequestExpiresIn.ALWAYS
+    }
+
+private fun RemoteDeviceDuration.toApproveExpiresIn():
+    SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn? =
+    when (this) {
+        RemoteDeviceDuration.HOUR_1 -> null
+        RemoteDeviceDuration.HOURS_24 ->
+            SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn.VALUE_24H
+        RemoteDeviceDuration.DAYS_7 -> SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn.VALUE_7D
+        RemoteDeviceDuration.DAYS_14 ->
+            SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn.VALUE_14D
+        RemoteDeviceDuration.DAYS_30 ->
+            SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn.VALUE_30D
+        RemoteDeviceDuration.ALWAYS -> SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn.ALWAYS
+    }
 
 private fun RemoteDeviceAccessTarget.toApproveService():
     SetRemoteDeviceServiceAccessRequestVariant4Service =

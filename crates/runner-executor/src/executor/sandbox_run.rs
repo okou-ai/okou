@@ -898,7 +898,11 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
                 .and_then(HomeImageLease::previous_storage),
         },
         telemetry,
-        PreparedRunInputs::new(controls, prepared_run_payload),
+        PreparedRunInputs::new(controls, prepared_run_payload).with_session_restore(
+            context,
+            params,
+            home_reuse_result,
+        ),
     )
     .await;
     if preparation != FreshPreparation::DiskReplacement && attempt.retry_inputs.is_some() {
@@ -2022,10 +2026,12 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         active_runs.attach_activity_reader(context.run_id, runtime_dir, reader)
     });
     let reuse_result = start.reuse_result;
-    let home_reuse_result = start.home_reuse_result;
     let previous_storage = start.prev_storage;
 
     let mut inputs = inputs;
+    inputs.controls.telemetry_rpc = guest_rpc
+        .as_ref()
+        .is_some_and(|run| run.telemetry_enabled());
     inputs.controls.prepared_guest_runtime = prepared_guest_runtime;
     let mut lifecycle = AgentRunLifecycle::new(process_cancel_timeouts);
     let result = run_in_sandbox_with_process_cancel_timeouts(
@@ -2128,6 +2134,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             StorageFingerprint::tainted(),
         );
     }
+    let (startup_report, home_reuse_result) = lifecycle.startup.unzip();
     PreparedSandboxAttempt {
         retry_inputs,
         outcome: ExecuteOutcome {
@@ -2139,8 +2146,8 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             source_ip,
             network_log_session: Some(network_log_session),
             home_image: None,
-            home_reuse_result: lifecycle.startup_report.as_ref().map(|_| home_reuse_result),
-            startup_report: lifecycle.startup_report,
+            home_reuse_result,
+            startup_report,
             memory_published: agent_result.memory_published,
         },
     }

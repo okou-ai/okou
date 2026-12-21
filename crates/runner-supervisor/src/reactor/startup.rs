@@ -244,7 +244,15 @@ pub(super) async fn start(
         )
         .await
         {
-            Ok(ingress) => {
+            Ok(mut ingress) => {
+                if let Some(sink) = ctx
+                    .exec_config
+                    .guest_rpc
+                    .as_ref()
+                    .and_then(|rpc| rpc.telemetry.as_ref())
+                {
+                    ingress.enable_dispatch_telemetry(sink.operation_batcher());
+                }
                 ingress.enable_memory_warm(ctx.exec_config);
                 ingress.enable_run_wss(
                     ctx.shared.active_runs.clone(),

@@ -47,19 +47,17 @@ import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import {
-  attachmentSidebarRef,
   attachmentLightboxImageCanvasSignals,
   lightboxUrl$,
   annotateLightboxImage$,
-  closeLightboxWithDialogExit$,
   lightboxDialogFullscreen$,
   openAttachmentLightbox$,
+  openLightboxInSplitView$,
   toggleLightboxDialogFullscreen$,
   type AttachmentAnnotationTarget,
   type AttachmentLightboxState,
 } from "../../signals/okou-page/attachment-chips.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { openThreadArtifactSplitView$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 import { AnnotationMarkLayer } from "./image-annotation-marks.tsx";
@@ -339,8 +337,7 @@ function ArtifactPreviewDialogActions({
 }) {
   const { t } = useTranslation();
   const rootSignal = useGet(rootSignal$);
-  const closeLightboxWithDialogExit = useSet(closeLightboxWithDialogExit$);
-  const openArtifactSidebarPreview = useSet(openThreadArtifactSplitView$);
+  const openLightboxInSplitView = useSet(openLightboxInSplitView$);
   const toggleLightboxDialogFullscreen = useSet(
     toggleLightboxDialogFullscreen$,
   );
@@ -354,14 +351,7 @@ function ArtifactPreviewDialogActions({
   const annotationTarget =
     preview.kind === "image" ? preview.annotationTarget : undefined;
   const openInSplitView = () => {
-    if (
-      openArtifactSidebarPreview(
-        attachmentSidebarRef(preview),
-        preview.threadId,
-      )
-    ) {
-      closeLightboxWithDialogExit(rootSignal);
-    }
+    openLightboxInSplitView(preview, rootSignal);
   };
   return (
     <div className="flex shrink-0 items-center gap-1">

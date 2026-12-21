@@ -98,9 +98,10 @@ refresh checks other clients; automatic live Instructions updates remain later w
 
 The workspace presentation owner retains chat-list state across navigation and
 configuration changes. Switching account/workspace or signing out retires that owner.
-Authentication and canonical preferences/member-memory bootstrap use production
-by default; see [native authentication](AUTHENTICATION.md)
-for public staging overrides, provider setup and verification boundaries.
+Authentication, native connector OAuth (Google Play Services and Strava app), and canonical
+preferences/member-memory bootstrap use production by default; see
+[native authentication](AUTHENTICATION.md) for public staging overrides, provider setup and
+verification boundaries.
 Session-bound FCM push registrations and the one-time Android 13+ notification
 permission prompt flag live in a separate DataStore under `noBackupFilesDir`.
 Notification taps route through an in-memory `NotificationTapInbox` gated on the
@@ -420,12 +421,12 @@ runs to formatting, relevant script/policy checks, and targeted JVM tests or lin
 repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
-Run the app's local JVM tests (plus the `:core:api` / `:core:api-common` / `:core:api-connectors` / `:core:api-push` / `:core:api-remote-devices` contract bindings,
-`:core:auth` authentication, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifacts catalog/preview/PDF, `:feature:connectors` connectors, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
+`:core:auth` authentication, `:core:chat` confirmed list synchronization and replay, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:api:test :core:api-common:test :core:api-connectors:test :core:api-push:test :core:api-remote-devices:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-banking:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -462,12 +463,13 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`RealtimeApiTest` verifies that the SDK token bridge fetches a fresh JWT on
-initial connection and renewal. Each `GET /api/realtime/token` request carries
-a bearer token and Android client headers and has no body.
-`AblyRealtimeConnectionTest` starts/closes the real Android SDK with held or
-failed authentication. `RealtimeCatchUpTest` keeps canonical history held while
-list changes and status failures remain independent. `NativeRealtimeTest` covers
+`ApiTransportAndEndpointsTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
+with a bearer token, Android client headers, and empty body (while `ApiClientTest` and
+`ApiTransportTest` cover shared 426 upgrade enforcement);
+`:core:realtime`'s `RealtimeTokenBridgeTest` verifies initial/renewal bridging and
+cancellable shutdown. `:core:realtime`'s `AblyRealtimeConnectionTest` starts/closes
+the real Android SDK with held or failed authentication. `RealtimeRoutingTest` keeps
+canonical history held while list changes and status failures remain independent. `NativeRealtimeTest` covers
 the real native route's connecting first display, cross-client confirmed changes,
 disconnect/reconnect and foreground restoration while retaining a typed draft.
 The same foreground SDK connection carries the visible conversation's confirmed active-run
@@ -547,7 +549,7 @@ for shared media viewer restoration metadata (`rememberArtifactBrowserFocusRetur
 `rememberArtifactImageViewerState`, `rememberArtifactWebScroll`),
 `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
 for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
-`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
+`rememberMermaidSourceExpansion`, `rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
@@ -555,10 +557,15 @@ catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
 connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`,
 `rememberConnectorPermissionsOpen`),
+`feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt` for
+Computers directory metadata (`ComputersDirectoryScope`, `ComputersDirectoryState`,
+`rememberComputersDirectory`),
 `feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings
 destinations, open-source license metadata, and the Personal Instructions journal text-field
 adapter (`SettingsDestination`, `rememberLicenseDetailId`, `rememberLicenseSearchInput`,
-`rememberJournalTextField`), and
+`rememberJournalTextField`),
+`feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt` for update host
+workspace/details state (`rememberUpdateWorkspaceState`), and
 `feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt` for workflows
 UI metadata (`WorkflowTab`, `WorkflowScope`, `WorkflowDraftAction`, `WorkflowDraftReturn`,
 `WorkflowConnectorVisit`, `rememberWorkflowConnectorVisit`, `rememberWorkflowEditorReturnFocus`,
@@ -599,18 +606,23 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
   (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
-- Shared media viewer/export resources (viewer icons, export/playback strings, and
+- Shared media viewer/export resources (`okou_ic_*` viewer icons, export/playback strings, and
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace
   `ai.okou.android.core.media`. Other modules reference them via
-  `import ai.okou.android.core.media.R as MediaR`.
+  `import ai.okou.android.core.media.R as MediaR`. Like `:core:ui`, `:core:media` drawables use the
+  `okou_ic_*` prefix so flat Android resource merging cannot collide with third-party AAR drawables
+  (such as `androidx.media3`).
+- Shared Markdown/code/Mermaid viewer resources live in `core/markdown/src/main/res/` under
+  namespace `ai.okou.android.core.markdown`. Other modules reference them via
+  `import ai.okou.android.core.markdown.R as MarkdownR`.
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:artifacts`, `:feature:connectors`, `:feature:remote-devices`, `:feature:settings`, and
+  `:feature:*` module such as `:feature:artifacts`, `:feature:banking`, `:feature:browser`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, and
   `:feature:workflows`), with zero duplicate
   resource names across modules.
-- Every translatable string in `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
-  `:feature:connectors`, `:feature:remote-devices`, `:feature:settings`, `:feature:workflows`, `:app`, and future `:feature:*`
+- Every translatable string in `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
+  `:feature:banking`, `:feature:browser`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
@@ -629,7 +641,9 @@ and `ksp`):
 - `:feature:<name>` modules may depend only on `:core:*` (no feature-to-feature dependencies and
   no dependencies on `:app` or `:checks`).
 - `:core:<name>` modules may depend only on `:core:*` with no direct, transitive, or
-  cross-configuration (main + test) cycles.
+  cross-configuration (main + test) cycles. Within `:core:api*`, `:core:api-common` declares zero
+  project dependencies, `:core:api-<domain>` contract modules may depend only on `:core:api-common`,
+  and `:core:api` must not depend directly or transitively on any `:core:api-<domain>` module.
 - `:checks` is an isolated verification module with zero project dependencies in either direction.
 - Unclassified module paths in `settings.gradle.kts`, orphan un-included `build.gradle.kts` files,
   Groovy `.gradle` scripts, and dynamic or unsupported `project(...)` / `include(...)` forms fail
@@ -701,13 +715,13 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-common:test`,
-`:core:api-connectors:test`, `:core:api-push:test`, `:core:api-remote-devices:test`, `:core:api:test`,
-`:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`,
-`:core:network:test`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`,
-`:feature:artifacts:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
-`:feature:remote-devices:testDebugUnitTest`, `:feature:settings:testDebugUnitTest` and
-`:feature:workflows:testDebugUnitTest`. The parallel `lint`
+The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
+`:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
+`:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
+`:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
+`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:artifacts:testDebugUnitTest`,
+`:feature:banking:testDebugUnitTest`, `:feature:browser:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
+`:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
 job runs Debug lint for the app and all Android libraries. Both jobs must pass when Android checks
 are selected.
 CI also runs three `build-test` shards on separate runners with two test JVMs each.
@@ -719,7 +733,7 @@ for case budgets and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-banking/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/banking/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -727,6 +741,10 @@ CI runs `bash android/scripts/test-release.sh --install-emulator` to install
 the emulator and API 35 Google APIs image in a temporary SDK while Gradle
 assembles the Release APK. The build and signing tools keep their original SDK.
 Both operations must succeed before the signed APK checks and emulator startup.
+
+If `sdkmanager` reports `Error on ZipFile unknown archive` for the system
+image, CI reports the size of any retained image ZIP and retries once with
+a clean device SDK. Other setup errors and a failed retry stop the job.
 
 The CI device setup can restore a clean Pixel 2 [Quick Boot snapshot](https://developer.android.com/studio/run/emulator-snapshots)
 during assembly. A separate job on a successful main Release smoke run creates
@@ -793,8 +811,12 @@ and emulator diagnostics captured during the run.
 
 - `app`: native Activity, Home/Settings routes, retained presentation owners,
   confirmed chat-list storage, member preferences and the shared native theme.
-  Plain business logic can stay
-  free of Android UI types without needing a separate Gradle module.
+  Plain business logic can stay free of Android UI types without needing a
+  separate Gradle module.
+- `core:chat`: shared Kotlin/JVM logic for confirmed chat and project lists.
+  The workspace session supplies snapshot, archive and event reads. Cache
+  hydration and live refresh use the same validated checkpoints and replay.
+  The app keeps storage, optimistic edits and UI state.
 - `checks`: test source policies. The embedded Kotlin compiler stays on this
   module's test classpath.
 - `scripts`: SDK setup, verification, shared-token synchronization and CI selection.
@@ -811,7 +833,7 @@ locale/script matching on APIs 24 and 35. These are local tests; they do not
 establish physical-device IME/rendering or startup budgets.
 MemberPreferencesModelTest covers shared display mode, confirmed and pending
 selections, failed saves, retry, readback and retired work. PaletteColorsTest resolves all sixteen
-mode/palette combinations from the generated Material 3 scheme. LegacyLanguageSettingsTest
+mode/palette combinations from the generated Material 3 scheme. MainActivityTest also
 exercises pre-Android13 app-language changes through the real Activity.
 Add modules and shared helpers for actual application boundaries.
 SessionModelTest holds workspace responses to exercise preference restoration,
@@ -1375,8 +1397,8 @@ evidence is separate from actual provider delivery.
 Selected TypeScript/Zod contracts in
 `turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts` generate the
 Kotlin serialization models, Retrofit suspend declarations and client constants
-across `core/api-common`, `core/api-connectors`, `core/api-push`, `core/api-remote-devices`, and
-`core/api` (`src/main/kotlin/ai/okou/android/api/generated/...`). The same route references
+across `core/api-artifacts`, `core/api-banking`, `core/api-browser`, `core/api-common`, `core/api-connectors`, `core/api-mail`, `core/api-push`,
+`core/api-remote-devices`, `core/api-settings`, `core/api-workflows`, and `core/api` (`src/main/kotlin/ai/okou/android/api/generated/...`). The same route references
 register Android's installed-reader inventory, including error responses.
 Add only contracts a native consumer actually needs. Unsupported schema shapes
 fail generation; do not replace them with untyped JSON or parallel handwritten DTOs.
@@ -1517,7 +1539,7 @@ the ordinary time budget. A deadline while consuming an incomplete error body
 preserves the already received HTTP status, including the blocking 426 state;
 the absent envelope metadata remains unknown.
 
-`CanonicalReadTransportTest` exercises progressing history/archive responses past
+`ApiTransportAndEndpointsTest` exercises progressing history/archive responses past
 the control budget, stalled successful bodies, bounded progressing error bodies,
 and cancellation during streaming.
 

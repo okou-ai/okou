@@ -576,7 +576,6 @@ function InviteDialogFields({
           disabled={sending}
           onChange={(event) => {
             setEmail(event.target.value);
-            setTouched(false);
           }}
           onBlur={() => {
             return setTouched(true);
@@ -788,7 +787,7 @@ function InviteDialog() {
   const setUsagePackUsd = useSet(setInviteUsagePackUsd$);
   const capabilities = useLastResolved(orgPlanCapabilities$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
-  const [, openUsagePackConfiguration] = useLoadableSet(
+  const openUsagePackConfiguration = useSet(
     openSettingsUsagePackConfiguration$,
   );
   const catalogLoadable = useLoadable(invitationUsagePackConfiguration$);
@@ -830,7 +829,6 @@ function InviteDialog() {
   };
 
   const openPackageConfiguration = () => {
-    setOpen(false);
     if (mode === "setup") {
       detach(
         openUsagePackConfiguration("member_invitation", pageSignal),
@@ -1324,11 +1322,7 @@ function RowConfirmActionMenu({
         >
           <Ellipsis size={15} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className={menuClassName}
-          finalFocus={open ? false : undefined}
-        >
+        <DropdownMenuContent align="end" className={menuClassName}>
           {menuItems}
         </DropdownMenuContent>
       </DropdownMenu>

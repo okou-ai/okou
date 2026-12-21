@@ -10,6 +10,28 @@ import XCTest
 
 @MainActor
 final class ComposerDraftTests: XCTestCase {
+  func testRealtimeUpdateKeepsEditorWithoutConflict() async throws {
+    let signature = String(repeating: "a", count: 64)
+    let snapshot = try JSONDecoder().decode(
+      DraftSnapshot.self,
+      from: Data(#"{"epoch":0,"revision":1,"ydoc":"AAA=","signature":"\#(signature)"}"#.utf8))
+    var initial = textDraft("Start")
+    initial.sync = snapshot
+    let server = DraftServer(remote: initial)
+    let composer = server.composer()
+    defer { composer.close() }
+    await composer.synchronize()
+    let generation = composer.editorGeneration
+    var changed = textDraft("From the other device")
+    changed.sync = snapshot
+    server.remote = changed
+    await composer.synchronize()
+    XCTAssertEqual(composer.text, "From the other device")
+    XCTAssertEqual(composer.editorGeneration, generation)
+    XCTAssertNil(composer.conflictingRemote)
+    XCTAssertEqual(server.state.value.withLock { $0.writes }, 0)
+  }
+
   func testUnreadableDeviceDraftIsNotReplacedByAnEmptyDefault() async throws {
     let server = DraftServer()
     let storage = server.storage()

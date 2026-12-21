@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
@@ -45,8 +46,70 @@ test("Image offers plain styles when image categories are off", async () => {
   expect(
     picker.queryByLabelText("Use template Precision Minimalism"),
   ).not.toBeInTheDocument();
+  expect(
+    picker.queryByLabelText("Use template Solar Veil"),
+  ).not.toBeInTheDocument();
+  expect(picker.queryByText("Brand guides")).not.toBeInTheDocument();
   click(style);
   await expectInlineTemplate("Emboss & Deboss");
+});
+
+async function useImage(card: HTMLElement) {
+  click(card);
+  const dialog = await screen.findByRole("dialog");
+  click(await findAction("button", "Use this template", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+}
+
+test("brand guides preview six pages and send the chosen identity with the draft", async () => {
+  const chat = await setupImagePage();
+  const editor = await findComposerEditor();
+  await fill(editor, "Use the attached logo.");
+  const panel = await openCreateTab("Image");
+  const title = "Software · Folio";
+  const label = `Preview template ${title}`;
+  await within(panel).findByLabelText(label);
+  click(await findAction("tab", "Brand guides", panel));
+  const guides = within(
+    await within(panel).findByRole("tabpanel", { name: "Brand guides" }),
+  );
+  expect(guides.getAllByLabelText(/^Preview template /u)).toHaveLength(28);
+  const card = guides.getByLabelText(label);
+  expect(card).toHaveTextContent(title);
+  click(card);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("1 / 6");
+  click(await findAction("button", "Preview next slide", dialog));
+  expect(dialog).toHaveTextContent("2 / 6");
+  click(await findAction("button", "Preview slide 6", dialog));
+  expect(dialog).toHaveTextContent("6 / 6");
+  expect(within(dialog).getByRole("img", { name: "Page 6" })).toHaveAttribute(
+    "src",
+    "https://static.vm0.io/vm0/artifact-templates/illustration/brand-guides-v1/folio/6.webp",
+  );
+  expect(editor).not.toHaveTextContent(title);
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(editor).toHaveTextContent("Use the attached logo.");
+  expect(editor).not.toHaveTextContent(title);
+  click(card);
+  const reopened = await screen.findByRole("dialog");
+  expect(reopened).toHaveTextContent("1 / 6");
+  click(await findAction("button", "Use this template", reopened));
+  await expectInlineTemplate(title);
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.selectedTemplates).toStrictEqual([
+      {
+        type: "illustration",
+        selection: { illustrationStyleId: "brand-guide:folio" },
+      },
+    ]);
+  });
 });
 
 test("Image filters the posters and sends the selected style with the original brief", async () => {
@@ -62,15 +125,15 @@ test("Image filters the posters and sends the selected style with the original b
     "aria-selected",
     "true",
   );
-  await picker.findByLabelText("Use template Bauhaus");
+  await picker.findByLabelText("Preview template Bauhaus");
   expect(
-    picker.getByLabelText("Use template Flow Visualization"),
+    picker.getByLabelText("Preview template Flow Visualization"),
   ).toBeInTheDocument();
   expect(
-    picker.getByLabelText("Use template Precision Minimalism"),
+    picker.getByLabelText("Preview template Precision Minimalism"),
   ).toBeInTheDocument();
   expect(
-    picker.getByLabelText("Use template Emboss & Deboss"),
+    picker.getByLabelText("Preview template Emboss & Deboss"),
   ).toBeInTheDocument();
   expect(within(tabs).queryByText("Custom")).not.toBeInTheDocument();
 
@@ -79,16 +142,16 @@ test("Image filters the posters and sends the selected style with the original b
     await picker.findByRole("tabpanel", { name: "Illustration" }),
   );
   expect(
-    illustrations.getByLabelText("Use template Emboss & Deboss"),
+    illustrations.getByLabelText("Preview template Emboss & Deboss"),
   ).toBeInTheDocument();
   expect(
-    illustrations.queryByLabelText("Use template Bauhaus"),
+    illustrations.queryByLabelText("Preview template Bauhaus"),
   ).not.toBeInTheDocument();
   expect(
-    illustrations.queryByLabelText("Use template Flow Visualization"),
+    illustrations.queryByLabelText("Preview template Flow Visualization"),
   ).not.toBeInTheDocument();
   expect(
-    illustrations.queryByLabelText("Use template Precision Minimalism"),
+    illustrations.queryByLabelText("Preview template Precision Minimalism"),
   ).not.toBeInTheDocument();
 
   click(getAction("tab", "Poster", tabs));
@@ -96,7 +159,7 @@ test("Image filters the posters and sends the selected style with the original b
     await picker.findByRole("tabpanel", { name: "Poster" }),
   );
   expect(
-    posters.getAllByLabelText(/^Use template /u).map((card) => {
+    posters.getAllByLabelText(/^Preview template /u).map((card) => {
       return card.textContent;
     }),
   ).toStrictEqual([
@@ -116,11 +179,11 @@ test("Image filters the posters and sends the selected style with the original b
     "Cyanotype",
     "Screen Print",
   ]);
-  const bauhaus = posters.getByLabelText("Use template Bauhaus");
+  const bauhaus = posters.getByLabelText("Preview template Bauhaus");
   expect(bauhaus.querySelector("img")?.src).toContain(
     "template-card-illustration-bauhaus-poster-512.jpg",
   );
-  click(bauhaus);
+  await useImage(bauhaus);
   await expectInlineTemplate("Bauhaus");
   expect(editor).toHaveTextContent("Announce the summer regatta.");
   click(await findAction("button", "Send"));
@@ -232,11 +295,11 @@ test.each([
     const styles = within(
       await within(picker).findByRole("tabpanel", { name: category }),
     );
-    const card = styles.getByLabelText(`Use template ${title}`);
+    const card = styles.getByLabelText(`Preview template ${title}`);
     expect(card.querySelector("img")?.src).toContain(
       `template-card-illustration-${slug}-512.jpg`,
     );
-    click(card);
+    await useImage(card);
     await expectInlineTemplate(title);
     expect(editor).toHaveTextContent(brief);
     click(await findAction("button", "Send"));
@@ -260,13 +323,13 @@ test("3D & Technical shows all twelve styles in order with matching All covers",
     return title;
   });
   const all = within(await picker.findByRole("tabpanel", { name: "All" }));
-  const allTitles = all.getAllByLabelText(/^Use template /u).map((card) => {
+  const allTitles = all.getAllByLabelText(/^Preview template /u).map((card) => {
     return card.textContent;
   });
   const start = allTitles.indexOf("Exploded View");
   expect(allTitles.slice(start, start + titles.length)).toStrictEqual(titles);
   const covers = titles.map((title) => {
-    return all.getByLabelText(`Use template ${title}`).querySelector("img")
+    return all.getByLabelText(`Preview template ${title}`).querySelector("img")
       ?.src;
   });
 
@@ -274,7 +337,7 @@ test("3D & Technical shows all twelve styles in order with matching All covers",
   const technical = within(
     await picker.findByRole("tabpanel", { name: "3D & Technical" }),
   );
-  const cards = technical.getAllByLabelText(/^Use template /u);
+  const cards = technical.getAllByLabelText(/^Preview template /u);
   expect(
     cards.map((card) => {
       return card.textContent;
@@ -291,9 +354,11 @@ test("Product & Material shows the twelve styles in order", async () => {
   await setupImagePage();
   const panel = await openCreateTab("Image");
   const picker = within(panel);
-  const allTitles = picker.getAllByLabelText(/^Use template /u).map((card) => {
-    return card.textContent;
-  });
+  const allTitles = picker
+    .getAllByLabelText(/^Preview template /u)
+    .map((card) => {
+      return card.textContent;
+    });
   const expectedBatchTitles = [
     "Screen Print",
     "Precision Minimalism",
@@ -331,7 +396,7 @@ test("Product & Material shows the twelve styles in order", async () => {
     await picker.findByRole("tabpanel", { name: "Product & Material" }),
   );
   expect(
-    productMaterial.getAllByLabelText(/^Use template /u).map((card) => {
+    productMaterial.getAllByLabelText(/^Preview template /u).map((card) => {
       return card.textContent;
     }),
   ).toStrictEqual([
@@ -349,16 +414,16 @@ test("Product & Material shows the twelve styles in order", async () => {
     "Carbon Fiber",
   ]);
   expect(
-    productMaterial.queryByLabelText("Use template Screen Print"),
+    productMaterial.queryByLabelText("Preview template Screen Print"),
   ).not.toBeInTheDocument();
   expect(
-    productMaterial.queryByLabelText("Use template Bauhaus"),
+    productMaterial.queryByLabelText("Preview template Bauhaus"),
   ).not.toBeInTheDocument();
   expect(
-    productMaterial.queryByLabelText("Use template Emboss & Deboss"),
+    productMaterial.queryByLabelText("Preview template Emboss & Deboss"),
   ).not.toBeInTheDocument();
   expect(
-    productMaterial.queryByLabelText("Use template Flow Visualization"),
+    productMaterial.queryByLabelText("Preview template Flow Visualization"),
   ).not.toBeInTheDocument();
 });
 
@@ -374,8 +439,86 @@ test("opening Image directly against an older catalog omits Product & Material",
   click(await findAction("button", "Image"));
   const picker = await screen.findByRole("group", { name: "Image styles" });
   click(await findAction("tab", "Illustration", picker));
-  await within(picker).findByLabelText("Use template Emboss & Deboss");
+  await within(picker).findByLabelText("Preview template Emboss & Deboss");
   expect(
     within(picker).queryByText("Product & Material"),
   ).not.toBeInTheDocument();
+});
+
+test("Social media changes the layout on the inline template and sends the chosen size with the brief", async () => {
+  const chat = await setupImagePage();
+  const editor = await findComposerEditor();
+  const brief = "Introduce the new collection.";
+  await fill(editor, brief);
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  click(await findAction("tab", "Social media", panel));
+  const cards = within(
+    await picker.findByRole("tabpanel", { name: "Social media" }),
+  );
+  expect(cards.getAllByLabelText(/^Preview template /u)).toHaveLength(16);
+  await useImage(cards.getByLabelText("Preview template In Motion"));
+  await expectInlineTemplate("In Motion");
+  await useImage(cards.getByLabelText("Preview template Solar Veil"));
+  const chip = await expectInlineTemplate("Solar Veil");
+  expect(editor).not.toHaveTextContent("In Motion");
+  click(within(chip).getByText("Solar Veil"));
+  const dialog = within(await screen.findByRole("dialog"));
+  click(dialog.getByLabelText("X"));
+  const header = dialog.getByLabelText("Header 1500 × 500");
+  expect(header.querySelector("img")?.src).toContain("solar-veil/header.webp");
+  click(header);
+  await findAction("button", "Solar Veil · X · Header 1500 × 500");
+  await useImage(cards.getByLabelText("Preview template In Motion"));
+  const inMotion = await findAction(
+    "button",
+    "In Motion · Instagram · Portrait post 1080 × 1350",
+  );
+  click(await findAction("button", "Remove template In Motion"));
+  await waitFor(() => {
+    expect(inMotion).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(editor).toHaveTextContent(brief);
+  await useImage(cards.getByLabelText("Preview template Solar Veil"));
+  await findAction("button", "Solar Veil · X · Header 1500 × 500");
+  expect(editor).toHaveTextContent(brief);
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.runPrompts[0]).toContain(brief);
+    expect(chat.selectedTemplates).toStrictEqual([
+      {
+        type: "illustration",
+        selection: { illustrationStyleId: "social-image:solar-veil:X:header" },
+      },
+    ]);
+  });
+});
+
+test("Escape returns focus to the social template without changing the selected size", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  click(await findAction("tab", "Social media", panel));
+  await useImage(
+    await within(panel).findByLabelText("Preview template Solar Veil"),
+  );
+  const trigger = await findAction(
+    "button",
+    "Solar Veil · Instagram · Portrait post 1080 × 1350",
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(trigger);
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByLabelText("LinkedIn"));
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+  await user.keyboard("{Enter}");
+  const reopened = within(await screen.findByRole("dialog"));
+  expect(reopened.getByLabelText("Portrait post 1080 × 1350")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

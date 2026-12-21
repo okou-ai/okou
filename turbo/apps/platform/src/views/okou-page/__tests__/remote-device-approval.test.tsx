@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import cardStyles from "./remote-device-approval-fixture.css?inline";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -9,7 +10,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
-import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -496,7 +497,9 @@ test("device access changes after choosing a duration and displays until yyyy-MM
     expect(allow).toHaveFocus();
   });
   await user.click(allow);
-  await user.click(await screen.findByRole("option", { name: "Allow for 1h" }));
+  await user.click(
+    await screen.findByRole("option", { name: "Allow for 1 hour" }),
+  );
   const granted = await within(detail).findByRole("combobox", {
     name: new RegExp(`Build Mac access, Allow, until ${expectedUntil}`),
   });
@@ -545,7 +548,7 @@ test("a device row lets the owner grant and revoke access from the same menu", a
   await user.click(screen.getByLabelText("More options for Studio Mac"));
   await expect(screen.findByText("Rename")).resolves.toBeInTheDocument();
   expect(screen.getByText("Delete device")).toBeInTheDocument();
-  await user.click(screen.getByText("Allow for 1h"));
+  await user.click(screen.getByText("Allow for 1 hour"));
   await screen.findByLabelText(/Access for Studio Mac, until/);
   await user.click(screen.getByLabelText("More options for Studio Mac"));
   await user.click(await screen.findByText("Off"));
@@ -813,11 +816,11 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
     });
   });
   const attempts: string[] = [];
-  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond, body }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond, body }) => {
     attempts.push(body.connectionId);
     if (attempts.length === 3) {
       return respond(503, {
-        error: { code: "DESKTOP_WAKE_FAILED", message: "Wake failed" },
+        error: { code: "IROH_RELAY_UNAVAILABLE", message: "Relay unavailable" },
       });
     }
     return attempts.length === 1
@@ -1118,7 +1121,7 @@ test.each([
     const items = queryAllByRoleFast("menuitem", menu);
     const labels = [
       ...links,
-      "Share computer Only me",
+      "Share device Only me",
       "Rename",
       "Delete device",
     ];
@@ -1136,6 +1139,17 @@ test.each([
     await waitFor(() => {
       expect(trigger).toHaveFocus();
     });
+    for (const action of ["Rename", "Delete device"]) {
+      await user.keyboard("{Enter}");
+      const options = await screen.findByRole("menu");
+      await user.click(within(options).getByText(action));
+      const dialog = await screen.findByRole("dialog");
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(dialog).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+      });
+    }
   },
 );
 
@@ -1203,7 +1217,7 @@ test("a computer row opens permissions directly and changes Control without gran
   await user.keyboard("{Escape}");
   await user.click(permissions);
   await findFastControl("menuitem", "Stop and ask next time");
-  await user.click(await findFastControl("menuitem", "Allow for 1h"));
+  await user.click(await findFastControl("menuitem", "Allow for 1 hour"));
   await waitFor(() => {
     expect(permissions).toHaveAccessibleDescription("1 hour");
   });
@@ -1218,83 +1232,76 @@ test("a computer row opens permissions directly and changes Control without gran
   ]);
 });
 
-test.each([true, false])(
-  "manages Mac permissions with batchAccess=%s",
-  async (batchAccess) => {
-    let accessDurations = ["1h", "24h", "7d", "14d"];
-    const user = userEvent.setup();
-    const changes: unknown[] = [];
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
-        devices: [
-          {
-            id: deviceId,
-            displayName: "Studio Mac",
-            accessAllowed: false,
-            accessExpiresAt: null,
-            unifiedAccess: true,
-            accessDurations,
-            batchAccess,
-            connections: [
-              {
-                id: deviceId,
-                kind: "desktop",
-                displayName: "Studio Mac",
-                lastSeenAt: null,
-                sshDependencyIds: [],
-              },
-            ],
-            services: [
-              { service: "exec", action: "ask", expiresAt: null },
-              { service: "fs", action: "ask", expiresAt: null },
-            ],
-          },
-        ],
-      });
+test("updates the available Mac permission durations and blocks Control", async () => {
+  let accessDurations = ["1h", "24h", "7d", "14d"];
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Studio Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          unifiedAccess: true,
+          accessDurations,
+          batchAccess: true,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Studio Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "ask", expiresAt: null },
+          ],
+        },
+      ],
     });
-    context.mocks.api(
-      remoteDevicesContract.setServiceAccess,
-      ({ body, respond }) => {
-        changes.push(body);
-        return respond(204);
-      },
-    );
-    await setupPage({ context, path: "/connectors?scope=remote-control" });
-    const permissions = await screen.findByLabelText(
-      "Manage Studio Mac permissions",
-    );
-    permissions.focus();
-    await user.keyboard("{Enter}");
-    if (!batchAccess) {
-      await screen.findByText(/Across all your chats/);
-    }
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("Allow 14 days")).toBeInTheDocument();
-    expect(within(menu).queryByText("Allow 30 days")).not.toBeInTheDocument();
-    expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
-    accessDurations = ["1h"];
-    context.mocks.ably.triggerOnChannel(
-      "org:org_default",
-      "computerAccessLimitChanged",
-    );
-    await waitFor(() => {
-      expect(within(menu).queryByText("Allow 14 days")).not.toBeInTheDocument();
-      expect(within(menu).getByText("Allow for 1h")).toBeInTheDocument();
-    });
-    await user.click(await findFastControl("menuitem", "Block access"));
-    await waitFor(() => {
-      expect(changes).toStrictEqual([
-        { service: batchAccess ? "control" : "mac", action: "deny" },
-      ]);
-    });
-    await waitFor(() => {
-      expect(permissions).toHaveFocus();
-    });
-  },
-);
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  const permissions = await screen.findByLabelText(
+    "Manage Studio Mac permissions",
+  );
+  permissions.focus();
+  await user.keyboard("{Enter}");
+  const menu = await screen.findByRole("menu");
+  expect(within(menu).getByText("Allow for 14 days")).toBeInTheDocument();
+  expect(within(menu).queryByText("Allow for 30 days")).not.toBeInTheDocument();
+  expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
+  accessDurations = ["1h"];
+  context.mocks.ably.triggerOnChannel(
+    "org:org_default",
+    "computerAccessLimitChanged",
+  );
+  await waitFor(() => {
+    expect(
+      within(menu).queryByText("Allow for 14 days"),
+    ).not.toBeInTheDocument();
+    expect(within(menu).getByText("Allow for 1 hour")).toBeInTheDocument();
+  });
+  await user.click(await findFastControl("menuitem", "Block access"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([{ service: "control", action: "deny" }]);
+  });
+  await waitFor(() => {
+    expect(permissions).toHaveFocus();
+  });
+});
 
 test.each([
-  "legacy",
   "batch",
   "exec",
   "fs",
@@ -1304,13 +1311,12 @@ test.each([
   "control",
   "network",
 ] as const)("a chat requests the displayed scope for %s", async (mode) => {
-  const unifiedAccess = mode === "legacy";
   const batchAccess = mode === "batch" || mode === "exec";
   const network = mode === "forward" || mode === "network";
   const link = new URL(
     authorizationLink("a0000000-0000-4000-8000-000000000004"),
   );
-  if (mode !== "legacy" && mode !== "batch") {
+  if (mode !== "batch") {
     link.searchParams.set("remoteService", mode);
   }
   const changes: unknown[] = [];
@@ -1320,9 +1326,8 @@ test.each([
         {
           id: deviceId,
           displayName: "Build Mac",
-          unifiedAccess,
           batchAccess,
-          accessAllowed: !unifiedAccess || changes.length > 0,
+          accessAllowed: true,
           accessExpiresAt: null,
           connections: [],
           services: [
@@ -1333,7 +1338,7 @@ test.each([
             },
             {
               service: "fs",
-              action: !unifiedAccess || changes.length ? "allow" : "ask",
+              action: "allow",
               expiresAt: null,
             },
             {
@@ -1343,8 +1348,7 @@ test.each([
             },
             {
               service: "forward",
-              action:
-                (network || unifiedAccess) && changes.length ? "allow" : "ask",
+              action: network && changes.length ? "allow" : "ask",
               expiresAt: null,
             },
           ],
@@ -1378,21 +1382,16 @@ test.each([
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  if (unifiedAccess) {
-    await within(card).findByText("Allow access to Build Mac?");
-    await within(card).findByText(/Across all your chats/);
-  } else {
-    await within(card).findByText(
-      network
-        ? "Network · Allow access to Build Mac?"
-        : "Allow access to Build Mac?",
-    );
-    await within(card).findByText(
-      network
-        ? /Forward any reachable TCP port/
-        : /Run commands · Access files · Remote desktop · Resources/,
-    );
-  }
+  await within(card).findByText(
+    network
+      ? "Network · Allow access to Build Mac?"
+      : "Allow access to Build Mac?",
+  );
+  await within(card).findByText(
+    network
+      ? /Forward any reachable TCP port/
+      : /Run commands · Access files · Remote desktop · Resources/,
+  );
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Device access granted");
   expect(within(card).getByText("Build Mac")).toBeVisible();
@@ -1400,7 +1399,7 @@ test.each([
     {
       deviceId,
       body: {
-        service: unifiedAccess ? "mac" : network ? "forward" : "control",
+        service: network ? "forward" : "control",
         action: "approve",
         threadId: context.resourceId,
       },
@@ -1515,7 +1514,7 @@ test("the owner can select a workspace member without granting any service", asy
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   await screen.findByText("Build Linux");
   await user.click(screen.getByLabelText("More options for Build Linux"));
-  await user.click(await screen.findByText("Share computer"));
+  await user.click(await screen.findByText("Share device"));
   await user.click(await screen.findByText("Specific members"));
   await user.click(await screen.findByText("lisa@example.test"));
   await user.click(await findFastControl("button", "Save"));
@@ -1571,7 +1570,7 @@ test("a recipient can edit permissions without an empty options menu", async () 
   await user.hover(button);
   await screen.findByText("Manage permissions");
   await user.click(button);
-  await findFastControl("menuitem", "Allow for 1h");
+  await findFastControl("menuitem", "Allow for 1 hour");
 });
 
 test("a shared machine with a terminal keeps only the terminal action in its menu", async () => {
@@ -1597,7 +1596,7 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   expect(items[1]).toHaveAccessibleName("Terminal");
 });
 
-function mockResourceDirectory(serviceSessions = false) {
+function mockResourceDirectory() {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1606,7 +1605,8 @@ function mockResourceDirectory(serviceSessions = false) {
           displayName: "Build Mac",
           ownerAccess: true,
           supportsResources: true,
-          serviceSessions,
+          serviceSessions: true,
+          supportsTunnelV3: true,
           accessAllowed: false,
           accessExpiresAt: null,
           services: [],
@@ -1628,24 +1628,12 @@ function mockResourceDirectory(serviceSessions = false) {
   });
 }
 
-function mockResourceDevice(
-  bundleResourceGrant = false,
-  link: { transport: string; country?: string; colo?: string } = {
-    transport: "Relay",
-    country: "US",
-    colo: "SEA",
-  },
-  serviceSessions = false,
-) {
-  context.mocks.api(nodeTunnelContract.relayCity, ({ query, respond }) => {
-    return respond(200, { city: query.colo === "SEA" ? "Seattle" : null });
-  });
-  mockResourceDirectory(serviceSessions);
+function mockResourceDevice(direct = false) {
+  mockResourceDirectory();
   const sample = {
     host: "office",
     os: "macOS",
     cores: 12,
-    link,
     cpuIdle: 50,
     load: 1,
     memoryAvailable: 2 ** 30,
@@ -1658,10 +1646,9 @@ function mockResourceDevice(
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockRelayNode(context, {
+  mockTunnelNode(context, {
     nodeId: deviceId,
-    bundleResourceGrant,
-    serviceSessions,
+    direct,
     resources: [
       // The initial spike should be outside both 30-second peaks by the final frame.
       { ...sample, tx: 900, rx: 800 },
@@ -1730,17 +1717,9 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     "aria-valuenow",
     "75",
   );
-  const relay = await findFastControl("button", "Relay");
-  expect(details.getByText("Browser")).toAppearBefore(relay);
-  expect(relay).toAppearBefore(details.getByText("Computer"));
-  expect(screen.queryByText("SEA")).not.toBeInTheDocument();
-  await user.hover(relay);
-  const location = within(await screen.findByRole("dialog", { name: "Relay" }));
-  await location.findByText("Seattle");
-  expect(location.getByText("SEA")).toBeInTheDocument();
-  expect(location.getByText("United States")).toBeInTheDocument();
-  expect(location.getByText("US")).toBeInTheDocument();
-  await user.keyboard("{Escape}");
+  await details.findByText("Browser");
+  // A dial without region metadata still identifies the relay without exposing its host.
+  expect(details.getByText("Relay")).toBeInTheDocument();
   expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
   expect(details.getByText("100 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();
@@ -1766,7 +1745,7 @@ test("owners can inspect live resources with all agent permissions denied", asyn
 });
 
 test("a direct connection appears between the browser and the computer", async () => {
-  mockResourceDevice(false, { transport: "WebRTC" });
+  mockResourceDevice(true);
   mockResourceHost();
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("button", /Build Mac.*Resources/));
@@ -1775,22 +1754,11 @@ test("a direct connection appears between the browser and the computer", async (
   expect(direct).toAppearBefore(screen.getByText("Computer"));
 });
 
-test("a relay with an unmapped edge and no exit country still shows the edge code on tap", async () => {
-  mockResourceDevice(false, { transport: "Relay", colo: "ZZZ" });
-  mockResourceHost();
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("button", /Build Mac.*Resources/));
-  click(await findFastControl("button", "Relay"));
-  const location = within(await screen.findByRole("dialog", { name: "Relay" }));
-  expect(location.getByText("Unknown")).toBeInTheDocument();
-  expect(location.getByText("ZZZ")).toBeInTheDocument();
-});
-
 test("a missing resource endpoint leaves the machine online and management accessible", async () => {
   const user = userEvent.setup();
   mockResourceDirectory();
   mockResourceHost();
-  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Connection not found" },
     });
@@ -1806,7 +1774,7 @@ test("a missing resource endpoint leaves the machine online and management acces
   await screen.findByText("Resources unavailable");
   await user.keyboard("{Escape}");
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await findFastControl("menuitem", "Allow for 1h");
+  await findFastControl("menuitem", "Allow for 1 hour");
 });
 
 test("opens terminal and desktop beside the directory and returns to the same device list on close", async () => {
@@ -1835,14 +1803,9 @@ test("opens terminal and desktop beside the directory and returns to the same de
       ],
     });
   });
-  context.mocks.api(nodeTunnelContract.openTerminal, ({ respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(403, {
       error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
-    });
-  });
-  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
-    return respond(409, {
-      error: { code: "HOST_OFFLINE", message: "Offline" },
     });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
@@ -1860,6 +1823,11 @@ test("opens terminal and desktop beside the directory and returns to the same de
   expect(
     screen.getByLabelText("More options for Build Mac"),
   ).toBeInTheDocument();
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "Offline" },
+    });
+  });
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await user.click(await screen.findByText("Desktop"));
   const desktop = await screen.findByRole("region", { name: "Desktop" });
@@ -1873,57 +1841,77 @@ test("opens terminal and desktop beside the directory and returns to the same de
   });
 });
 
-test.each([false, true])(
-  "the sidebar opens one resource stream and closes independently with service sessions %s",
-  async (serviceSessions) => {
-    const user = userEvent.setup();
-    const analytics = context.mocks.posthog();
-    mockResourceDevice(true, undefined, serviceSessions);
-    // A bundled grant must be usable even if the standalone Pipe endpoint is down.
-    context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-      return respond(503, {
-        error: { code: "UNAVAILABLE", message: "Unavailable" },
-      });
-    });
+test("the sidebar opens one resource stream and closes independently", async () => {
+  const user = userEvent.setup();
+  const analytics = context.mocks.posthog();
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const link = await findFastControl("link", /Build Mac.*Online/);
+  await user.click(link);
+  const sidebar = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await sidebar.findByTitle("macOS · office");
+  expect(
+    analytics.events
+      .filter((event) => {
+        return event.name === "node_resource_startup";
+      })
+      .map((event) => {
+        return event.properties;
+      }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      service_version: 1,
+      transport: "iroh-relay",
+      authenticated_ms: expect.any(Number),
+      first_data_ms: expect.any(Number),
+    }),
+  ]);
+  expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
+  await user.click(await findFastControl("button", "Disconnect"));
+  await waitFor(() => {
+    expect(screen.queryByTitle("macOS · office")).toBeNull();
+  });
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await findFastControl("menuitem", "Allow for 1 hour");
+});
+
+test.each(["Terminal", "Desktop"])(
+  "the dashboard shows live resources before %s requests verification",
+  async (tab) => {
+    mockResourceDevice();
     mockResourceHost();
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      return respond(200, { enabled: true, required: true });
+    });
+    verifySession.mockRejectedValueOnce(
+      new ClerkRuntimeError("User cancelled attempted verification", {
+        code: "reverification_cancelled",
+      }),
+    );
     await setupPage({
       context,
-      host: "app.okou.ai",
       path: "/connectors?scope=remote-control",
       featureSwitches: { [FeatureSwitchKey.Computers]: true },
     });
-    const link = await findFastControl("link", /Build Mac.*Online/);
-    await user.click(link);
-    const sidebar = within(
-      await screen.findByRole("region", { name: "Build Mac" }),
-    );
-    await sidebar.findByTitle("macOS · office");
-    expect(
-      analytics.events
-        .filter((event) => {
-          return event.name === "node_resource_startup";
-        })
-        .map((event) => {
-          return event.properties;
-        }),
-    ).toStrictEqual([
-      expect.objectContaining({
-        bundled: true,
-        service_version: serviceSessions ? 1 : 0,
-        transport: "relay",
-        grant_ms: expect.any(Number),
-        relay_start_ms: expect.any(Number),
-        authenticated_ms: expect.any(Number),
-        first_data_ms: expect.any(Number),
-      }),
-    ]);
-    expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
-    await user.click(await findFastControl("button", "Disconnect"));
+    click(await findFastControl("link", /Build Mac.*Online/));
+    await screen.findByTitle("macOS · office");
+    expect(verifySession).not.toHaveBeenCalled();
+
+    click(await findFastControl("tab", tab));
     await waitFor(() => {
-      expect(screen.queryByTitle("macOS · office")).toBeNull();
+      expect(verifySession).toHaveBeenCalledTimes(1);
     });
-    await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-    await findFastControl("menuitem", "Allow for 1h");
+    click(await findFastControl("tab", "Dashboard"));
+    await screen.findByTitle("macOS · office");
+    expect(verifySession).toHaveBeenCalledTimes(1);
   },
 );
 
@@ -1932,7 +1920,7 @@ test("devices only request resource tickets when selected, including when the en
   mockResourceDirectory();
   mockResourceHost();
   const tickets: string[] = [];
-  context.mocks.api(nodeTunnelContract.createTicket, ({ body, respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
     tickets.push(body.connectionId);
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Connection not found" },
@@ -1946,7 +1934,7 @@ test("devices only request resource tickets when selected, including when the en
   const link = await findFastControl("link", /Build Mac.*Online/);
   await user.hover(link);
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await findFastControl("menuitem", "Allow for 1h");
+  await findFastControl("menuitem", "Allow for 1 hour");
   await user.keyboard("{Escape}");
   expect(tickets).toStrictEqual([]);
   await user.click(link);
@@ -1961,7 +1949,7 @@ test("Add node provides a direct Mac download and copies the Linux installer ver
     path: "/connectors?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  click(await findFastControl("button", "Connect computer"));
+  click(await findFastControl("button", "Connect device"));
   const dialog = await screen.findByRole("dialog", { name: "Add node" });
   await expect(
     findFastControl("link", "Download for macOS", dialog),
@@ -2029,7 +2017,7 @@ test("opening Terminal from Computers targets the selected computer without leav
   });
   mockResourceDirectory();
   mockResourceHost();
-  context.mocks.api(nodeTunnelContract.openTerminal, ({ body, respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
     return body.connectionId === deviceId
       ? respond(403, {
           error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
@@ -2044,7 +2032,7 @@ test("opening Terminal from Computers targets the selected computer without leav
       [FeatureSwitchKey.Computers]: true,
     },
   });
-  click(await findFastControl("button", "Computers"));
+  click(await findFastControl("button", "Remote devices"));
   click(await findFastControl("button", "Terminal"));
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByText("Access denied.");
@@ -2066,7 +2054,7 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
       [FeatureSwitchKey.Computers]: true,
     },
   });
-  click(await findFastControl("button", "Computers"));
+  click(await findFastControl("button", "Remote devices"));
   click(await findFastControl("button", /Build Mac.*Online/));
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByTitle("macOS · office");
@@ -2201,6 +2189,65 @@ test("Computers is unavailable by direct URL without the beta", async () => {
   expect(screen.queryByText("My active chats")).toBeNull();
 });
 
+test("the device tabs show owner sharing scopes and reveal shared search results", async () => {
+  function device(displayName: string): RemoteDeviceWireItem {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [
+        {
+          id,
+          displayName,
+          kind: "desktop",
+          lastSeenAt: null,
+          sshDependencyIds: [],
+        },
+      ],
+    };
+  }
+  const devices: RemoteDeviceWireItem[] = [
+    { ...device("Work laptop"), sharing: { scope: "private" } },
+    { ...device("Office server"), sharing: { scope: "organization" } },
+    {
+      ...device("Build node"),
+      sharing: { scope: "members", userIds: ["member"] },
+    },
+    { ...device("Studio Mac"), sharedWithMe: true },
+  ];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const mine = await findFastControl("tab", /My devices\s*3/);
+  expect(mine).toHaveAttribute("aria-selected", "true");
+  const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
+  expect(panel.getByText("Only me")).toBeVisible();
+  expect(panel.getByText("Entire organization")).toBeVisible();
+  expect(panel.getByText("Specific members")).toBeVisible();
+  click(await findFastControl("tab", /Devices shared with me\s*1/));
+  await screen.findByText("Studio Mac");
+  expect(screen.queryByText("Work laptop")).toBeNull();
+  click(mine);
+  await screen.findByText("Work laptop");
+  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
+    target: { value: "Studio" },
+  });
+  await waitFor(() => {
+    expect(screen.getByText("Studio Mac")).toBeVisible();
+    expect(queryFastControl("tab", /Devices shared with me/)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+});
+
 test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
   const chat = mockChatLifecycle(context, {
     threadId: context.resourceId,
@@ -2233,6 +2280,11 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     '[role="status"]',
   );
   expect(usageSummary).toHaveTextContent(/2\s*Working for you/);
+  expect(
+    screen.getByText(
+      /Sharing cloud computers doesn’t give other members access to your data or chats/,
+    ),
+  ).toBeVisible();
   expect(usageSummary).toHaveTextContent(/1\s*Other members/);
   expect(usageSummary).toHaveTextContent(/7\s*Available now/);
   await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
@@ -2243,6 +2295,18 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   await expect(
     findFastControl("link", "Review launch notes"),
   ).resolves.toHaveAttribute("href", "/chats/" + context.resourceId);
+  const search = screen.getByRole("textbox", {
+    name: "Search devices",
+  });
+  fireEvent.input(search, { target: { value: "Build" } });
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  });
+  expect(
+    screen.getByRole("heading", { name: "My active chats 1" }),
+  ).toBeVisible();
+  expect(screen.getByText("Review launch notes")).toBeVisible();
+  expect(screen.queryByText("No devices shared with you")).toBeNull();
   chat.completeRun();
   await screen.findByRole("heading", { name: "My active chats 0" });
   expect(screen.queryByText(/No active chats/)).toBeNull();
@@ -2250,12 +2314,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(
     screen.getByText(/Only recent active chats appear here/),
   ).toBeVisible();
-  const search = screen.getByRole("textbox", {
-    name: "Search chats and computers",
-  });
-  fireEvent.input(search, { target: { value: "Build" } });
-  await screen.findByText("No matching chats");
-  expect(screen.queryByText("No computers shared with you")).toBeNull();
   await click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe("/computers");
@@ -2271,7 +2329,7 @@ test("The Computers beta moves the directory out of Connectors", async () => {
   });
   await findFastControl("radio", "Discover");
   expect(queryFastControl("radio", "Remote access")).toBeNull();
-  await expect(findFastControl("link", "Computers")).resolves.toHaveAttribute(
+  await expect(findFastControl("link", "Computer")).resolves.toHaveAttribute(
     "href",
     "/computers",
   );
@@ -2344,7 +2402,7 @@ test("starting a computer chat seeds a removable reference and shows its grant d
   await user.paste("Inspect disk space");
   const extend = await findFastControl("button", "Extend access", dialog);
   await user.click(extend);
-  await user.click(await screen.findByText("Allow 24h"));
+  await user.click(await screen.findByText("Allow for 24 hours"));
   await within(dialog).findByText(formatLocalDateTime(extended), {
     exact: false,
   });
@@ -2381,7 +2439,7 @@ test("sending from Computers opens the new thread without clearing the workspace
   });
   expect(editor.querySelector("[data-computer-task-hint]")).toHaveAttribute(
     "data-computer-task-hint",
-    "What should I do on this computer?",
+    "What should I do on this device?",
   );
   await expect(
     findFastControl("button", "Send", dialog),
@@ -2485,7 +2543,7 @@ test("a composer reference grants Control directly without changing an active Ne
   const menu = within(await screen.findByRole("dialog"));
   expect(menu.getByText("Agent access")).toBeInTheDocument();
   expect(menu.queryByText("Network")).not.toBeInTheDocument();
-  await user.click(await menu.findByText("Allow for 1h"));
+  await user.click(await menu.findByText("Allow for 1 hour"));
   await waitFor(() => {
     expect(changes).toStrictEqual([
       { service: "control", action: "allow", expiresIn: "1h" },
@@ -2500,4 +2558,185 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
   await waitFor(() => {
     expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
   });
+});
+
+function installRemoteBatch() {
+  const url = new URL("/remote/permissions/batch", "https://app.okou.ai");
+  const request = {
+    threadId: context.resourceId,
+    actionId: runId,
+    callbackPrompt: "Resume the build",
+    items: JSON.stringify([
+      {
+        deviceId,
+        service: "control",
+        reason: "Run the build",
+        operations: ["exec"],
+      },
+      {
+        deviceId,
+        service: "network",
+        reason: "Check the preview",
+        operations: ["forward"],
+      },
+    ]),
+  };
+  url.search = new URLSearchParams(request).toString();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+          accessDurations: ["1h", "24h"],
+        },
+      ],
+    });
+  });
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "unavailable",
+      input: null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  return { url, request };
+}
+
+test("one remote card reviews both services and submits a single selected duration", async () => {
+  const { url, request } = installRemoteBatch();
+  const submissions: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.approveBatch, ({ body, respond }) => {
+    submissions.push(body);
+    return respond(409, {
+      error: { code: "CONFLICT", message: "Scope changed" },
+    });
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "remote-batch",
+        role: "assistant",
+        content: url.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  click(await findFastControl("button", "Review permissions"));
+  const review = await screen.findByRole("dialog");
+  expect(within(review).getByText("Run the build")).toBeVisible();
+  expect(within(review).getByText("Check the preview")).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(
+    within(review).getByRole("combobox", { name: "Permission duration" }),
+  );
+  await user.click(await screen.findByRole("option", { name: "24 hours" }));
+  click(await findFastControl("button", "Allow all 2 permissions", review));
+  await waitFor(() => {
+    expect(submissions).toStrictEqual([{ ...request, expiresIn: "24h" }]);
+  });
+  await expect(within(review).findByRole("alert")).resolves.toBeVisible();
+});
+
+test("a disabled remote batch link stays unavailable on the standalone page", async () => {
+  const { url } = installRemoteBatch();
+  await setupPage({
+    context,
+    path: url.pathname + url.search,
+    featureSwitches: { [FeatureSwitchKey.RemoteBatchApproval]: false },
+  });
+  await expect(
+    screen.findByText("This device is unavailable."),
+  ).resolves.toBeVisible();
+  expect(
+    screen.queryByRole("combobox", { name: "Permission duration" }),
+  ).toBeNull();
+});
+
+test("the standalone remote review groups services under one computer", async () => {
+  const { url } = installRemoteBatch();
+  await setupPage({ context, path: url.pathname + url.search });
+  await expect(screen.findByText("Build Mac")).resolves.toBeVisible();
+  expect(screen.getByText("Check the preview")).toBeVisible();
+  await expect(
+    findFastControl("button", "Allow all 2 permissions"),
+  ).resolves.toBeEnabled();
+});
+
+test("an existing remote follow-up receipt prevents grants from a stale standalone page", async () => {
+  const { url } = installRemoteBatch();
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "revoked",
+      input: {
+        eventId: params.eventId,
+        seqId: 3,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  await setupPage({ context, path: url.pathname + url.search });
+  click(await findFastControl("button", "Allow all 2 permissions"));
+  await expect(screen.findByText("Follow-up revoked")).resolves.toBeVisible();
+  expect(screen.queryByText("Allow all 2 permissions")).toBeNull();
+});
+
+test("a confirmed batch resumes the original chat once using its approval id", async () => {
+  const { url, request } = installRemoteBatch();
+  const approvals: unknown[] = [];
+  const sends: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.approveBatch, ({ body, respond }) => {
+    approvals.push(body);
+    return respond(204);
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    onSendRequest(body) {
+      sends.push(body);
+    },
+    chatEvents: [
+      {
+        id: "batch-allow",
+        role: "assistant",
+        content: url.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  click(await findFastControl("button", "Review permissions"));
+  const dialog = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Allow all 2 permissions", dialog));
+  await waitFor(() => {
+    expect(sends).toMatchObject([
+      {
+        threadId: request.threadId,
+        prompt: request.callbackPrompt,
+        clientEventId: request.actionId,
+      },
+    ]);
+  });
+  expect(approvals).toStrictEqual([{ ...request, expiresIn: "1h" }]);
 });

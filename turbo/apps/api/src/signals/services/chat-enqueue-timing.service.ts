@@ -32,8 +32,7 @@ type ContextDependency =
   | "model_catalog"
   | "model_inputs"
   | "source_run";
-type PublicationAdmitPrefetchStart =
-  "folded" | "spare_idle" | "on_acquire" | "deferred";
+type PublicationAdmitPrefetchStart = "folded" | "bootstrap";
 
 /** One HTTP request owns these observations, including sends that create no Run. */
 export class ChatEnqueueTimingCollector {
@@ -93,11 +92,9 @@ export class ChatEnqueueTimingCollector {
     execute: () => PromiseLike<T>,
     target: Record<string, string | number>,
     prefix: "context_source_run" | "publication",
-    onAcquire?: () => void,
   ): Promise<T> {
     const pool: PgPoolAcquisitionCapture = {
       acquisitions: [],
-      ...(onAcquire ? { onAcquire } : {}),
     };
     const client: PgQueryExecutionCapture = { executions: [] };
     const startedAt = monotonicNow();
@@ -159,15 +156,11 @@ export class ChatEnqueueTimingCollector {
     this.publicationTiming.publication_admit_prefetch_start = mode;
   }
 
-  async observePublicationQuery<T>(
-    execute: () => PromiseLike<T>,
-    options?: { readonly onAcquire?: () => void },
-  ): Promise<T> {
+  async observePublicationQuery<T>(execute: () => PromiseLike<T>): Promise<T> {
     return await this.observePgQuery(
       execute,
       this.publicationTiming,
       "publication",
-      options?.onAcquire,
     );
   }
 

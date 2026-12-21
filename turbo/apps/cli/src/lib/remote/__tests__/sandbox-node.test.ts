@@ -1,4 +1,5 @@
 import { publishSandbox } from "../sandbox-node";
+import { EventEmitter, once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,6 +21,21 @@ import {
 } from "../agent-context";
 import { testContext } from "../../../test/cli-context";
 const fixture = testContext();
+
+// Isolate the Guest publisher from any real Runner hosting the test process.
+vi.mock("node:child_process", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...original,
+    spawn(file: string) {
+      expect(file).toBe("/usr/local/bin/runner-rpc-client");
+      return original.spawn(process.execPath, [
+        "-e",
+        'process.stdin.resume(); process.stdin.on("end", () => process.stdout.end(JSON.stringify({ type: "result", data: {} })));',
+      ]);
+    },
+  };
+});
 
 async function withContextStream(
   context: ContextSource,
@@ -282,7 +298,7 @@ it.for([
     line: { type: "system", subtype: "compact_boundary" },
   },
 ])(
-  "sends only the latest $runtime subagents and plan to opted-in viewers and keeps them out of completion diagnostics",
+  "sends only the latest $runtime subagents to opted-in viewers and keeps them out of completion diagnostics",
   async ({ claude, session, line }, { onTestFinished }) => {
     const home = await mkdtemp(join(tmpdir(), "live-agents-"));
     const input = new PassThrough();
@@ -306,14 +322,10 @@ it.for([
       elapsed: 42,
       activity: null,
     };
-    const plan = {
-      steps: [{ step: "Inspect", status: "inProgress" }],
-      truncated: false,
-    };
     input.write(
       JSON.stringify({ subagents: [{ ...agent, status: "running" }] }) + "\n",
     );
-    input.write(JSON.stringify({ subagents: [agent], plan }) + "\n");
+    input.write(JSON.stringify({ subagents: [agent] }) + "\n");
     let enabled = false;
     const frames = new PassThrough({ objectMode: true });
     const writing = context.stream(
@@ -334,16 +346,13 @@ it.for([
       };
       const legacy = await read();
       expect(legacy.subagents).toBeUndefined();
-      expect(legacy.plan).toBeUndefined();
       enabled = true;
       const current = await read();
       expect(current.subagents).toEqual([agent]);
-      expect(current.plan).toEqual(plan);
       expect(
         runDiagnosticsSchema.safeParse({ subagents: current.subagents })
           .success,
       ).toBe(false);
-      expect(runDiagnosticsSchema.safeParse({ plan }).success).toBe(false);
     } finally {
       controller.abort();
       frames.destroy();
@@ -420,7 +429,6 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
     const legacy = await read();
     expect(legacy.context?.runtime).toBe("pi");
     expect(legacy.subagents).toBeUndefined();
-    expect(legacy.plan).toBeUndefined();
 
     enabled = true;
     let live = await read();
@@ -437,7 +445,6 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
         elapsed: expect.any(Number),
       },
     ]);
-    expect(live.plan).toBeUndefined();
     expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
     expect(
       runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
@@ -483,7 +490,7 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
   }
 });
 
-it("streams Antigravity live subagents and plan only to opted-in viewers and rejects malformed plan frames", async ({
+it("streams Antigravity live subagents only to opted-in viewers and rejects malformed context frames", async ({
   onTestFinished,
 }) => {
   const dataDir = await mkdtemp(join(tmpdir(), "agy-agents-context-"));
@@ -548,15 +555,7 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
     window: 4096,
     bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
   };
-  const plan = {
-    steps: [
-      { step: "Inspect", status: "completed" },
-      { step: "Patch", status: "inProgress" },
-    ],
-    truncated: false,
-  };
   input.write(JSON.stringify(frame) + "\n");
-  input.write(JSON.stringify({ plan }) + "\n");
   context.start(controller.signal);
 
   let enabled = false;
@@ -582,11 +581,10 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
     const legacy = await read();
     expect(legacy.context).toEqual(frame);
     expect(legacy.subagents).toBeUndefined();
-    expect(legacy.plan).toBeUndefined();
 
     enabled = true;
     let live = await read();
-    while (!live.subagents?.length || !live.plan) {
+    while (!live.subagents?.length) {
       live = await read();
     }
     expect(live.subagents).toEqual([
@@ -599,17 +597,12 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
         elapsed: expect.any(Number),
       },
     ]);
-    expect(live.plan).toEqual(plan);
     expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
     expect(
       runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
     ).toBe(false);
-    expect(runDiagnosticsSchema.safeParse({ plan: live.plan }).success).toBe(
-      false,
-    );
 
-    // Extra fields on a plan frame must still abort the publisher.
-    input.write(JSON.stringify({ plan, explanation: "private" }) + "\n");
+    input.write(JSON.stringify({ ...frame, runtime: "invalid" }) + "\n");
     await expect(writing).rejects.toMatchObject({ name: "AbortError" });
     expect(controller.signal.aborted).toBe(true);
   } finally {
@@ -619,32 +612,116 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
   }
 });
 
+it("submits only the latest raw evidence on subscribe and reconnect", async () => {
+  const node = await agentContextFixture();
+  vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+  vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+  const input = new PassThrough();
+  const lifetime = new AbortController();
+  const context = acpContextService(
+    input,
+    () => {
+      lifetime.abort();
+    },
+    lifetime.signal,
+  );
+  vi.stubEnv("OKOU_ACTIVITY_SNAPSHOT", node.activity);
+  const updates = new EventEmitter();
+  const requests: unknown[] = [];
+  const panel = {
+    tasks: [{ id: "check", label: "Review release", status: "inProgress" }],
+    connectors: [],
+    connections: [],
+  };
+  fixture.use(
+    http.post(
+      "https://api.okou.ai/api/webhooks/run/activity",
+      async ({ request }) => {
+        requests.push(await request.json());
+        updates.emit("post");
+        return HttpResponse.json({ activity: { panel } });
+      },
+    ),
+  );
+  const publishing = publishSandbox(
+    { ports: [], context, log: console.error, ready: () => {} },
+    lifetime.signal,
+  );
+  try {
+    await node.register();
+    const popover = node.connect("S");
+    const update = (tokens: number) => {
+      const frame = {
+        runtime: "antigravity",
+        input: tokens,
+        window: 4096,
+        bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
+      };
+      input.write(JSON.stringify(frame) + "\n");
+      return frame;
+    };
+    const first = await node.record("Inspect");
+    const frame = update(1);
+    const initial = await popover.next();
+    expect(initial.context).toStrictEqual(frame);
+    expect(requests).toEqual([]);
+    const posted = once(updates, "post");
+    const viewer = node.connect("T");
+    await posted;
+    expect(requests).toMatchObject([
+      { runId: node.env.OKOU_RUN_ID, entries: first },
+    ]);
+    expect((await viewer.next()).context).toEqual(frame);
+    const inBetween = update(2);
+    expect((await popover.next()).context).toEqual(inBetween);
+    // The next activity frame still contains only diagnostics after the POST.
+    const nextFrame = await viewer.next();
+    expect(nextFrame.context).toEqual(inBetween);
+    expect(nextFrame.panel).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    const closed = once(viewer.socket, "close");
+    viewer.socket.end();
+    await closed;
+
+    await node.record("Patch");
+    const last = await node.record("Verify");
+    const latest = update(3);
+    expect((await popover.next()).context).toEqual(latest);
+    expect(requests).toHaveLength(1);
+    const resumed = once(updates, "post");
+    const next = node.connect("T");
+    await resumed;
+    expect(requests).toMatchObject([{ entries: first }, { entries: last }]);
+    next.socket.destroy();
+  } finally {
+    lifetime.abort();
+    await publishing;
+  }
+});
+
 it(
-  "shares one lazy five-second activity feed and replays the last panel to a new viewer",
+  "shares one five-second poll and reuses the previous tasks on the next update",
   { timeout: 12000 },
   async () => {
     const node = await agentContextFixture();
     vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+    const updates = new EventEmitter();
     const requests: unknown[] = [];
+    vi.stubEnv("OKOU_ACTIVITY_SNAPSHOT", node.activity);
+    const initial = await node.record("Collect");
     const panel = {
       tasks: [{ id: "collect", label: "Collect data", status: "inProgress" }],
       connectors: [],
       connections: [],
     };
-    const current = {
-      revision: "a",
-      nativePlan: false,
-      applied: { sequence: 1, index: 0 },
-      panel,
-    };
     fixture.use(
       http.post(
-        "https://api.okou.ai/api/node-tunnel/sandbox/activity",
+        "https://api.okou.ai/api/webhooks/run/activity",
         async ({ request }) => {
           requests.push(await request.json());
-          return HttpResponse.json({
-            current: requests.length === 1 ? current : null,
-          });
+          updates.emit("post");
+          return HttpResponse.json({ activity: { panel } });
         },
       ),
     );
@@ -672,22 +749,19 @@ it(
       const popover = node.connect("S");
       expect((await popover.next()).panel).toBeUndefined();
       expect(requests).toHaveLength(0);
+      const started = once(updates, "post");
       const first = node.connect("T");
-      async function readPanel(viewer: typeof first) {
-        for (;;) {
-          const frame = await viewer.next();
-          if (frame.panel) return frame.panel;
-        }
-      }
-      expect(await readPanel(first)).toStrictEqual(panel);
+      await started;
       const second = node.connect("T");
-      expect(await readPanel(second)).toStrictEqual(panel);
+      expect((await second.next()).context).toBeDefined();
       expect(requests).toHaveLength(1);
       first.socket.destroy();
-      expect(await readPanel(second)).toStrictEqual(panel);
-      expect(requests).toStrictEqual([
-        { nativePlan: false },
-        { nativePlan: false, previous: current },
+      const changed = once(updates, "post");
+      const updated = await node.record("Check");
+      await changed;
+      expect(requests).toMatchObject([
+        { entries: initial },
+        { entries: updated, provisionalActivity: { panel } },
       ]);
       second.socket.destroy();
     } finally {

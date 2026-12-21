@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private static let backgroundUpdateVersionKey = "desktopBackgroundUpdateRelaunchVersion"
   private var wordmarkView: NSImageView?
   private var modeSwitchControl: NSSegmentedControl?
+  private static let compactSize = NSSize(width: 640, height: 700)
+  private var logsSize = NSSize(width: 1024, height: 700)
   private var window: NSWindow!
   private var model: DesktopModel!
   private var statusItem: NSStatusItem!
@@ -34,8 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // GUI apps inherit a 256-FD soft limit on macOS; raise it early so multiple
-    // pipe sessions and network connections do not hit EMFILE.
-    _ = CommandExecutor.raiseOpenFileLimit()
+    // tunnel sessions and network connections do not hit EMFILE.
+    _ = NodeProcessManager.raiseOpenFileLimit()
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
       || CommandLine.arguments.contains("--auth-smoke-test")
@@ -79,11 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
       model = desktopModel
       window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        contentRect: NSRect(origin: .zero, size: Self.compactSize),
+        styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
         backing: .buffered,
         defer: false)
-      window.minSize = NSSize(width: 840, height: 580)
       window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Okou"
       window.titleVisibility = .hidden
       window.toolbarStyle = .unifiedCompact
@@ -100,11 +101,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       let hostingView = NSHostingView(rootView: DesktopView(model: model))
       // Prevent SwiftUI intrinsic content size from expanding NSWindow beyond screen/Metal limits.
       hostingView.sizingOptions = []
-      window.contentView = hostingView
-      // Enforce minimum window size after assigning NSHostingView so users cannot drag it smaller.
-      window.contentMinSize = NSSize(width: 840, height: 580)
-      window.minSize = NSSize(width: 840, height: 580)
+      // Keep AppKit in charge of the window limits when the hosting view changes tabs.
+      let contentView = window.contentView!
+      hostingView.frame = contentView.bounds
+      hostingView.autoresizingMask = [.width, .height]
+      contentView.addSubview(hostingView)
       window.titlebarSeparatorStyle = .none
+      fitWindow(Self.compactSize, relativeTo: window.frame)
       window.center()
       // Older releases leave this one-shot flag when replacing the app in the background.
       let backgroundUpdateVersion = UserDefaults.standard.string(
@@ -324,6 +327,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       container.heightAnchor.constraint(equalToConstant: 22),
     ])
     let view = NSImageView(frame: container.bounds)
+    image.isTemplate = true
+    view.contentTintColor = .labelColor
     view.image = image
     view.imageScaling = .scaleProportionallyUpOrDown
     view.setAccessibilityElement(false)
@@ -336,9 +341,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     item.isBordered = false
     return item
   }
+  private func syncWindowSize(showingLogs: Bool) {
+    guard window.styleMask.contains(.resizable) != showingLogs else { return }
+
+    let previous = window.frame
+    if showingLogs {
+      window.styleMask.insert(.resizable)
+      window.contentMinSize = NSSize(width: 840, height: 580)
+    } else {
+      logsSize = previous.size
+      window.contentMinSize = .zero
+      window.styleMask.remove(.resizable)
+    }
+
+    fitWindow(showingLogs ? logsSize : Self.compactSize, relativeTo: previous)
+  }
+  // Keep the centered tab control under the pointer unless the screen edge intervenes.
+  private func fitWindow(_ requested: NSSize, relativeTo previous: NSRect) {
+    var size = requested
+    let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+    if let visible {
+      size.width = min(size.width, visible.width)
+      size.height = min(size.height, visible.height)
+    }
+    var origin = NSPoint(
+      x: (previous.midX - size.width / 2).rounded(), y: previous.maxY - size.height)
+    if let visible {
+      origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
+      origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
+    }
+    let frame = NSRect(origin: origin, size: size)
+    if frame != window.frame { window.setFrame(frame, display: window.isVisible) }
+  }
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
     let shouldShow = model.ready && !model.preparing && !model.compatibility.required
+    syncWindowSize(showingLogs: shouldShow && model.windowMode == .logs)
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
       if existingIndex == nil {
@@ -389,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       "bundleId": .string(Bundle.main.bundleIdentifier!), "native": .bool(true),
       "version": .string(
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String),
-      "capabilities": .strings(CommandExecutor.capabilities),
+      "capabilities": .strings(NodeProcessManager.capabilities),
     ])
     print(proof.formatted)
   }
@@ -437,15 +475,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard model != nil, !terminating else { return .terminateNow }
-    if model.runtime.busy {
-      let alert = NSAlert()
-      alert.messageText = "Computer Use is running a command"
-      alert.informativeText =
-        "Quitting will wait for the current command to finish and report its result."
-      alert.addButton(withTitle: "Quit when finished")
-      alert.addButton(withTitle: "Cancel")
-      if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
-    }
     terminating = true
     Task {
       await model.shutdown()
@@ -505,11 +534,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     image.isTemplate = false
     return image
   }
-  private static func formatClockTime(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "HH:mm"
-    return formatter.string(from: date)
-  }
   private func updateStatusButton() {
     guard let button = statusItem?.button else { return }
     let phase = model?.accessPhase ?? .off
@@ -540,59 +564,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       item(
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
-    if let access = model.accessState, access.services != nil {
-      if let target = access.accessTarget {
-        let entry = item(access.menuItemTitle(at: model.accessNow))
-        let choices = NSMenu()
-        choices.autoenablesItems = false
-        if target == .mac {
-          choices.addItem(item("Includes network access on this older Mac", enabled: false))
-          choices.addItem(.separator())
-        }
-        for option in access.serviceOptions {
-          let title = option.title(currentlyOpen: model.accessPhase.isOpen)
-          let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
-          choice.representedObject = HostRuntime.AccessChange.service(target, option)
-          choices.addItem(choice)
-        }
-        entry.submenu = choices
-        menu.addItem(entry)
+    if let access = model.accessState, !access.services.isEmpty {
+      let entry = item(access.menuItemTitle(at: model.accessNow))
+      let choices = NSMenu()
+      choices.autoenablesItems = false
+      for option in access.serviceOptions {
+        let title = option.title(currentlyOpen: model.accessPhase.isOpen)
+        let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
+        choice.representedObject = option
+        choices.addItem(choice)
       }
-    } else if let access = model.accessState {
-      let phase = access.phase(at: model.accessNow)
-      let accessItem = item(access.menuItemTitle(at: model.accessNow))
-      let submenu = NSMenu()
-      submenu.autoenablesItems = false
-      if case .timed(let expiresAt, _, _) = phase {
-        submenu.addItem(item("Until \(Self.formatClockTime(expiresAt))", enabled: false))
-        submenu.addItem(.separator())
-      }
-      submenu.addItem(
-        item(
-          RemoteDeviceAccessOption.hours1.menuActionTitle(currentlyOpen: phase.isOpen),
-          action: #selector(extendAccess1h), enabled: !model.accessUpdating))
-      submenu.addItem(
-        item(
-          RemoteDeviceAccessOption.hours2.menuActionTitle(currentlyOpen: phase.isOpen),
-          action: #selector(extendAccess2h), enabled: !model.accessUpdating))
-      submenu.addItem(
-        item(
-          RemoteDeviceAccessOption.hours24.menuActionTitle(currentlyOpen: phase.isOpen),
-          action: #selector(extendAccess24h), enabled: !model.accessUpdating))
-      let alwaysItem = item(
-        RemoteDeviceAccessOption.always.menuActionTitle(currentlyOpen: phase.isOpen),
-        action: #selector(allowAccessAlways), enabled: !model.accessUpdating)
-      alwaysItem.state = phase == .always ? .on : .off
-      submenu.addItem(alwaysItem)
-      if phase.isOpen {
-        submenu.addItem(.separator())
-        submenu.addItem(
-          item(
-            RemoteDeviceAccessOption.off.menuActionTitle(currentlyOpen: true),
-            action: #selector(turnOffAccess), enabled: !model.accessUpdating))
-      }
-      accessItem.submenu = submenu
-      menu.addItem(accessItem)
+      entry.submenu = choices
+      menu.addItem(entry)
     }
     menu.addItem(.separator())
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
@@ -688,15 +671,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
   @objc private func changePermission(_ sender: NSMenuItem) {
-    guard let change = sender.representedObject as? HostRuntime.AccessChange else { return }
+    guard let change = sender.representedObject as? ServiceAccessOption else { return }
     model.setAccess(change)
   }
 
-  @objc private func extendAccess1h() { model.setAccess(.device(.hours1)) }
-  @objc private func extendAccess2h() { model.setAccess(.device(.hours2)) }
-  @objc private func extendAccess24h() { model.setAccess(.device(.hours24)) }
-  @objc private func allowAccessAlways() { model.setAccess(.device(.always)) }
-  @objc private func turnOffAccess() { model.setAccess(.device(.off)) }
   @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
     guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
     model.setWindowMode(mode)

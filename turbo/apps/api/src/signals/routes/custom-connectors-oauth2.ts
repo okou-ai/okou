@@ -3,7 +3,11 @@ import {
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
-import { connectorCallbackResultUrl } from "../services/connector-native-return";
+import {
+  connectorCallbackResultUrl,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
+import { connectorNativeCallbackSchema } from "@okouai/api-contracts/validators/connectors";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
@@ -29,7 +33,12 @@ import {
 } from "../services/connector-oauth-state.service";
 import { CustomConnectorNetworkError } from "../services/custom-connector-network-error";
 import {
+  McpOAuthUnattributedResponseError,
+  McpOAuthUnsafeUrlError,
+} from "../services/mcp-oauth-safe-fetch.service";
+import {
   CustomConnectorOAuthTokenResponseError,
+  CustomConnectorOAuthTokenTransportError,
   customConnectorOAuth2EffectiveInitialToken as effectiveInitialToken,
   customConnectorOAuthStateMatchesDefinition,
   isCustomConnectorAutomaticOAuthStateContext,
@@ -159,6 +168,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     appOrigin(),
   ).toString();
   const okouClientMetadata = okouMcpOAuthClientMetadata(get(request$).raw);
+  const nativeCallbackHeader = connectorNativeCallbackSchema.safeParse(
+    get(request$).raw.headers.get("x-okou-native-connector-callback"),
+  );
   const result = await set(
     startCustomConnectorOAuth2$,
     {
@@ -172,11 +184,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
         dcrClientMetadata: okouMcpOAuthDynamicClientMetadata(get(request$).raw),
       },
       account: body.data.account,
-      nativeCallback:
-        get(request$).raw.headers.get("x-okou-native-connector-callback") ===
-        "ios-https"
-          ? "ios-https"
-          : undefined,
+      nativeCallback: nativeCallbackHeader.success
+        ? nativeCallbackHeader.data
+        : undefined,
     },
     signal,
   );
@@ -268,7 +278,7 @@ const persistCustomConnectorOAuth2Connection$ = command(
       signal,
     );
     if (result.kind === "stored") {
-      await publishCustomConnectorChanged(args.userId, args.connectorId);
+      await publishCustomConnectorChanged(args, args.connectorId);
     }
     await set(publishBestEffortConnectorRuntimeWakeups$, {
       scope: { orgId: args.orgId, userId: args.userId },
@@ -327,6 +337,28 @@ function safeOAuthErrorCodeMessage(
   }
 }
 
+function safeAutomaticOAuthCallbackErrorMessage(
+  error: McpAutomaticOAuthError,
+): string {
+  switch (error.kind) {
+    case "binding-drift": {
+      return "Automatic MCP OAuth configuration changed during authorization - please try again";
+    }
+    case "temporary": {
+      return "OAuth provider is temporarily unavailable - please try again later";
+    }
+    case "network": {
+      return "Could not reach the OAuth provider token endpoint - please try again";
+    }
+    case "unsafe": {
+      return "OAuth provider endpoint URL is not allowed or could not be resolved - check the connector configuration";
+    }
+    default: {
+      return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
+    }
+  }
+}
+
 function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
   const oauthError =
     error instanceof OAuthError
@@ -366,23 +398,19 @@ function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
     }
   }
   if (error instanceof McpAutomaticOAuthError) {
-    switch (error.kind) {
-      case "binding-drift": {
-        return "Automatic MCP OAuth configuration changed during authorization - please try again";
-      }
-      case "temporary": {
-        return "OAuth provider is temporarily unavailable - please try again later";
-      }
-      case "network": {
-        return "Could not reach the OAuth provider token endpoint - please try again";
-      }
-      default: {
-        return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
-      }
-    }
+    return safeAutomaticOAuthCallbackErrorMessage(error);
+  }
+  if (error instanceof McpOAuthUnsafeUrlError) {
+    return "OAuth provider token URL is not allowed or could not be resolved - check the token URL";
+  }
+  if (error instanceof McpOAuthUnattributedResponseError) {
+    return error.message;
+  }
+  if (error instanceof CustomConnectorOAuthTokenTransportError) {
+    return "Could not reach the OAuth provider token endpoint - please try again";
   }
   if (error instanceof CustomConnectorNetworkError) {
-    return "Could not reach the OAuth provider token endpoint - check the connector URL and network settings";
+    return "Custom connector network authentication is unavailable - check the connector network settings";
   }
   return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
 }
@@ -737,13 +765,15 @@ const callbackOAuth2$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (query.responseMode !== "json") {
     const nativeReturn = nativeConnectorReturn(response);
     if (nativeReturn) {
-      response.headers.set(
-        "Location",
-        connectorCallbackResultUrl(
-          "custom",
-          callbackResultFromRedirect(response),
-        ),
-      );
+      const callbackResult = callbackResultFromRedirect(response);
+      const resultUrl =
+        connectorNativeDirectCallbackUrl(callbackResult) ??
+        connectorCallbackResultUrl("custom", callbackResult);
+      const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
+      nativeResponse.headers.set("Cache-Control", "no-store");
+      nativeResponse.headers.set("Referrer-Policy", "no-referrer");
+      clearConnectorOAuthCookies(nativeResponse);
+      return nativeResponse;
     }
     return response;
   }

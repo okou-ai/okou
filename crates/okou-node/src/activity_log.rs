@@ -11,10 +11,6 @@ use crate::config::{ensure_private_dir, home_dir};
 
 static LOG_OPTIONS: OnceLock<(bool, bool)> = OnceLock::new();
 
-pub(crate) fn options() -> (bool, bool) {
-    LOG_OPTIONS.get().copied().unwrap_or((false, true))
-}
-
 pub fn configure(enabled: bool, shareable: bool) {
     let _ = LOG_OPTIONS.set((enabled, shareable));
 }

@@ -14,6 +14,10 @@ pub(crate) fn complete_url(base_url: &str) -> String {
     routes::webhooks::run::complete::COMPLETE.url(base_url)
 }
 
+pub(crate) fn activity_url(base_url: &str) -> String {
+    routes::webhooks::run::activity::SEND.url(base_url)
+}
+
 pub(crate) fn heartbeat_url(base_url: &str) -> String {
     routes::webhooks::run::heartbeat::SEND.url(base_url)
 }
@@ -25,10 +29,6 @@ pub(crate) fn integration_heartbeat_url(base_url: &str, channel_type: &str) -> S
         },
     )
     .url(base_url)
-}
-
-pub(crate) fn telemetry_url(base_url: &str) -> String {
-    routes::webhooks::run::telemetry::SEND.url(base_url)
 }
 
 pub(crate) fn storage_prepare_url(base_url: &str) -> String {

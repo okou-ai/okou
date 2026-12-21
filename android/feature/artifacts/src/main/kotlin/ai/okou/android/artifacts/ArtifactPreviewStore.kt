@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.feature.artifacts.R
@@ -12,12 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import coil3.memory.MemoryCache
-import java.io.Closeable
 import java.io.File
 import java.io.OutputStream
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -30,34 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okio.ByteString
-
-private val nextZipOverlayNumber = AtomicLong(1L)
-
-fun nextZipOverlayId(): Long = nextZipOverlayNumber.getAndIncrement()
-
-class ZipEntryOverlay(
-    val depth: Int,
-    val openerArtifactId: String,
-    val parentOverlayId: Long?,
-    val archiveName: String,
-    val archiveFile: File,
-    val index: ZipArchiveIndex,
-    val initialEntryIndex: Int,
-    val previewOnly: Boolean,
-    val tempDir: File,
-    val sourcePin: Closeable? = null,
-    val initiallyExpanded: Boolean = false,
-    val overlayId: Long = nextZipOverlayNumber.getAndIncrement(),
-) {
-    var settledEntryIndex: Int =
-        initialEntryIndex.coerceIn(0, (index.entries.size - 1).coerceAtLeast(0))
-}
-
-data class ZipReturnFocus(
-    val targetArtifactId: String,
-    val targetOverlayId: Long?,
-    val entryKey: String,
-)
 
 private class PreviewSlot(val isOverlay: Boolean) {
     var selectedId: String? = null
@@ -137,11 +105,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     var documentReturn by mutableStateOf<ArtifactDocumentReturn?>(null)
         private set
 
-    var zipEntryStack by mutableStateOf<List<ZipEntryOverlay>>(emptyList())
-        private set
-
-    var zipReturnFocus by mutableStateOf<ZipReturnFocus?>(null)
-        private set
+    val overlays = PreviewOverlayStack(service::createZipExtractDir, service::deleteZipExtractDirs)
 
     private val rootSlot = PreviewSlot(isOverlay = false)
     private val overlaySlot = PreviewSlot(isOverlay = true)
@@ -150,7 +114,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
 
     private val failedLocalPdfs = mutableStateSetOf<String>()
-    private val failedLocalZips = mutableStateSetOf<String>()
+    private val failedLocalFiles = mutableSetOf<String>()
 
     private val activePreviews = mutableMapOf<String, PreviewRecord>()
     private val previews = LinkedHashMap<String, PreviewRecord>(3, 0.75f, true)
@@ -215,7 +179,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     fun clear() {
         cleared = true
         cancelAllPreviewJobs(clearPageJob = true)
-        clearZipOverlays()
+        overlays.clear()
         previewVisit = null
         sourceReturnVisit = null
         documentOverlay = null
@@ -223,7 +187,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         slots.forEach(PreviewSlot::clear)
         activePreviews.clear()
         failedLocalPdfs.clear()
-        failedLocalZips.clear()
+        failedLocalFiles.clear()
         previews.clear()
         mutableSaveResult.value = null
         previewObservers.clear { null }
@@ -280,12 +244,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val changedIds = mutableListOf<String>()
         for ((id, record) in activePreviews) {
             val selected = isSelected(id)
-            val released =
-                releasePreviewOriginal(
-                    record,
-                    keepActivePdf = selected,
-                    keepActiveZip = selected,
-                )
+            val released = releasePreviewOriginal(record, selected)
             if (released !== record) {
                 activePreviews[id] = released
                 changedIds += id
@@ -324,7 +283,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (evictedRecords.isNotEmpty()) {
             forgetEvictedMedia(evictedRecords.values)
             invalidateDocuments(evictedRecords.keys)
-            clearZipOverlays(evictedRecords.keys)
+            overlays.clear(evictedRecords.keys)
         }
 
         val visitMatchesThread =
@@ -356,7 +315,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         rootSlot.adjacentIds.clear()
         overlaySlot.clear()
         previews.clear()
-        clearZipOverlays()
+        overlays.clear()
         documentOverlay = null
         documentReturn = null
     }
@@ -393,7 +352,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val deactivatedIds = mutableSetOf<String>()
         if (!slot.isOverlay) {
             clearOverlayPreviewState()
-            clearZipOverlays()
+            overlays.clear()
             documentOverlay = null
             if (documentReturn?.artifactId != id) documentReturn = null
             if (!retainNeighbors) {
@@ -404,7 +363,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 activePreviews.clear()
             }
         } else {
-            clearZipOverlays()
+            overlays.clear()
         }
         val previousSelectedId = slot.switchSelection(id, sourceChatId, retainNeighbors)
         if (previousSelectedId != null && previousSelectedId != id) {
@@ -494,12 +453,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (previewVisit === visit) {
             if (
                 visit == null &&
-                    (documentOverlay != null ||
-                        documentReturn != null ||
-                        zipEntryStack.isNotEmpty())
+                    (documentOverlay != null || documentReturn != null || !overlays.atRoot)
             ) {
                 clearOverlayPreviewState()
-                clearZipOverlays()
+                overlays.clear()
                 documentOverlay = null
                 documentReturn = null
             }
@@ -507,7 +464,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         clearSaveResult()
         cancelAllPreviewJobs()
-        clearZipOverlays()
+        overlays.clear()
         val syncedIds =
             linkedSetOf<String>().apply {
                 addAll(activePreviews.keys)
@@ -516,7 +473,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         activePreviews.clear()
         slots.forEach(PreviewSlot::clear)
         failedLocalPdfs.clear()
-        failedLocalZips.clear()
+        failedLocalFiles.clear()
         documentOverlay = null
         documentReturn = null
         previewVisit = visit
@@ -530,145 +487,37 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         entryIndex: Int,
         initiallyExpanded: Boolean = false,
     ): Boolean {
-        if (index.entries.isEmpty() || !isSelected(artifactId)) return false
+        if (!isSelected(artifactId)) return false
         val state = activePreviews[artifactId]?.state ?: return false
-        if (state.problem.isImageUnavailable) return false
-        val previewOnly = state.access?.previewOnly == true || state.access?.save == null
-        val archiveFile: File
-        val pin: Closeable?
-        when (val content = state.content) {
-            is ArtifactContent.Zip -> {
-                val acquired = content.source.pin() ?: return false
-                archiveFile = content.source.file
-                pin = acquired
-            }
-            is ArtifactContent.LocalZip -> {
-                archiveFile = content.file
-                pin = null
-            }
-            else -> return false
-        }
-        val overlayId = nextZipOverlayNumber.getAndIncrement()
-        val tempDir =
-            try {
-                service.createZipExtractDir(overlayId)
-            } catch (_: Exception) {
-                pin?.close()
-                return false
-            }
-        clearZipOverlays()
-        zipReturnFocus = null
-        zipEntryStack =
-            listOf(
-                ZipEntryOverlay(
-                    depth = 0,
-                    openerArtifactId = artifactId,
-                    parentOverlayId = null,
-                    archiveName = archiveName,
-                    archiveFile = archiveFile,
-                    index = index,
-                    initialEntryIndex = entryIndex.coerceIn(0, index.entries.lastIndex),
-                    previewOnly = previewOnly,
-                    tempDir = tempDir,
-                    sourcePin = pin,
-                    initiallyExpanded = initiallyExpanded,
-                    overlayId = overlayId,
-                ),
-            )
-        return true
+        val archive = state.content as? ArtifactContent.Zip ?: return false
+        // StateFlow can retain the previous, equal directory after the file is re-inspected.
+        if (state.problem.isImageUnavailable || archive.index != index) return false
+        return overlays.openArchive(
+            artifactId,
+            archiveName,
+            archive,
+            entryIndex,
+            previewOnly = state.access?.previewOnly == true || state.access?.save == null,
+            initiallyExpanded = initiallyExpanded,
+        )
     }
 
-    fun pushNestedZipOverlay(
-        parent: ZipEntryOverlay,
-        archiveName: String,
-        archiveFile: File,
-        index: ZipArchiveIndex,
-        entryIndex: Int,
+    fun openRootSqliteTableOverlay(
+        artifactId: String,
+        schemaObject: SqliteSchemaObject,
         initiallyExpanded: Boolean = false,
     ): Boolean {
-        if (index.entries.isEmpty()) return false
-        val currentTop = zipEntryStack.lastOrNull() ?: return false
-        if (currentTop !== parent) return false
-        val overlayId = nextZipOverlayNumber.getAndIncrement()
-        val tempDir =
-            try {
-                service.createZipExtractDir(overlayId)
-            } catch (_: Exception) {
-                return false
-            }
-        zipReturnFocus = null
-        zipEntryStack =
-            zipEntryStack +
-                ZipEntryOverlay(
-                    depth = zipEntryStack.size,
-                    openerArtifactId = parent.openerArtifactId,
-                    parentOverlayId = parent.overlayId,
-                    archiveName = archiveName,
-                    archiveFile = archiveFile,
-                    index = index,
-                    initialEntryIndex = entryIndex.coerceIn(0, index.entries.lastIndex),
-                    previewOnly = parent.previewOnly,
-                    tempDir = tempDir,
-                    sourcePin = null,
-                    initiallyExpanded = initiallyExpanded,
-                    overlayId = overlayId,
-                )
-        return true
-    }
-
-    fun popZipOverlay(expected: ZipEntryOverlay? = zipEntryStack.lastOrNull()) {
-        val current = zipEntryStack.lastOrNull() ?: return
-        if (expected != null && current !== expected) return
-        val settled = current.index.entries.getOrNull(current.settledEntryIndex)
-        zipEntryStack = zipEntryStack.dropLast(1)
-        disposeZipOverlays(listOf(current))
-        zipReturnFocus = settled?.let {
-            ZipReturnFocus(
-                targetArtifactId = current.openerArtifactId,
-                targetOverlayId = current.parentOverlayId,
-                entryKey = it.key,
-            )
-        }
-    }
-
-    fun clearZipOverlays(onlyForArtifactIds: Set<String>? = null) {
-        val currentStack = zipEntryStack
-        if (currentStack.isNotEmpty()) {
-            val matches =
-                onlyForArtifactIds == null ||
-                    currentStack.first().openerArtifactId in onlyForArtifactIds
-            if (matches) {
-                zipEntryStack = emptyList()
-                disposeZipOverlays(currentStack.asReversed())
-            }
-        }
-        val pendingFocus = zipReturnFocus
-        if (
-            pendingFocus != null &&
-                (onlyForArtifactIds == null || pendingFocus.targetArtifactId in onlyForArtifactIds)
-        ) {
-            zipReturnFocus = null
-        }
-    }
-
-    fun hasPendingZipReturn(artifactId: String): Boolean =
-        zipReturnFocus?.let { it.targetArtifactId == artifactId && it.targetOverlayId == null } ==
-            true
-
-    fun consumeZipReturnFocus(focus: ZipReturnFocus) {
-        if (zipReturnFocus == focus) zipReturnFocus = null
-    }
-
-    private fun disposeZipOverlays(overlays: List<ZipEntryOverlay>) {
-        if (overlays.isEmpty()) return
-        val dirs = overlays.map { it.tempDir }
-        overlays.forEach { overlay ->
-            try {
-                overlay.sourcePin?.close()
-            } catch (_: Exception) {}
-        }
-        // Delete extracted layer directories off the main thread even if viewModelScope is closing.
-        CoroutineScope(Dispatchers.IO).launch { dirs.forEach { it.deleteRecursively() } }
+        if (!isSelected(artifactId)) return false
+        val state = activePreviews[artifactId]?.state ?: return false
+        if (state.problem.isImageUnavailable) return false
+        val database = state.content as? ArtifactContent.Sqlite ?: return false
+        return overlays.openTable(
+            artifactId,
+            database,
+            schemaObject.key,
+            canExport = state.access?.save != null && !state.access.previewOnly,
+            initiallyExpanded = initiallyExpanded,
+        )
     }
 
     fun canUseLocalPdf(id: String): Boolean = id !in failedLocalPdfs
@@ -941,7 +790,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val visitThreadId = visit.threadId ?: query.chatThreadId
         if (visitThreadId != null && visitThreadId in catalog.historyUnavailableThreads) return
         if (
-            !catalog.active ||
+            !catalog.isAuthorized() ||
+                !catalog.active ||
                 !catalog.foreground ||
                 previewVisit !== visit ||
                 previewPageJob?.isActive == true
@@ -951,14 +801,19 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (!visit.beginAppend()) return
         previewPageJob = scope.launch {
             try {
-                val page = retryArtifactOperation { service.page(query, cursor) }
+                val page =
+                    retryArtifactOperation(canRetry = catalog::isAuthorized) {
+                        service.page(query, cursor)
+                    }
                 currentCoroutineContext().ensureActive()
+                if (!catalog.isAuthorized()) return@launch
                 visit.receive(page)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 val failure = problem(error)
+                if (!catalog.isAuthorized() && failure != ArtifactProblem.Denied) return@launch
                 if (failure == ArtifactProblem.Denied || failure == ArtifactProblem.Missing) {
                     catalog.onCatalogEdgeFailure(query, failure)
                     visit.denyAccess()
@@ -1017,22 +872,31 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     fun save(id: String, destination: () -> OutputStream) {
-        if (mutableSaveResult.value?.second == ArtifactSaveResult.Saving) return
+        if (
+            !catalog.isAuthorized() || mutableSaveResult.value?.second == ArtifactSaveResult.Saving
+        ) {
+            return
+        }
         val cached = activePreviews[id]?.state?.access?.save
         mutableSaveResult.value = id to ArtifactSaveResult.Saving
         scope.launch {
             var destinationStarted = false
             val result =
                 try {
-                    retryArtifactOperation(canRetry = { !destinationStarted }) {
+                    retryArtifactOperation(
+                        canRetry = { !destinationStarted && catalog.isAuthorized() },
+                    ) {
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation null
                         val file =
                             cached
                                 ?: service.info(id).let { info ->
+                                    if (!catalog.isAuthorized()) return@retryArtifactOperation null
                                     (info.resource as? ArtifactResource.File)?.let {
                                         (info.resolvedAccess ?: service.fileAccess(it, info.item))
                                             .save
                                     }
                                 }
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation null
                         if (file == null) ArtifactSaveResult.Denied
                         else {
                             service.save(file) {
@@ -1050,10 +914,19 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     return@launch
                 } catch (error: Exception) {
                     catalog.handleSessionFailure(error)
-                    if (error.artifactHttpStatus?.let { it in 401..404 } == true) {
-                        ArtifactSaveResult.Denied
-                    } else ArtifactSaveResult.Failed
+                    val denied = error.artifactHttpStatus?.let { it in 401..404 } == true
+                    if (!catalog.isAuthorized() && !denied) {
+                        if (mutableSaveResult.value?.first == id) mutableSaveResult.value = null
+                        return@launch
+                    }
+                    if (denied) ArtifactSaveResult.Denied else ArtifactSaveResult.Failed
                 }
+            if (
+                result == null || (!catalog.isAuthorized() && result != ArtifactSaveResult.Denied)
+            ) {
+                if (mutableSaveResult.value?.first == id) mutableSaveResult.value = null
+                return@launch
+            }
             if (result == ArtifactSaveResult.Denied) {
                 withdrawExport(id, saveDenied = true)
             } else {
@@ -1071,16 +944,33 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    suspend fun prepareOriginalShare(
+    internal suspend fun prepareOriginalHandoff(
         id: String,
         original: ArtifactSave,
-        destination: () -> OutputStream,
+        copy: File,
+        kind: PreviewHandoffKind,
     ): ArtifactSaveResult {
-        fun isCurrent() = isSelected(id) && activePreviews[id]?.state?.access?.save == original
+        val opening = kind == PreviewHandoffKind.Open
+        fun isCurrent(): Boolean {
+            val state = activePreviews[id]?.state ?: return false
+            return catalog.isAuthorized() &&
+                isSelected(id) &&
+                state.access?.save == original &&
+                (!opening || state.content.allowsExternalOpen(archive = state.isZip))
+        }
         if (!isCurrent()) return ArtifactSaveResult.Denied
         return try {
             // The private temporary destination can be replaced on a recoverable retry.
-            retryArtifactOperation(canRetry = ::isCurrent) { service.save(original, destination) }
+            retryArtifactOperation(canRetry = ::isCurrent) {
+                service.save(original) { copy.outputStream() }
+            }
+            // A live reference can deliver a new revision under the same filename and MIME type.
+            val format =
+                if (opening) detectArchiveFormat(original.contentType, original.filename) else null
+            if (format != null) {
+                val inspected = PreviewFileFormat.Archive(format).inspect(copy, original.filename)
+                if (!inspected.allowsExternalOpen()) return ArtifactSaveResult.Denied
+            }
             if (isCurrent()) ArtifactSaveResult.Saved else ArtifactSaveResult.Denied
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1097,7 +987,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     suspend fun renewMediaAccess(id: String): HttpUrl? {
-        if (id !in activePreviews) return null
+        if (!catalog.isAuthorized() || id !in activePreviews) return null
         val target = parsePreviewTarget(id, service::parseArtifact)
         if (target is PreviewTarget.ExternalMedia) return null
         val unverifiedTarget =
@@ -1106,13 +996,31 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return try {
             val details = service.info(id)
             if (!unverifiedTarget) stage = ReadStage.Detail
-            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
+            if (
+                !catalog.isAuthorized() ||
+                    failClosedIfUnavailable(id, details) ||
+                    id !in activePreviews
+            ) {
+                return null
+            }
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
-            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
+            if (
+                !catalog.isAuthorized() ||
+                    failClosedIfUnavailable(id, details) ||
+                    id !in activePreviews
+            ) {
+                return null
+            }
             val freshUrl = access.url ?: return null
             val mediaContent = service.fileContent(resource, access) as? ArtifactContent.Media
-            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
+            if (
+                !catalog.isAuthorized() ||
+                    failClosedIfUnavailable(id, details) ||
+                    id !in activePreviews
+            ) {
+                return null
+            }
             if (mediaContent != null) {
                 updatePreview(id) {
                     copy(
@@ -1191,7 +1099,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun clearOverlayPreviewState() {
         val overlayIds = overlaySlot.allIds()
-        clearZipOverlays(overlayIds)
+        overlays.clear(overlayIds)
         val previousSelected = overlaySlot.selectedId
         val overlayVisitIds =
             overlayPreviewVisit?.entries?.mapTo(linkedSetOf()) { it.source }.orEmpty()
@@ -1208,7 +1116,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         for (id in overlayIds + overlayVisitIds) {
             if (!rootSlot.contains(id) && id !in rootVisitIds) {
                 failedLocalPdfs.remove(id)
-                failedLocalZips.remove(id)
+                failedLocalFiles.remove(id)
             }
         }
         syncedIds.forEach(previewObservers::sync)
@@ -1224,19 +1132,18 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun releasePreviewOriginal(
         record: PreviewRecord,
-        keepActivePdf: Boolean = false,
-        keepActiveZip: Boolean = false,
+        selected: Boolean,
     ): PreviewRecord {
         val released =
             when (val content = record.state.content) {
                 is ArtifactContent.OriginalImage ->
                     record.state.copy(content = ArtifactContent.PreparedImage(content.fallback))
                 is ArtifactContent.Pdf ->
-                    if (keepActivePdf && !content.prepared) record.state
+                    if (selected && !content.prepared) record.state
                     else record.state.copy(content = ArtifactContent.PreparedPdf)
-                is ArtifactContent.Zip ->
-                    if (keepActiveZip && !content.prepared) record.state
-                    else record.state.copy(content = ArtifactContent.PreparedZip)
+                is ArtifactContent.ReadyFile ->
+                    if (content.source == null || (selected && !content.prepared)) record.state
+                    else record.state.copy(content = ArtifactContent.PreparedFile)
                 else -> record.state
             }
         return if (released === record.state) record else record.copy(state = released)
@@ -1264,7 +1171,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         val mediaState =
             (listOfNotNull(state) + allStatesFor(id)).firstOrNull {
-                it.isFullScreenMedia || it.isZip
+                it.isFullScreenMedia || it.isZip || it.isSqlite
             }
         evictPreviewLinkEditors(id, state)
         previewJobs.remove(id)?.cancel()
@@ -1275,7 +1182,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             previews.remove(id)
         }
         invalidateDocuments(setOf(id))
-        clearZipOverlays(setOf(id))
+        overlays.clear(setOf(id))
         for (slot in slots) {
             if (slot.selectedId == id) slot.blockedChatId = threadId
             else slot.adjacentIds.remove(id)
@@ -1296,19 +1203,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return true
     }
 
-    private fun localPreviewPdf(id: String): File? =
-        if (!canUseLocalPdf(id)) null
-        else
-            listOfNotNull(overlayPreviewVisit, previewVisit).firstNotNullOfOrNull { visit ->
-                visit.entries.firstOrNull { it.source == id && it.localFile != null }?.localFile
-            }
-
-    private fun localPreviewZip(id: String): File? =
-        if (id in failedLocalZips) null
-        else
-            listOfNotNull(overlayPreviewVisit, previewVisit).firstNotNullOfOrNull { visit ->
-                visit.entries.firstOrNull { it.source == id && it.localFile != null }?.localFile
-            }
+    private fun localPreviewFile(id: String): File? =
+        listOfNotNull(overlayPreviewVisit, previewVisit).firstNotNullOfOrNull { visit ->
+            visit.entries.firstOrNull { it.source == id && it.localFile != null }?.localFile
+        }
 
     private fun evictMatching(
         source: MutableMap<String, PreviewRecord>,
@@ -1329,7 +1227,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private fun forgetEvictedMedia(records: Collection<PreviewRecord>) {
         // Release image caches after iterating `previews` because `forgetImage` mutates `previews`.
         records
-            .filter { it.state.isFullScreenMedia || it.state.isZip }
+            .filter { it.state.isFullScreenMedia || it.state.isZip || it.state.isSqlite }
             .forEach {
                 forgetImage(it.state)
             }
@@ -1400,33 +1298,26 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         )
     }
 
-    private fun releasePdfContent(id: String, file: ArtifactPdfFile) {
-        if (cleared) return
-        val record = activePreviews[id] ?: return
-        if ((record.state.content as? ArtifactContent.Pdf)?.source === file) {
-            val readStartedAt =
-                record.state.readStartedAt.takeIf { previewJobs[id]?.isActive == true }
-            activePreviews[id] =
-                record.copy(
-                    state = record.state.copy(content = null, readStartedAt = readStartedAt),
-                )
-            previewObservers.sync(id)
-        }
-    }
+    private val ArtifactContent?.pinnedSource: PinnedDiskFile?
+        get() =
+            when (this) {
+                is ArtifactContent.Pdf -> source
+                is ArtifactContent.ReadyFile -> source
+                else -> null
+            }
 
-    private fun releaseZipContent(id: String, file: ArtifactZipFile) {
+    private fun releasePinnedContent(id: String, file: PinnedDiskFile) {
         if (cleared) return
         val record = activePreviews[id] ?: return
-        if ((record.state.content as? ArtifactContent.Zip)?.source === file) {
-            clearZipOverlays(setOf(id))
-            val readStartedAt =
-                record.state.readStartedAt.takeIf { previewJobs[id]?.isActive == true }
-            activePreviews[id] =
-                record.copy(
-                    state = record.state.copy(content = null, readStartedAt = readStartedAt),
-                )
-            previewObservers.sync(id)
-        }
+        val content = record.state.content
+        if (content.pinnedSource !== file) return
+        if (content is ArtifactContent.ReadyFile) overlays.clear(setOf(id))
+        val readStartedAt = record.state.readStartedAt.takeIf { previewJobs[id]?.isActive == true }
+        activePreviews[id] =
+            record.copy(
+                state = record.state.copy(content = null, readStartedAt = readStartedAt),
+            )
+        previewObservers.sync(id)
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
@@ -1472,7 +1363,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         previous.access?.version?.let { version -> inlineImages.forgetVersion(version) }
         catalog.evictThumbnailsFor(previous.id)
         if (previous.isPdf) failedLocalPdfs.add(previous.id)
-        if (previous.isZip) failedLocalZips.add(previous.id)
+        if (previous.isZip || previous.isSqlite) failedLocalFiles.add(previous.id)
     }
 
     private fun withdrawExport(
@@ -1482,7 +1373,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     ) {
         if (lostAccess != null) {
             evictPreviewLinkEditors(id)
-            clearZipOverlays(setOf(id))
+            overlays.clear(setOf(id))
             val candidate = allStatesFor(id).firstOrNull()
             if (candidate != null) forgetImage(candidate) else previews.remove(id)
             val revokeSource =
@@ -1525,21 +1416,27 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     private fun readPreview(id: String, refresh: Boolean = false) {
-        if (!catalog.active || !catalog.foreground || isVisitDeniedFor(id)) return
+        if (
+            !catalog.isAuthorized() ||
+                !catalog.active ||
+                !catalog.foreground ||
+                isVisitDeniedFor(id)
+        )
+            return
         val record = activePreviews[id] ?: return
         val before = record.state
         val selected = isSelected(id)
         val preparedImage = before.content as? ArtifactContent.PreparedImage
         val preparedPdf = before.content is ArtifactContent.PreparedPdf
-        val preparedZip = before.content is ArtifactContent.PreparedZip
+        val preparedFile = before.content is ArtifactContent.PreparedFile
         val promote =
             selected &&
                 (preparedImage != null ||
                     preparedPdf ||
-                    preparedZip ||
+                    preparedFile ||
                     (before.content as? ArtifactContent.OriginalImage)?.prepared == true ||
                     (before.content as? ArtifactContent.Pdf)?.prepared == true ||
-                    (before.content as? ArtifactContent.Zip)?.prepared == true)
+                    (before.content as? ArtifactContent.ReadyFile)?.prepared == true)
         if (!refresh) {
             val previous = previewJobs[id]
             if (previous?.isActive == true && !promote) return
@@ -1554,8 +1451,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         previewJobs.remove(id)?.cancel()
         val startedAt =
             before.readStartedAt.takeIf {
-                !refresh && (preparedImage != null || preparedPdf || preparedZip)
-            } ?: markContentReadStart(MemorySnapshotClock)
+                !refresh && (preparedImage != null || preparedPdf || preparedFile)
+            } ?: markContentReadStart(catalog.snapshotClock)
         previewJobs[id] = scope.launch {
             val target = parsePreviewTarget(id, service::parseArtifact)
             // Unverified URL metadata describes the URL. Only reading it establishes access.
@@ -1566,9 +1463,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             var stage = ReadStage.Unverified
             try {
                 updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
-                retryArtifactOperation { remainingRetries ->
+                retryArtifactOperation(canRetry = catalog::isAuthorized) { remainingRetries ->
+                    if (!catalog.isAuthorized()) return@retryArtifactOperation
                     stage = ReadStage.Unverified
                     val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
+                    if (!catalog.isAuthorized()) return@retryArtifactOperation
                     if (!unverifiedTarget) stage = ReadStage.Detail
                     applyResolvedInfo(id, info)
                     val content =
@@ -1579,18 +1478,16 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                             remainingRetries = remainingRetries,
                             onFileAccess = { if (!unverifiedTarget) stage = ReadStage.FileAccess },
                         )
+                    if (!catalog.isAuthorized()) return@retryArtifactOperation
                     updatePreview(id) {
-                        copy(content = content, problem = null).also {
+                        withLoadedContent(content).also {
                             when {
                                 content is ArtifactContent.PreparedImage ||
                                     content is ArtifactContent.PreparedPdf ||
                                     content is ArtifactContent.LocalPdf ||
-                                    content is ArtifactContent.PreparedZip ||
-                                    content is ArtifactContent.LocalZip ||
-                                    content is ArtifactContent.ZipEmpty ||
-                                    content is ArtifactContent.ZipOversized ||
-                                    content is ArtifactContent.ZipTooManyEntries ||
-                                    content is ArtifactContent.ZipInvalid -> Unit
+                                    content is ArtifactContent.PreparedFile ||
+                                    (content is ArtifactContent.FilePreview &&
+                                        content != ArtifactContent.Unsupported) -> Unit
                                 it.hasReadableContent -> rememberPreview(it)
                                 else -> previews.remove(id)
                             }
@@ -1601,7 +1498,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 if (
                     (promoted?.content is ArtifactContent.PreparedImage ||
                         promoted?.content is ArtifactContent.PreparedPdf ||
-                        promoted?.content is ArtifactContent.PreparedZip) &&
+                        promoted?.content is ArtifactContent.PreparedFile) &&
                         previewJobs[id] == currentCoroutineContext()[Job]
                 ) {
                     // This read began as a neighbor. Recheck access for the selected original.
@@ -1612,6 +1509,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
+                if (!catalog.isAuthorized() && artifactProblem(error) != ArtifactProblem.Denied) {
+                    return@launch
+                }
                 handlePreviewFailure(id, error, target, unverifiedTarget, stage)
             }
         }
@@ -1649,17 +1549,37 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return info
     }
 
+    private fun ArtifactPreviewState.withLoadedContent(
+        loaded: ArtifactContent,
+    ): ArtifactPreviewState {
+        val genericType = (loaded as? ArtifactContent.FilePreview).genericFileType
+        if (!isSqlite || genericType == null) return copy(content = loaded, problem = null)
+        return copy(
+            content = loaded,
+            problem = null,
+            item = item?.copy(kind = ArtifactKind.File),
+            info = info?.let { it.copy(item = it.item.copy(kind = ArtifactKind.File)) },
+            access =
+                access?.let {
+                    it.copy(type = genericType, save = it.save?.copy(contentType = genericType))
+                },
+        )
+    }
+
     private suspend fun applyResolvedInfo(id: String, info: ArtifactInfo) {
         updatePreview(id) {
             val previousFile = this.info?.mediaFileId
-            val preservePromotedPdf =
-                this.item?.kind == ArtifactKind.Pdf && info.item.kind == ArtifactKind.File
-            val preservePromotedZip =
-                this.item?.kind == ArtifactKind.Zip && info.item.kind == ArtifactKind.File
+            val promotedKind =
+                item?.kind?.takeIf {
+                    info.item.kind == ArtifactKind.File &&
+                        (it == ArtifactKind.Pdf ||
+                            it == ArtifactKind.Zip ||
+                            it == ArtifactKind.Database)
+                }
             val file =
                 info.mediaFileId
                     ?: (info.resource as? ArtifactResource.File)?.fileId.takeIf {
-                        preservePromotedPdf || preservePromotedZip
+                        promotedKind != null
                     }
             val identified = previousFile != null && file != null
             val sameResource =
@@ -1667,19 +1587,15 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (!sameResource) {
                 previews.remove(id)
                 linkEditors.evict(this.linkSource)
-                clearZipOverlays(setOf(id))
+                overlays.clear(setOf(id))
                 if (identified) forgetImage(this)
             } else if (this.info?.linkSource != null && this.info.linkSource != info.linkSource) {
                 linkEditors.evict(this.info.linkSource)
             }
             val effectiveInfo =
-                when {
-                    sameResource && preservePromotedPdf ->
-                        info.copy(item = info.item.copy(kind = ArtifactKind.Pdf))
-                    sameResource && preservePromotedZip ->
-                        info.copy(item = info.item.copy(kind = ArtifactKind.Zip))
-                    else -> info
-                }
+                if (sameResource && promotedKind != null)
+                    info.copy(item = info.item.copy(kind = promotedKind))
+                else info
             copy(
                 item = effectiveInfo.item,
                 info = effectiveInfo,
@@ -1720,16 +1636,29 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val pdf =
             access.isPdf &&
                 (info.item.kind == ArtifactKind.Pdf || info.item.kind == ArtifactKind.File)
-        val zip =
-            access.isZip &&
-                (info.item.kind == ArtifactKind.Zip || info.item.kind == ArtifactKind.File)
+        val supportsArchive =
+            info.item.kind == ArtifactKind.Zip || info.item.kind == ArtifactKind.File
+        val archiveFormat = if (supportsArchive) access.archiveFormat else null
+        val supportsSqlite =
+            info.item.kind == ArtifactKind.Database || info.item.kind == ArtifactKind.File
+        val format =
+            when {
+                archiveFormat != null -> PreviewFileFormat.Archive(archiveFormat)
+                supportsSqlite && access.isSqlite -> PreviewFileFormat.Database
+                else -> null
+            }
+        val archive = format is PreviewFileFormat.Archive
+        val sqlite = format == PreviewFileFormat.Database
         val resolvedKind =
             when {
                 pdf && info.item.kind == ArtifactKind.File -> ArtifactKind.Pdf
-                zip && info.item.kind == ArtifactKind.File -> ArtifactKind.Zip
+                archive && info.item.kind == ArtifactKind.File -> ArtifactKind.Zip
+                sqlite && info.item.kind == ArtifactKind.File -> ArtifactKind.Database
                 !pdf && info.item.kind == ArtifactKind.Pdf && access.url != null ->
                     fileArtifactKind(access.type, access.name)
-                !zip && info.item.kind == ArtifactKind.Zip && access.url != null ->
+                !archive && info.item.kind == ArtifactKind.Zip && access.url != null ->
+                    fileArtifactKind(access.type, access.name)
+                !sqlite && info.item.kind == ArtifactKind.Database && access.url != null ->
                     fileArtifactKind(access.type, access.name)
                 else -> info.item.kind
             }
@@ -1737,9 +1666,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val fullScreenMedia = image || resolvedKind.isVideoKind || pdf
         val prepareImage = image && !isSelected(id)
         val preparePdf = pdf && !isSelected(id)
-        val prepareZip = zip && !isSelected(id)
+        val prepareFile = format != null && !isSelected(id)
         val initialAccess =
-            if (prepareImage || preparePdf || prepareZip) access.copy(save = null) else access
+            if (prepareImage || preparePdf || prepareFile) access.copy(save = null) else access
         val previous = activePreviews[id]?.state
         val sameFile = access.pointsToSameImage(previous?.access)
         val replaced = previous?.access?.url != null && !sameFile
@@ -1755,17 +1684,15 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 linkEditors.evict(this.access.linkSource)
             }
             val demotedPdf = !pdf && this.item?.kind == ArtifactKind.Pdf
-            val demotedZip = !zip && this.item?.kind == ArtifactKind.Zip
-            if (fullScreenMedia && !sameFile) {
+            val demotedFile =
+                (!archive && this.item?.kind == ArtifactKind.Zip) ||
+                    (!sqlite && this.item?.kind == ArtifactKind.Database)
+            if (demotedFile || (format != null && replaced)) overlays.clear(setOf(id))
+            if ((fullScreenMedia || format != null) && !sameFile) {
                 previews.remove(id)
                 if (replaced) forgetImage(this)
-            } else if (demotedPdf || demotedZip) {
+            } else if (demotedPdf || demotedFile) {
                 previews.remove(id)
-                if (demotedZip) clearZipOverlays(setOf(id))
-            } else if (zip && replaced) {
-                previews.remove(id)
-                forgetImage(this)
-                clearZipOverlays(setOf(id))
             }
             copy(
                 item = resolvedInfo.item,
@@ -1773,152 +1700,53 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 access = initialAccess,
                 content =
                     content.takeIf {
-                        !demotedPdf && !demotedZip && ((!fullScreenMedia && !zip) || sameFile)
+                        !demotedPdf &&
+                            !demotedFile &&
+                            ((!fullScreenMedia && format == null) || sameFile)
                     },
             )
         }
-        val localPdf = if (pdf) localPreviewPdf(id) else null
+        val localPdf = if (pdf && canUseLocalPdf(id)) localPreviewFile(id) else null
         val readableLocalPdf =
             if (localPdf != null) {
                 val readable = withContext(Dispatchers.IO) { localPdf.isFile && localPdf.canRead() }
                 if (!readable) failedLocalPdfs.add(id)
                 readable && canUseLocalPdf(id)
             } else false
-        val localZip = if (zip) localPreviewZip(id) else null
-        val localZipContent: ArtifactContent? =
-            if (localZip != null) {
-                val inspectedLocal =
-                    withContext(Dispatchers.IO) {
-                        if (!localZip.isFile || !localZip.canRead()) null
-                        else if (localZip.length() > MAX_ZIP_BYTES) ArtifactContent.ZipOversized
-                        else
-                            when (val result = ZipArchiveReader.inspect(localZip)) {
-                                is ZipInspectResult.Ready ->
-                                    ArtifactContent.LocalZip(localZip, result.index)
-                                ZipInspectResult.Empty -> ArtifactContent.ZipEmpty
-                                ZipInspectResult.TooManyEntries -> ArtifactContent.ZipTooManyEntries
-                                ZipInspectResult.Corrupt -> null
-                            }
-                    }
-                if (inspectedLocal == null) failedLocalZips.add(id)
-                inspectedLocal
-            } else null
-        if (localZipContent != null) return localZipContent
         if (image && access.isRasterImage) {
-            holdPinnedContent<ArtifactImageFile>(
-                id = id,
-                access = access,
-                initialAccess = initialAccess,
-                withFile = { useFile ->
-                    service.images.withFile(
-                        checkNotNull(access.url),
-                        access.version,
-                        cachedOnly = prepareImage,
-                        fallbackCacheKey = access.uploadedImageCacheKey,
-                        use = useFile,
-                    ) ?: Unit
-                },
-                buildContent = { state, file, neighboring ->
+            service.images.withFile<Unit>(
+                checkNotNull(access.url),
+                access.version,
+                cachedOnly = prepareImage,
+                fallbackCacheKey = access.uploadedImageCacheKey,
+            ) { file ->
+                holdPinnedContent(id, access, initialAccess) { state, neighboring ->
                     ArtifactContent.OriginalImage(
                         file,
                         state.content?.previewBitmap,
                         prepared = neighboring,
                     )
-                },
-            )
-        } else if (pdf && !readableLocalPdf) {
-            holdPinnedContent<ArtifactPdfFile>(
-                id = id,
-                access = access,
-                initialAccess = initialAccess,
-                withFile = { useFile ->
-                    service.pdfs.withFile(
-                        checkNotNull(access.url),
-                        access.version,
-                        cachedOnly = preparePdf,
-                        use = useFile,
-                    ) ?: Unit
-                },
-                buildContent = { _, file, neighboring ->
-                    ArtifactContent.Pdf(file, prepared = neighboring)
-                },
-                onAttached = { previousState, file ->
-                    if ((previousState.content as? ArtifactContent.Pdf)?.source !== file) {
-                        val ownerThread = Thread.currentThread()
-                        file.onRelease {
-                            if (Thread.currentThread() === ownerThread) {
-                                releasePdfContent(id, file)
-                            } else {
-                                scope.launch { releasePdfContent(id, file) }
-                            }
-                        }
-                    }
-                },
-            )
-        } else if (zip) {
-            val knownSize = access.sizeBytes ?: resource.sizeBytes
-            if (knownSize != null && knownSize > MAX_ZIP_BYTES) {
-                return ArtifactContent.ZipOversized
-            }
-            var terminalZipContent: ArtifactContent? = null
-            try {
-                service.zips.withFile(
-                    checkNotNull(access.url),
-                    access.version,
-                    cachedOnly = prepareZip,
-                ) { file ->
-                    when (
-                        val inspected =
-                            withContext(Dispatchers.IO) { ZipArchiveReader.inspect(file.file) }
-                    ) {
-                        is ZipInspectResult.Ready -> {
-                            val neighboring = !isSelected(id)
-                            var previousState: ArtifactPreviewState? = null
-                            updatePreview(id) {
-                                previousState = this
-                                copy(
-                                    access =
-                                        when {
-                                            this.access !== initialAccess -> this.access
-                                            neighboring -> access.copy(save = null)
-                                            else -> access
-                                        },
-                                    content =
-                                        ArtifactContent.Zip(
-                                            source = file,
-                                            index = inspected.index,
-                                            prepared = neighboring,
-                                        ),
-                                    problem = null,
-                                )
-                            }
-                            if ((previousState?.content as? ArtifactContent.Zip)?.source !== file) {
-                                val ownerThread = Thread.currentThread()
-                                file.onRelease {
-                                    if (Thread.currentThread() === ownerThread) {
-                                        releaseZipContent(id, file)
-                                    } else {
-                                        scope.launch { releaseZipContent(id, file) }
-                                    }
-                                }
-                            }
-                            awaitCancellation()
-                        }
-                        ZipInspectResult.Empty -> terminalZipContent = ArtifactContent.ZipEmpty
-                        ZipInspectResult.TooManyEntries ->
-                            terminalZipContent = ArtifactContent.ZipTooManyEntries
-                        ZipInspectResult.Corrupt -> {
-                            file.discardUnreadable()
-                            terminalZipContent = ArtifactContent.ZipInvalid
-                        }
-                    }
                 }
-            } catch (_: ResponseLimitExceeded) {
-                return ArtifactContent.ZipOversized
             }
-            if (terminalZipContent != null) return terminalZipContent
-            if (prepareZip) return ArtifactContent.PreparedZip
-            return ArtifactContent.ZipInvalid
+        } else if (pdf && !readableLocalPdf) {
+            service.pdfs.withFile<Unit>(
+                checkNotNull(access.url),
+                access.version,
+                cachedOnly = preparePdf,
+            ) { file ->
+                holdPinnedContent(id, access, initialAccess) { _, neighboring ->
+                    ArtifactContent.Pdf(file, prepared = neighboring)
+                }
+            }
+        } else if (format != null) {
+            return loadInspectedFile(
+                id,
+                format,
+                access,
+                initialAccess,
+                access.sizeBytes ?: resource.sizeBytes,
+                prepareFile,
+            )
         }
         return when {
             prepareImage ->
@@ -1935,35 +1763,94 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    private suspend fun <F> holdPinnedContent(
+    private suspend fun loadInspectedFile(
+        id: String,
+        format: PreviewFileFormat,
+        access: ArtifactAccess,
+        initialAccess: ArtifactAccess,
+        knownSize: Long?,
+        preparing: Boolean,
+    ): ArtifactContent {
+        if (!preparing && id !in failedLocalFiles) {
+            localPreviewFile(id)?.let { local ->
+                val inspected = format.inspect(local, access.name)
+                if (
+                    inspected != ArtifactContent.ZipInvalid &&
+                        inspected != ArtifactContent.SqliteInvalid
+                ) {
+                    return inspected
+                }
+                failedLocalFiles.add(id)
+            }
+        }
+        if (knownSize != null && knownSize > format.byteLimit) {
+            return if (preparing) ArtifactContent.PreparedFile else format.oversized
+        }
+        val terminal =
+            try {
+                service.zips.withFile(
+                    checkNotNull(access.url),
+                    access.version,
+                    cachedOnly = preparing,
+                ) { file ->
+                    val inspected = format.inspect(file.file, access.name)
+                    when (inspected) {
+                        is ArtifactContent.ReadyFile ->
+                            holdPinnedContent(id, access, initialAccess) { _, neighboring ->
+                                when (inspected) {
+                                    is ArtifactContent.Zip ->
+                                        inspected.copy(source = file, prepared = neighboring)
+                                    is ArtifactContent.Sqlite ->
+                                        inspected.copy(source = file, prepared = neighboring)
+                                }
+                            }
+                        ArtifactContent.ZipInvalid,
+                        ArtifactContent.ZipUnsafe,
+                        ArtifactContent.SqliteInvalid,
+                        ArtifactContent.Unsupported -> file.discardUnreadable()
+                        else -> Unit
+                    }
+                    inspected
+                }
+            } catch (_: ResponseLimitExceeded) {
+                format.oversized
+            }
+        // A neighbor must go back through file access on selection, even on a terminal cache hit.
+        return if (preparing) ArtifactContent.PreparedFile else checkNotNull(terminal)
+    }
+
+    private suspend fun holdPinnedContent(
         id: String,
         access: ArtifactAccess,
         initialAccess: ArtifactAccess,
-        withFile: suspend (suspend (F) -> Unit) -> Unit,
-        buildContent: (ArtifactPreviewState, F, Boolean) -> ArtifactContent,
-        onAttached: ((ArtifactPreviewState, F) -> Unit)? = null,
-    ) {
-        withFile { file ->
-            val neighboring = !isSelected(id)
-            var previous: ArtifactPreviewState? = null
-            updatePreview(id) {
-                previous = this
-                copy(
-                    // Finishing the file read cannot restore withdrawn export access.
-                    access =
-                        when {
-                            this.access !== initialAccess -> this.access
-                            neighboring -> access.copy(save = null)
-                            else -> access
-                        },
-                    content = buildContent(this, file, neighboring),
-                    problem = null,
-                )
-            }
-            previous?.let { onAttached?.invoke(it, file) }
-            // This selected/neighbor read owns the file until it leaves the pager window.
-            awaitCancellation()
+        buildContent: (ArtifactPreviewState, Boolean) -> ArtifactContent,
+    ): Nothing {
+        val neighboring = !isSelected(id)
+        var attached: PinnedDiskFile? = null
+        updatePreview(id) {
+            val next = buildContent(this, neighboring)
+            attached = next.pinnedSource?.takeUnless { it === content.pinnedSource }
+            copy(
+                // Finishing the file read cannot restore withdrawn export access.
+                access =
+                    when {
+                        this.access !== initialAccess -> this.access
+                        neighboring -> access.copy(save = null)
+                        else -> access
+                    },
+                content = next,
+                problem = null,
+            )
         }
+        attached?.let { file ->
+            val ownerThread = Thread.currentThread()
+            file.onRelease {
+                if (Thread.currentThread() === ownerThread) releasePinnedContent(id, file)
+                else scope.launch { releasePinnedContent(id, file) }
+            }
+        }
+        // This selected/neighbor read owns the file until it leaves the pager window.
+        awaitCancellation()
     }
 
     private suspend fun handlePreviewFailure(
@@ -1978,11 +1865,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val discardContent = revoked || errorType == ArtifactProblem.Unsupported
         if (revoked) {
             evictPreviewLinkEditors(id, activePreviews[id]?.state)
-            clearZipOverlays(setOf(id))
+            overlays.clear(setOf(id))
         }
         val uploadedVisual = revoked && isUploadedVisual(id, target)
         updatePreview(id) {
-            val failClosedFile = isFullScreenMedia || isZip
+            val failClosedFile = isFullScreenMedia || isZip || isSqlite
             if (revoked) {
                 if (failClosedFile || uploadedVisual) forgetImage(this) else previews.remove(id)
                 if (uploadedVisual) {
@@ -2062,7 +1949,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             inlineImages.invalidate(documentScopes)
         }
         reconcileDocumentState(id, replacement?.revision, hasContent, unavailable)
-        if (unavailable) clearZipOverlays(setOf(id))
+        if (unavailable) {
+            overlays.clear(setOf(id))
+        }
         if (documentScopes.isNotEmpty()) {
             evictDocumentScopedPreviews(documentScopes)
         }

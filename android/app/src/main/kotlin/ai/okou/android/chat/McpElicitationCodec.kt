@@ -1,27 +1,15 @@
 package ai.okou.android.chat
 
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
-import java.util.Locale
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
-import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.encodeUtf8
 
 internal const val ElicitationMaxTextLength = 2000
 
-private val base64Url = Regex("[A-Za-z0-9_-]+")
 private val reservedProperties = setOf("__proto__", "constructor", "prototype")
-private val jsonNumber = Regex("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
-internal val elicitationWhitespace =
-    Regex(
-        "[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+",
-    )
+internal val elicitationWhitespace = jsWhitespaceRuns
 
 internal data class ElicitationActionRequest(
     val requestId: String,
@@ -30,7 +18,12 @@ internal data class ElicitationActionRequest(
     val encodedPayload: String,
 ) {
     val resourceKey: String
-        get() = "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
+        get() =
+            if (payload.requiresMemberConfirmation) {
+                "$ElicitationPath$requestId?confirmation=member&threadId=$threadId"
+            } else {
+                "$ElicitationPath$requestId?payload=$encodedPayload&threadId=$threadId"
+            }
 
     override fun toString() = "ElicitationActionRequest"
 }
@@ -41,6 +34,7 @@ internal data class McpElicitationPayload(
     val message: String,
     val schema: McpElicitationSchema,
     val requiresMemberConfirmation: Boolean,
+    val toolContext: String? = null,
 )
 
 internal data class McpElicitationSchema(
@@ -93,66 +87,32 @@ internal fun parseElicitationRequest(
     url: HttpUrl,
     threadId: String,
 ): ElicitationActionRequest? {
-    val requestId = url.encodedPath.removePrefix(ElicitationPath)
-    val claimedThread = url.queryParameter("threadId") ?: return null
-    val encoded = url.queryParameter("payload") ?: return null
-    if (
-        !isStrictUuid(requestId) ||
-            !isStrictUuid(claimedThread) ||
-            !claimedThread.equals(threadId, ignoreCase = true) ||
-            url.queryParameterNames != setOf("threadId", "payload") ||
-            url.querySize != 2 ||
-            url.fragment != null ||
-            raw.length > 8192 ||
-            raw.any { it < ' ' || it == '\u007f' } ||
-            raw.encodeUtf8().size > 8192 ||
-            url.toString().encodeUtf8().size > 8192
-    )
-        return null
-    return ElicitationActionRequest(
-        requestId.lowercase(Locale.ROOT),
-        threadId.lowercase(Locale.ROOT),
-        decodeElicitationPayload(encoded) ?: return null,
-        encoded,
-    )
-}
-
-private fun decodeElicitationPayload(encoded: String): McpElicitationPayload? {
-    if (!base64Url.matches(encoded)) return null
-    val bytes = encoded.decodeBase64() ?: return null
-    if (bytes.base64Url().trimEnd('=') != encoded) return null
-    return try {
-        val json =
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes.toByteArray()))
-                .toString()
-                .removePrefix("\uFEFF")
-        requireBoundedJsonDepth(json)
-        parsePayload(Json.parseToJsonElement(json).objectValue())
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: CharacterCodingException) {
-        null
-    }
-}
-
-// The accepted schema has fewer than ten levels. Bound parsing cost even for malformed links.
-private fun requireBoundedJsonDepth(json: String) {
-    var depth = 0
-    var quoted = false
-    var escaped = false
-    for (char in json) {
-        when {
-            escaped -> escaped = false
-            quoted && char == '\\' -> escaped = true
-            char == '"' -> quoted = !quoted
-            quoted && char < ' ' -> throw IllegalArgumentException()
-            quoted -> continue
-            char == '{' || char == '[' -> require(++depth <= 10)
-            char == '}' || char == ']' -> require(--depth >= 0)
+    val envelope = parsePayloadActionUrl(raw, url, ElicitationPath, threadId) ?: return null
+    val payload =
+        try {
+            parsePayload(envelope.json)
+        } catch (_: IllegalArgumentException) {
+            return null
         }
-    }
+    return ElicitationActionRequest(
+        envelope.requestId,
+        envelope.threadId,
+        payload,
+        envelope.encodedPayload,
+    )
+}
+
+internal fun parseMemberConfirmationPayload(
+    payload: Map<String, JsonElement>,
+): McpElicitationPayload {
+    val json = JsonObject(payload)
+    require(
+        json.keys.all {
+            it in setOf("v", "source", "title", "message", "requestedSchema", "toolContext")
+        },
+    )
+    val toolContext = json["toolContext"]?.stringValue()?.trimElicitation()?.ifEmpty { null }
+    return parseCommonPayload(json, requiresMemberConfirmation = true, toolContext = toolContext)
 }
 
 private fun parsePayload(payload: JsonObject): McpElicitationPayload {
@@ -163,15 +123,28 @@ private fun parsePayload(payload: JsonObject): McpElicitationPayload {
     )
     val confirmation = payload["confirmation"]?.stringValue()
     require(confirmation == null || confirmation == "member")
+    return parseCommonPayload(
+        payload,
+        requiresMemberConfirmation = confirmation == "member",
+        toolContext = null,
+    )
+}
+
+private fun parseCommonPayload(
+    payload: JsonObject,
+    requiresMemberConfirmation: Boolean,
+    toolContext: String?,
+): McpElicitationPayload {
     require(payload["v"].numberValue() == 1.0)
     val message = payload["message"].stringValue().trimElicitation()
     require(message.length in 1..2000)
     return McpElicitationPayload(
-        payload.optionalText("source", 128),
-        payload.optionalText("title", 128),
-        message,
-        parseSchema(payload["requestedSchema"].objectValue()),
-        requiresMemberConfirmation = confirmation == "member",
+        source = payload.optionalText("source", 128),
+        title = payload.optionalText("title", 128),
+        message = message,
+        schema = parseSchema(payload["requestedSchema"].objectValue()),
+        requiresMemberConfirmation = requiresMemberConfirmation,
+        toolContext = toolContext,
     )
 }
 
@@ -353,11 +326,7 @@ private fun JsonElement.booleanValue(): Boolean {
     return this == JsonPrimitive(true)
 }
 
-private fun JsonElement?.numberValue(): Double {
-    val raw = requireNotNull((this as? JsonPrimitive)?.takeUnless { it.isString }).content
-    require(jsonNumber.matches(raw))
-    return requireNotNull(raw.toDoubleOrNull()?.takeIf { it.isFinite() })
-}
+private fun JsonElement?.numberValue(): Double = requireNotNull(strictJsonNumberOrNull())
 
 private fun JsonElement.intIn(range: IntRange): Int {
     val value = numberValue()
@@ -366,6 +335,4 @@ private fun JsonElement.intIn(range: IntRange): Int {
     return integer
 }
 
-internal fun String.trimElicitation(): String = trim {
-    elicitationWhitespace.matches(it.toString())
-}
+internal fun String.trimElicitation(): String = trimJsWhitespace()

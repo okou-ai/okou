@@ -1,3 +1,5 @@
+import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
+import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { env } from "../../lib/env";
 import {
@@ -102,6 +104,7 @@ interface CompletionSuccessResponse {
   readonly body: {
     readonly success: true;
     readonly status: TerminalStatus;
+    readonly provisionalActivity?: RunActivity;
   };
   /** Slots the completion transaction released. Terminal completions persist
    * their terminal chat event before scheduling `scheduleReleasedSlotPicks$`. */
@@ -157,6 +160,7 @@ interface CompletionCommit {
 }
 
 type ReleasedCompletionCommit = CompletionCommit & {
+  readonly provisionalActivity?: RunActivity;
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly memoryWarmSource?: MemoryWarmSource;
   readonly workflowCompletionEventId?: string | null;
@@ -365,6 +369,24 @@ function completionPublicationCommit(
   };
 }
 
+// Hand the Guest its own bounded panel for the optional follow-up. No
+// provisional state needs to survive in the terminal row.
+function provisionalActivity(
+  auth: SandboxAuth,
+  commit: CompletionCommit,
+  prior: RunActivitySnapshot | null | undefined,
+): RunActivity | undefined {
+  if (
+    !commit.transitioned ||
+    commit.run.orgId !== auth.orgId ||
+    commit.run.chatThreadId !== auth.threadId ||
+    prior?.runId !== auth.runId
+  ) {
+    return;
+  }
+  return { panel: prior.panel, subagents: prior.subagents };
+}
+
 function completionResponse(
   runId: string,
   commit: ReleasedCompletionCommit,
@@ -419,7 +441,13 @@ function completionResponse(
   }
   return {
     status: 200,
-    body: { success: true, status: commit.responseStatus },
+    body: {
+      success: true,
+      status: commit.responseStatus,
+      ...(commit.provisionalActivity
+        ? { provisionalActivity: commit.provisionalActivity }
+        : {}),
+    },
     releasedSlots: commit.releasedSlots,
     memoryWarmSource: commit.memoryWarmSource,
     workflowCompletionEventId: commit.workflowCompletionEventId,
@@ -551,14 +579,17 @@ export const dispatchCompleteSideEffectsCore$ = command(
   ): Promise<void> => {
     // Both the requesting Run's terminal status and the released chat slot
     // participate in authorization card eligibility, even without appended events.
-    const approvalOwnerId =
+    const approvalOwner =
       input.kind === "terminal"
-        ? input.deliveryNotification?.userId
+        ? input.deliveryNotification
         : input.chatThreadId !== null
-          ? input.userId
+          ? input
           : undefined;
-    if (approvalOwnerId !== undefined) {
-      await publishDesktopShellAuthorizationChangedSafely(approvalOwnerId);
+    if (approvalOwner) {
+      await publishDesktopShellAuthorizationChangedSafely({
+        userId: approvalOwner.userId,
+        orgId: input.orgId,
+      });
       signal.throwIfAborted();
     }
     if (
@@ -762,6 +793,11 @@ export function createAgentRunCompletion(runId: string, userId: string) {
         }
         commit = {
           ...committed,
+          provisionalActivity: provisionalActivity(
+            input.auth,
+            committed,
+            row.provisionalActivity,
+          ),
           memoryWarmSource:
             row.memoryChanged && row.runnerGroup && row.run.runnerHostname
               ? {

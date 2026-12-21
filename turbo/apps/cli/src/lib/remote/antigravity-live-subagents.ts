@@ -35,7 +35,6 @@ export interface AntigravitySubagentStream {
     signal: AbortSignal,
     update: (subagents: LiveSubagents) => void,
   ) => Promise<void>;
-  readonly snapshot: () => LiveSubagents;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -699,13 +698,6 @@ export function createAntigravitySubagentStream(
   const dormantTranscriptOffsets = new Map<string, number>();
   const processedMessages = new Set<string>();
 
-  const snapshot = (): LiveSubagents => {
-    const now = performance.now();
-    return [...agents.values()].map((agent) => {
-      return agent.snapshot(now);
-    });
-  };
-
   const run = async (
     signal: AbortSignal,
     update: (subagents: LiveSubagents) => void,
@@ -763,7 +755,7 @@ export function createAntigravitySubagentStream(
     }
   };
 
-  return { run, snapshot };
+  return { run };
 }
 
 export async function streamAntigravitySubagents(

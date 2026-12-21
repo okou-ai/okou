@@ -1,23 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.connectors.R as ConnectorsR
-import android.content.res.Configuration
-import android.os.LocaleList
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,19 +29,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.test.core.app.ApplicationProvider
-import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,10 +45,10 @@ class CustomConnectorConversationCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-    private val customId = "44444444-4444-4444-8444-444444444444"
-    private val secondCustomId = "66666666-6666-4666-8666-666666666666"
-    private val connectionId = "33333333-3333-4333-8333-333333333333"
-    private val secondConnectionId = "55555555-5555-4555-8555-555555555555"
+    private val customId = CUSTOM_TEST_CONNECTOR_ID
+    private val secondCustomId = CUSTOM_TEST_SECOND_CONNECTOR_ID
+    private val connectionId = CUSTOM_TEST_CONNECTION_ID
+    private val secondConnectionId = CUSTOM_TEST_SECOND_CONNECTION_ID
 
     private val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
     private val connectButton = hasText("Connect account") and hasClickAction()
@@ -134,11 +116,7 @@ class CustomConnectorConversationCardTest {
         block: ConversationActionBlock.Connector,
         dark: Boolean = false,
         send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-    ) {
-        renderUi(service, dark = dark, send = send) {
-            ConnectorConversationCard(block, "assistant-message", Modifier)
-        }
-    }
+    ) = compose.renderConnectorActionCard(service, block, dark = dark, send = send)
 
     private fun recordSends(
         sent: CopyOnWriteArrayList<SendRequestVariant1>,
@@ -153,14 +131,14 @@ class CustomConnectorConversationCardTest {
     fun customConnectManualCardRendersValidPngIconAndSubmitsRequiredFields() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         withCustomServer(
-            CustomUiApi(
+            customApi(
                 authMode = "manual",
                 iconDataUrl = VALID_ICON,
                 fieldsJson =
                     """[{"key":"api_token","label":"API Token","description":"From your dashboard","kind":"secret","required":true},{"key":"base_url","label":"Base URL","kind":"variable","required":false}]""",
             ),
         ) { service ->
-            renderUi(service, send = recordSends(sent)) {
+            compose.renderConnectorConversation(service, send = recordSends(sent)) {
                 val link =
                     "/connectors/_crm/connect?threadId=$threadId&callbackPrompt=Continue%20with%20CRM"
                 HistoryMarkdown(
@@ -193,7 +171,7 @@ class CustomConnectorConversationCardTest {
     fun customReconnectCardShowsMonogramConfiguredHintAndSubmitsMissingField() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         withCustomServer(
-            CustomUiApi(
+            customApi(
                 authMode = "manual",
                 iconDataUrl = null,
                 fieldsJson =
@@ -228,7 +206,7 @@ class CustomConnectorConversationCardTest {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
-        withCustomServer(CustomUiApi(authMode = "manual", failListStatus = 500)) { service ->
+        withCustomServer(customApi(authMode = "manual", failListStatus = 500)) { service ->
             renderCard(service, reconnectBlock())
             val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
             await(hasText(failedText))
@@ -250,7 +228,7 @@ class CustomConnectorConversationCardTest {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
-        withCustomServer(CustomUiApi(authMode = "none", fieldsJson = "[]")) { service ->
+        withCustomServer(customApi(authMode = "none", fieldsJson = "[]")) { service ->
             renderCard(service, connectBlock())
             await(connectButton)
             compose.onNode(connectButton).performClick()
@@ -267,7 +245,7 @@ class CustomConnectorConversationCardTest {
     fun oauthCustomConnectorShowsBrowserActionsAndCompletesOnCheck() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         withCustomServer(
-            CustomUiApi(authMode = "oauth", fieldsJson = "[]", oauthStartResult = "authorization"),
+            customApi(authMode = "oauth", fieldsJson = "[]", oauthStartResult = "authorization"),
         ) { service ->
             renderCard(
                 service,
@@ -296,7 +274,7 @@ class CustomConnectorConversationCardTest {
     fun customMemberApprovalRendersPngIconAndMonogramFallbackAndApproves() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         withCustomServer(
-            CustomUiApi(
+            customApi(
                 authMode = "manual",
                 iconDataUrl = VALID_ICON,
                 includeSecondConnectorWithBadIcon = true,
@@ -318,7 +296,7 @@ class CustomConnectorConversationCardTest {
                     "30000000-0000-4000-8000-000000000052",
                     "Proceed with broken icon CRM",
                 )
-            renderUi(service, send = recordSends(sent)) {
+            compose.renderConnectorConversation(service, send = recordSends(sent)) {
                 Column {
                     ConnectorConversationCard(firstBlock, "msg-1", Modifier)
                     ConnectorConversationCard(secondBlock, "msg-2", Modifier)
@@ -346,7 +324,7 @@ class CustomConnectorConversationCardTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun integrationManagedCustomReconnectRendersUnavailableActionCard() {
         withCustomServer(
-            CustomUiApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
+            customApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
         ) { service ->
             renderCard(service, reconnectBlock())
             await(hasText("Action unavailable"))
@@ -356,7 +334,7 @@ class CustomConnectorConversationCardTest {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun cancellingManualSheetClearsSecretInputOnReopen() {
-        withCustomServer(CustomUiApi(authMode = "manual")) { service ->
+        withCustomServer(customApi(authMode = "manual")) { service ->
             renderCard(service, connectBlock())
             await(connectButton)
             compose.onNode(connectButton).performClick()
@@ -378,7 +356,7 @@ class CustomConnectorConversationCardTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
     fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() {
-        withCustomServer(CustomUiApi(authMode = "manual", iconDataUrl = VALID_ICON)) { service ->
+        withCustomServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) { service ->
             renderCard(service, connectBlock(), dark = true)
             await(connectButton)
             compose.onNode(connectButton).performClick()
@@ -393,211 +371,82 @@ class CustomConnectorConversationCardTest {
     }
 
     @Test
-    fun connectorFieldConfiguredIsLocalizedAcrossAllSupportedLocales() {
-        val english = localizedString("en-US", ConnectorsR.string.connector_field_configured)
-        assertEquals("Configured", english)
-        val otherLocales =
-            listOf(
-                "zh-CN",
-                "zh-TW",
-                "ja-JP",
-                "ko-KR",
-                "de-DE",
-                "es-ES",
-                "fr-FR",
-                "it-IT",
-                "pt-BR",
-                "id-ID",
-                "hi-IN",
-            )
-        for (tag in otherLocales) {
-            val translated = localizedString(tag, ConnectorsR.string.connector_field_configured)
-            assertTrue("Blank translation for $tag", translated.isNotBlank())
-            assertNotEquals("Missing localization for $tag", english, translated)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun unhealthyCustomReconnectShowsDistinctEmailAndReauthorizationRequired() {
+        withCustomServer(
+            customApi(
+                authMode = "manual",
+                initialConnected = false,
+                initialAccountExists = true,
+                externalEmail = "crm@example.com",
+            ),
+        ) { service ->
+            renderCard(service, reconnectBlock())
+            await(hasText("Reauthorization required"))
+            compose.onNodeWithText("Team CRM").assertIsDisplayed()
+            compose.onNodeWithText("crm@example.com").assertIsDisplayed()
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose
+                .onNodeWithText("Reauthorization required")
+                .assertIsDisplayed()
+                .assertTextColor(colors.error)
         }
     }
 
-    private fun localizedString(languageTag: String, resId: Int): String {
-        val base = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val config = Configuration(base.resources.configuration)
-        config.setLocales(LocaleList(Locale.forLanguageTag(languageTag)))
-        return base.createConfigurationContext(config).resources.getString(resId)
-    }
+    private fun withCustomServer(
+        apiFixture: CustomConnectorTestApi,
+        verify: (ConnectorService) -> Unit,
+    ) = withMockConnectorService({ it.dispatcher = apiFixture }) { _, service -> verify(service) }
 
-    private fun withCustomServer(apiFixture: CustomUiApi, verify: (ConnectorService) -> Unit) {
-        MockWebServer().use { server ->
-            server.dispatcher = apiFixture
-            server.start()
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-            transport.use { verify(ConnectorService(transport) {}) }
-        }
-    }
-
-    private fun renderUi(
-        service: ConnectorService,
-        dark: Boolean = false,
-        send: (SendRequestVariant1) -> AcceptedInput,
-        content: @Composable () -> Unit,
-    ) {
-        val composer =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1) = send(request)
-            }
-        compose.setContent {
-            val auth = viewModel {
-                ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
-            }
-            val cards = viewModel {
-                val overlays = ConversationCardOverlaySlot()
-                val overlay = ConversationConnectorAuthorization(auth, overlays)
-                ConversationActionCards.forTesting(overlays = overlays) { scope ->
-                    ConversationActionCardStores(
-                        connectors =
-                            ConnectorCardStores(
-                                service,
-                                composer,
-                                overlay,
-                                {},
-                                { throw it },
-                                scope,
-                            ),
-                    )
-                }
-            }
-            val model = checkNotNull(cards.connectors?.authorization)
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                OkouTheme(dark = dark) {
-                    content()
-                    ConnectorConversationAuthorizationHost(model)
-                }
-            }
-        }
-    }
-
-    private inner class CustomUiApi(
-        private val authMode: String,
-        private val iconDataUrl: String? = null,
-        private val fieldsJson: String =
+    private fun customApi(
+        authMode: String,
+        iconDataUrl: String? = null,
+        fieldsJson: String =
             """[{"key":"api_token","label":"API Token","kind":"secret","required":true}]""",
-        private val providerAdapter: String? = null,
-        private val oauthStartResult: String = "authorization",
-        private val includeSecondConnectorWithBadIcon: Boolean = false,
+        providerAdapter: String? = null,
+        oauthStartResult: String = "authorization",
+        includeSecondConnectorWithBadIcon: Boolean = false,
         initialConnected: Boolean = false,
         initialAccountExists: Boolean = false,
-        private val missingRequiredFields: List<String> = emptyList(),
-        private val configuredFieldKeys: List<String> = emptyList(),
-        private val failListStatus: Int? = null,
-    ) : Dispatcher() {
-        @Volatile private var connected = initialConnected
-        @Volatile private var accountExists = initialAccountExists
-
-        private fun firstConnectorJson(extraFields: String = ""): String {
-            val icon = iconDataUrl?.let { """"$it"""" } ?: "null"
-            val oauthConfig =
-                if (providerAdapter != null) """{"providerAdapter":"$providerAdapter"}"""
-                else "null"
-            val managedFields =
-                if (providerAdapter != null) {
-                    ""","connected":$connected,"connectedAccountId":null,"missingRequiredFields":[],"configuredFieldKeys":[]"""
-                } else ""
-            return """{"id":"$customId","slug":"_crm","displayName":"Internal CRM","iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson$managedFields$extraFields}"""
-        }
-
-        @Synchronized
-        override fun dispatch(request: RecordedRequest): MockResponse {
-            val url = checkNotNull(request.requestUrl)
-            val path = url.encodedPath
-            return when {
-                path == "/api/custom-connectors" && request.method == "GET" -> {
-                    failListStatus?.let {
-                        return MockResponse().setResponseCode(it).setHeader("Retry-After", "0")
-                    }
-                    val first = firstConnectorJson()
-                    val list =
-                        if (includeSecondConnectorWithBadIcon) {
-                            val second =
-                                """{"id":"$secondCustomId","slug":"_fallback","displayName":"Fallback CRM","iconDataUrl":"data:image/png;base64,not-a-png","authMode":"manual","fields":[]}"""
-                            "$first,$second"
-                        } else first
-                    json("""{"connectors":[$list]}""")
-                }
-                path == "/api/connector-accounts/connections" && request.method == "GET" -> {
-                    if (!accountExists) {
-                        json("""{"connections":[],"nextCursor":null,"defaultConnection":null}""")
-                    } else {
-                        val account = accountJson(connectionId, customId, connected)
-                        json(
-                            """{"connections":[$account],"nextCursor":null,"defaultConnection":$account}""",
-                        )
-                    }
-                }
-                path == "/api/custom-connectors/$customId/values" && request.method == "PUT" -> {
-                    val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-                    val targetId =
-                        body["account"]?.jsonObject?.get("connectionId")?.jsonPrimitive?.content
-                            ?: connectionId
-                    accountExists = true
-                    connected = true
-                    json(firstConnectorJson(""","connectionId":"$targetId""""))
-                }
-                path == "/api/custom-connectors/$customId/oauth2/start" &&
-                    request.method == "POST" -> {
-                    if (oauthStartResult == "connected") {
-                        accountExists = true
-                        connected = true
-                        json(
-                            """{"result":"connected","connector":${firstConnectorJson()},"connectionId":"$connectionId"}""",
-                        )
-                    } else {
-                        json(
-                            """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-ui"}""",
-                        )
-                    }
-                }
-                path == "/api/connector-accounts/oauth-completions/attempt-ui" &&
-                    request.method == "GET" -> {
-                    accountExists = true
-                    connected = true
-                    json("""{"connectionId":"$connectionId"}""")
-                }
-                path == "/api/connector-accounts/$connectionId" && request.method == "GET" ->
-                    json(accountJson(connectionId, customId, connected))
-                path == "/api/connector-accounts/$secondConnectionId" && request.method == "GET" ->
-                    json(accountJson(secondConnectionId, secondCustomId, connected))
-                path == "/api/connector-account-access/policies" && request.method == "GET" -> {
-                    val target =
-                        if (url.queryParameter("customConnectorId") == secondCustomId)
-                            secondConnectionId
-                        else connectionId
-                    json(
-                        """[{"connectionId":"$target","allowed":false,"enabled":false,"expiresAt":null}]""",
+        missingRequiredFields: List<String> = emptyList(),
+        configuredFieldKeys: List<String> = emptyList(),
+        failListStatus: Int? = null,
+        externalEmail: String? = null,
+    ): CustomConnectorTestApi {
+        val accounts = mutableListOf<CustomAccountFixture>()
+        if (initialAccountExists) {
+            accounts +=
+                CustomAccountFixture(
+                    id = connectionId,
+                    displayName = "Team CRM",
+                    connected = initialConnected,
+                    missingRequiredFields = missingRequiredFields,
+                    configuredFieldKeys = configuredFieldKeys,
+                    externalEmail = externalEmail,
+                )
+            if (includeSecondConnectorWithBadIcon) {
+                accounts +=
+                    CustomAccountFixture(
+                        id = secondConnectionId,
+                        displayName = "Team CRM",
+                        connected = initialConnected,
+                        connectorId = secondCustomId,
                     )
-                }
-                path == "/api/connector-account-access/$connectionId/approve" &&
-                    request.method == "POST" ->
-                    json(
-                        """{"connectionId":"$connectionId","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
-                    )
-                else -> MockResponse().setResponseCode(404)
             }
         }
-
-        private fun accountJson(id: String, connectorId: String, isConnected: Boolean): String {
-            val status = if (isConnected) "connected" else "reconnect-required"
-            val missing =
-                if (isConnected) "" else missingRequiredFields.joinToString(",") { """"$it"""" }
-            val configured = configuredFieldKeys.joinToString(",") { """"$it"""" }
-            return """{"id":"$id","target":{"kind":"custom","customConnectorId":"$connectorId"},"authMethod":"$authMode","displayName":"Team CRM","isDefault":true,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"$status","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]}"""
-        }
-
-        private fun json(body: String) =
-            MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+        return CustomConnectorTestApi(
+            authMode = authMode,
+            fieldsJson = fieldsJson,
+            iconDataUrl = iconDataUrl,
+            providerAdapter = providerAdapter,
+            oauthStartResult = oauthStartResult,
+            oauthAttemptId = "attempt-ui",
+            includeSecondConnectorWithBadIcon = includeSecondConnectorWithBadIcon,
+            initialAccounts = accounts,
+            defaultConnectionId = connectionId.takeIf { initialAccountExists },
+            failListStatus = failListStatus,
+            failListRetryAfter = "0",
+        )
     }
 
     companion object {

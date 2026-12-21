@@ -1,8 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
+import ai.okou.android.OkouCategoricalPalette
 import android.icu.text.CompactDecimalFormat
 import androidx.compose.ui.graphics.Color
 import java.text.NumberFormat
@@ -14,46 +12,16 @@ import kotlin.math.pow
 import kotlin.math.roundToLong
 
 internal object ModelUsageSeriesPalette {
-    val light: List<Color> =
-        listOf(
-            Color(0xFF2563EB),
-            Color(0xFFC2410C),
-            Color(0xFF047857),
-            Color(0xFF7C3AED),
-            Color(0xFFBE185D),
-            Color(0xFF0E7490),
-            Color(0xFFA16207),
-            Color(0xFF4338CA),
-            Color(0xFFBE123C),
-            Color(0xFF0F766E),
-            Color(0xFF7E22CE),
-            Color(0xFF0369A1),
-        )
+    val light: List<Color> = OkouCategoricalPalette.light
 
-    val dark: List<Color> =
-        listOf(
-            Color(0xFF60A5FA),
-            Color(0xFFFB923C),
-            Color(0xFF34D399),
-            Color(0xFFA78BFA),
-            Color(0xFFF472B6),
-            Color(0xFF22D3EE),
-            Color(0xFFFBBF24),
-            Color(0xFF818CF8),
-            Color(0xFFFB7185),
-            Color(0xFF2DD4BF),
-            Color(0xFFC084FC),
-            Color(0xFF38BDF8),
-        )
+    val dark: List<Color> = OkouCategoricalPalette.dark
 
-    fun colorForIndex(index: Int, dark: Boolean): Color {
-        val palette = if (dark) this.dark else light
-        return palette[Math.floorMod(index, palette.size)]
-    }
+    fun colorForIndex(index: Int, dark: Boolean): Color =
+        OkouCategoricalPalette.colorForIndex(index, dark)
 }
 
 internal data class ModelUsageSeries(
-    val model: UsageSubscriptionTokensModelsItem,
+    val model: ModelUsageModelSummary,
     val color: Color,
 )
 
@@ -91,22 +59,21 @@ internal fun cacheHitRate(
     return cacheReadTokens / totalInput
 }
 
-internal fun UsageSubscriptionTokensTotals.totalInputTokens(): Double =
+internal fun ModelUsageTotals.totalInputTokens(): Double =
     totalInputTokens(inputTokens, cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensTotals.cacheTokens(): Double =
-    cacheTokens(cacheReadTokens, cacheWriteTokens)
+internal fun ModelUsageTotals.cacheTokens(): Double = cacheTokens(cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensTotals.cacheHitRate(): Double? =
+internal fun ModelUsageTotals.cacheHitRate(): Double? =
     cacheHitRate(inputTokens, cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensModelsItem.cacheTokens(): Double =
+internal fun ModelUsageModelSummary.cacheTokens(): Double =
     cacheTokens(cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensModelsItem.cacheHitRate(): Double? =
+internal fun ModelUsageModelSummary.cacheHitRate(): Double? =
     cacheHitRate(inputTokens, cacheReadTokens, cacheWriteTokens)
 
-internal fun UsageSubscriptionTokensBucketsItem.cacheHitRate(): Double? {
+internal fun ModelUsageBucket.cacheHitRate(): Double? {
     var input = 0.0
     var cacheRead = 0.0
     var cacheWrite = 0.0
@@ -162,14 +129,14 @@ internal fun formatCacheHitRate(rate: Double?, locale: Locale = Locale.getDefaul
 }
 
 internal fun buildModelSeries(
-    models: List<UsageSubscriptionTokensModelsItem>,
+    models: List<ModelUsageModelSummary>,
     dark: Boolean,
 ): List<ModelUsageSeries> = models.mapIndexed { index, item ->
     ModelUsageSeries(model = item, color = ModelUsageSeriesPalette.colorForIndex(index, dark))
 }
 
 internal fun buildBucketBreakdown(
-    bucket: UsageSubscriptionTokensBucketsItem,
+    bucket: ModelUsageBucket,
     series: List<ModelUsageSeries>,
     maxVisibleModels: Int = 4,
 ): BucketModelBreakdown {

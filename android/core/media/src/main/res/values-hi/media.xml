@@ -3,6 +3,7 @@
     <string name="artifact_access_denied">आपके पास इस आर्टिफ़ैक्ट का ऐक्सेस नहीं है</string>
     <string name="artifact_avatar">अवतार</string>
     <string name="artifact_image_actions">इमेज की कार्रवाइयाँ</string>
+    <string name="artifact_image_animated_state">एनिमेटेड इमेज</string>
     <string name="artifact_image_collapse">इमेज व्यूअर छोटा करें</string>
     <string name="artifact_image_expand">इमेज व्यूअर बड़ा करें</string>
     <string name="artifact_image_fit">इमेज फ़िट करें</string>
@@ -18,10 +19,15 @@
     <string name="artifact_image_unavailable">चित्र उपलब्ध नहीं है</string>
     <string name="artifact_image_zoom_in">ज़ूम इन करें</string>
     <string name="artifact_image_zoom_out">ज़ूम आउट करें</string>
+    <string name="artifact_mute">म्यूट करें</string>
     <string name="artifact_next_item">अगला आइटम</string>
+    <string name="artifact_no_audio_track">कोई ऑडियो ट्रैक नहीं</string>
     <string name="artifact_open_denied">यह फ़ाइल नहीं खुल सकी।</string>
     <string name="artifact_open_failed">खोलने के लिए यह फ़ाइल तैयार नहीं हो सकी।</string>
     <string name="artifact_open_no_app">इस फ़ाइल को खोलने के लिए कोई ऐप उपलब्ध नहीं है।</string>
+    <string name="artifact_open_package_confirm">फिर भी खोलें</string>
+    <string name="artifact_open_package_message">%1$s एक Android ऐप पैकेज है और यह आपके डिवाइस पर एक ऐप इंस्टॉल कर सकता है। इसे केवल तभी खोलें जब आपको इसके स्रोत पर भरोसा हो।</string>
+    <string name="artifact_open_package_title">ऐप पैकेज खोलें?</string>
     <string name="artifact_open_preparing">खोलने की तैयारी हो रही है…</string>
     <string name="artifact_open_website">ब्राउज़र में खोलें</string>
     <string name="artifact_open_with">इसमें खोलें</string>
@@ -29,6 +35,8 @@
     <string name="artifact_pdf_loading">PDF लोड हो रहा है…</string>
     <string name="artifact_play">चलाएँ</string>
     <string name="artifact_play_media">मीडिया प्लेबैक</string>
+    <string name="artifact_playback_speed">प्लेबैक गति, %1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · सामान्य</string>
     <string name="artifact_presentation">प्रस्तुति</string>
     <string name="artifact_preview_collapse">पूर्वावलोकन छोटा करें</string>
     <string name="artifact_preview_expand">पूर्वावलोकन बड़ा करें</string>
@@ -49,8 +57,10 @@
     <string name="artifact_share_file">फ़ाइल शेयर करें</string>
     <string name="artifact_share_image">इमेज शेयर करें</string>
     <string name="artifact_share_preparing">शेयर करने की तैयारी हो रही है…</string>
+    <string name="artifact_unmute">अनम्यूट करें</string>
     <string name="artifact_video">वीडियो</string>
     <string name="artifact_view_source">मूल बातचीत देखें</string>
     <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>
     <string name="inline_video_unavailable">वीडियो उपलब्ध नहीं है</string>
+    <string name="artifact_find">खोजें</string>
 </resources>

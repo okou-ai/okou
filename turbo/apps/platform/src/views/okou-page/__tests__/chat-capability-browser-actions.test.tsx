@@ -410,10 +410,12 @@ function managedBrowser(initial: "active" | "suspended" = "active") {
         session.status === "active" ? { ...viewer, browser: session } : null,
     };
   }
+  let openRequests = 0;
   context.mocks.api(browserContract.get, ({ respond }) => {
     return respond(200, acquisition());
   });
   context.mocks.api(browserContract.open, ({ respond }) => {
+    openRequests += 1;
     return respond(200, acquisition());
   });
   context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
@@ -422,6 +424,9 @@ function managedBrowser(initial: "active" | "suspended" = "active") {
   return {
     tid,
     cdp,
+    get openRequests() {
+      return openRequests;
+    },
     open: (panel: boolean) => {
       return setupPage({
         context,
@@ -458,7 +463,7 @@ async function checkPreview(state: string, filename: string) {
 test("chat-capability-browser-actions-002 notifications after attachment and reconnect update the matching Research snapshot", async () => {
   const browser = managedBrowser();
   const subscription = context.mocks.ably.deferSubscribeOnChannel(
-    "user:test-user-123",
+    "user-org:test-user-123:org_default:member",
     "browserSessionChanged",
   );
   await browser.open(true);
@@ -466,7 +471,7 @@ test("chat-capability-browser-actions-002 notifications after attachment and rec
   await subscription.started;
   browser.pause();
   subscription.attach();
-  const channel = "user:test-user-123";
+  const channel = "user-org:test-user-123:org_default:member";
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscriptionOnChannel(
@@ -554,6 +559,26 @@ test("chat-capability-browser-actions-005 the example page follows its live, sto
   expect(
     panel.getByRole("img", { name: "Live browser view" }),
   ).toBeInTheDocument();
+  expect(browser.openRequests).toBe(1);
+  // Clicking an already-selected live card keeps the viewer without restarting.
+  click(card);
+  browser.cdp.navigate(
+    browser.cdp.pageSession("example-page"),
+    "https://example.com/still-live",
+  );
+  await waitFor(() => {
+    expect(panel.getByLabelText("Address")).toHaveValue(
+      "https://example.com/still-live",
+    );
+  });
+  expect(browser.openRequests).toBe(1);
+  browser.cdp.navigate(
+    browser.cdp.pageSession("example-page"),
+    "https://example.com",
+  );
+  await waitFor(() => {
+    expect(panel.getByLabelText("Address")).toHaveValue("https://example.com");
+  });
   browser.pause();
   browser.announce();
   await checkPreview("Stopped", "research-paused.png");

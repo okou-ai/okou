@@ -208,13 +208,31 @@ export function createComposerHomeSignals(
   clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
+  // A template page's search. Every page opens, and every type switch lands,
+  // on an empty search, so a query never silently narrows another catalog.
+  const templateQuery$ = state("");
+  const openPage$ = command(({ set }, task: ComposerTask) => {
+    set(templateQuery$, "");
+    set(openTask$, task);
+  });
   const home = createHomeDiscoverySignals(
     selectedTask$,
-    openTask$,
+    openPage$,
     clearTask$,
     actions,
   );
-  return { ...home, swap$: createHomeSwapCommand(home, openTask$) };
+  const activateCapability$ = command(
+    async ({ set }, target: HomeCapability, signal: AbortSignal) => {
+      await set(home.openCapability$, target, signal);
+      set(actions.focusEditor$);
+    },
+  );
+  return {
+    ...home,
+    templateQuery$,
+    activateCapability$,
+    swap$: createHomeSwapCommand(home, openPage$),
+  };
 }
 
 /** Remember Create's type separately from the active submission intent. */
@@ -261,9 +279,11 @@ function createTrayDismissActions(
     set(internalMenuOpen$, false);
   });
   const useWebsiteExample$ = command(
-    async ({ set }, prompt: string, signal: AbortSignal) => {
+    async ({ set }, prompt: string, keepOpen: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
-      set(hide$);
+      if (!keepOpen) {
+        set(hide$);
+      }
       set(actions.insertPrompt$, prompt);
       set(actions.focusEditor$);
       await set(actions.saveDraft$, signal);

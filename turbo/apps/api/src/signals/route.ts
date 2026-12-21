@@ -102,7 +102,6 @@ import { cronRenewGoogleWorkspaceEventSubscriptionsRoutes } from "./routes/cron-
 import { cronRetainChatEventsRoutes } from "./routes/cron-retain-chat-events";
 import { cronSnapshotChatEventsRoutes } from "./routes/cron-snapshot-chat-events";
 import { cronSteerRunTimeBudgetRoutes } from "./routes/cron-steer-run-time-budget";
-import { cronSyncSkillsRoutes } from "./routes/cron-sync-skills";
 import { cronTelegramCleanupRoutes } from "./routes/cron-telegram-cleanup";
 import { customConnectorsRoutes } from "./routes/custom-connectors";
 import { desktopUpdateRoutes } from "./routes/desktop-updates";
@@ -201,10 +200,12 @@ import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
 import { realtimeTokenRoutes } from "./routes/realtime-token";
 import { registryResourceDownloadRoutes } from "./routes/registry-resources-download";
 import { runModelsRoutes } from "./routes/run-models";
+import { runInnerVoiceRoutes } from "./routes/run-inner-voice";
+import { runResourceRoutes } from "./routes/run-resources";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
-import { runnerHomeBackupRoutes } from "./routes/runner-home-backups";
+import { runnerSessionBackupRoutes } from "./routes/runner-session-backups";
 import { runnersRoutes } from "./routes/runners";
 import { runsRoutes } from "./routes/runs";
 import { runsCancelRoutes } from "./routes/runs-cancel";
@@ -244,7 +245,7 @@ import { webhooksRunMemoryArchiveRoutes } from "./routes/webhooks-run-memory-arc
 import { webhooksAgentEventsRoutes } from "./routes/webhooks-agent-events";
 import { webhooksAgentGmailDraftUpdatedRoutes } from "./routes/webhooks-agent-gmail-draft-updated";
 import { webhooksAgentFirewallAuthRoutes } from "./routes/webhooks-agent-firewall-auth";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "./routes/webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "./routes/webhooks-agent-health-usage";
 import { webhooksAgentSessionOutputRoutes } from "./routes/webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "./routes/webhooks-agent-storage";
 import { webhooksSubscriptionUsageRoutes } from "./routes/webhooks-subscription-usage";
@@ -294,7 +295,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...webhooksWorkflowAutomationsRoutes,
   ...webhooksStripeRoutes,
   ...webhooksStripeConnectRoutes,
-  ...webhooksAgentHealthUsageTelemetryRoutes,
+  ...webhooksAgentHealthUsageRoutes,
   ...webhooksAgentCompleteRoutes,
   ...webhooksRunMemoryArchiveRoutes,
   ...webhooksAgentDataRequestRoutes,
@@ -334,7 +335,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronPruneMemoryVersionsRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
-  ...cronSyncSkillsRoutes,
   ...cronTelegramCleanupRoutes,
   ...emailUnsubscribeRoutes,
   ...composerDraftRoutes,
@@ -412,6 +412,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ...builtinTemplatesRoutes,
   ...runModelsRoutes,
   ...runPhaseTimingRoutes,
+  ...runInnerVoiceRoutes,
+  ...runResourceRoutes,
   ...meModelProvidersDeleteRoutes,
   ...meModelProviderAccountRoutes,
   ...meModelProvidersListRoutes,
@@ -523,5 +525,5 @@ export const ROUTES: readonly RouteEntry[] = [
   ...usageSubscriptionTokensRoutes,
   ...runnersRoutes,
   ...runnerCancellationRoutes,
-  ...runnerHomeBackupRoutes,
+  ...runnerSessionBackupRoutes,
 ];

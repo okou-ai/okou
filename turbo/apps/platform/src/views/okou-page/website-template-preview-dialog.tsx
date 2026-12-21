@@ -34,8 +34,9 @@ function WebsiteTemplatePreviewDialog({
   const markPreviewLoaded = useSet(
     signals.template.markWebsiteTemplatePreviewLoaded$,
   );
-  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
-  const choose = useSet(signals.taskChips.websiteExamples.choose$);
+  const confirmPreview = useSet(
+    signals.template.confirmWebsiteTemplatePreview$,
+  );
   const lifetime = useGet(pageSignal$);
   const { examplePrompt } = item;
   const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
@@ -98,28 +99,43 @@ function WebsiteTemplatePreviewDialog({
             />
           </div>
         </div>
-        {examplePrompt !== undefined && (
-          <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-4">
-            <p className="min-w-0 text-sm text-muted-foreground">
-              {examplePrompt}
-            </p>
+        {(item.fromPage || examplePrompt !== undefined) && (
+          <div className="flex shrink-0 items-center justify-end gap-3 px-6 pb-4">
+            {examplePrompt !== undefined && (
+              <p className="mr-auto min-w-0 text-sm text-muted-foreground">
+                {examplePrompt}
+              </p>
+            )}
             <Button
               type="button"
               size="sm"
               className="shrink-0"
               onClick={() => {
-                setFinalFocus(signals.editor.editor.view.dom);
-                onOpenChange(false);
                 detach(
-                  choose(websitePreview(item), examplePrompt, lifetime),
+                  confirmPreview(
+                    websitePreview(item),
+                    examplePrompt === undefined
+                      ? undefined
+                      : {
+                          prompt: examplePrompt,
+                          fromPage: item.fromPage === true,
+                        },
+                    lifetime,
+                  ),
                   Reason.DomCallback,
                 );
               }}
             >
-              {t(($) => {
-                return $.chat.websiteExamples.use;
-              })}{" "}
-              <ArrowUpRight size={14} aria-hidden />
+              {examplePrompt === undefined
+                ? t(($) => {
+                    return $.artifacts.templates.useThisTemplate;
+                  })
+                : t(($) => {
+                    return $.chat.websiteExamples.use;
+                  })}
+              {examplePrompt !== undefined && (
+                <ArrowUpRight size={14} aria-hidden />
+              )}
             </Button>
           </div>
         )}

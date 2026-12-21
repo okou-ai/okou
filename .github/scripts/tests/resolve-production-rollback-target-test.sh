@@ -829,6 +829,9 @@ case "${1:-}" in
     ;;
   log)
     case "$*" in
+      *1806_retire_chat_instant.sql*)
+        printf '%s\n' '1806180618061806180618061806180618061806'
+        ;;
       *1634_connector_identity_writer_preparation.sql*)
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"
@@ -2548,13 +2551,13 @@ queue_rejection "Rollback target predates anchor-free template diagnostics reade
 # Empty floor file coverage for git-show floor loaders.
 queue_rejection "Missing or invalid template guidance bundle reader rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT=
-queue_rejection "Rollback target predates anchor-free template startup readers" '^(curl|ssh) ' '' '' \
+queue_rejection "Rollback target predates on-demand template resolution" '^(curl|ssh) ' '' '' \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID=0
 queue_rejection "Rollback API target predates startup inputs" '' '' '' \
   MOCK_STARTUP_INPUTS_API_VALID=0
 queue_rejection "predates startup inputs" '' '' '' \
   MOCK_STARTUP_INPUTS_RUNNER_VALID=0
-queue_rejection "predates anchor-free template startup readers" '^ssh |releases/tags/' '' '' \
+queue_rejection "predates on-demand template resolution" '^ssh |releases/tags/' '' '' \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID=0
 
 # A main policy update is authoritative even when the selected artifact is old.

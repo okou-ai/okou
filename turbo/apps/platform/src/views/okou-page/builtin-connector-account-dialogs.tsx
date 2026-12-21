@@ -9,6 +9,7 @@ import {
   closeBuiltinAccountConnectDialog$,
   closeBuiltinAccountManager$,
   openBuiltinAccountConnectDialog$,
+  openBuiltinConnectorScopeReview$,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import {
   builtinConnectorScopeReviewCatalogItem$,
@@ -97,24 +98,17 @@ function BuiltinAccountConnectDialog() {
   ) : null;
 }
 
-function BuiltinAccountManagerDialog({
-  finalFocus,
-}: {
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+function BuiltinAccountManagerDialog() {
   const connector = useGet(builtinAccountManager$);
   const closeAccountManager = useSet(closeBuiltinAccountManager$);
   const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
-  const setScopeReviewSelection = useSet(
-    setBuiltinConnectorScopeReviewSelection$,
-  );
+  const openScopeReview = useSet(openBuiltinConnectorScopeReview$);
   const { accountConnectHandlers } = useBuiltinConnectorConnectHandlers();
   if (!connector) {
     return null;
   }
   return (
     <ConnectorAccountManagerDialog
-      finalFocus={finalFocus}
       target={{ kind: "builtin", connectorSlug: connector.slug }}
       connectorLabel={connector.label}
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
@@ -134,8 +128,7 @@ function BuiltinAccountManagerDialog({
         });
       }}
       onReviewScopes={(account) => {
-        closeAccountManager();
-        setScopeReviewSelection({
+        openScopeReview({
           connectorSlug: connector.slug,
           connectionId: account.id,
           authMethod: account.authMethod,
@@ -164,7 +157,6 @@ function BuiltinScopeReviewDialog() {
       }}
       onReconnect={(selection) => {
         if (connector?.slug === selection.connectorSlug) {
-          setScopeReviewSelection(null);
           openAccountConnect(connector, {
             kind: "reconnect",
             connectionId: selection.connectionId,
@@ -176,15 +168,11 @@ function BuiltinScopeReviewDialog() {
   );
 }
 
-export function BuiltinConnectorAccountDialogs({
-  finalFocus,
-}: {
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+export function BuiltinConnectorAccountDialogs() {
   return (
     <>
       <BuiltinAccountConnectDialog />
-      <BuiltinAccountManagerDialog finalFocus={finalFocus} />
+      <BuiltinAccountManagerDialog />
       <BuiltinScopeReviewDialog />
     </>
   );

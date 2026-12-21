@@ -141,28 +141,6 @@ class ChatActionContinuationTest {
     }
 
     @Test
-    fun sendPreservesSeparateSortEventIdAndDefaultsToActionId() = runTest {
-        ComposerApiFixture().use { api ->
-            val continuation = ChatActionContinuation(api.service)
-            val id = "11111111-1111-4111-8111-111111111111"
-            val sort = "22222222-2222-4222-8222-222222222222"
-            assertEquals(
-                FollowupDelivery.Sent,
-                continuation.send(CHAT_PERSONAL, id, "Continue", sort),
-            )
-            assertEquals(
-                sort,
-                api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
-            )
-            assertEquals(FollowupDelivery.Sent, continuation.send(CHAT_PERSONAL, sort, "Continue"))
-            assertEquals(
-                sort,
-                api.inputs.getValue(sort).getValue("chatThreadSortEventId").jsonPrimitive.content,
-            )
-        }
-    }
-
-    @Test
     fun recordedMatchesThreadIdCaseInsensitivelyAndLowercasedReceiptKeys() = runTest {
         ComposerApiFixture().use { api ->
             val mixedActionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"

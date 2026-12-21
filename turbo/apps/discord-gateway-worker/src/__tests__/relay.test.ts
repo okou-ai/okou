@@ -332,22 +332,22 @@ describe("Discord Gateway relay", () => {
       expect((await gateway.next(2)).d).toMatchObject({ token: BOT_TOKEN });
     });
 
-    it("retains a redirected delivery without sending its signature to another origin", async (context) => {
+    it("delivers the signed event through a 307 and accepts the final receipt", async (context) => {
       const relay = sharedRelay.session(context);
-      relay.reply = () => {
-        return new Response(null, {
-          status: 302,
-          headers: { Location: "https://untrusted.example/collect" },
-        });
+      const target = "https://api.example.test/api/internal/discord/gateway/v2";
+      relay.reply = ({ url }) => {
+        return url === target
+          ? Response.json({ ok: true, outcome: "accepted" })
+          : new Response(null, { status: 307, headers: { Location: target } });
       };
       const gateway = await relay.start();
       gateway.hello();
       await gateway.next(2);
       gateway.ready();
       gateway.message();
-      await relay.deliveries.next();
-      await relay.waitForHealth({ pending: 1, deliveryFailures: 1 });
-      expect(relay.unhandled).toEqual([]);
+      const first = await relay.deliveries.next();
+      expect(await relay.deliveries.next()).toEqual({ ...first, url: target });
+      await relay.waitForHealth({ pending: 0, deliveryFailures: 0 });
     });
 
     it("preserves the outbox through Invalid Session and ignores queued stale dispatch", async (context) => {
@@ -531,16 +531,9 @@ describe("Discord Gateway relay", () => {
       { timeout: 15_000 },
       async (status, context) => {
         const relay = await createRestartableRelay(context);
-        // An unavailable acknowledgement or an unsafe redirect leaves the genuine
-        // durable envelope unacknowledged, including across process replacement.
+        // Neither an unavailable API nor a 302 without a Location acknowledges delivery.
         relay.reply = () => {
-          return new Response(null, {
-            status,
-            headers:
-              status === 302
-                ? { Location: "https://untrusted.example/collect" }
-                : undefined,
-          });
+          return new Response(null, { status });
         };
         const gateway = await relay.start();
         gateway.hello();

@@ -151,9 +151,11 @@ function NodeStats({
   readonly resourceId?: string;
 }) {
   const { t } = useTranslation();
-  const { latency: ms } = useGet(signals.terminal.terminalView$);
+  const { latency } = useGet(signals.terminal.terminalView$);
   const mount = useSet(signals.dashboard.mountResources$);
   const data = useGet(signals.dashboard.sample$);
+  const rtt = data?.network?.rttMs;
+  const ms = rtt === undefined ? latency : Math.round(rtt);
   return (
     <div
       key={resourceId}
@@ -204,24 +206,15 @@ function Dashboard({
   name,
   signals,
   supported,
-  desktopUpdateRequired,
 }: {
   readonly signals: NodeSidebarSignals["dashboard"];
   readonly name: string;
   readonly supported: boolean;
-  readonly desktopUpdateRequired: boolean;
 }) {
   const { t } = useTranslation();
   const data = useGet(signals.sample$);
   return (
     <div className="@container grid min-h-0 content-start gap-4 overflow-y-auto p-4 text-xs tabular-nums @lg:p-5">
-      {desktopUpdateRequired && (
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.remoteDesktop.unsupported;
-          })}
-        </p>
-      )}
       {!supported || data === null ? (
         <p role="status">
           {t(($) => {
@@ -229,12 +222,7 @@ function Dashboard({
           })}
         </p>
       ) : data ? (
-        <ResourceDetails
-          sidebar
-          city$={signals.relayCity$}
-          data={data}
-          name={name}
-        />
+        <ResourceDetails sidebar data={data} name={name} />
       ) : (
         <Skeleton className="h-36" />
       )}
@@ -354,6 +342,7 @@ function NodePanel({
       ? "dashboard"
       : requested;
   const disconnect = useSet(panel.disconnect$);
+  const terminalOpen = useGet(panel.terminalOpen$);
   const desktopOpen = useGet(panel.desktopOpen$);
   const href = usePopout(tab, connectionId, panel);
   return (
@@ -422,10 +411,9 @@ function NodePanel({
             name={title}
             signals={panel.dashboard}
             supported={!!device?.supportsResources}
-            desktopUpdateRequired={!!device?.desktopUpdateRequired}
           />
         </TabsContent>
-        {terminal && (
+        {terminal && terminalOpen && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
               cwd={cwd}

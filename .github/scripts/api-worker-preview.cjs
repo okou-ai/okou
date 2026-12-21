@@ -2,14 +2,15 @@
 // Run from the repository root with Node 24 and the installed toolchain.
 // deploy: JOB_REF, API_ENV_FILE, NEON_API_KEY, NEON_PROJECT_ID,
 // CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, GH_TOKEN, GITHUB_REPOSITORY.
-// PR deploys also require the captured event's EXPECTED_PR_HEAD_SHA.
+// PR deploys pin EXPECTED_PR_HEAD_SHA. Merge groups pin PREVIEW_MERGE_REF
+// and GITHUB_SHA because a queue commit differs from the PR's branch head.
 // Google operations require GCP_MTLS_CERTIFICATE_ID, GCP_MTLS_CERTIFICATE_CHAIN
 // (JSON, base64 DER leaf first), and GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER from the
-// target's own certificate federation configuration. The shared Vercel env file
+// target's own certificate federation configuration. The shared API env file
 // supplies GCP_LLM_PROJECT_ID and
 // GCP_FCM_SERVICE_ACCOUNT_EMAIL, never its OIDC provider for a Worker. Certificate provisioning and rotation are operator-owned.
-// CF_API_NATIVE_TELEMETRY=true requires preconfigured Axiom dev OTLP destination
-// slugs in CF_API_{LOGS,TRACES}_DESTINATION; otherwise those exports are optional.
+// Both native OTLP exports are required. Workflows supply the selected
+// environment's CF_API_{LOGS,TRACES}_DESTINATION slugs.
 // Account destination provisioning and credentials belong to their operator.
 // deploy reads the branch prepared by deploy-api; it never creates or migrates it.
 // deploy-production uses the existing production branch and requires ENV=production,
@@ -17,6 +18,7 @@
 // only a workers.dev endpoint; canonical routes and scheduled jobs stay unchanged.
 // Deploys validate their final runtime with the API's env:validate before
 // building, uploading its decoded record with the raw values.
+// list-previews reads only Cloudflare and emits PR numbers and config IDs.
 // cleanup needs only JOB_REF, Cloudflare and GitHub credentials; PR refs only.
 // Credentials stay in memory/environment or private temporary files, never argv.
 // Only control-plane APIs are called: never the deployed Worker.
@@ -24,7 +26,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createRequire } = require("node:module");
+const { stripVTControlCharacters } = require("node:util");
 const childProcess = require("node:child_process");
+const timers = require("node:timers/promises");
 
 // Locally created errors carry only reviewed diagnostics; native failures do not.
 class Error extends globalThis.Error {}
@@ -40,9 +44,13 @@ function identities(ref) {
   }
   return {
     worker: `okou-api-preview-${ref}`,
-    pipe: `okou-pipe-preview-${ref}`,
     branch: `preview/${ref}`,
   };
+}
+
+// Clients and the preview bypass are scoped to this account's exact hosts.
+function previewOrigin(ref) {
+  return `https://${identities(ref).worker}.vm0.workers.dev`;
 }
 
 // The shared resolver writes literal key=value records, including multiline PEMs.
@@ -89,8 +97,8 @@ function packSecrets(runtime) {
     bytes += size;
   }
   if (part) parts.push(part);
-  // Reserve Hyperdrive, API_NATIVE_TELEMETRY, the part count and optional mTLS.
-  if (parts.length > 125 - Number(Boolean(runtime.GCP_MTLS_CERTIFICATE_CHAIN)))
+  // Reserve Hyperdrive, the part count and optional mTLS.
+  if (parts.length > 126 - Number(Boolean(runtime.GCP_MTLS_CERTIFICATE_CHAIN)))
     throw new Error("Runtime configuration exceeds the Worker binding budget");
   return {
     API_ENV_JSON_PARTS: String(parts.length),
@@ -232,6 +240,31 @@ function command(label, args, env, cwd) {
       `${label} failed${diagnostics ? ` (${diagnostics})` : ""} (output withheld to protect credentials)`,
     );
   }
+  // Wrangler reports Cloudflare's measurement after upload. Only allow the
+  // numeric field through, and tolerate versions that omit this line.
+  if (args.includes("wrangler")) {
+    const stdout = stripVTControlCharacters(String(result.stdout ?? ""));
+    return /^[ \t]*Worker Startup Time:[ \t]+(\d{1,6}(?:\.\d{1,6})?)[ \t]+ms[ \t]*$/m.exec(
+      stdout,
+    )?.[1];
+  }
+}
+
+// Retry only the Wrangler upload, using the same build and private files.
+async function deployWorker(upload, beforeRetry) {
+  const maxRetries = 3;
+  for (let retry = 0; ; retry++) {
+    try {
+      return upload();
+    } catch (error) {
+      if (!(error instanceof Error) || retry === maxRetries) throw error;
+      console.warn(
+        `::warning::${error.message}. Retry ${retry + 1}/${maxRetries}`,
+      );
+      await timers.setTimeout(2000);
+      await beforeRetry();
+    }
+  }
 }
 
 // The workflow validated the shared file, but Workers override some of its
@@ -309,23 +342,11 @@ async function sharedDatabase(neon, branchName) {
   return database;
 }
 
-async function main(mode) {
-  if (!["deploy", "deploy-production", "cleanup", "pipe-name"].includes(mode))
-    throw new Error(
-      "Usage: api-worker-preview.cjs deploy|deploy-production|cleanup|pipe-name",
-    );
-  const production = mode === "deploy-production";
-  const ref = production ? "production" : required("JOB_REF");
-  const names = production
-    ? { worker: "okou-api-production", branch: "production" }
-    : identities(ref);
-  if (mode === "cleanup" && ref === "staging")
-    throw new Error("Cleanup requires a PR reference");
-  const account = required("CLOUDFLARE_ACCOUNT_ID");
+function cloudflare(account) {
   if (!/^[a-f0-9]{32}$/.test(account))
     throw new Error("Invalid Cloudflare account identity");
   const cfToken = required("CLOUDFLARE_API_TOKEN");
-  const cf = async (method, route, body, missing = false) => {
+  return async (method, route, body, missing = false) => {
     const response = await request(
       `https://api.cloudflare.com/client/v4/accounts/${account}`,
       cfToken,
@@ -339,6 +360,52 @@ async function main(mode) {
       throw new Error("Cloudflare control-plane operation rejected");
     return response.result;
   };
+}
+
+async function listHyperdrives(cf) {
+  const hyperdrives = [];
+  for (let page = 1; ; page++) {
+    const pageConfigs = await cf(
+      "GET",
+      `/hyperdrive/configs?per_page=100&page=${page}`,
+    );
+    if (!Array.isArray(pageConfigs))
+      throw new Error("Invalid Hyperdrive inventory");
+    hyperdrives.push(...pageConfigs);
+    if (pageConfigs.length < 100) break;
+  }
+  return hyperdrives;
+}
+
+async function listPreviews(cf) {
+  const previews = {};
+  for (const { name, id } of await listHyperdrives(cf)) {
+    const match = /^okou-api-preview-pr-([1-9][0-9]*)$/.exec(name);
+    if (!match) continue;
+    const number = match[1];
+    if (Object.hasOwn(previews, number) || !/^[a-f0-9]{32}$/.test(id))
+      throw new Error("Invalid or ambiguous preview Hyperdrive");
+    previews[number] = id;
+  }
+  return previews;
+}
+
+async function main(mode) {
+  if (mode === "list-previews")
+    return listPreviews(cloudflare(required("CLOUDFLARE_ACCOUNT_ID")));
+  if (!["deploy", "deploy-production", "cleanup"].includes(mode))
+    throw new Error(
+      "Usage: api-worker-preview.cjs deploy|deploy-production|cleanup|list-previews",
+    );
+  const production = mode === "deploy-production";
+  const ref = production ? "production" : required("JOB_REF");
+  const names = production
+    ? { worker: "okou-api-production", branch: "production" }
+    : identities(ref);
+  if (mode === "cleanup" && ref === "staging")
+    throw new Error("Cleanup requires a PR reference");
+  const account = required("CLOUDFLARE_ACCOUNT_ID");
+  const cf = cloudflare(account);
   // Turbo may cancel a superseded preview run. Reconcile exact resource names
   // on the next run, reject stale PR revisions and never replay uncertain writes.
   // Cleanup executes trusted default-branch code and never owns the shared DB.
@@ -357,33 +424,41 @@ async function main(mode) {
       throw new Error("PR state does not authorize Worker preview operation");
     if (mode !== "cleanup" && pr.head?.repo?.full_name !== repository)
       throw new Error("Fork PR cannot deploy a Worker preview");
-    // Merge groups deploy the queue revision and have no pull_request payload.
-    if (
-      mode !== "cleanup" &&
-      !(
-        mode === "pipe-name" && process.env.GITHUB_EVENT_NAME === "merge_group"
-      ) &&
-      pr.head?.sha !== required("EXPECTED_PR_HEAD_SHA")
-    )
+    if (mode === "cleanup") {
+      if (
+        process.env.EXPECTED_CLOSED_AT &&
+        pr.closed_at !== process.env.EXPECTED_CLOSED_AT
+      )
+        throw new Error("PR closure changed during cleanup");
+      return;
+    }
+    if (process.env.PREVIEW_MERGE_REF) {
+      const branch = process.env.PREVIEW_MERGE_REF.replace(
+        /^refs\/heads\//u,
+        "",
+      );
+      const prefix = `gh-readonly-queue/main/${ref}-`;
+      if (
+        !branch.startsWith(prefix) ||
+        !/^[a-f0-9]{40}$/.test(branch.slice(prefix.length))
+      )
+        throw new Error("Invalid merge queue preview reference");
+      const queue = await request(
+        "https://api.github.com",
+        required("GH_TOKEN"),
+        "GET",
+        `/repos/${repository}/git/ref/heads/${branch}`,
+      );
+      if (queue.object?.sha !== required("GITHUB_SHA"))
+        throw new Error(
+          "Superseded queue revision cannot deploy a Worker preview",
+        );
+    } else if (pr.head?.sha !== required("EXPECTED_PR_HEAD_SHA")) {
       throw new Error("Superseded PR revision cannot deploy a Worker preview");
+    }
   };
   await assertCurrentPreview();
-  if (mode === "pipe-name") {
-    console.log(names.pipe);
-    return;
-  }
-
-  const hyperdrives = [];
-  for (let page = 1; ; page++) {
-    const pageConfigs = await cf(
-      "GET",
-      `/hyperdrive/configs?per_page=100&page=${page}`,
-    );
-    if (!Array.isArray(pageConfigs))
-      throw new Error("Invalid Hyperdrive inventory");
-    hyperdrives.push(...pageConfigs);
-    if (pageConfigs.length < 100) break;
-  }
+  const hyperdrives = await listHyperdrives(cf);
   const configs = hyperdrives.filter((config) => config.name === names.worker);
   if (configs.length > 1) throw new Error("Ambiguous Hyperdrive identity");
   let hyperdrive = configs[0];
@@ -391,9 +466,32 @@ async function main(mode) {
     throw new Error("Invalid Hyperdrive ID");
 
   if (mode === "cleanup") {
+    // A scheduled sweep may have waited for a deployment or close job.
+    // Never apply its decision to a replacement preview.
+    let removeWorker = true;
+    if (process.env.EXPECTED_HYPERDRIVE_ID) {
+      if (!hyperdrive) return;
+      if (hyperdrive.id !== process.env.EXPECTED_HYPERDRIVE_ID)
+        throw new Error("Preview Hyperdrive changed during cleanup");
+      const settings = await cf(
+        "GET",
+        `/workers/scripts/${names.worker}/settings`,
+        undefined,
+        true,
+      );
+      removeWorker = settings !== null;
+      if (removeWorker) {
+        const links = settings.bindings.filter(
+          (binding) => binding.type === "hyperdrive",
+        );
+        if (links.length !== 1 || links[0].id !== hyperdrive.id)
+          throw new Error("Worker does not bind the selected Hyperdrive");
+      }
+      await assertCurrentPreview();
+    }
     // Shared Neon branch cleanup belongs exclusively to the existing DB owner.
-    await cf("DELETE", `/workers/scripts/${names.pipe}`, undefined, true);
-    await cf("DELETE", `/workers/scripts/${names.worker}`, undefined, true);
+    if (removeWorker)
+      await cf("DELETE", `/workers/scripts/${names.worker}`, undefined, true);
     if (hyperdrive) await cf("DELETE", `/hyperdrive/configs/${hyperdrive.id}`);
     console.log(`Removed Worker preview resources for ${ref}`);
     return;
@@ -429,33 +527,35 @@ async function main(mode) {
       !runtime.CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_"))
   )
     throw new Error("Production Worker requires live Clerk keys");
+  // The destination selects the physical dataset for every record. A log
+  // attribute cannot redirect a production event out of a development sink.
+  const suffix = production ? "prod" : "dev";
+  if (runtime.AXIOM_DATASET_SUFFIX !== suffix)
+    throw new Error(
+      `Native telemetry requires an Axiom ${suffix} configuration`,
+    );
+  const destinations = {};
+  for (const kind of ["logs", "traces"]) {
+    const key = `CF_API_${kind.toUpperCase()}_DESTINATION`;
+    const slug = process.env[key];
+    if (slug !== `okou-api-${suffix}-${kind}`)
+      throw new Error(
+        `Native telemetry requires a valid ${key} slug for ${suffix} ${kind}`,
+      );
+    destinations[kind] = slug;
+  }
   const googleCertificates = googleCertificateBinding(runtime);
   if (production && googleCertificates.length !== 1)
     throw new Error("Production Worker requires Google certificate federation");
-  const nativeTelemetry = process.env.CF_API_NATIVE_TELEMETRY === "true";
-  if (nativeTelemetry && !ref.startsWith("pr-"))
-    throw new Error("Native telemetry validation requires a PR preview");
-  const exports = {
-    logs: process.env.CF_API_LOGS_DESTINATION,
-    traces: process.env.CF_API_TRACES_DESTINATION,
-  };
-  if (nativeTelemetry) {
-    if (runtime.AXIOM_DATASET_SUFFIX !== "dev")
-      throw new Error(
-        "Native preview telemetry requires an Axiom dev configuration",
-      );
-    // Validate before building or changing Hyperdrive. CI only references
-    // operator-provisioned destinations; it never manages their credentials.
-    for (const kind of ["logs", "traces"]) {
-      if (!/^[a-z0-9-]+$/.test(exports[kind] ?? ""))
-        throw new Error(
-          `Native preview telemetry requires a valid CF_API_${kind.toUpperCase()}_DESTINATION slug`,
-        );
-    }
-  }
   const subdomain = (await cf("GET", "/workers/subdomain"))?.subdomain;
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain))
     throw new Error("Invalid Workers subdomain");
+  const url = `https://${names.worker}.${subdomain}.workers.dev`;
+  if (
+    !production &&
+    (url !== previewOrigin(ref) || runtime.OKOU_API_BACKEND_URL !== url)
+  )
+    throw new Error("Preview API runtime and Worker origin must match");
   if (!/^[a-f0-9]{40}$/.test(runtime.GIT_COMMIT_SHA))
     throw new Error("Invalid Worker source revision");
   const root = process.cwd();
@@ -500,19 +600,16 @@ async function main(mode) {
     rawConfig.no_bundle !== true
   )
     throw new Error("Unexpected API Worker entrypoint");
-  if (!exports.traces)
-    console.log(
-      "::notice::Native Worker tracing enabled; Axiom export requires the CF_API_TRACES_DESTINATION repository variable and an account OTLP destination",
-    );
   const generated = {
     ...rawConfig,
     name: names.worker,
     account_id: account,
+    // Keep production SQL round trips near the Hyperdrive origin.
+    ...(production ? { placement: { region: "aws:us-west-2" } } : {}),
     routes: [],
     workers_dev: true,
     preview_urls: false,
     triggers: { crons: [] },
-    vars: { API_NATIVE_TELEMETRY: String(nativeTelemetry) },
     env: {},
     hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdrive.id }],
     mtls_certificates: googleCertificates,
@@ -521,12 +618,12 @@ async function main(mode) {
       logs: {
         enabled: true,
         head_sampling_rate: 1,
-        destinations: exports.logs ? [exports.logs] : [],
+        destinations: [destinations.logs],
       },
       traces: {
         enabled: true,
         head_sampling_rate: 1,
-        destinations: exports.traces ? [exports.traces] : [],
+        destinations: [destinations.traces],
       },
     },
   };
@@ -544,33 +641,57 @@ async function main(mode) {
     fs.writeFileSync(secretPath, JSON.stringify(packSecrets(validated)), {
       mode: 0o600,
     });
-    command(
-      `Deploy API Worker ${production ? "production" : "preview"}`,
-      [
-        "--dir",
-        "turbo/apps/app-worker",
-        "exec",
-        "wrangler",
-        "deploy",
-        // Rollbacks select immutable history by the full release source SHA.
-        ...(production ? ["--tag", runtime.GIT_COMMIT_SHA] : []),
-        "--config",
-        generatedPath,
-        "--secrets-file",
-        secretPath,
-      ],
-      {
-        WRANGLER_SEND_METRICS: "false",
-        CI: "true",
-      },
-      root,
-    );
+    const upload = () =>
+      command(
+        `Deploy API Worker ${production ? "production" : "preview"}`,
+        [
+          "--dir",
+          "turbo/apps/app-worker",
+          "exec",
+          "wrangler",
+          "deploy",
+          // Rollbacks select immutable history by the full release source SHA.
+          ...(production ? ["--tag", runtime.GIT_COMMIT_SHA] : []),
+          "--config",
+          generatedPath,
+          "--secrets-file",
+          secretPath,
+        ],
+        {
+          WRANGLER_SEND_METRICS: "false",
+          CI: "true",
+        },
+        root,
+      );
+    const startupMs = await deployWorker(upload, async () => {
+      if (!production) return assertCurrentPreview();
+      // A failed Wrangler invocation can still create a version. Duplicate
+      // SHA tags would make the release ambiguous for paired rollback.
+      const versions = await cf(
+        "GET",
+        `/workers/scripts/${names.worker}/versions?deployable=true`,
+      );
+      if (!Array.isArray(versions?.items))
+        throw new Error("Cannot verify production Worker version history");
+      if (
+        versions.items.some(
+          (version) =>
+            version.annotations?.["workers/tag"] === runtime.GIT_COMMIT_SHA,
+        )
+      )
+        throw new Error(
+          "Production Worker release tag already exists after failed upload; inspect before retrying",
+        );
+    });
     console.log(
       `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,
     );
-    const url = `https://${names.worker}.${subdomain}.workers.dev`;
     console.log(`API Worker ${production ? "production" : "preview"}: ${url}`);
     console.log(`API Worker source revision: ${runtime.GIT_COMMIT_SHA}`);
+    const timing = startupMs
+      ? `Cloudflare Worker startup_time_ms=${startupMs}`
+      : "";
+    if (timing) console.log(timing);
     if (process.env.GITHUB_OUTPUT)
       fs.appendFileSync(
         process.env.GITHUB_OUTPUT,
@@ -579,7 +700,8 @@ async function main(mode) {
     if (process.env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative Axiom export: ${nativeTelemetry}\n`,
+        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative OTLP destinations: ${destinations.logs}, ${destinations.traces}\n` +
+          (timing ? `\n${timing}\n` : ""),
       );
   } finally {
     fs.rmSync(generatedPath, { force: true });
@@ -589,6 +711,7 @@ async function main(mode) {
 
 module.exports = {
   identities,
+  previewOrigin,
   parseEnvironment,
   packSecrets,
   request,
@@ -598,6 +721,10 @@ module.exports = {
 };
 if (require.main === module) {
   main(process.argv[2])
+    .then((result) => {
+      if (process.argv[2] === "list-previews")
+        console.log(JSON.stringify(result));
+    })
     .catch((error) => {
       // All errors intentionally created above are credential-free. Never print
       // native exception text, which may embed source/config/credential content.
@@ -609,7 +736,7 @@ if (require.main === module) {
       process.exitCode = 1;
     })
     .finally(() => {
-      if (process.argv[2] !== "pipe-name" && process.env.API_ENV_FILE)
+      if (process.argv[2] !== "list-previews" && process.env.API_ENV_FILE)
         fs.rmSync(process.env.API_ENV_FILE, { force: true });
     });
 }

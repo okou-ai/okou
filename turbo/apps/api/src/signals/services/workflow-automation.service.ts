@@ -100,7 +100,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -2787,7 +2787,7 @@ export const createWorkflowAutomation$ = command(
     signal.throwIfAborted();
     if (result.kind === "ok") {
       await publishThreadBoundWorkflowAutomationChanged(
-        result.summary.ownerUserId,
+        { userId: result.summary.ownerUserId, orgId: args.orgId },
         result.summary.chatThreadId,
       );
       signal.throwIfAborted();
@@ -2803,14 +2803,14 @@ interface OwnedAutomation {
 }
 
 async function publishThreadBoundWorkflowAutomationChanged(
-  userId: string,
+  owner: { readonly userId: string; readonly orgId: string },
   chatThreadId: string | null,
 ): Promise<void> {
   if (chatThreadId === null) {
     return;
   }
-  await publishUserSignal(
-    [userId],
+  await publishMemberSignal(
+    owner,
     `chatThreadAutomationsChanged:${chatThreadId}`,
   );
 }
@@ -3429,7 +3429,7 @@ export const deleteWorkflowAutomation$ = command(
     );
     signal.throwIfAborted();
     await publishThreadBoundWorkflowAutomationChanged(
-      args.member.userId,
+      { orgId: args.orgId, userId: args.member.userId },
       owned.chatThreadId,
     );
     signal.throwIfAborted();
@@ -3881,7 +3881,7 @@ const publishAutomationToggle$ = command(
           );
     signal.throwIfAborted();
     await publishThreadBoundWorkflowAutomationChanged(
-      memberUserId,
+      { orgId: row.orgId, userId: memberUserId },
       resolvedChatThreadId,
     );
     signal.throwIfAborted();

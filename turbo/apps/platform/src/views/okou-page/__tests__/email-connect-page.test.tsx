@@ -160,7 +160,17 @@ test("opens unsigned email settings with the login email connected", async () =>
   await waitFor(() => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
-  expect(document.activeElement).toBe(control("button", "Email options"));
+  // A direct link has no opener. Escape should leave keyboard navigation on Works.
+  expect(document.body).toHaveFocus();
+  expect(window.location.pathname).toBe("/works");
+  const options = await findEnabled("button", "Email options");
+  options.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect(findEnabled("button", "Manage")).resolves.toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(options).toHaveFocus();
+  });
 });
 
 async function openEmailConnections(): Promise<HTMLElement> {
@@ -168,8 +178,8 @@ async function openEmailConnections(): Promise<HTMLElement> {
     context,
     path: "/works",
   });
-  click(await findEnabled("button", "Email options"));
-  click(await findEnabled("button", "Manage"));
+  await userEvent.click(await findEnabled("button", "Email options"));
+  await userEvent.click(await findEnabled("button", "Manage"));
   return await screen.findByRole("dialog", { name: "Email connections" });
 }
 

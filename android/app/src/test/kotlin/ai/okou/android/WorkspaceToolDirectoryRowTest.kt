@@ -1,14 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
-import ai.okou.android.artifacts.ChatArtifactResources
-import ai.okou.android.chat.ConversationUiState
-import ai.okou.android.chat.HistoryCheckpoint
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.projectHistory
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -23,8 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -50,15 +40,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -83,14 +67,17 @@ class WorkspaceToolDirectoryRowTest {
             val density = Density(LocalDensity.current.density, fontScale = 2f)
             CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme(false) {
-                    WorkspaceToolDirectoryRow(
-                        title = title,
-                        selected = true,
-                        onClick = {},
-                        modifier = Modifier.testTag("directory_row"),
-                        leading = {},
-                    ) {
-                        Text(description)
+                    Column {
+                        WorkspaceToolDirectoryRow(
+                            title = title,
+                            selected = true,
+                            onClick = {},
+                            modifier = Modifier.testTag("directory_row"),
+                            leading = {},
+                        ) {
+                            Text(description)
+                        }
+                        ArtifactRowPlaceholder(SegmentedRowPosition(0, 1))
                     }
                 }
             }
@@ -110,26 +97,27 @@ class WorkspaceToolDirectoryRowTest {
         val supportingNode = compose.onNodeWithText(description, useUnmergedTree = true)
         val heading = headingNode.getUnclippedBoundsInRoot()
         val supporting = supportingNode.getUnclippedBoundsInRoot()
-        val headlineLayouts = mutableListOf<TextLayoutResult>()
-        val supportingLayouts = mutableListOf<TextLayoutResult>()
-        headingNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(headlineLayouts))
-        }
-        supportingNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(supportingLayouts))
-        }
 
         assertTrue(row.bottom - row.top > 88.dp)
         assertEquals(68.dp, heading.left - row.left)
         assertTrue(heading.top - row.top >= 10.dp)
         assertEquals(heading.bottom, supporting.top)
         assertTrue(supporting.bottom + 10.dp <= row.bottom)
-        val headlineStyle = headlineLayouts.single().layoutInput.style
-        val supportingStyle = supportingLayouts.single().layoutInput.style
+        val headlineStyle = headingNode.textLayoutResult().layoutInput.style
+        val supportingStyle = supportingNode.textLayoutResult().layoutInput.style
         assertEquals(16.sp, headlineStyle.fontSize)
         assertEquals(24.sp, headlineStyle.lineHeight)
         assertEquals(14.sp, supportingStyle.fontSize)
         assertEquals(20.sp, supportingStyle.lineHeight)
+        val skeleton =
+            compose
+                .onNodeWithTag("artifact_row_skeleton")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Large-font skeleton height was ${skeleton.bottom - skeleton.top}",
+            skeleton.bottom - skeleton.top > 80.dp,
+        )
     }
 
     @Test
@@ -238,14 +226,10 @@ class WorkspaceToolDirectoryRowTest {
 
     @Test
     fun trailingPlaceholderContinuesSegmentedInnerCornersAndClearShowsKeyboardFocusOutline() {
-        val keyboard =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-            }
         compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+            CompositionLocalProvider(
+                LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
+            ) {
                 OkouTheme(false) {
                     Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                         WorkspaceSearchInput(
@@ -303,125 +287,62 @@ class WorkspaceToolDirectoryRowTest {
         clear.assertIsFocused()
         val focusedBar = barNode.captureToImage().toPixelMap()
         val clearCenterX = focusedBar.width - 28
-        assertEquals(colors.surfaceContainerHigh.toArgb(), unfocusedBar[clearCenterX, 6].toArgb())
+        assertEquals(colors.surfaceContainerHigh.toArgb(), unfocusedBar[clearCenterX, 10].toArgb())
         assertNotEquals(
             colors.surfaceContainerHigh.toArgb(),
-            focusedBar[clearCenterX, 6].toArgb(),
+            focusedBar[clearCenterX, 10].toArgb(),
         )
     }
 
     @Test
     fun conversationResourcesKeepLeadingAndInterGroupHeadingSpacing() {
-        ChatListApiFixture().use { api ->
-            val artifacts = ArtifactApiFixture(api)
-            artifacts.removedCatalogIds =
-                artifacts.allItems.filterNot { it == artifacts.checklist }.map { it.id }.toSet()
-            artifacts.install()
-            val respond = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/chat-threads/$CHAT_PERSONAL/relations/children",
-                    "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
-                        MockResponse().setResponseCode(400)
-                    else -> respond(request)
-                }
-            }
-            val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-            val forwardedPart =
-                """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
-            val launch =
-                HistoryEvent.decode(
-                    historyEventWire(
-                        id = HISTORY_RUN,
-                        seq = 1,
-                        type = "input.prompt",
-                        payload = """{"userMessage":{"version":1,"parts":[$forwardedPart]}}""",
-                    ),
-                )
-            val transcript =
-                projectHistory(
-                    HistoryCheckpoint(
-                        CHAT_PERSONAL,
-                        listOf(launch),
-                        HistoryCursor(launch.id, launch.seqId),
-                    ),
-                )
-            val store = ViewModelStore()
-            try {
-                val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ArtifactCatalogModel(api.service.artifacts) {
-                                        throw AssertionError(it)
-                                    }
-                                }
-                            },
-                        )[ArtifactCatalogModel::class]
-                }
-                compose.setContent {
-                    OkouTheme(false) {
-                        ChatArtifactResources(
-                            model = model,
-                            threadId = CHAT_PERSONAL,
-                            wide = false,
-                            onClose = {},
-                            history =
-                                ConversationUiState(
-                                    transcript = transcript,
-                                    phase = HistoryPhase.Ready,
-                                ),
-                            resourceFocusKey = null,
-                            availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
-                            threads = emptyList(),
-                            onSource = {},
-                            onResourceFocusTaken = {},
-                            onOpenLink = { _, _ -> },
-                            onOpenWorkflow = null,
-                        )
+        compose.withForwardedChatArtifactResources(
+            wide = false,
+            configureApi = { api, artifacts ->
+                artifacts.removedCatalogIds =
+                    artifacts.allItems.filterNot { it == artifacts.checklist }.map { it.id }.toSet()
+                artifacts.install()
+                val respond = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/chat-threads/$CHAT_PERSONAL/relations/children",
+                        "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
+                            httpStatusResponse(400)
+                        else -> respond(request)
                     }
                 }
+            },
+        ) { artifacts ->
+            val failureLabel = "Couldn’t load related chats"
+            compose.waitUntilExactlyOneExists(hasText(failureLabel), 8_000)
+            compose.waitUntilExactlyOneExists(hasText(artifacts.checklist.title), 8_000)
 
-                val failureLabel = "Couldn’t load related chats"
-                compose.waitUntilExactlyOneExists(hasText(failureLabel), 8_000)
-                compose.waitUntilExactlyOneExists(hasText(artifacts.checklist.title), 8_000)
+            val list = compose.onNodeWithTag("chat_resources_list")
+            val leadingHeading =
+                compose.onNodeWithText("Artifacts").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val artifactRow =
+                compose
+                    .onNode(hasText(artifacts.checklist.title) and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            val relatedHeading =
+                compose
+                    .onNodeWithText("Related chats")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            assertEquals(8.dp, leadingHeading.top - list.getUnclippedBoundsInRoot().top)
+            assertEquals(8.dp, artifactRow.top - leadingHeading.bottom)
+            assertEquals(12.dp, relatedHeading.top - artifactRow.bottom)
 
-                val list = compose.onNodeWithTag("chat_resources_list")
-                val leadingHeading =
-                    compose
-                        .onNodeWithText("Artifacts")
-                        .assertIsDisplayed()
-                        .getUnclippedBoundsInRoot()
-                val artifactRow =
-                    compose
-                        .onNode(hasText(artifacts.checklist.title) and hasClickAction())
-                        .assertIsDisplayed()
-                        .getUnclippedBoundsInRoot()
-                val relatedHeading =
-                    compose
-                        .onNodeWithText("Related chats")
-                        .assertIsDisplayed()
-                        .getUnclippedBoundsInRoot()
-                assertEquals(8.dp, leadingHeading.top - list.getUnclippedBoundsInRoot().top)
-                assertEquals(8.dp, artifactRow.top - leadingHeading.bottom)
-                assertEquals(12.dp, relatedHeading.top - artifactRow.bottom)
-
-                list.performScrollToNode(hasText(failureLabel))
-                val forwardedBounds =
-                    compose
-                        .onNode(hasText("Origin chat") and hasClickAction())
-                        .assertIsDisplayed()
-                        .getUnclippedBoundsInRoot()
-                val failureBounds =
-                    compose
-                        .onNodeWithText(failureLabel)
-                        .assertIsDisplayed()
-                        .getUnclippedBoundsInRoot()
-                assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
-            } finally {
-                compose.runOnIdle { store.clear() }
-            }
+            list.performScrollToNode(hasText(failureLabel))
+            val forwardedBounds =
+                compose
+                    .onNode(hasText("Origin chat") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            val failureBounds =
+                compose.onNodeWithText(failureLabel).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
         }
     }
 }

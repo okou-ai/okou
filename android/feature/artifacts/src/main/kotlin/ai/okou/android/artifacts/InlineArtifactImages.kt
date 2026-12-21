@@ -51,6 +51,7 @@ data class InlineImageState(
     val grant: InlineImageGrant? = null,
     val bitmap: Bitmap? = null,
     val newlyLoaded: Boolean = false,
+    val isAnimated: Boolean = false,
 )
 
 /** The catalog owns reference metadata on Main. Coil owns the retained image bytes. */
@@ -74,8 +75,12 @@ class InlineArtifactImages(
     private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
         if (source in denied.value) return null
         val key = service.uploadedPreviewMemoryKey(source) ?: return null
-        val bitmap = service.images.cachedBitmap(key) ?: return null
-        return InlineImageState(InlineImageStatus.Loading, bitmap = bitmap) to key
+        val cached = service.images.cachedImage(key) ?: return null
+        return InlineImageState(
+            InlineImageStatus.Loading,
+            bitmap = cached.bitmap,
+            isAnimated = cached.isAnimated,
+        ) to key
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -270,13 +275,14 @@ class InlineArtifactImages(
 
     private fun render(entry: Entry?): InlineImageState? {
         entry ?: return null
-        val bitmap = entry.key?.let(service.images::cachedBitmap)
+        val cached = entry.key?.let(service.images::cachedImage)
         return entry.state.copy(
             status =
-                if (entry.state.status == InlineImageStatus.Ready && bitmap == null)
+                if (entry.state.status == InlineImageStatus.Ready && cached == null)
                     InlineImageStatus.Loading
                 else entry.state.status,
-            bitmap = bitmap,
+            bitmap = cached?.bitmap,
+            isAnimated = cached?.isAnimated == true,
         )
     }
 

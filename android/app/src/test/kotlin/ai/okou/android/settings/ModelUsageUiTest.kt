@@ -5,9 +5,9 @@ import ai.okou.android.MainActivity
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
+import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.testPreferences
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -158,7 +158,9 @@ class ModelUsageUiTest {
         )
     }
 
-    private fun openUsageDuringTimezoneSave(respond: (() -> UserPreferences) -> UserPreferences) {
+    private fun openUsageDuringTimezoneSave(
+        respond: (() -> MemberPreferences) -> MemberPreferences,
+    ) {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         app.preferenceWrite = { update, save ->

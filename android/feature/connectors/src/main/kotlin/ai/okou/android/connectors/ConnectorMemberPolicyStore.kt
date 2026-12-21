@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class ConnectorAccountKey(val slug: String, val connectionId: String)
+data class ConnectorAccountKey(val target: ConnectorTarget, val connectionId: String)
 
 data class PendingMemberPolicy(
     val choice: ConnectorAccountPolicyChoice,
@@ -28,25 +28,25 @@ data class PendingMemberPolicy(
     val version: Long,
 )
 
-data class ConnectorPolicyFailure(val slug: String, val connectionId: String)
+data class ConnectorPolicyFailure(val target: ConnectorTarget, val connectionId: String)
 
 data class ConnectorMemberPolicyState(
     val pendingPolicies: Map<ConnectorAccountKey, PendingMemberPolicy> = emptyMap(),
     val policyFailures: List<FeedbackReceipt<ConnectorPolicyFailure>> = emptyList(),
 ) {
     fun displayedPolicy(
-        slug: String,
+        target: ConnectorTarget,
         connectionId: String,
         confirmed: ConnectorMemberPolicy?,
     ): ConnectorMemberPolicy? =
-        pendingPolicies[ConnectorAccountKey(slug, connectionId)]?.projected ?: confirmed
+        pendingPolicies[ConnectorAccountKey(target, connectionId)]?.projected ?: confirmed
 
     fun withoutPolicyFailuresFor(
-        slug: String,
+        target: ConnectorTarget,
         connectionId: String,
     ): List<FeedbackReceipt<ConnectorPolicyFailure>> {
         val retained = policyFailures.filterNot {
-            it.value.slug == slug && it.value.connectionId == connectionId
+            it.value.target == target && it.value.connectionId == connectionId
         }
         return if (retained.size == policyFailures.size) policyFailures else retained
     }
@@ -59,10 +59,12 @@ class ConnectorMemberPolicyStore(
     private val authorized: () -> Boolean,
     private val wallClock: Clock = Clock.System,
     private val onUnauthenticated: (Job?) -> Unit = {},
-    private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
-    private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
-    private val onPolicyInvalidated: (String, String, Boolean) -> Unit = { _, _, _ -> },
-    private val canReportPolicyFailure: (String) -> Boolean = { true },
+    private val onPolicySaved: (ConnectorTarget, String, ConnectorMemberPolicy) -> Unit =
+        { _, _, _ ->
+        },
+    private val onPolicyAccountMissing: (ConnectorTarget, String) -> Unit = { _, _ -> },
+    private val onPolicyInvalidated: (ConnectorTarget, String, Boolean) -> Unit = { _, _, _ -> },
+    private val canReportPolicyFailure: (ConnectorTarget) -> Boolean = { true },
     private val onError: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ConnectorMemberPolicyState())
@@ -70,12 +72,12 @@ class ConnectorMemberPolicyStore(
     private val policyJobs = mutableMapOf<ConnectorAccountKey, Job>()
     private var policyVersion = 0L
 
-    fun cancelAccount(slug: String, connectionId: String) {
-        val key = ConnectorAccountKey(slug, connectionId)
+    fun cancelAccount(target: ConnectorTarget, connectionId: String) {
+        val key = ConnectorAccountKey(target, connectionId)
         val retiring = policyJobs.remove(key)
         mutable.update { previous ->
             val pending = previous.pendingPolicies - key
-            val failures = previous.withoutPolicyFailuresFor(slug, connectionId)
+            val failures = previous.withoutPolicyFailuresFor(target, connectionId)
             if (
                 pending.size == previous.pendingPolicies.size &&
                     failures.size == previous.policyFailures.size
@@ -88,11 +90,11 @@ class ConnectorMemberPolicyStore(
         retiring?.cancel()
     }
 
-    fun cancelService(slug: String) {
-        val retiring = detachPendingPoliciesFor(slug)
+    fun cancelService(target: ConnectorTarget) {
+        val retiring = detachPendingPoliciesFor(target)
         mutable.update { previous ->
-            val pending = previous.pendingPolicies.filterKeys { it.slug != slug }
-            val failures = previous.policyFailures.filterNot { it.value.slug == slug }
+            val pending = previous.pendingPolicies.filterKeys { it.target != target }
+            val failures = previous.policyFailures.filterNot { it.value.target == target }
             if (
                 pending.size == previous.pendingPolicies.size &&
                     failures.size == previous.policyFailures.size
@@ -122,13 +124,13 @@ class ConnectorMemberPolicyStore(
     }
 
     fun savePolicy(
-        slug: String,
+        target: ConnectorTarget,
         connectionId: String,
         policy: ConnectorAccountPolicyChoice,
         confirmedPolicy: ConnectorMemberPolicy? = null,
     ) {
         if (!authorized()) return
-        val key = ConnectorAccountKey(slug, connectionId)
+        val key = ConnectorAccountKey(target, connectionId)
         val current = mutable.value
         val existing = current.pendingPolicies[key]
         if (existing == null) {
@@ -141,7 +143,7 @@ class ConnectorMemberPolicyStore(
                         else existing.projected,
                 )
             mutable.update { state ->
-                val failures = state.withoutPolicyFailuresFor(key.slug, key.connectionId)
+                val failures = state.withoutPolicyFailuresFor(key.target, key.connectionId)
                 val pendingChanged =
                     updated != existing && state.pendingPolicies[key]?.version == existing.version
                 if (!pendingChanged && failures.size == state.policyFailures.size) state
@@ -164,7 +166,7 @@ class ConnectorMemberPolicyStore(
         mutable.update { state ->
             state.copy(
                 pendingPolicies = state.pendingPolicies + (key to pending),
-                policyFailures = state.withoutPolicyFailuresFor(key.slug, key.connectionId),
+                policyFailures = state.withoutPolicyFailuresFor(key.target, key.connectionId),
             )
         }
         if (policyJobs[key]?.isActive != true) {
@@ -203,11 +205,8 @@ class ConnectorMemberPolicyStore(
                         mutable.first { it.pendingPolicies[key]?.version != attempted.version }
                     },
                     onError = { reportFailure(it, callerJob) },
-                    isDefinitivelyRejected = {
-                        !it.hasUncertainResponse() || it.connectionFailed()
-                    },
                 ) {
-                    service.setAccountPolicy(key.slug, key.connectionId, attempted.choice)
+                    service.setAccountPolicy(key.target, key.connectionId, attempted.choice)
                 }
             currentCoroutineContext().ensureActive()
             if (outcome == null || !authorized()) {
@@ -218,7 +217,7 @@ class ConnectorMemberPolicyStore(
                 is CoalescedWriteAttempt.Confirmed -> {
                     baseline = outcome.value
                     hasUnresolvedWrite = false
-                    onPolicySaved(key.slug, key.connectionId, outcome.value)
+                    onPolicySaved(key.target, key.connectionId, outcome.value)
                     val latest = mutable.value.pendingPolicies[key] ?: return
                     val settled =
                         latest.version == attempted.version ||
@@ -246,7 +245,7 @@ class ConnectorMemberPolicyStore(
                         }
                     val status = (error as? ApiFailure.Http)?.status
                     if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
-                    handlePolicyWriteFailure(key.slug, key.connectionId, error)
+                    handlePolicyWriteFailure(key.target, key.connectionId, error)
                     val latest = mutable.value.pendingPolicies[key] ?: return
                     val fatalAccessOrMissing = status == 404 || status == 403
                     if (!fatalAccessOrMissing && latest.version != attempted.version) {
@@ -307,8 +306,8 @@ class ConnectorMemberPolicyStore(
                 return false
             }
             val failure =
-                if (authorized() && canReportPolicyFailure(key.slug)) {
-                    FeedbackReceipt(ConnectorPolicyFailure(key.slug, key.connectionId))
+                if (authorized() && canReportPolicyFailure(key.target)) {
+                    FeedbackReceipt(ConnectorPolicyFailure(key.target, key.connectionId))
                 } else null
             val next =
                 state.copy(
@@ -321,12 +320,12 @@ class ConnectorMemberPolicyStore(
         }
     }
 
-    private fun detachPendingPoliciesFor(slug: String): List<Job> {
+    private fun detachPendingPoliciesFor(target: ConnectorTarget): List<Job> {
         val retiring = mutableListOf<Job>()
         val iterator = policyJobs.entries.iterator()
         while (iterator.hasNext()) {
             val (key, job) = iterator.next()
-            if (key.slug == slug) {
+            if (key.target == target) {
                 iterator.remove()
                 retiring += job
             }
@@ -334,16 +333,20 @@ class ConnectorMemberPolicyStore(
         return retiring
     }
 
-    private fun handlePolicyWriteFailure(slug: String, connectionId: String, error: Exception) {
+    private fun handlePolicyWriteFailure(
+        target: ConnectorTarget,
+        connectionId: String,
+        error: Exception,
+    ) {
         if (!authorized()) return
         val status = (error as? ApiFailure.Http)?.status
         if (status == 404) {
-            onPolicyAccountMissing(slug, connectionId)
+            onPolicyAccountMissing(target, connectionId)
             return
         }
-        val mayHaveSaved = error.hasUncertainResponse() && !error.connectionFailed()
+        val mayHaveSaved = error.hasUncertainResponse()
         if (status != 403 && !mayHaveSaved) return
-        onPolicyInvalidated(slug, connectionId, mayHaveSaved)
+        onPolicyInvalidated(target, connectionId, mayHaveSaved)
     }
 
     fun clearAll(callerJob: Job? = null) {

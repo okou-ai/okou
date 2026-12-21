@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.33.70](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.69...guest-storage-apply-v0.33.70) (2026-12-20)
+
+## [0.33.69](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.68...guest-storage-apply-v0.33.69) (2026-12-20)
+
+## [0.33.68](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.67...guest-storage-apply-v0.33.68) (2026-12-20)
+
+## [0.33.67](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.66...guest-storage-apply-v0.33.67) (2026-12-20)
+
+## [0.33.66](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.65...guest-storage-apply-v0.33.66) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.33.65](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.64...guest-storage-apply-v0.33.65) (2026-12-19)
+
+## [0.33.64](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.63...guest-storage-apply-v0.33.64) (2026-12-19)
+
+## [0.33.63](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.62...guest-storage-apply-v0.33.63) (2026-12-18)
+
 ## [0.33.62](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.61...guest-storage-apply-v0.33.62) (2026-12-18)
 
 ## [0.33.61](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.60...guest-storage-apply-v0.33.61) (2026-12-17)

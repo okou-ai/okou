@@ -6,6 +6,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,7 +51,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,10 +69,14 @@ class ElicitationActionCardTest {
 
     private val store = ViewModelStore()
     private val api = ElicitationTestComposer()
+    private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+    private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
+    private val politeLiveRegion =
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @After
     fun dispose() {
-        compose.runOnIdle { store.clear() }
+        compose.runOnUiThread { store.clear() }
     }
 
     @Test
@@ -129,9 +133,7 @@ class ElicitationActionCardTest {
                 """"name"""",
             )
         render { ElicitationActionCard(form) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        openSheet()
         compose.onNodeWithText("Submit").performClick()
         await("This field is required.")
         compose.onNode(hasSetTextAction()).performTextInput("Discard")
@@ -146,6 +148,24 @@ class ElicitationActionCardTest {
         compose.runOnIdle {
             assertTrue(api.writes.single().prompt.orEmpty().contains(""""name":"Ada""""))
         }
+    }
+
+    @Test
+    fun submitFocusesFirstInvalidFieldInSheet() = compose.withKeyboardInput {
+        val form =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"},"confirm":{"type":"boolean","title":"Confirm request"}""",
+                """"name","confirm"""",
+            )
+        render { ElicitationActionCard(form) }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+
+        val nameField = compose.onNode(hasSetTextAction())
+        compose.onNodeWithText("Submit").performClick()
+        await("This field is required.")
+        nameField.assertIsFocused()
     }
 
     @Test
@@ -230,24 +250,17 @@ class ElicitationActionCardTest {
     }
 
     @Test
-    fun cancelReturnsKeyboardFocusToTheAnswerButton() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            val form = elicitationFixtureRequest(""""name":{"type":"string"}""")
-            render { ElicitationActionCard(form) }
-            await("Answer")
-            val answer = compose.onNodeWithText("Answer")
-            answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            answer.performKeyInput { pressKey(Key.Enter) }
-            await("Cancel")
-            compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
-            compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
-            answer.assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+    fun cancelReturnsKeyboardFocusToTheAnswerButton() = compose.withKeyboardInput {
+        val form = elicitationFixtureRequest(""""name":{"type":"string"}""")
+        render { ElicitationActionCard(form) }
+        await("Answer")
+        val answer = compose.onNodeWithText("Answer")
+        answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        answer.performKeyInput { pressKey(Key.Enter) }
+        await("Cancel")
+        compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
+        answer.assertIsFocused()
     }
 
     @Test
@@ -263,9 +276,7 @@ class ElicitationActionCardTest {
                 """"region","tags"""",
             )
         render { ElicitationActionCard(form) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        openSheet()
         compose.onNodeWithText("Select an option").performScrollTo().performClick()
         await("APAC")
         compose.onNodeWithText("APAC").performClick()
@@ -303,12 +314,10 @@ class ElicitationActionCardTest {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
             .onNode(
-                hasText("Couldn’t submit your response. Try again.") and
-                    hasAnyAncestor(hasTestTag("elicitation-action-card")),
+                hasText("Couldn’t submit your response. Try again.") and inCard,
                 useUnmergedTree = true,
             )
             .assertTextColor(colors.error)
-        val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
         compose
             .onNode(hasText("Couldn’t submit your response. Try again.") and inSheet)
             .assertIsDisplayed()
@@ -341,9 +350,7 @@ class ElicitationActionCardTest {
         val history = MutableStateFlow(ConversationUiState())
         val activeForm = mutableStateOf(formA)
         render(history = history) { ElicitationActionCard(activeForm.value) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        openSheet()
 
         history.value = historyWithInput(formA.threadId, formA.requestId, FollowupDelivery.Sent)
         await("Response submitted")
@@ -351,9 +358,7 @@ class ElicitationActionCardTest {
 
         history.value = ConversationUiState()
         activeForm.value = formB
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        openSheet()
     }
 
     @Test
@@ -367,14 +372,11 @@ class ElicitationActionCardTest {
                 """"name"""",
             )
         render { ElicitationActionCard(form) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        openSheet()
 
         // Scroll away from the first required field, then submit invalid -> brings it into view.
         compose.onNodeWithText("Note 9").performScrollTo()
         compose.onNodeWithText("Display name (required)").assertIsNotDisplayed()
-        val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
         compose.onNode(hasText("Submit") and inSheet).performClick()
         await("This field is required.")
         compose.onNodeWithText("Display name (required)").assertIsDisplayed()
@@ -386,30 +388,6 @@ class ElicitationActionCardTest {
         compose.waitForIdle()
         compose.onNodeWithText("Display name (required)").assertIsDisplayed()
         assertTrue(api.writes.isEmpty())
-    }
-
-    @Test
-    fun nonTextValidationErrorUsesPoliteLiveRegionSupport() {
-        val form =
-            elicitationFixtureRequest(
-                """
-                "mode":{"type":"string","title":"Mode","oneOf":[{"const":"fast","title":"Fast"},{"const":"safe","title":"Safe"}]},
-                "tags":{"type":"array","title":"Tags","items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}
-                """
-                    .trimIndent(),
-                """"mode","tags"""",
-            )
-        render { ElicitationActionCard(form) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
-        compose.onNodeWithText("Submit").performClick()
-        await("This field is required.")
-        await("Select at least one option.")
-        val polite =
-            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-        compose.onNodeWithText("This field is required.").assert(polite)
-        compose.onNodeWithText("Select at least one option.").assert(polite)
     }
 
     @Test
@@ -441,7 +419,16 @@ class ElicitationActionCardTest {
             compose.onNodeWithText("Cancel request").assertIsDisplayed().assertIsNotEnabled()
 
             compose.onNodeWithText("Submit").performClick()
-            compose.onNodeWithText("This field is required.").assertIsDisplayed()
+            await("This field is required.")
+            await("Select at least one option.")
+            compose
+                .onNodeWithText("This field is required.")
+                .assertIsDisplayed()
+                .assert(politeLiveRegion)
+            compose
+                .onNodeWithText("Select at least one option.")
+                .assertIsDisplayed()
+                .assert(politeLiveRegion)
             compose.onNodeWithText("Fast").performClick()
             compose.onNodeWithText("This field is required.").assertDoesNotExist()
             compose.onNodeWithText("Cancel").performClick()
@@ -502,60 +489,52 @@ class ElicitationActionCardTest {
     }
 
     @Test
-    fun inlinePendingActionSwapsOnlyTriggeredButtonAndRetainsSingleFocus() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        val releaseSend = CompletableDeferred<Unit>()
-        try {
-            compose.activityRule.scenario.recreate()
-            val form =
-                elicitationFixtureRequest(
-                    """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
-                    """"approval_choice"""",
-                )
-            api.send = { releaseSend.await() }
-            render { ElicitationActionCard(form) }
-            await("Allow once")
-            compose.onNodeWithText("Allow once").performClick()
+    fun inlinePendingActionSwapsOnlyTriggeredButtonAndRetainsSingleFocus() =
+        compose.withKeyboardInput {
+            val releaseSend = CompletableDeferred<Unit>()
+            try {
+                val form =
+                    elicitationFixtureRequest(
+                        """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
+                        """"approval_choice"""",
+                    )
+                api.send = { releaseSend.await() }
+                render { ElicitationActionCard(form) }
+                await("Allow once")
+                compose.onNodeWithText("Allow once").performClick()
 
-            val decline = hasText("Decline to answer") and hasClickAction()
-            compose.onNode(decline).performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertTrue(it())
-            }
-            compose.onNode(decline).assertIsFocused().performClick()
+                val decline = hasText("Decline to answer") and hasClickAction()
+                compose.onNode(decline).performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                compose.onNode(decline).assertIsFocused().performClick()
 
-            val submittingButton = hasText("Submitting…") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(submittingButton, 5_000)
-            compose.onAllNodesWithText("Submitting…").fetchSemanticsNodes().let { nodes ->
-                assertEquals(
-                    "Submitting… should appear once on the triggered button",
-                    1,
-                    nodes.size,
-                )
+                val submittingButton = hasText("Submitting…") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(submittingButton, 5_000)
+                compose.onAllNodesWithText("Submitting…").fetchSemanticsNodes().let { nodes ->
+                    assertEquals(
+                        "Submitting… should appear once on the triggered button",
+                        1,
+                        nodes.size,
+                    )
+                }
+                compose
+                    .onNode(submittingButton)
+                    .assertIsNotEnabled()
+                    .assertIsFocused()
+                    .assert(politeLiveRegion)
+                compose
+                    .onNode(hasText("Submit") and hasClickAction())
+                    .assertIsNotEnabled()
+                    .assert(isNotFocusable())
+                compose
+                    .onNode(hasText("Cancel request") and hasClickAction())
+                    .assertIsNotEnabled()
+                    .assert(isNotFocusable())
+            } finally {
+                val _ = releaseSend.complete(Unit)
             }
-            compose
-                .onNode(submittingButton)
-                .assertIsNotEnabled()
-                .assertIsFocused()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
-            compose
-                .onNode(hasText("Submit") and hasClickAction())
-                .assertIsNotEnabled()
-                .assert(isNotFocusable())
-            compose
-                .onNode(hasText("Cancel request") and hasClickAction())
-                .assertIsNotEnabled()
-                .assert(isNotFocusable())
-        } finally {
-            releaseSend.complete(Unit)
-            instrumentation.resetInTouchMode()
         }
-    }
 
     @Test
     fun sheetBackedSubmitRetainsCardStatusNoteWhenNoInlineButtonSwaps() {
@@ -567,8 +546,6 @@ class ElicitationActionCardTest {
             await("Answer")
             compose.onNodeWithText("Answer").performClick()
             compose.onNode(hasSetTextAction()).performTextInput("ops")
-            val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
-            val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
             compose.onNode(hasText("Submit") and hasClickAction() and inSheet).performClick()
 
             compose.waitUntilAtLeastOneExists(hasText("Submitting…") and inCard, 5_000)
@@ -583,8 +560,14 @@ class ElicitationActionCardTest {
                 .onNode(hasText("Cancel request") and hasClickAction() and inCard)
                 .assertIsNotEnabled()
         } finally {
-            releaseSend.complete(Unit)
+            val _ = releaseSend.complete(Unit)
         }
+    }
+
+    private fun openSheet() {
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
     }
 
     private fun render(

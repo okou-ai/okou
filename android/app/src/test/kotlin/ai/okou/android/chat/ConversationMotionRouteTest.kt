@@ -1,64 +1,31 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.SessionOutputDelta
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.historyEventWire
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.annotation.StringRes
+import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.DpRect
 import androidx.core.view.descendants
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import androidx.lifecycle.*
+import kotlinx.coroutines.*
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
@@ -86,105 +53,209 @@ class ConversationMotionRouteTest {
 
     @Test
     fun shortTranscriptLiftsOnlyLiveRowsAndUpdatesDirectlyAtZeroScale() {
-        open(initialRows = 1)
-        val first = row(1).getUnclippedBoundsInRoot()
-        compose.mainClock.autoAdvance = false
-        try {
+        open(1)
+        val first = row(1).bounds()
+        compose.runWithManualClock {
             // History can advance before the displayed projection.
-            compose.runOnIdle { heldControls.value = checkNotNull(latestControls) }
+            holdControls(true)
             publish(2)
             compose.mainClock.advanceTimeByFrame()
             row(2).assertDoesNotExist()
-            compose.runOnIdle { heldControls.value = null }
+            holdControls(false)
             val entering = appear(2)
-            val before = entering.getUnclippedBoundsInRoot().top
+            val before = entering.bounds().top
             compose.mainClock.advanceTimeBy(224)
-            val after = entering.getUnclippedBoundsInRoot().top
+            val after = entering.bounds().top
             assertTrue("Expected the live reply to lift from $before to $after", before > after)
-            assertEquals(first, row(1).getUnclippedBoundsInRoot())
+            assertEquals(first, row(1).bounds())
 
-            publish(3, realtime = false)
-            val catchup = appear(3)
-            val caughtUp = catchup.getUnclippedBoundsInRoot()
-            compose.mainClock.advanceTimeBy(224)
-            assertEquals(caughtUp, catchup.getUnclippedBoundsInRoot())
-
+            assertAppearsFixed(3, realtime = false)
             compose.runOnIdle { scale.floatValue = 0f }
             compose.mainClock.advanceTimeByFrame()
-            publish(4)
-            val reduced = appear(4)
-            val immediate = reduced.getUnclippedBoundsInRoot()
-            compose.mainClock.advanceTimeBy(224)
-            assertEquals(immediate, reduced.getUnclippedBoundsInRoot())
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertAppearsFixed(4)
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun followingRowsGlideButAnOlderReadingPositionKeepsItsOffset() {
-        open(initialRows = 10)
+        open(10)
         val newest = row(10)
-        val previousTop = newest.getUnclippedBoundsInRoot().top
-        compose.mainClock.autoAdvance = false
-        try {
+        val previousTop = newest.bounds().top
+        compose.runWithManualClock {
             publish(11)
             appear(11)
-            val enteringTop = newest.getUnclippedBoundsInRoot().top
+            val enteringTop = newest.bounds().top
             compose.mainClock.advanceTimeBy(224)
-            val settledTop = newest.getUnclippedBoundsInRoot().top
+            val settledTop = newest.bounds().top
             assertTrue(
                 "Expected $enteringTop to glide from $previousTop toward $settledTop",
                 enteringTop > settledTop,
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
 
-        compose.onNodeWithTag("conversation").performScrollToIndex(4)
+        scrollTo(4)
         val anchor = row(8).assertIsDisplayed()
-        val oldPosition = anchor.getUnclippedBoundsInRoot()
-        compose.mainClock.autoAdvance = false
-        try {
+        val oldPosition = anchor.bounds()
+        compose.runWithManualClock {
             publish(12)
-            val jump =
+            awaitNode(
                 hasTestTag("conversation_jump") and
                     hasContentDescription(
                         compose.activity.getString(R.string.conversation_new_reply),
-                    )
-            compose.mainClock.advanceTimeUntil(500) {
-                compose.onAllNodes(jump).fetchSemanticsNodes().isNotEmpty()
-            }
-            assertEquals(oldPosition, anchor.getUnclippedBoundsInRoot())
+                    ),
+            )
+            assertEquals(oldPosition, anchor.bounds())
             compose.mainClock.advanceTimeBy(224)
-            assertEquals(oldPosition, anchor.getUnclippedBoundsInRoot())
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertEquals(oldPosition, anchor.bounds())
         }
     }
 
     @Test
     fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() {
-        open(initialRows = 1, running = true)
-        val working =
-            compose.onNodeWithText(compose.activity.getString(R.string.conversation_processing))
-        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
-        working.assertIsDisplayed()
-        val bounds = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val animation = playingAvatar()
-        compose.runOnIdle { heldControls.value = checkNotNull(latestControls) }
+        open(1, running = true)
+        val working = text(R.string.conversation_processing).assertIsDisplayed()
+        val (bounds, animation) = activeAvatar()
+        holdControls(true)
         publish(2)
         row(2).assertDoesNotExist()
         working.assertIsDisplayed()
-        assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
 
-        compose.runOnIdle { heldControls.value = null }
+        holdControls(false)
         compose.waitUntilExactlyOneExists(hasTestTag("message_${eventId(2)}"), 5_000)
         working.assertDoesNotExist()
-        assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
-        assertTrue(animatedAvatars().isEmpty())
+        assertAvatarStopped(bounds, animation)
+    }
+
+    @Test
+    fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() {
+        open(1, running = true)
+        val (bounds, animation) = activeAvatar()
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        try {
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse(shadowOf(animation).isStartInitiated)
+        } finally {
+            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        val resumed = playingAvatar()
+        compose.runOnIdle { scale.floatValue = 0f }
+        assertAvatarStopped(bounds, resumed)
+    }
+
+    @Test
+    fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
+        open(1, running = true)
+        val (before, animation) = activeAvatar()
+        val footer = text(R.string.conversation_replying)
+        val opening = "Opening paragraph"
+        compose.runWithManualClock {
+            streamChunk(0, opening)
+            assertEquals(before, avatar().assertIsDisplayed().bounds())
+            assertSame(animation, playingAvatar())
+            val body = compose.onNodeWithText(opening)
+            val enteringTop = body.bounds().top
+            val firstStatus = footer.bounds()
+            compose.mainClock.advanceTimeBy(224)
+            assertTrue(enteringTop > body.bounds().top)
+            assertEquals(firstStatus, footer.bounds())
+            assertSame(animation, playingAvatar())
+
+            val reply = row(2)
+            val steadyTop = reply.bounds().top
+            for (index in 1L..2L) {
+                val oldStatusTop = footer.bounds().top
+                val paragraph = "Next paragraph $index"
+                streamChunk(index, "\n\n$paragraph", visibleText = paragraph)
+                assertEquals("chunk $index top", steadyTop, reply.bounds().top)
+                val grownStatus = footer.bounds()
+                assertTrue("chunk $index status grew", grownStatus.top > oldStatusTop)
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals("chunk $index frame top", steadyTop, reply.bounds().top)
+                assertEquals("chunk $index frame status", grownStatus, footer.bounds())
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() {
+        open(1, running = true)
+        streamChunk(0, "Opening paragraph")
+        val animation = activeAvatar().second
+
+        // Keep the reply itself on screen while its header leaves the viewport.
+        streamChunk(
+            1,
+            (1..12).joinToString("") { "\n\nParagraph $it" },
+            visibleText = "Paragraph 12",
+        )
+        compose.onNodeWithText("Paragraph 12").assertIsDisplayed()
+        avatar().assertExists().assertIsNotDisplayed()
+        assertSame(animation, animatedAvatars().single())
         assertFalse(shadowOf(animation).isStartInitiated)
+
+        // The reversed list starts with the end spacer, activity, reply and prompt.
+        scrollTo(3)
+        row(1).assertIsDisplayed()
+        avatar().assertIsDisplayed()
+        assertSame(animation, playingAvatar())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
+        open(10, running = true)
+        val footer = text(R.string.conversation_replying)
+        compose.runWithManualClock {
+            streamChunk(0, "Opening paragraph")
+            compose.mainClock.advanceTimeBy(224)
+            val atEnd = footer.bounds()
+            streamChunk(1, "\n\nMore output", visibleText = "More output")
+            compose.onNodeWithText("More output").assertIsDisplayed()
+            assertEquals(atEnd, footer.bounds())
+        }
+
+        scrollTo(6)
+        val anchor = row(7).assertIsDisplayed()
+        val oldPosition = anchor.bounds()
+        streamChunk(2, "\n\nOutput below the viewport", visibleText = null)
+        waitIdle {
+            val block = latestControls?.output?.messages?.singleOrNull()?.blocks?.singleOrNull()
+            block?.text?.endsWith("Output below the viewport") == true
+        }
+        assertEquals(oldPosition, anchor.bounds())
+    }
+
+    private fun avatar() = compose.onNodeWithTag("conversation_reply_avatar")
+
+    private fun text(@StringRes id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+
+    private fun holdControls(hold: Boolean) = compose.runOnIdle {
+        heldControls.value = if (hold) checkNotNull(latestControls) else null
+    }
+
+    private fun scrollTo(index: Int) {
+        val _ = compose.onNodeWithTag("conversation").performScrollToIndex(index)
+    }
+
+    private fun awaitNode(matcher: SemanticsMatcher) =
+        compose.mainClock.advanceTimeUntil(500) {
+            compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    private fun waitIdle(pred: () -> Boolean) = compose.waitUntil(5_000) { compose.runOnIdle(pred) }
+
+    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+    private fun assertAppearsFixed(sequence: Int, realtime: Boolean = true) {
+        publish(sequence, realtime = realtime)
+        val node = appear(sequence)
+        val initial = node.bounds()
+        compose.mainClock.advanceTimeBy(224)
+        assertEquals(initial, node.bounds())
     }
 
     private fun animatedAvatars() = compose.runOnIdle {
@@ -200,144 +271,29 @@ class ConversationMotionRouteTest {
     private fun playingAvatar() =
         animatedAvatars().single().also { assertTrue(shadowOf(it).isStartInitiated) }
 
-    @Test
-    fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() {
-        open(initialRows = 1, running = true)
-        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
-        val bounds = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val animation = playingAvatar()
-        val scenario = compose.activityRule.scenario
-        scenario.moveToState(Lifecycle.State.CREATED)
-        try {
-            compose.mainClock.advanceTimeByFrame()
-            assertFalse(shadowOf(animation).isStartInitiated)
-        } finally {
-            scenario.moveToState(Lifecycle.State.RESUMED)
-        }
-        val resumed = playingAvatar()
-        compose.runOnIdle { scale.floatValue = 0f }
-        assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
+    private fun activeAvatar() = avatar().assertIsDisplayed().bounds() to playingAvatar()
+
+    private fun assertAvatarStopped(bounds: DpRect, animation: AnimatedVectorDrawable) {
+        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
         assertTrue(animatedAvatars().isEmpty())
-        assertFalse(shadowOf(resumed).isStartInitiated)
-    }
-
-    @Test
-    fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
-        open(initialRows = 1, running = true)
-        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
-        val before = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val animation = playingAvatar()
-        val footer =
-            compose.onNodeWithText(compose.activity.getString(R.string.conversation_replying))
-        val opening = "Opening paragraph"
-        compose.mainClock.autoAdvance = false
-        try {
-            streamChunk(0, opening)
-            assertEquals(before, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
-            assertSame(animation, playingAvatar())
-            val body = compose.onNodeWithText(opening)
-            val enteringTop = body.getUnclippedBoundsInRoot().top
-            val firstStatus = footer.getUnclippedBoundsInRoot()
-            compose.mainClock.advanceTimeBy(224)
-            assertTrue(enteringTop > body.getUnclippedBoundsInRoot().top)
-            assertEquals(firstStatus, footer.getUnclippedBoundsInRoot())
-            assertSame(animation, playingAvatar())
-
-            val reply = row(2)
-            val steadyTop = reply.getUnclippedBoundsInRoot().top
-            for (index in 1L..2L) {
-                val oldStatusTop = footer.getUnclippedBoundsInRoot().top
-                val paragraph = "Next paragraph $index"
-                streamChunk(index, "\n\n$paragraph", visibleText = paragraph)
-                assertEquals(steadyTop, reply.getUnclippedBoundsInRoot().top)
-                val grownStatus = footer.getUnclippedBoundsInRoot()
-                assertTrue(grownStatus.top > oldStatusTop)
-                compose.mainClock.advanceTimeByFrame()
-                assertEquals(steadyTop, reply.getUnclippedBoundsInRoot().top)
-                assertEquals(grownStatus, footer.getUnclippedBoundsInRoot())
-            }
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() {
-        open(initialRows = 1, running = true)
-        streamChunk(0, "Opening paragraph")
-        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
-        avatar.assertIsDisplayed()
-        val animation = playingAvatar()
-
-        // Keep the reply itself on screen while its header leaves the viewport.
-        val paragraphs = (1..12).joinToString("") { "\n\nParagraph $it" }
-        streamChunk(1, paragraphs, visibleText = "Paragraph 12")
-        compose.onNodeWithText("Paragraph 12").assertIsDisplayed()
-        avatar.assertExists().assertIsNotDisplayed()
-        assertSame(animation, animatedAvatars().single())
         assertFalse(shadowOf(animation).isStartInitiated)
-
-        // The reversed list starts with the end spacer, activity, reply and prompt.
-        compose.onNodeWithTag("conversation").performScrollToIndex(3)
-        row(1).assertIsDisplayed()
-        avatar.assertIsDisplayed()
-        assertSame(animation, playingAvatar())
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
-        open(initialRows = 10, running = true)
-        val footer =
-            compose.onNodeWithText(compose.activity.getString(R.string.conversation_replying))
-        compose.mainClock.autoAdvance = false
-        try {
-            streamChunk(0, "Opening paragraph")
-            compose.mainClock.advanceTimeBy(224)
-            val atEnd = footer.getUnclippedBoundsInRoot()
-            streamChunk(1, "\n\nMore output", visibleText = "More output")
-            compose.onNodeWithText("More output").assertIsDisplayed()
-            assertEquals(atEnd, footer.getUnclippedBoundsInRoot())
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-
-        compose.onNodeWithTag("conversation").performScrollToIndex(6)
-        val anchor = row(7).assertIsDisplayed()
-        val oldPosition = anchor.getUnclippedBoundsInRoot()
-        streamChunk(2, "\n\nOutput below the viewport", visibleText = null)
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                latestControls
-                    ?.output
-                    ?.messages
-                    ?.singleOrNull()
-                    ?.blocks
-                    ?.singleOrNull()
-                    ?.text
-                    ?.endsWith("Output below the viewport") == true
-            }
-        }
-        assertEquals(oldPosition, anchor.getUnclippedBoundsInRoot())
     }
 
     private fun streamChunk(index: Long, text: String, visibleText: String? = text) {
         compose.runOnIdle {
-            val output = model.output
-            output.receive(
-                checkNotNull(output.target.value),
-                RunOutputSignal.Delta(
-                    SessionOutputDelta(
-                        CHAT_PERSONAL,
-                        HISTORY_RUN,
-                        eventId(service.promptSequence + 1),
-                        "stream-event",
-                        CHAT_DATE,
-                        index,
-                        text,
-                    ),
-                ),
+            val delta =
+                SessionOutputDelta(
+                    CHAT_PERSONAL,
+                    HISTORY_RUN,
+                    eventId(service.promptSequence + 1),
+                    "stream-event",
+                    CHAT_DATE,
+                    index,
+                    text,
+                )
+            model.output.receive(
+                checkNotNull(model.output.target.value),
+                RunOutputSignal.Delta(delta),
             )
         }
         if (visibleText != null) {
@@ -354,31 +310,24 @@ class ConversationMotionRouteTest {
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
+        val chat =
+            ConfirmedChat(
+                id = CHAT_PERSONAL,
+                title = "Conversation",
+                sortAt = CHAT_DATE,
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
         model = compose.runOnUiThread {
-            ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also {
-                it.open(
-                    ConfirmedChat(
-                        id = CHAT_PERSONAL,
-                        title = "Conversation",
-                        sortAt = CHAT_DATE,
-                        createdAt = CHAT_DATE,
-                        updatedAt = CHAT_DATE,
-                        pinnedAt = null,
-                        archived = false,
-                        renamedAt = null,
-                    ),
-                )
-            }
+            ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also { it.open(chat) }
         }
         val controlsModel = compose.runOnUiThread {
-            ViewModelProvider(
-                controlsStore,
-                viewModelFactory {
-                    initializer {
-                        RunControlsModel(service, RunControlOwners(), identity, model, { true }, {})
-                    }
-                },
-            )[RunControlsModel::class.java]
+            RunControlsModel(service, RunControlOwners(), identity, model, { true }, {}).also {
+                controlsStore.put("controls", it)
+            }
         }
         compose.setContent {
             val controls =
@@ -395,11 +344,9 @@ class ConversationMotionRouteTest {
         }
         compose.waitUntilExactlyOneExists(hasTestTag("message_${eventId(initialRows)}"), 5_000)
         row(initialRows).assertIsDisplayed()
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                model.uiState.value.phase == HistoryPhase.Ready &&
-                    model.readSessionFor(CHAT_PERSONAL) != null
-            }
+        waitIdle {
+            model.uiState.value.phase == HistoryPhase.Ready &&
+                model.readSessionFor(CHAT_PERSONAL) != null
         }
     }
 
@@ -408,20 +355,13 @@ class ConversationMotionRouteTest {
             service.count = count
             if (realtime) model.invalidateLive(CHAT_PERSONAL) else model.invalidate()
         }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { model.uiState.value.confirmation?.cursor?.seqId == count.toLong() }
-        }
+        waitIdle { model.uiState.value.confirmation?.cursor?.seqId == count.toLong() }
     }
 
-    private fun appear(sequence: Int) =
-        row(sequence).also {
-            compose.mainClock.advanceTimeUntil(500) {
-                compose
-                    .onAllNodes(hasTestTag("message_${eventId(sequence)}"))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-        }
+    private fun appear(sequence: Int): SemanticsNodeInteraction {
+        awaitNode(hasTestTag("message_${eventId(sequence)}"))
+        return row(sequence)
+    }
 
     private fun row(sequence: Int) = compose.onNodeWithTag("message_${eventId(sequence)}")
 
@@ -458,26 +398,22 @@ class ConversationMotionRouteTest {
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             val rows =
-                ((cursor.seqId.toInt() + 1)..count).map { sequence ->
-                    val prompt = sequence == promptSequence
-                    val completed = promptSequence > 0 && sequence == promptSequence + 1
+                ((cursor.seqId.toInt() + 1)..count).map { seq ->
+                    val prompt = seq == promptSequence
+                    val completed = promptSequence > 0 && seq == promptSequence + 1
+                    val type =
+                        when {
+                            prompt -> "input.prompt"
+                            completed -> "run.completed"
+                            else -> "output.message"
+                        }
+                    val payload =
+                        if (prompt)
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
+                        else """{"content":"Reply number $seq"}"""
+                    val run = HISTORY_RUN.takeIf { prompt || completed }
                     HistoryEvent.decode(
-                        historyEventWire(
-                            id = eventId(sequence),
-                            seq = sequence.toLong(),
-                            thread = threadId,
-                            type =
-                                when {
-                                    prompt -> "input.prompt"
-                                    completed -> "run.completed"
-                                    else -> "output.message"
-                                },
-                            payload =
-                                if (prompt)
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
-                                else """{"content":"Reply number $sequence"}""",
-                            run = HISTORY_RUN.takeIf { prompt || completed },
-                        ),
+                        historyEventWire(eventId(seq), seq.toLong(), threadId, type, payload, run),
                     )
                 }
             val last = rows.lastOrNull()

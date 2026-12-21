@@ -32,9 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "本輪期間更新的成果",
-      "computers": "正在存取的電腦",
-      "connectors": "已用連接器",
+      "computers": "裝置",
+      "connectors": "連接器",
+      "subagents": "子 Agent",
       "tasks": "任務",
       "title": "任務動態"
     },
@@ -45,7 +45,6 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "partial": "僅顯示部分計畫",
       "pending": "待執行",
       "title": "執行計畫"
     },
@@ -777,8 +776,8 @@
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小時",
-        "sevenDays": "7 天",
-        "twentyFourHours": "24 小時"
+        "twentyFourHours": "24 小時",
+        "twoHours": "2 小時"
       },
       "errors": {
         "loadGrants": "載入權限授予失敗",
@@ -1510,8 +1509,6 @@
       "institutionFallback": "銀行機構",
       "loadFailed": "無法載入銀行訪問權限",
       "noAccounts": "暫時沒有狀態正常的帳戶。請先重新連線或修復該銀行機構。",
-      "oneDay": "24 小時",
-      "oneHour": "1 小時",
       "popupBlocked": "請允許 {{assistantName}} 開啟彈出視窗，然後重試。",
       "readOnly": "帳戶、餘額和交易記錄 · 只讀",
       "repair": "修復",
@@ -1519,8 +1516,6 @@
       "revoke": "撤銷",
       "revokeConfirm": "撤銷此工作區的銀行存取權限？",
       "selectAccounts": "選擇帳戶",
-      "sevenDays": "7 天",
-      "thirtyDays": "30 天",
       "title": "銀行訪問請求",
       "waiting": "正在等待 Mastercard Data Connect。在那邊完成後，回到聊天繼續。"
     },
@@ -1797,7 +1792,6 @@
       "accountFallback": "連接器帳戶",
       "actionFailed": "無法確認帳號權限。",
       "allowed": "已允許使用 {{account}}",
-      "allowForHour": "允許 1 小時",
       "continuationSent": "已傳送繼續請求",
       "continue": "繼續",
       "continuing": "正在繼續…",
@@ -1849,6 +1843,7 @@
       "defaultTitle": "需要操作",
       "loadFailed": "無法載入此請求。",
       "nextQuestion": "下一題",
+      "no": "否",
       "notifyApproval": "將已儲存的同意決定傳送至對話",
       "notifyRefusal": "將已儲存的拒絕決定傳送至對話",
       "openConversation": "開啟對話",
@@ -1856,6 +1851,7 @@
       "selectPlaceholder": "請選擇一項",
       "skip": "略過",
       "skipForm": "略過整份表單",
+      "skipped": "已略過",
       "submit": "提交",
       "submitFailed": "無法提交你的回覆，請重試。",
       "submitted": "已提交回覆",
@@ -1877,7 +1873,8 @@
         "minNumber": "不可小於 {{min}}",
         "required": "此欄位為必填",
         "selectAtLeastOne": "請至少選擇一項"
-      }
+      },
+      "yes": "是"
     },
     "errors": {
       "genericTitle": "這次執行沒能完成",
@@ -2650,20 +2647,82 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "旅宿 · 山間旅舍",
+        "axiom": "建築 · 建築座標",
+        "bytebloom": "花藝 · 柵格花園",
+        "cairn": "出版 · 棉紙書局",
+        "coda": "演藝 · 墨戲劇場",
+        "deka": "工業 · 懸浮模組",
+        "fallow": "酒飲 · 山野酒鋪",
+        "folio": "軟體 · AI 寫作",
+        "iriel": "珠寶 · 鋁銀首飾",
+        "kiln": "陶藝 · 冷釉香器",
+        "kumo": "零售 · 柿子雜貨",
+        "limone": "餐飲 · 海邊手札",
+        "mingle": "軟體 · 協作白板",
+        "noctelle": "演藝 · 夜鶯劇院",
+        "onda": "玻璃 · 琥珀光學",
+        "orika": "花藝 · 摺紙花房",
+        "pace": "軟體 · 戶外跑步",
+        "parall": "光學 · 折光光學",
+        "phase": "軟體 · 音訊剪輯",
+        "pomp": "文創 · 紙上遊樂園",
+        "puffin": "家居 · 氣囊家居",
+        "relai": "運動 · 長曝光賽車",
+        "revia": "演藝 · 環形舞團",
+        "selo": "家紡 · 梭織工坊",
+        "sovra": "音樂 · 聲場唱片",
+        "tally": "軟體 · 個人財務",
+        "twice": "會展 · 反轉迷宮",
+        "velin": "香氛 · 霧面實驗室"
+      },
       "categories": {
+        "brandGuides": "品牌指南",
         "illustration": "插畫",
         "poster": "海報",
         "presentation": "簡報",
         "productMaterial": "產品與材質",
+        "social": "社群媒體",
         "technical": "3D 與技術",
         "video": "影片",
         "website": "網站",
         "workflow": "工作流"
       },
+      "noMatches": "沒有匹配的模板",
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除網站模板 {{title}}",
       "removeWorkflow": "移除工作流模板 {{title}}",
+      "search": "搜尋模板",
+      "searchCharts": "搜尋圖表",
+      "socialFormats": {
+        "articleCover": "文章封面",
+        "cover": "首頁封面",
+        "eventCover": "活動封面",
+        "hdThumbnail": "高畫質縮圖",
+        "header": "首頁橫幅",
+        "landscapeCarousel": "橫式圖集",
+        "landscapePhoto": "橫式照片",
+        "landscapePost": "橫式貼文",
+        "linkPreview": "連結預覽",
+        "pin": "標準 Pin",
+        "podcastCover": "Podcast 封面",
+        "portraitAd": "直式廣告",
+        "portraitCarousel": "直式圖集",
+        "portraitPhoto": "直式照片",
+        "portraitPost": "直式貼文",
+        "profileCover": "個人檔案封面",
+        "singleAd": "單圖廣告",
+        "squareAd": "方形廣告",
+        "squareCarousel": "方形圖集",
+        "squarePin": "方形 Pin",
+        "squarePost": "方形貼文",
+        "story": "限時動態",
+        "storyReel": "限時動態 / Reel 封面",
+        "tallAd": "長直式廣告",
+        "thumbnail": "影片縮圖"
+      },
       "use": "使用",
       "useTemplate": "使用模板 {{title}}"
     },
@@ -2878,7 +2937,6 @@
     "workspace": {
       "back": "返回",
       "browseFailed": "無法載入資料夾。",
-      "browseTimeout": "讀取資料夾逾時。",
       "chooseComputer": "選擇電腦",
       "computerOffline": "電腦目前離線。",
       "enterPath": "輸入路徑",
@@ -2897,46 +2955,43 @@
   },
   "computers": {
     "active": "我的進行中對話",
-    "busy": "所有 Okou 電腦都在忙",
+    "busy": "所有 Okou 雲電腦都在忙",
     "buy": "提高活躍上限 · {{price}}/月",
-    "capacityDescription": "Okou 電腦可以在雲端瀏覽網頁、執行程式碼。只有執行中的任務會占用電腦，任務完成後會自動釋出電腦。",
-    "cloud": "Okou 雲端電腦",
-    "connect": "連接電腦",
-    "description": "Okou 可以在雲端工作，也可以使用你連接的電腦上的應用程式和檔案。",
+    "capacityDescription": "Okou 雲電腦可以瀏覽網頁、執行程式碼。每項任務占用一台，完成後自動釋放。",
+    "cloud": "Okou 雲電腦",
+    "connect": "連接裝置",
+    "description": "Okou 可以在雲端工作，也可以使用你連接的裝置上的應用程式和檔案。",
     "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
     "fullAdmin": "請聯絡工作區管理員升級。",
-    "fullRemove": "每人最多可連接 {{limit}} 台電腦。請先移除一台，再連接新電腦。",
-    "fullTitle": "已達電腦連接上限",
-    "fullUpgrade": "目前方案每人最多可連接 {{limit}} 台電腦。升級至 {{plan}} 後，每人可連接 {{next}} 台。",
+    "fullRemove": "每人最多可連接 {{limit}} 台裝置。請先移除一台，再連接新裝置。",
+    "fullTitle": "已達裝置連接上限",
+    "fullUpgrade": "目前方案每人最多可連接 {{limit}} 台裝置。升級至 {{plan}} 後，每人可連接 {{next}} 台。",
     "increase": "提高活躍上限",
-    "limit": "Okou 電腦活躍上限",
+    "limit": "Okou 雲電腦活躍上限",
     "manage": "管理活躍上限",
     "members": "查看用量",
-    "mine": "我的電腦",
-    "myHint": "在已連接的電腦上開啟對話，讓 Okou 使用本機應用程式和檔案。",
-    "myTitle": "我的電腦",
-    "noChats": "沒有符合的對話",
-    "noneShared": "還沒有人與你共用電腦",
-    "okou": "Okou 電腦",
-    "one": "每個執行中的任務都需要一台 Okou 電腦。已結束的任務不計入上限。",
+    "mine": "我的裝置",
+    "myHint": "在已連接的裝置上開啟對話，讓 Okou 使用本機應用程式和檔案。",
+    "noneShared": "目前沒有人與你共享裝置",
+    "okou": "Okou 雲電腦",
+    "one": "每個執行中的任務都需要一台 Okou 雲電腦。已結束的任務不計入上限。",
     "others": "其他成員",
-    "plan": "最多可同時使用 {{slots}} 台 Okou 電腦",
+    "plan": "最多可同時使用 {{slots}} 台 Okou 雲電腦",
+    "privacy": "同一個組織內的所有使用者共用 Okou 雲電腦，但不同使用者的資料完全隔離。共用 Okou 雲電腦不會讓其他成員看到你的資料或對話內容。",
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
-    "quantity_other": "{{count}} 台 Okou 電腦",
-    "queued": "任務已排隊，有可用電腦時會自動開始。",
-    "reconnect": "請確認電腦已喚醒、已連上網路，且 Okou 正在執行。",
+    "quantity_other": "{{count}} 台 Okou 雲電腦",
+    "queued": "任務已排入佇列，Okou 雲電腦空閒後會自動開始。",
+    "reconnect": "請確認裝置已喚醒、已連上網路，且 Okou 正在執行。",
     "registered": "已註冊 {{used}} / {{limit}} 台",
-    "rule": "每項任務占用一台雲端電腦，完成後自動釋放。",
-    "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用電腦。",
-    "search": "搜尋對話和電腦",
-    "team": "團隊電腦",
-    "teamHint": "在擁有者授權的範圍內使用與你共享的電腦。",
-    "teamTitle": "團隊電腦",
+    "rule": "每項任務占用一台 Okou 雲電腦，完成後自動釋放。",
+    "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
+    "team": "與我共享的裝置",
+    "teamHint": "在擁有者授權的範圍內使用與你共享的裝置。",
     "title": "電腦",
     "usage": "工作區已用 {{active}} / {{limit}} 台",
-    "view": "查看電腦",
-    "waitHint": "所有雲端電腦都在忙。有電腦可用時，新任務會自動開始。",
-    "waiting": "正在等待可用的 Okou 電腦",
+    "view": "查看 Okou 雲電腦",
+    "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
+    "waiting": "正在等待可用的 Okou 雲電腦",
     "working": "正在為你工作"
   },
   "connectorChatAccess": {
@@ -2946,7 +3001,6 @@
     "memberSettingsDescription": "選擇 Okou 可在你的所有聊天中使用的 {{connector}} 帳號。",
     "permissions": "權限",
     "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。",
-    "sidebarAccounts_other": "{{count}} 個帳號",
     "totalAccounts": "{{value}} 個帳號"
   },
   "connectors": {
@@ -3364,10 +3418,7 @@
         "mixed": "部分允許"
       },
       "allowDuration": {
-        "always": "始終允許",
-        "oneHour": "允許 1 小時",
-        "sevenDays": "允許 7 天",
-        "twentyFourHours": "允許 24 小時"
+        "always": "始終允許"
       },
       "allowOptions": "{{permission}}的允許選項",
       "always": "始終",
@@ -5054,7 +5105,6 @@
     "description": "將相關的聊天集中在同一個專案。",
     "empty": "暂无聊天",
     "expand": "展開",
-    "folderAlreadyLinked": "此資料夾已綁定到專案「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隱藏路徑",
     "localFolder": "本機資料夾（選填）",
@@ -5069,7 +5119,6 @@
     "new": "新增專案",
     "noMatches": "找不到相符的專案",
     "noProject": "不關聯專案",
-    "openExistingProject": "開啟專案",
     "openHome": "在 {{name}} 中新增聊天",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5093,36 +5142,36 @@
     "untitledThread": "未命名對話"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 台雲端電腦",
-    "concurrentRuns_other": "{{count}} 台雲端電腦",
-    "description": "你的任務已排入佇列，雲端電腦空閒後將自動開始。",
+    "concurrentRuns_one": "{{count}} 台 Okou 雲電腦",
+    "concurrentRuns_other": "{{count}} 台 Okou 雲電腦",
+    "description": "你的任務已排入佇列，Okou 雲電腦空閒後將自動開始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在當前上限基礎上疊加",
       "appliedAfterCheckout": "支付完成後生效",
-      "buy": "增加雲端電腦 · {{price}}/月",
-      "decreaseQuantity": "減少雲端電腦數量",
-      "description": "為工作區增加雲端電腦，按月計費。",
-      "increaseQuantity": "增加雲端電腦數量",
+      "buy": "增加 Okou 雲電腦 · {{price}}/月",
+      "decreaseQuantity": "減少 Okou 雲電腦數量",
+      "description": "為工作區增加 Okou 雲電腦，按月計費。",
+      "increaseQuantity": "增加 Okou 雲電腦數量",
       "quantity": "數量",
-      "subscription_one": "{{count}} 台雲端電腦，按月計費",
-      "subscription_other": "{{count}} 台雲端電腦，按月計費",
-      "title": "增加雲端電腦"
+      "subscription_one": "{{count}} 台 Okou 雲電腦，按月計費",
+      "subscription_other": "{{count}} 台 Okou 雲電腦，按月計費",
+      "title": "增加 Okou 雲電腦"
     },
     "redirecting": "正在跳轉…",
     "status": {
       "availableNow": "當前可用",
-      "inUse_one": "共 {{limit}} 台雲端電腦，{{active}} 台使用中",
-      "inUse_other": "共 {{limit}} 台雲端電腦，{{active}} 台使用中"
+      "inUse_one": "共 {{limit}} 台 Okou 雲電腦，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台 Okou 雲電腦，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免費",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "所有雲端電腦都在忙",
+    "title": "所有 Okou 雲電腦都在忙",
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {
@@ -5135,8 +5184,8 @@
       "recommended": "推薦",
       "teamDescription": "升級 Team，支援更多任務並行。"
     },
-    "usageDescription": "每台雲端電腦一次可以處理一項任務。",
-    "usageTitle": "雲端電腦使用情況"
+    "usageDescription": "每台 Okou 雲電腦一次可以處理一項任務。",
+    "usageTitle": "Okou 雲電腦使用情況"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用遠端存取"
@@ -5150,7 +5199,7 @@
   },
   "remoteDesktop": {
     "automatic": "自動",
-    "buffer": "抖動緩衝",
+    "browserRelay": "瀏覽器主中繼",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
     "clipFailed": "剪貼簿傳輸失敗",
@@ -5159,11 +5208,11 @@
     "clipTooLarge": "剪貼簿內容過大",
     "clipTransfer": "傳輸中",
     "clipTryAgain": "請重新複製內容後再試一次。",
+    "computerRelay": "電腦主中繼",
     "connecting": "正在連線至遠端桌面…",
     "connectionFailed": "無法連線至遠端桌面，請重試。",
     "control": "接管",
     "controlling": "控制中",
-    "decode": "解碼",
     "denied": "請在遠端裝置中允許存取後重試。",
     "disconnect": "中斷連線",
     "disconnected": "已中斷連線。請檢查裝置授權後重新連線。",
@@ -5177,9 +5226,9 @@
     "nativeUnavailable": "無法共享螢幕。請確認遠端電腦已登入圖形桌面並允許螢幕控制。",
     "offline": "裝置無法使用。請確認裝置在線上。",
     "options": "桌面選項",
+    "pathRelay": "目前路徑中繼",
     "popout": "在新分頁開啟",
     "received": "已接收",
-    "relay": "中繼",
     "release": "停止控制",
     "resolution": "擷取解析度",
     "resolutionFailed": "無法以所選解析度連線至桌面。",
@@ -5197,15 +5246,14 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessOff": "存取已關閉",
-    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessStillActive": "仍有存取權限",
     "accessUntil": "至 {{time}}",
     "addNode": "新增節點",
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
-    "allowOneHour": "允許 1 小時",
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
@@ -5213,6 +5261,8 @@
     "approved": "已授權",
     "ask": "每次先詢問我",
     "authorizedCount": "{{value}} 台已授權",
+    "batchDevices_other": "{{count}} 部裝置",
+    "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",
@@ -5234,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
     "mac": "Mac",
-    "macAccessScope": "授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。",
     "manage": "管理裝置",
     "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",
@@ -5265,26 +5314,26 @@
       "resources": "資源"
     },
     "shared": "已分享",
-    "shareDevice": "分享電腦",
+    "shareDevice": "分享裝置",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台裝置上執行命令、存取檔案及轉送這台裝置可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
+    "sharingScope": "分享範圍",
     "specificMembers": "指定成員",
     "stopAndAsk": "停止存取，之後每次先詢問我",
     "stopNetworkAccess": "停止網路存取",
-    "taskHint": "想在這台電腦上做什麼？",
+    "taskHint": "想在這台裝置上做什麼？",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
     "updateDesktopManually": "請在這台 Mac 上開啟 Okou，點選選單列的 Okou → Check for Updates… 手動升級。",
-    "updateNodeManually": "請在這台電腦上執行 okou-node update 手動升級。若沒有此指令，請重新安裝最新版。",
-    "updateOffline": "請等這台電腦上線後再升級。",
+    "updateNodeManually": "請在這台裝置上執行 okou-node update 手動升級。若沒有此指令，請重新安裝最新版。",
+    "updateOffline": "請等這台裝置上線後再升級。",
     "updateTitle": "要升級「{{name}}」嗎？",
-    "updateUnconfirmed": "尚未確認升級結果，請在電腦上查看版本。",
+    "updateUnconfirmed": "尚未確認升級結果，請在裝置上查看版本。",
     "updateWarning": "升級會重新啟動應用程式，遠端連線可能會短暫中斷。",
     "updating": "正在升級…",
     "usage": {
       "browser": "瀏覽器",
       "computer": "Computer",
-      "computerEgress": "Computer 公網出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直連",
@@ -5295,9 +5344,18 @@
       "memoryUsed": "已用記憶體",
       "network": "網路",
       "relay": "中繼",
-      "relayNode": "中繼節點",
+      "relayRegions": {
+        "ap-cn2": "亞太 CN2",
+        "apac": "亞太",
+        "cn-beijing": "北京",
+        "eeur": "東歐",
+        "enam": "北美東部",
+        "sam": "南美",
+        "us-cn2": "美國 CN2",
+        "weur": "西歐",
+        "wnam": "北美西部"
+      },
       "unavailable": "暫時無法取得資源資訊",
-      "unknownLocation": "未知",
       "upload": "↑ 上傳"
     },
     "wholeOrganization": "整個組織"
@@ -5343,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "帳號設定",
       "addAccount": "新增帳號",
       "creditBalance_one": "{{value}} 積分",
       "creditBalance_other": "{{value}} 積分",
@@ -5667,7 +5726,6 @@
       "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
       "imageModel": {
-        "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
         "saveError": "圖片模型沒有儲存成功。"
       },
@@ -5676,8 +5734,6 @@
       "openSettings": "開啟內建工具設定",
       "saveError": "修改沒有儲存成功。",
       "saving": "正在儲存…",
-      "scope": "這些設定只對你在{{workspace}}中的使用生效。",
-      "timing": "修改對之後的執行生效。正在執行和已準備好的任務可能仍沿用原來的設定。",
       "title": "內建工具",
       "tools": {
         "image-generation": {
@@ -5692,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
-        "sectionTitle": "帳號與安全"
+        "manage": "管理"
       },
       "appearance": {
         "colorTheme": {
@@ -5761,6 +5816,12 @@
           "title": "OpenRouter 預設",
           "unavailable": "無法使用"
         },
+        "runLogs": {
+          "deadline": "截止時間為 {{time}}",
+          "description": "在所選時段內啟動的任務會上傳偵錯記錄。每次點選都會重新計時。",
+          "title": "執行偵錯記錄",
+          "warning": "僅限 Okou 內部研發人員使用。非 Okou 團隊成員切勿啟用。啟用即表示你在截止時間前放棄零資料留存（ZDR）保障。期間啟動的所有任務內容都會寫入日誌。"
+        },
         "welcomeThread": {
           "create": "建立歡迎對話",
           "creating": "建立中…",
@@ -5775,7 +5836,7 @@
         "sectionTitle": "郵件訂閱",
         "title": "郵件更新",
         "unavailable": "郵件不可用",
-        "unavailableDescription": "請在「帳號與安全」中檢查你的郵箱；如果郵件被攔截，請聯絡客服。"
+        "unavailableDescription": "請在「帳號設定」中確認電子郵件地址。如果郵件遭到攔截，請聯絡客服。"
       },
       "language": {
         "description": "選擇 {{brandName}} 介面的顯示語言",

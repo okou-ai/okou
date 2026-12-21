@@ -2,23 +2,12 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.retryAfterDelayMillis
-import ai.okou.android.api.retryAfterSeconds
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 internal fun normalizedCustomConnectorValues(
@@ -60,6 +49,8 @@ data class CustomConnectorAuthorizationState(
     val accountLabel: String?,
     val missingRequiredFields: List<String>,
     val configuredFieldKeys: List<String>,
+    val addingAccount: Boolean = false,
+    val proactiveReconnect: Boolean = false,
     val busy: Boolean = false,
     val step: CustomConnectorAuthorizationStep? = null,
     val browserOpened: Boolean = false,
@@ -78,19 +69,43 @@ data class CustomConnectorAuthorizationState(
 
 class CustomConnectorAuthorization(
     private val service: ConnectorService,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    private val clock: TimeSource = TimeSource.Monotonic,
+    clock: TimeSource = TimeSource.Monotonic,
+    authorized: () -> Boolean = { true },
 ) {
     private val mutable = MutableStateFlow<CustomConnectorAuthorizationState?>(null)
     val state: StateFlow<CustomConnectorAuthorizationState?> = mutable.asStateFlow()
-
-    private var actionJob: Job? = null
-    private var verificationJob: Job? = null
-    private var verificationFailures = 0
-    private var verificationNotBefore: TimeMark? = null
-    private var authorizationDeadline: TimeMark? = null
     private var foreground = true
+
+    private val runner =
+        ConnectorAuthorizationRunner(
+            scope = scope,
+            clock = clock,
+            authorized = authorized,
+            canScheduleVerification = { foreground && mutable.value != null },
+            readSnapshot = {
+                mutable.value?.let { current ->
+                    AuthorizationSnapshot(
+                        reconciling = current.reconciling,
+                        browserAttempt =
+                            (current.step as? CustomConnectorAuthorizationStep.Browser)?.let {
+                                ConnectorBrowserAttempt(it.attemptId, current.browserOpened)
+                            },
+                        problem = current.problem,
+                        canHandleNativeReturn = current.authorizedConnectionId == null,
+                    )
+                }
+            },
+            reportSessionFailure = { error, _ ->
+                if (error is ApiFailure && error.isWorkspaceSessionFailure()) {
+                    onSessionFailure(error)
+                }
+            },
+            setBusy = { busy -> updateState { if (it.busy != busy) it.copy(busy = busy) else it } },
+            onClearState = { mutable.value = null },
+            onTriggerCheckAuthorization = ::checkAuthorization,
+        )
 
     val canDismiss: Boolean
         get() = mutable.value?.canDismissConversationPanel != false
@@ -99,8 +114,11 @@ class CustomConnectorAuthorization(
         connector: CustomConnectorDefinition,
         account: CustomConnectorAccountReview?,
         connectionId: String?,
+        addingAccount: Boolean = false,
+        proactiveReconnect: Boolean = false,
     ) {
         clear()
+        if (!runner.ensureAuthorized()) return
         val missingRequired =
             when {
                 connector.integrationManaged ->
@@ -123,59 +141,65 @@ class CustomConnectorAuthorization(
                 accountLabel = account?.label,
                 missingRequiredFields = missingRequired,
                 configuredFieldKeys = configuredKeys,
+                addingAccount = addingAccount,
+                proactiveReconnect = proactiveReconnect,
             )
     }
 
-    fun clear() {
-        actionJob?.cancel()
-        actionJob = null
-        verificationJob?.cancel()
-        verificationJob = null
-        verificationFailures = 0
-        verificationNotBefore = null
-        authorizationDeadline = null
-        mutable.value = null
-    }
+    fun clear() = runner.clearAll()
 
     fun resume() {
         foreground = true
-        if (mutable.value != null) {
-            if (verificationNotBefore == null || !scheduleVerification()) checkAuthorization()
-        }
+        if (!runner.ensureAuthorized()) return
+        if (mutable.value != null) runner.refreshPendingVerification()
     }
 
     fun pause() {
         foreground = false
-        verificationJob?.cancel()
-        verificationJob = null
+        runner.pauseVerification()
     }
 
+    fun onNativeAuthorizationReturn(attemptId: String): Boolean =
+        runner.onNativeAuthorizationReturn(attemptId)
+
     fun startOAuth() {
+        if (!runner.ensureAuthorized()) return
         val current = mutable.value ?: return
-        if (
-            current.busy ||
-                current.step != null ||
-                current.authorizedConnectionId != null ||
-                current.problem == ConnectorProblem.AuthorizationUnconfirmed
-        ) {
-            return
-        }
+        if (!canStartSubmission(current)) return
         val mode = current.connector.authMode
         if (mode != CustomConnectorAuthMode.OAuth && mode != CustomConnectorAuthMode.Automatic) {
             return
         }
-        runAction(mayAuthorize = mode == CustomConnectorAuthMode.Automatic) {
+        val mayAuthorize = mode == CustomConnectorAuthMode.Automatic
+        runner.runExclusive(
+            onStart = ::markBusyStart,
+            onFailure = { error ->
+                val automaticProblem =
+                    if (mode == CustomConnectorAuthMode.Automatic) automaticOAuthProblem(error)
+                    else null
+                applyFailure(
+                    if (automaticProblem != null) {
+                        AuthorizationFailureOutcome(problem = automaticProblem)
+                    } else {
+                        error.directStartFailure(mayAuthorize)
+                    },
+                )
+            },
+        ) {
             when (
-                val result = service.startCustomOAuth(current.connector.id, current.connectionId)
+                val result = runner.fenced {
+                    service.startCustomOAuth(current.connector.id, current.connectionId)
+                }
             ) {
                 is CustomConnectorOAuthStartResult.Connected ->
                     finishAuthorization(
                         current.connector,
                         current.connectionId,
                         result.connectionId,
+                        mayAuthorizeOnMismatch = mayAuthorize,
                     )
                 is CustomConnectorOAuthStartResult.Authorization -> {
-                    authorizationDeadline = clock.markNow() + 15.minutes
+                    runner.setDeadline(OAUTH_AUTHORIZATION_WINDOW)
                     updateState {
                         it.copy(
                             step =
@@ -191,15 +215,9 @@ class CustomConnectorAuthorization(
     }
 
     fun submitValues(rawValues: Map<String, String>) {
+        if (!runner.ensureAuthorized()) return
         val current = mutable.value ?: return
-        if (
-            current.busy ||
-                current.step != null ||
-                current.authorizedConnectionId != null ||
-                current.problem == ConnectorProblem.AuthorizationUnconfirmed
-        ) {
-            return
-        }
+        if (!canStartSubmission(current)) return
         val mode = current.connector.authMode
         if (mode != CustomConnectorAuthMode.Manual && mode != CustomConnectorAuthMode.None) {
             return
@@ -214,58 +232,65 @@ class CustomConnectorAuthorization(
         ) {
             return
         }
-        runAction(mayAuthorize = true) {
-            val receipt =
+        runner.runExclusive(
+            onStart = ::markBusyStart,
+            onFailure = { applyFailure(it.directStartFailure(mayAuthorize = true)) },
+        ) {
+            val receipt = runner.fenced {
                 service.setCustomValues(current.connector.id, current.connectionId, values)
-            finishAuthorization(current.connector, current.connectionId, receipt)
+            }
+            finishAuthorization(
+                current.connector,
+                current.connectionId,
+                receipt,
+                mayAuthorizeOnMismatch = true,
+            )
         }
     }
 
     fun openBrowser(launch: (HttpUrl) -> Boolean) {
+        if (!runner.ensureAuthorized()) return
         val current = mutable.value ?: return
         if (current.busy || current.authorizedConnectionId != null) return
         val browser = current.step as? CustomConnectorAuthorizationStep.Browser ?: return
-        if (authorizationExpired()) {
-            updateState {
-                it.copy(
-                    step = null,
-                    browserOpened = false,
-                    problem = ConnectorProblem.AuthorizationIncomplete,
-                )
-            }
-            return
+        when (runner.launchBrowser(browser.url, launch)) {
+            BrowserLaunchOutcome.Expired ->
+                updateState {
+                    it.copy(
+                        step = null,
+                        browserOpened = false,
+                        problem = ConnectorProblem.AuthorizationIncomplete,
+                    )
+                }
+            BrowserLaunchOutcome.Unavailable ->
+                updateState { it.copy(problem = ConnectorProblem.BrowserUnavailable) }
+            BrowserLaunchOutcome.Opened ->
+                updateState { it.copy(browserOpened = true, problem = null) }
         }
-        if (!launch(browser.url)) {
-            updateState { it.copy(problem = ConnectorProblem.BrowserUnavailable) }
-            return
-        }
-        updateState { it.copy(browserOpened = true, problem = null) }
     }
 
     fun checkAuthorization() {
+        if (!runner.ensureAuthorized()) return
         val current = mutable.value ?: return
-        if (current.busy || actionJob?.isActive == true || current.authorizedConnectionId != null) {
+        if (current.busy || runner.isActionActive || current.authorizedConnectionId != null) {
             return
         }
         when (val step = current.step) {
             is CustomConnectorAuthorizationStep.Receipt ->
-                runAction {
+                runner.runExclusive(onStart = ::markBusyStart) {
                     finishAuthorization(current.connector, current.connectionId, step.connectionId)
                 }
             is CustomConnectorAuthorizationStep.Browser -> {
                 if (!current.browserOpened) return
-                runAction {
-                    var receipt =
+                runner.checkBrowserCompletion(
+                    onStart = ::markBusyStart,
+                    readCompletion = {
                         service.customOAuthCompletion(current.connector.id, step.attemptId)
-                    if (receipt == null) {
-                        delay(700)
-                        receipt =
-                            service.customOAuthCompletion(current.connector.id, step.attemptId)
-                    }
-                    if (receipt != null) {
+                    },
+                    onReceipt = { receipt ->
                         finishAuthorization(current.connector, current.connectionId, receipt)
-                    } else {
-                        val expired = authorizationExpired()
+                    },
+                    onIncomplete = { expired ->
                         updateState {
                             it.copy(
                                 step = it.step.takeUnless { expired },
@@ -273,8 +298,9 @@ class CustomConnectorAuthorization(
                                 problem = ConnectorProblem.AuthorizationIncomplete,
                             )
                         }
-                    }
-                }
+                    },
+                    onFailure = ::applyFailure,
+                )
             }
             null -> Unit
         }
@@ -284,150 +310,120 @@ class CustomConnectorAuthorization(
         connector: CustomConnectorDefinition,
         expectedConnectionId: String?,
         receipt: String,
+        mayAuthorizeOnMismatch: Boolean = false,
     ) {
-        if (
-            expectedConnectionId != null && !expectedConnectionId.equals(receipt, ignoreCase = true)
-        ) {
-            updateState { it.copy(step = null, browserOpened = false) }
-            throw ApiFailure.IncompatibleResponse()
-        }
-        updateState {
-            val receiptStep =
-                when (val previous = it.step) {
-                    is CustomConnectorAuthorizationStep.Browser ->
-                        CustomConnectorAuthorizationStep.Receipt(receipt, fromBrowser = true)
-                    is CustomConnectorAuthorizationStep.Receipt -> previous
-                    null -> CustomConnectorAuthorizationStep.Receipt(receipt)
+        runner.verifyReceipt(
+            receipt = receipt,
+            expectedConnectionId = expectedConnectionId,
+            ignoreCaseConnectionId = true,
+            mayAuthorizeOnMismatch = mayAuthorizeOnMismatch,
+            onEnterReceipt = {
+                updateState {
+                    val receiptStep =
+                        when (val previous = it.step) {
+                            is CustomConnectorAuthorizationStep.Browser ->
+                                CustomConnectorAuthorizationStep.Receipt(
+                                    receipt,
+                                    fromBrowser = true,
+                                )
+                            is CustomConnectorAuthorizationStep.Receipt -> previous
+                            null -> CustomConnectorAuthorizationStep.Receipt(receipt)
+                        }
+                    it.copy(step = receiptStep)
                 }
-            it.copy(step = receiptStep)
-        }
-        val connected =
-            if (connector.integrationManaged) {
-                val refreshed = service.customConnectorById(connector.id)
-                if (refreshed == null) {
-                    false
-                } else {
-                    val status = refreshed.requireManagedStatus()
-                    if (
-                        status.connected &&
-                            status.connectedAccountId != null &&
-                            !status.connectedAccountId.equals(receipt, ignoreCase = true)
-                    ) {
-                        throw ApiFailure.IncompatibleResponse()
+            },
+            verify = {
+                val connected =
+                    if (connector.integrationManaged) {
+                        val refreshed = service.customConnectorById(connector.id)
+                        if (refreshed == null) {
+                            false
+                        } else {
+                            val status = refreshed.requireManagedStatus()
+                            if (
+                                status.connected &&
+                                    status.connectedAccountId != null &&
+                                    !status.connectedAccountId.equals(receipt, ignoreCase = true)
+                            ) {
+                                throw ApiFailure.IncompatibleResponse()
+                            }
+                            status.connected
+                        }
+                    } else {
+                        service.customAccountIsConnected(connector.id, receipt)
                     }
-                    status.connected
+                if (connected) Unit else null
+            },
+            onIncomplete = {
+                updateState {
+                    it.copy(
+                        step = null,
+                        browserOpened = false,
+                        problem = ConnectorProblem.AuthorizationIncomplete,
+                    )
                 }
-            } else {
-                service.customAccountIsConnected(connector.id, receipt)
-            }
-        if (!connected) {
-            updateState {
-                it.copy(
-                    step = null,
-                    browserOpened = false,
-                    problem = ConnectorProblem.AuthorizationIncomplete,
-                )
-            }
-            return
-        }
-        authorizationDeadline = null
-        verificationFailures = 0
-        verificationNotBefore = null
+            },
+            onConfirmed = {
+                updateState {
+                    it.copy(
+                        step = null,
+                        browserOpened = false,
+                        problem = null,
+                        authorizedConnectionId = receipt,
+                    )
+                }
+            },
+            onFailure = ::applyFailure,
+        )
+    }
+
+    private fun canStartSubmission(current: CustomConnectorAuthorizationState): Boolean =
+        !current.busy &&
+            current.step == null &&
+            current.authorizedConnectionId == null &&
+            current.problem != ConnectorProblem.AuthorizationUnconfirmed
+
+    private fun markBusyStart() {
+        updateState { it.copy(busy = true, problem = null) }
+    }
+
+    private fun applyFailure(outcome: AuthorizationFailureOutcome) {
+        if (outcome.clearStep) runner.resetTracking()
         updateState {
             it.copy(
-                step = null,
-                browserOpened = false,
-                problem = null,
-                authorizedConnectionId = receipt,
+                step = if (outcome.clearStep) null else it.step,
+                browserOpened = if (outcome.clearStep) false else it.browserOpened,
+                problem = outcome.problem,
             )
         }
     }
 
-    private fun runAction(mayAuthorize: Boolean = false, block: suspend () -> Unit) {
-        if (actionJob?.isActive == true || mutable.value == null) return
-        verificationJob?.cancel()
-        verificationJob = null
-        verificationNotBefore = null
-        updateState { it.copy(busy = true, problem = null) }
-        actionJob = scope.launch {
-            try {
-                block()
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                if (error is ApiFailure && error.isWorkspaceSessionFailure()) {
-                    onSessionFailure(error)
-                }
-                val definitive =
-                    error is ApiFailure.IncompatibleResponse ||
-                        error is ApiFailure.Http &&
-                            error.status in 400..499 &&
-                            error.status != 408 &&
-                            error.status != 429
-                val connectionFailed = error.connectionFailed()
-                val uncertain = error.hasUncertainResponse()
-                val throttled = error is ApiFailure.Http && error.status == 429
-                val canRetryBrowserReceipt = (uncertain || throttled) && !authorizationExpired()
-                retryAfterDelayMillis(error.retryAfterSeconds())?.let {
-                    verificationNotBefore = clock.markNow() + it.milliseconds
-                }
-                updateState {
-                    val verifying =
-                        !definitive &&
-                            (it.reconciling || it.awaitingBrowserReceipt && canRetryBrowserReceipt)
-                    it.copy(
-                        step = if (definitive && it.reconciling) null else it.step,
-                        browserOpened =
-                            if (definitive && it.reconciling) false else it.browserOpened,
-                        problem =
-                            when {
-                                verifying && connectionFailed ->
-                                    ConnectorProblem.VerificationNetwork
-                                verifying -> ConnectorProblem.VerificationPending
-                                connectionFailed -> ConnectorProblem.Network
-                                (mayAuthorize || it.reconciling) && uncertain ->
-                                    ConnectorProblem.AuthorizationUnconfirmed
-                                else -> ConnectorProblem.Failed
-                            },
-                    )
-                }
-            } finally {
-                updateState { if (it.busy) it.copy(busy = false) else it }
-                scheduleVerification()
-            }
-        }
-    }
-
-    private fun scheduleVerification(): Boolean {
-        val current = mutable.value ?: return false
-        val authReadback =
-            current.reconciling ||
-                current.awaitingBrowserReceipt &&
-                    (current.problem == ConnectorProblem.VerificationPending ||
-                        current.problem == ConnectorProblem.VerificationNetwork)
-        if (!foreground || !authReadback) return false
-        if (verificationJob?.isActive == true) return true
-        val wait =
-            verificationNotBefore?.let { -it.elapsedNow() }
-                ?: when (verificationFailures++) {
-                    0 -> 2.seconds
-                    1 -> 8.seconds
-                    else -> 30.seconds
-                }
-        val completingAction = actionJob
-        verificationJob = scope.launch {
-            delay(wait)
-            completingAction?.join()
-            if (verificationJob === coroutineContext.job) verificationJob = null
-            if (foreground) checkAuthorization()
-        }
-        return true
-    }
-
-    private fun authorizationExpired(): Boolean = authorizationDeadline?.hasPassedNow() == true
-
     private fun updateState(
         update: (CustomConnectorAuthorizationState) -> CustomConnectorAuthorizationState,
     ) {
-        mutable.update { current -> current?.let(update) }
+        if (runner.isAuthorized()) mutable.update { current -> current?.let(update) }
+    }
+}
+
+internal fun automaticOAuthProblem(error: Exception): ConnectorProblem? {
+    val http = error as? ApiFailure.Http ?: return null
+    return when (http.code) {
+        "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID" ->
+            ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid
+        "MCP_OAUTH_DISCOVERY_INVALID" -> ConnectorProblem.AutomaticOAuthDiscoveryInvalid
+        "MCP_OAUTH_AUTHORIZATION_UNSUPPORTED" ->
+            ConnectorProblem.AutomaticOAuthAuthorizationUnsupported
+        "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable
+        "MCP_OAUTH_CLIENT_REGISTRATION_REJECTED" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationRejected
+        "MCP_OAUTH_CLIENT_REGISTRATION_INVALID" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationInvalid
+        "MCP_OAUTH_CLIENT_REGISTRATION_CONFLICT" ->
+            ConnectorProblem.AutomaticOAuthClientRegistrationConflict
+        "MCP_OAUTH_UNSAFE_URL" -> ConnectorProblem.AutomaticOAuthUnsafeUrl
+        "MCP_OAUTH_PROVIDER_UNAVAILABLE" -> ConnectorProblem.AutomaticOAuthProviderUnavailable
+        "MCP_OAUTH_BINDING_CHANGED" -> ConnectorProblem.AutomaticOAuthBindingChanged
+        else -> null
     }
 }

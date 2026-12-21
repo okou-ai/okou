@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.datastore.core.DataStore
@@ -61,6 +60,18 @@ class DefaultModelStore(
         }
     }
 
+    fun clear(identity: WorkspaceIdentity) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            access.withLock {
+                try {
+                    preferences.edit { it.remove(key(identity)) }
+                } catch (_: IOException) {
+                    // The next successful preference read can refresh this cache.
+                }
+            }
+        }
+    }
+
     private fun key(identity: WorkspaceIdentity) =
-        stringPreferencesKey(identity.workspaceStorageKey())
+        stringPreferencesKey("${identity.workspaceStorageKey()}-${identity.authorizationScope}")
 }

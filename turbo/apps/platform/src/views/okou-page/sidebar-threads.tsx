@@ -22,7 +22,6 @@ import { ProjectThreadDragHint } from "../projects/project-thread-drag-hint.tsx"
 import { useProjectThreadDropTarget } from "../projects/project-thread-drop-target.tsx";
 import {
   openProjectMembership$,
-  projectDialog$,
   projectThreadMenuOpenChanged$,
 } from "../../signals/projects/project-ui.ts";
 import type {
@@ -92,7 +91,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { deleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
+import { confirmPendingDeleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
 import { renameChatThreadFromInput$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   unreadSidebarChatThreadRows$,
@@ -516,13 +515,10 @@ function ChatThreadMenuPopup({
   signals,
   touch = false,
 }: Pick<ChatThreadMenuProps, "signals" | "touch">) {
-  const projectDialog = useGet(projectDialog$);
   return (
     <DropdownMenuContent
       align="end"
       className={chatThreadMenuContentClassName(touch)}
-      // The Project picker/editor owns focus after this menu hands it off.
-      finalFocus={projectDialog ? false : undefined}
       data-chat-thread-menu-thread-id={signals.threadId}
     >
       <ChatThreadMenuItems signals={signals} />
@@ -857,7 +853,7 @@ function ChatThreadRenameDialog() {
         }
       }}
     >
-      <DialogContent finalFocus={false}>
+      <DialogContent>
         <ChatThreadRenameDialogBody />
       </DialogContent>
     </Dialog>
@@ -1010,18 +1006,12 @@ function DeleteChatThreadDialog() {
 }
 
 function DeleteChatThreadDialogBody() {
-  const pendingDeleteThreadId = useGet(pendingDeleteThreadId$);
   const setPendingDeleteThreadId = useSet(setPendingDeleteThreadId$);
-  const deleteChatThread = useSet(deleteChatThread$);
+  const confirmDeleteChatThread = useSet(confirmPendingDeleteChatThread$);
   const pageSignal = useGet(pageSignal$);
 
   function confirmDelete() {
-    if (!pendingDeleteThreadId) {
-      return;
-    }
-    const threadId = pendingDeleteThreadId;
-    setPendingDeleteThreadId(null);
-    detach(deleteChatThread(threadId, pageSignal), Reason.DomCallback);
+    detach(confirmDeleteChatThread(pageSignal), Reason.DomCallback);
   }
 
   function cancelDelete() {

@@ -37,6 +37,113 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
 import org.junit.Test
 
+internal class ConnectorModelEnv(
+    val stores: ConnectorCardStores,
+    val overlay: ConversationConnectorAuthorization,
+) {
+    val policy: ConnectorPolicyApprovalStore
+        get() = stores.policy
+
+    val auth: ConnectorAuthorizationCardStore
+        get() = stores.authorization
+}
+
+internal inline fun withMockConnectorService(
+    configure: (MockWebServer) -> Unit,
+    block: (MockWebServer, ConnectorService) -> Unit,
+) {
+    MockWebServer().use { server ->
+        configure(server)
+        server.start()
+        ApiTransport(
+                server.url("/"),
+                { "fixture-token" },
+                version = "1.0.0",
+                allowLoopbackCleartext = true,
+            )
+            .use { transport -> block(server, ConnectorService(transport) {}) }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun TestScope.withConnectorModelEnv(
+    service: ConnectorService,
+    composer: ChatComposerService = TestChatComposerService(),
+    clock: Clock = Clock.System,
+    monotonicClock: TimeSource = TimeSource.Monotonic,
+    invalidations: Flow<ChatChanges> = emptyFlow(),
+    history: MutableStateFlow<ConversationUiState>? = null,
+    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+    onPermissionsChanged: (String) -> Unit = {},
+    onError: (Throwable) -> Unit = { throw it },
+    verify: suspend (ConnectorModelEnv) -> Unit,
+) {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    val store = ViewModelStore()
+    val jobs = mutableListOf<Job>()
+    try {
+        val auth =
+            ConnectorModel(
+                service,
+                authorized = { true },
+                snapshotClock = TimeSource.Monotonic,
+                sessionFailure = { throw it },
+            )
+        store.put("auth", auth)
+        jobs += auth.viewModelScope.coroutineContext.job
+        val overlays = ConversationCardOverlaySlot()
+        val overlay = ConversationConnectorAuthorization(auth, overlays)
+        val cards =
+            ConversationActionCards.forTesting(invalidations, overlays) { scope ->
+                ConversationActionCardStores(
+                    connectors =
+                        ConnectorCardStores(
+                            service,
+                            composer,
+                            overlay,
+                            {},
+                            onError,
+                            scope = scope,
+                            history = history,
+                            clock = clock,
+                            monotonicClock = monotonicClock,
+                            permissionInvalidations = permissionInvalidations,
+                            onPermissionsChanged = onPermissionsChanged,
+                        ),
+                )
+            }
+        store.put("conversation", cards)
+        jobs += cards.viewModelScope.coroutineContext.job
+        verify(ConnectorModelEnv(checkNotNull(cards.connectors), overlay))
+    } finally {
+        try {
+            try {
+                store.clear()
+            } finally {
+                // HTTP continuations can still return from IO after the store cancels the scopes.
+                withContext(NonCancellable) { jobs.joinAll() }
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}
+
+internal suspend fun <T> StateFlow<Map<String, T>>.awaitConnectorEntry(
+    id: String,
+    predicate: (T) -> Boolean,
+): T = first { it[id]?.let(predicate) == true }.getValue(id)
+
+internal suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitConnectorPhase(
+    id: String,
+    phase: Phase,
+): T = awaitConnectorEntry(id) { it.phase == phase }
+
+internal suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitConnectorFollowup(
+    id: String,
+    followup: FollowupState,
+): T = awaitConnectorEntry(id) { it.followup == followup }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
@@ -392,7 +499,7 @@ class ConnectorConversationModelTest {
                                     )
                                 "/api/custom-connectors" ->
                                     jsonResponse(
-                                        """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","iconDataUrl":null,"authMode":"manual","fields":[],"oauthConfig":null}]}""",
+                                        """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":null,"authMode":"manual","fields":[],"headerInjections":[],"queryInjections":[],"oauthConfig":null}]}""",
                                     )
                                 else -> MockResponse().setResponseCode(404)
                             }
@@ -720,19 +827,19 @@ class ConnectorConversationModelTest {
         onPermissionsChanged: (String) -> Unit = {},
         onError: (Throwable) -> Unit = { throw it },
         configureFixture: suspend (ConnectorApiFixture) -> Unit = {},
-        verify: suspend TestScope.(ConnectorApiFixture, ModelEnv) -> Unit,
+        verify: suspend TestScope.(ConnectorApiFixture, ConnectorModelEnv) -> Unit,
     ) = runConnectorTest {
         ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { fixture ->
             configureFixture(fixture)
-            withModel(
-                fixture.service,
-                composer,
-                clock(),
-                invalidations,
-                history,
-                permissionInvalidations,
-                onPermissionsChanged,
-                onError,
+            withConnectorModelEnv(
+                service = fixture.service,
+                composer = composer,
+                clock = clock(),
+                invalidations = invalidations,
+                history = history,
+                permissionInvalidations = permissionInvalidations,
+                onPermissionsChanged = onPermissionsChanged,
+                onError = onError,
             ) { env ->
                 verify(fixture, env)
             }
@@ -886,17 +993,17 @@ class ConnectorConversationModelTest {
     private suspend fun <T> StateFlow<Map<String, T>>.awaitEntry(
         id: String,
         predicate: (T) -> Boolean,
-    ): T = first { it[id]?.let(predicate) == true }.getValue(id)
+    ): T = awaitConnectorEntry(id, predicate)
 
     private suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitPhase(
         id: String,
         phase: Phase,
-    ): T = awaitEntry(id) { it.phase == phase }
+    ): T = awaitConnectorPhase(id, phase)
 
     private suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitFollowup(
         id: String,
         followup: FollowupState,
-    ): T = awaitEntry(id) { it.followup == followup }
+    ): T = awaitConnectorFollowup(id, followup)
 
     private suspend fun ConnectorPolicyApprovalStore.activateReady(
         id: String,
@@ -908,86 +1015,18 @@ class ConnectorConversationModelTest {
         request: ConnectorConversationRequest,
     ) = activate(id, request).let { entries.awaitPhase(id, Phase.Ready) }
 
-    private suspend fun withMockConnectorService(
-        configure: (MockWebServer) -> Unit,
-        block: suspend (MockWebServer, ConnectorService) -> Unit,
-    ) {
-        MockWebServer().use { server ->
-            configure(server)
-            server.start()
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    { "fixture-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-            transport.use { block(server, ConnectorService(transport) {}) }
-        }
-    }
-
     private suspend fun TestScope.withModel(
         service: ConnectorService,
         composer: ChatComposerService = TestChatComposerService(),
         clock: Clock = Clock.System,
-        invalidations: Flow<ChatChanges> = emptyFlow(),
         history: MutableStateFlow<ConversationUiState>? = null,
-        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-        onPermissionsChanged: (String) -> Unit = {},
-        onError: (Throwable) -> Unit = { throw it },
-        verify: suspend (ModelEnv) -> Unit,
-    ) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        val jobs = mutableListOf<Job>()
-        try {
-            val auth =
-                ConnectorModel(
-                    service,
-                    authorized = { true },
-                    snapshotClock = TimeSource.Monotonic,
-                    sessionFailure = { throw it },
-                )
-            store.put("auth", auth)
-            jobs += auth.viewModelScope.coroutineContext.job
-            val overlays = ConversationCardOverlaySlot()
-            val overlay = ConversationConnectorAuthorization(auth, overlays)
-            val cards =
-                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                    ConversationActionCardStores(
-                        connectors =
-                            ConnectorCardStores(
-                                service,
-                                composer,
-                                overlay,
-                                {},
-                                onError,
-                                scope = scope,
-                                history = history,
-                                clock = clock,
-                                permissionInvalidations = permissionInvalidations,
-                                onPermissionsChanged = onPermissionsChanged,
-                            ),
-                    )
-                }
-            store.put("conversation", cards)
-            jobs += cards.viewModelScope.coroutineContext.job
-            val connectors = checkNotNull(cards.connectors)
-            verify(ModelEnv(connectors.policy, connectors.authorization, overlay))
-        } finally {
-            try {
-                store.clear()
-                // HTTP continuations can still return from IO after the store cancels the scopes.
-                withContext(NonCancellable) { jobs.joinAll() }
-            } finally {
-                Dispatchers.resetMain()
-            }
-        }
-    }
-
-    private class ModelEnv(
-        val policy: ConnectorPolicyApprovalStore,
-        val auth: ConnectorAuthorizationCardStore,
-        val overlay: ConversationConnectorAuthorization,
-    )
+        verify: suspend (ConnectorModelEnv) -> Unit,
+    ) =
+        withConnectorModelEnv(
+            service = service,
+            composer = composer,
+            clock = clock,
+            history = history,
+            verify = verify,
+        )
 }

@@ -65,7 +65,7 @@ const acquirePresentationTemplateSubscriptions$ = command(
     if (!authenticated) {
       return false;
     }
-    for (const scope of ["user", "org"] as const) {
+    for (const scope of ["member", "org"] as const) {
       set(
         setAblyInvalidationLoop$,
         {

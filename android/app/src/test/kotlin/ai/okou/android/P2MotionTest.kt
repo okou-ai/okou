@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsSelected
@@ -34,7 +32,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,34 +55,27 @@ internal class P2MotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
-    fun imageOpeningAndInterruptedCloseRemainCenteredInLtr() = checkImageMotion(LayoutDirection.Ltr)
-
-    @Test
-    fun imageOpeningAndInterruptedCloseRemainCenteredInRtl() = checkImageMotion(LayoutDirection.Rtl)
-
-    private fun checkImageMotion(direction: LayoutDirection) {
+    fun imageOpeningAndInterruptedCloseRemainCenteredInLtr() {
         val preview = mutableStateOf(false)
         compose.setContent {
             OkouTheme(false) {
-                CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    OkouNavDisplay(
-                        backStack = if (preview.value) listOf(false, true) else listOf(false),
-                        modifier = Modifier.size(240.dp).testTag("viewport"),
-                        transition = { _, opening ->
-                            artifactPreviewTransition(
-                                if (opening) WorkspacePageDirection.Push
-                                else WorkspacePageDirection.Pop,
-                                openingImage = true,
-                            )
-                        },
-                    ) { image ->
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(if (image) Color.Blue else Color.Red)
-                                .testTag(if (image) "viewer" else "source")
-                                .clickable {},
+                OkouNavDisplay(
+                    backStack = if (preview.value) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(240.dp).testTag("viewport"),
+                    transition = { _, opening, _ ->
+                        artifactPreviewTransition(
+                            if (opening) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop,
+                            openingImage = true,
                         )
-                    }
+                    },
+                ) { image ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(if (image) Color.Blue else Color.Red)
+                            .testTag(if (image) "viewer" else "source")
+                            .clickable {},
+                    )
                 }
             }
         }

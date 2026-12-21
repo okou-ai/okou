@@ -45,7 +45,7 @@ async function openGitHub(path: string) {
   await setupPage({ context, path });
   click(await findFastControl("button", "Connectors"));
   const trigger = await findFastControl("button", /GitHub/i);
-  click(trigger);
+  await userEvent.click(trigger);
   await screen.findByRole("group", { name: "GitHub" });
   return trigger;
 }
@@ -68,7 +68,7 @@ test("chat-composer-account-selection-004 reopening the account choices shows th
     return expect(trigger).toHaveFocus();
   });
   accounts[0]!.displayName = "Renamed account";
-  click(trigger);
+  await userEvent.click(trigger);
   const ui = within(await screen.findByRole("group", { name: "GitHub" }));
   await ui.findByText("Renamed account");
   expect(ui.queryByText("Work")).toBeNull();
@@ -160,7 +160,7 @@ async function directory(review: boolean) {
   await setupPage({ context, path: "/chats/" + SCOUT_THREAD_ID });
   const trigger = await findFastControl("button", "Connectors");
   async function open() {
-    click(trigger);
+    await userEvent.click(trigger);
     const github = await findFastControl("button", /GitHub/);
     click(github);
   }

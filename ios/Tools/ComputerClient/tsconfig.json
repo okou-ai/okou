@@ -1,0 +1,20 @@
+{
+  "extends": "../../../turbo/apps/platform/tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "paths": {
+      "@okouai/core/*": ["../../../turbo/packages/core/src/*"],
+      "@okouai/tunnel-wasm": [
+        "../../../turbo/packages/tunnel-wasm/src/index.ts"
+      ],
+      "ghostty-web": [
+        "../../../turbo/apps/platform/node_modules/ghostty-web/dist/index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "*.ts",
+    "../../../turbo/apps/platform/src/global.d.ts",
+    "../../../turbo/apps/platform/node_modules/vite/client.d.ts"
+  ]
+}

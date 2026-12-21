@@ -4,10 +4,7 @@ import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-import {
-  availableIdlePoolConnections,
-  instrumentPgPool,
-} from "./lib/db-instrumentation";
+import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
 import {
@@ -16,69 +13,11 @@ import {
   type RequestRuntime,
 } from "./lib/request-runtime";
 import { createProductionApp } from "./production-bootstrap";
-import { createDeferredPromise, settleIncludingAbort } from "./signals/utils";
+import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings {
   readonly HYPERDRIVE: Hyperdrive;
-  readonly API_NATIVE_TELEMETRY?: string;
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
-}
-
-/** Keep the pool alive until both response streaming and registered work finish. */
-function ownResponse(
-  response: Response,
-  finish: () => void,
-  waitUntil: (work: Promise<unknown>) => void,
-): Response {
-  if (!response.body) {
-    finish();
-    return response;
-  }
-  const reader = response.body.getReader();
-  let finished = false;
-  let cancellation: Promise<void> | undefined;
-  const complete = () => {
-    if (!finished) {
-      finished = true;
-      reader.releaseLock();
-      finish();
-    }
-  };
-  const cancel = (reason: unknown): void => {
-    if (!cancellation) {
-      // A second reader.cancel() need not join the original source cleanup.
-      // A downstream stream cancellation joins this one cleanup operation.
-      cancellation = reader.cancel(reason).finally(complete);
-      waitUntil(cancellation);
-    }
-  };
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const result = await settleIncludingAbort(reader.read());
-        if (!result.ok) {
-          controller.error(result.error);
-          complete();
-        } else if (result.value.done) {
-          controller.close();
-          complete();
-        } else {
-          controller.enqueue(result.value.value);
-        }
-      },
-      cancel(reason) {
-        if (!finished) {
-          cancel(reason);
-        }
-        return cancellation;
-      },
-    }),
-    {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    },
-  );
 }
 
 function traceWorkerQuery(
@@ -118,35 +57,19 @@ function workerFetch(
   bindings: WorkerBindings,
   context: ExecutionContext,
 ): Promise<Response> {
-  let pool: Pool | undefined;
-  let database: ApiDb | undefined;
-  const background = new Set<Promise<unknown>>();
-  // The request owner lasts through foreground, response, and background work.
-  const lifetime = new AbortController();
-  const signal = lifetime.signal;
-  const responseFinished = createDeferredPromise<void>(lifetime.signal);
-  const foregroundFinished = createDeferredPromise<void>(lifetime.signal);
-  let closing = false;
-  const finish = () => {
-    if (!responseFinished.settled()) {
-      responseFinished.resolve();
-    }
-  };
-
   return tracing.enterSpan("api.request", (requestSpan) => {
     requestSpan.setAttributes({
       "server.address": new URL(request.url).hostname,
       "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
     });
+    let database: ApiDb | undefined;
     const runtime: RequestRuntime = {
-      nativeTelemetry: bindings.API_NATIVE_TELEMETRY === "true",
+      signal: new AbortController().signal,
       gcpMtls: bindings.GCP_MTLS,
       database() {
-        if (closing) {
-          throw new Error("Worker request database is closed");
-        }
         if (!database) {
-          pool = instrumentPgPool(
+          // Hyperdrive cleans up these client connections when the invocation ends.
+          const pool = instrumentPgPool(
             new Pool({
               connectionString: bindings.HYPERDRIVE.connectionString,
               min: 0,
@@ -167,17 +90,8 @@ function workerFetch(
         }
         return database;
       },
-      idleDatabaseConnections() {
-        return pool && !closing ? availableIdlePoolConnections(pool) : 0;
-      },
       waitUntil(work) {
-        // Rejection remains visible to Cloudflare and the owning caller;
-        // this continuation only tracks completion for resource teardown.
-        const tracked = work.finally(() => {
-          background.delete(tracked);
-        });
-        background.add(tracked);
-        context.waitUntil(tracked);
+        context.waitUntil(work);
       },
       traceQuery: traceWorkerQuery,
       observeHttp(method, route, status) {
@@ -193,35 +107,9 @@ function workerFetch(
     function activeClientError(error: Error): void {
       requestSpan.setAttribute("okou.db.connection_error", error.name);
     }
-    context.waitUntil(
-      withRequestRuntime(runtime, async () => {
-        // Wait for actual owners, never treat an abort notification as a join.
-        await foregroundFinished.promise;
-        await responseFinished.promise;
-        while (background.size > 0) {
-          await Promise.allSettled(background);
-        }
-        closing = true;
-        await pool?.end();
-        lifetime.abort();
-      }),
-    );
     return withRequestRuntime(runtime, async () => {
-      const result = await settleIncludingAbort(async () => {
-        signal.throwIfAborted();
-        const response = await createProductionApp(signal).fetch(
-          request,
-          bindings,
-          context,
-        );
-        return ownResponse(response, finish, runtime.waitUntil);
-      });
-      foregroundFinished.resolve();
-      if (!result.ok) {
-        finish();
-        throw result.error;
-      }
-      return result.value;
+      const app = createProductionApp(runtime.signal);
+      return await app.fetch(request, bindings, context);
     });
   });
 }

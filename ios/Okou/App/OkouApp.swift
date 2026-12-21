@@ -116,6 +116,7 @@ struct OkouApp: App {
           productRoot
         #endif
       }
+      .environment(\.computerOrientation, delegate.computerOrientation)
       .modifier(OkouAppearance())
       .task {
         if let lifecycle {

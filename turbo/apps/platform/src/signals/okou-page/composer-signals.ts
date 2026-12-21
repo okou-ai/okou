@@ -54,7 +54,7 @@ import {
   projectSkillsSignal,
   subscribeProjectSkillsRealtime$,
 } from "../projects/project-skills.ts";
-import { projects$ } from "../projects/projects.ts";
+import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
 import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
@@ -89,6 +89,7 @@ import type { ComposerProjectSignals } from "../projects/composer-project.ts";
 import {
   createConnectorCompletion,
   createComposerDraftActions,
+  createComposerTemplatePreviewConfirmation,
   createComposerTemplateSelection,
 } from "./composer-business-actions.ts";
 import {
@@ -103,6 +104,7 @@ import {
 type ComposerEditorSignals = Pick<
   WorkflowComposerSignals,
   | "editor"
+  | "socialChips$"
   | "deviceChips$"
   | "setContainerRef$"
   | "focus$"
@@ -157,6 +159,7 @@ type ComposerSuggestionSignals = Pick<
   | "setMentionHintMenuRef$"
   | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
+  | "insertSlashText$"
   | "insertChatThread$"
 > & {
   /** A token can own a session before its asynchronous rows are available. */
@@ -275,7 +278,10 @@ interface ComposerQueueSignals {
 }
 
 interface ComposerTemplateSignals
-  extends ComposerTemplateEditorSignals, ComposerTemplateUiSignals {
+  extends
+    ComposerTemplateEditorSignals,
+    ComposerTemplateUiSignals,
+    ReturnType<typeof createComposerTemplatePreviewConfirmation> {
   readonly selectTemplateAndSave$: ReturnType<
     typeof createComposerTemplateSelection
   >;
@@ -393,6 +399,7 @@ function composerEditorSignals(
     singleLineOnMobile: options.singleLineOnMobile,
     forwardComposer: options.forwardComposer,
     editor: composer.editor,
+    socialChips$: composer.socialChips$,
     deviceChips$: composer.deviceChips$,
     setContainerRef$: composer.setContainerRef$,
     focus$: composer.focus$,
@@ -431,7 +438,7 @@ function composerWorkflowSignals(
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
       const project = get(localProject$);
-      if (!project) {
+      if (!project || get(unconfirmedProjectIds$).has(project.id)) {
         return null;
       }
       const skills = await get(projectSkillsSignal(project.id));
@@ -534,16 +541,35 @@ function composerSuggestionSignals(
     setMentionHintMenuRef$: composer.setMentionHintMenuRef$,
     setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
+    insertSlashText$: composer.insertSlashText$,
     insertChatThread$: composer.insertChatThread$,
   };
 }
 
 function composerTemplateSignals(
   composer: WorkflowComposerSignals,
-): ComposerTemplateEditorSignals {
+  taskChips: ComposerTaskChipsSignals,
+  template: ComposerUiSignalGroups["template"],
+  saveDraft$: Command<Promise<void>, [AbortSignal]>,
+): ComposerTemplateSignals {
+  const selectTemplateAndSave$ = createComposerTemplateSelection(
+    taskChips,
+    template,
+    saveDraft$,
+  );
   return {
+    previewRecommendation$:
+      createTemplateRecommendationPreviewCommand(template),
+    selectTemplateAndSave$,
+    ...createComposerTemplatePreviewConfirmation({
+      editor: composer.editor,
+      taskChips,
+      templates: template,
+      selectTemplateAndSave$,
+    }),
     hasTemplateAttachment$: composer.hasTemplateAttachment$,
     insertTemplate$: composer.insertTemplate$,
+    ...template,
   };
 }
 
@@ -766,18 +792,12 @@ export function createComposerSignals(
       pendingEvents$: eventSignals.pendingEvents$,
       removeAutomationEvent$: options.removeAutomationEvent$,
     },
-    template: {
-      previewRecommendation$: createTemplateRecommendationPreviewCommand(
-        ui.template,
-      ),
-      selectTemplateAndSave$: createComposerTemplateSelection(
-        taskChips,
-        ui.template,
-        options.draft.save$,
-      ),
-      ...composerTemplateSignals(workflowComposer),
-      ...ui.template,
-    },
+    template: composerTemplateSignals(
+      workflowComposer,
+      taskChips,
+      ui.template,
+      options.draft.save$,
+    ),
     ...annotation,
     setLifecycleRef$: createComposerLifecycleRef(
       taskChips,

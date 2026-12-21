@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.connectors.ConnectorTarget
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -19,70 +20,48 @@ class ConnectorsSavedStateTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun connectorDirectoryStateResetsSelectionAndFilters() {
-        val state =
-            ConnectorDirectoryState(slug = "github", category = "Developer", connected = true)
-        assertEquals("github", state.slug)
-        assertEquals("Developer", state.category)
-        assertTrue(state.connected)
-
-        state.reset()
-        assertNull(state.slug)
-        assertNull(state.category)
-        assertFalse(state.connected)
-    }
-
-    @Test
-    fun connectorDirectorySurvivesStateRestoration() {
+    fun connectorDirectoryAndPermissionsSurviveStateRestoration() {
         val restoration = StateRestorationTester(compose)
+        val customId = "44444444-4444-4444-8444-444444444444"
         lateinit var directory: ConnectorDirectoryState
-        restoration.setContent { directory = rememberConnectorDirectory() }
-
-        compose.runOnIdle {
-            directory.slug = "github"
-            directory.category = "Developer"
-            directory.connected = true
-        }
-
-        restoration.emulateSavedInstanceStateRestore()
-
-        compose.runOnIdle {
-            assertEquals("github", directory.slug)
-            assertEquals("Developer", directory.category)
-            assertTrue(directory.connected)
-        }
-    }
-
-    @Test
-    fun connectorDirectoryRestoresEmptySelectionAsNull() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var directory: ConnectorDirectoryState
-        restoration.setContent { directory = rememberConnectorDirectory(initialSlug = "slack") }
-
-        compose.runOnIdle { directory.reset() }
-
-        restoration.emulateSavedInstanceStateRestore()
-
-        compose.runOnIdle {
-            assertNull(directory.slug)
-            assertNull(directory.category)
-            assertFalse(directory.connected)
-        }
-    }
-
-    @Test
-    fun connectorPermissionsOpenSurvivesStateRestoration() {
-        val restoration = StateRestorationTester(compose)
         lateinit var open: MutableState<Boolean>
-        restoration.setContent { open = rememberConnectorPermissionsOpen("github") }
+        restoration.setContent {
+            directory = rememberConnectorDirectory(initialTarget = ConnectorTarget.Builtin("slack"))
+            open = rememberConnectorPermissionsOpen(ConnectorTarget.Builtin("github").wireKey)
+        }
 
         compose.runOnIdle {
             assertFalse(open.value)
+            directory.target = ConnectorTarget.Builtin("github")
+            directory.category = "Developer"
+            directory.scope = ConnectorDirectoryScope.Connected
             open.value = true
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(ConnectorTarget.Builtin("github"), directory.target)
+            assertEquals("Developer", directory.category)
+            assertEquals(ConnectorDirectoryScope.Connected, directory.scope)
+            assertTrue(open.value)
+            directory.target = ConnectorTarget.Custom(customId)
+            directory.category = null
+            directory.scope = ConnectorDirectoryScope.Custom
         }
 
         restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(ConnectorTarget.Custom(customId), directory.target)
+            assertNull(directory.category)
+            assertEquals(ConnectorDirectoryScope.Custom, directory.scope)
+            directory.category = "Developer"
+            directory.reset()
+        }
 
-        compose.runOnIdle { assertTrue(open.value) }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertNull(directory.target)
+            assertNull(directory.category)
+            assertEquals(ConnectorDirectoryScope.All, directory.scope)
+        }
     }
 }

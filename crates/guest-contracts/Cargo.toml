@@ -1,8 +1,18 @@
 [package]
 name = "guest-contracts"
-version = "0.47.0"
+version = "0.50.0"
 edition.workspace = true
 description = "Shared contracts between runner and guest binaries"
+
+[features]
+session-files = [
+    "dep:rusqlite",
+    "dep:rustix",
+    "dep:struson",
+    "dep:tar",
+    "dep:tempfile",
+    "dep:zstd",
+]
 
 [dependencies]
 api-contracts.workspace = true
@@ -13,10 +23,18 @@ libc = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 sha2.workspace = true
+tempfile = { workspace = true, features = ["getrandom"], optional = true }
 uuid = { workspace = true, features = ["std", "v4", "serde"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite = { workspace = true, features = ["bundled"], optional = true }
+rustix = { workspace = true, features = ["fs", "linux_4_11", "std"], optional = true }
+struson = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true, features = ["getrandom"] }

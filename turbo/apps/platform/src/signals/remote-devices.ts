@@ -20,7 +20,6 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
@@ -216,12 +215,9 @@ export const mountRemoteDeviceDirectory$ = onRef(
     set(
       setAblyInvalidationLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: "computerUseHostsChanged",
-        invalidations: [
-          invalidateRemoteDeviceDirectory$,
-          invalidateNodeTunnels$,
-        ],
+        invalidations: [invalidateRemoteDeviceDirectory$],
       },
       signal,
     );
@@ -473,6 +469,18 @@ export function createFolderAccess() {
     show$: command(({ set }, pane: "actions" | "device") => {
       set(pane$, pane);
     }),
+    updateAccess$: command(
+      async (
+        { set },
+        deviceId: string,
+        access: RemoteDeviceAccess,
+        signal: AbortSignal,
+      ) => {
+        await set(updateRemoteDeviceAccess$, deviceId, access, signal);
+        signal.throwIfAborted();
+        set(pane$, "actions");
+      },
+    ),
     mount$: onRef(
       command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
         setLoop(

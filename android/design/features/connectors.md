@@ -2,317 +2,311 @@
 
 ## Catalog
 
-Host the connector catalog inside the `Connectors` category of the unified
-[workspace search](inbox.md#workspace-search) omnibox hub. Show built-in
-connectors available in the active workspace. A catalog row represents a
-service, with accounts managed inside service detail. Use phone list-to-detail
-navigation and two-pane browsing alongside the omnibox hub on wide windows.
-Returning to the hub preserves its query, scope, category, and scroll position.
-Restore keyboard focus to the originating row when available. Use the
-[shared tool directory](../shared/components.md#tool-directory-and-actions)
-and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
-An open directory refreshes once when the app returns to the foreground.
-Account changes confirmed in a conversation or mail review invalidate the
-directory, including when the authorization panel has closed.
+Host the connector catalog inside the `Connectors` category of
+[Workspace search](workspace-search.md) using the shared search bar (matching
+service name, slug, custom connector endpoint/prefix templates, or saved
+account names/emails/usernames/IDs),
+[segmented directory rows](../shared/components.md#tool-directories-and-actions),
+and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+Include user-managed custom HTTP and MCP connectors alongside built-in services
+while excluding integration-managed custom connectors (such as Feishu) from the
+catalog, search, and detail views. Refresh an open catalog once on foreground
+return, and invalidate immediately after realtime connector or account-access
+updates and account changes confirmed in conversations or mail review.
 
-Use the shared workspace search field for service and account search, and host
-both scope (`All` / `Connected only`) and service category (`Any category` +
-sorted categories, separated by a divider) inside the trailing `filter_list`
-`WorkspaceMenu` on the category strip. Place the filter `IconButton` (24dp icon
-in a 48 × 48dp target, 12dp end inset with an 8dp gap from the scrolling chip
-strip so its 40dp state circle aligns with the 16dp outer edge) using
-`SecondaryContainer` / `OnSecondaryContainer` whenever `Connected only` or a
-specific category is active. Keep query and category when switching scope, and
-keep query and scope when switching category. Catalog rows and loading
-skeletons use 16dp-inset segmented
-[list rows](../shared/components.md#list-rows) aligned with the search pill
-edges (8dp top spacing when unheaded).
-
-- In the default `All` scope with no query and `Any category`, show
-  `Connected` services first (sorted by name, including expired and
-  permission-update accounts), followed by Web's cross-category curated
-  `Recommended` group filtered to workspace-available services and
-  deduplicated against slugs already listed under `Connected`. Use the shared
-  `titleSmall` (14/20sp, weight 500) supporting group header aligned at 16dp
-  with 8dp top padding on the first heading, 12dp top padding on subsequent
-  headings, and 8dp bottom padding above each segmented group.
-- When searching by keyword or filtering by category in `All` scope, show
-  matching `Connected` services (matching service name, slug, or saved account
-  names, emails, usernames, or external IDs, including when an account has more
-  than one identifier) above deduplicated discovery matches (`Discover` heading
-  when both sections are present; unheaded when only discovery matches exist).
-  `Any category` clears category; clearing the query restores the active
-  category list or `Connected` + `Recommended` when unrestricted.
-- In `Connected only` scope, list only services with workspace accounts,
-  matching service metadata, category membership, and saved account names or
-  identifiers. Confirm an empty account result before showing
-  `No accounts connected yet` and `Discover connectors` (which returns scope to
-  `All`). An empty filtered result can clear its query or category. Allow
-  search and category browsing even with an empty curated list.
+- Expose combined scope (`All` / `Connected only` / `Custom`) and built-in
+  service category (`Any category` + sorted categories separated by a divider)
+  inside the trailing `filter_list`
+  [secondary-filter menu](../shared/components.md#search-bars-and-filters).
+  Selecting `Custom` clears any category filter; selecting a category while on
+  `Custom` switches scope to `All`.
+- **Catalog header action:** Place a fixed `>= 48dp` header row at the top of
+  the `Connectors` catalog (`+ New` trailing `TextButton` paired with the
+  leading section heading, aligned to the `16dp` outer inset matching
+  [Workflows](workflows.md#catalog-and-detail)), remaining reachable across
+  loading, empty, failure, and content states (disabled when unavailable or
+  while already creating; hidden only on zero keyword search matches).
+- **Default `All` (unfiltered):** Show `Connected` services (built-in and
+  confirmed user-managed custom connectors sorted by name, including expired,
+  permission-update, and incomplete-setup accounts), then `Custom` (unconnected
+  user-managed custom connectors sorted by name), above the curated
+  `Recommended` group (filtered to workspace-available built-in services and
+  deduplicated against `Connected`).
+- **Searching or category-filtered in `All`:** Show matching `Connected`
+  services above deduplicated discovery matches (unconnected user-managed
+  custom matches plus built-in discovery matches when no category is set;
+  built-in category matches when a category is set; `Discover` heading when
+  both groups appear; unheaded when only discovery matches exist).
+- **`Connected only`:** List only built-in and confirmed user-managed custom
+  services with workspace accounts (built-in only when a category filter is
+  active); confirmed empty shows `No accounts connected yet` with
+  `Discover connectors` (resetting scope to `All`).
+- **`Custom`:** List all user-managed custom connectors (connected and
+  unconnected, with connected status or protocol · target subtitle); confirmed
+  empty shows `No custom connectors yet` with `Discover connectors` (resetting
+  scope to `All`).
 
 ## Service detail and accounts
 
-Show purpose and linked accounts. For services with firewall rules, show the
-`Permissions` navigation row below the accounts. It opens the
-[firewall permissions page](#firewall-permissions). Use
-`Connect account` for the first account and `Add account` for additional accounts,
-with the shared tool button variants. Keep service and account display
-stable until a confirmed result, then update its original row.
+Display service purpose (or, for custom connectors, protocol + target summary
+and concise workspace access label: `Only me`, `Workspace · Can view`, or
+`Workspace · Can edit`), linked accounts, `Permissions` navigation row (when
+a built-in service has firewall rules; omitted for custom connectors), and
+primary account action (`Connect account` for first account, `Add account`
+thereafter). Direct opens from a workflow use
+[250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
 
-A direct connector detail opened from a workflow uses full-window
-[horizontal slide-over page motion](../shared/components.md#motion). Back returns
-to the originating workflow control.
+| Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service mark and title | Catalog: `40 × 40dp` (`12dp` corners, `20dp` mark, `12dp` gap). Detail: `48 × 48dp` (`12dp` corners, `24dp` mark, `12dp` gap). Invert only brand marks designated for dark inversion; `150ms` fade on first load; reserve slot on error. Custom connectors render their validated PNG icon or deterministic monogram circle using the registered [monogram typography](../shared/foundations.md#registered-typography-exceptions) and [categorical color palette](../shared/foundations.md#color-exceptions). |
+| Detail groups          | `headlineSmall` title, `bodyLarge` description or custom protocol · target (`bodyMedium` access label when custom); separate accounts and permissions with `1dp` `OutlineVariant` border and `16dp` spacing (`8dp` above primary account action).                                                                                                                                                                                                                                                             |
+| Account row            | `bodyLarge` name, `bodyMedium` identifier and status (`4dp` gap), `24dp` trailing chevron. Use `Error` with text for `Reauthorization required`, `Permission update required`, `Setup incomplete`, and `Setup unavailable`.                                                                                                                                                                                                                                                                                   |
 
-| Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Service mark and title | Catalog uses a 40 × 40dp 12dp-rounded theme surface-variant backing, a 20dp brand mark and 12dp to label. Detail uses 48 × 48dp, 12dp corners, 24dp mark and 12dp to title.                                                                                                                                                                                                                                                                       |
-| Brand state            | Reuse the same centered, aspect-fit service art across surfaces. Apply the supplied scale and clip to its frame. Only assets designated for inversion invert in dark. Keep colored brands in their original color. Reserve the leading space before or on error. First successful load fades in 150ms decelerating. Reuse cached art or update theme immediately. Reduced motion presents directly. The icon is decorative when the name is present. |
-| Detail groups          | Use shared 24/32sp title and 16/24sp description. Separate accounts and permissions with 1dp theme border and 16dp group top and inner spacing. Primary account action is 8dp below the last row.                                                                                                                                                                                                                                                    |
-| Account row            | `bodyLarge` (16/24sp) name, `bodyMedium` (14/20sp) identifier and status, 4dp between lines and a default 24dp trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                         |
+- **Account panel:** Shows distinct identifier, connection status (with urgent
+  repair action above policy when attention is required: `Update permissions`,
+  `Reauthorize`, or `Reconnect`), [Access policy row](#access-policy-row),
+  divider, proactive `Reconnect` for healthy `Connected` accounts when
+  supported, `Rename` (trimmed nonblank `<= 255` chars), and
+  `Disconnect account` (shared destructive confirmation explaining impact on
+  chats and automations; removing the last account leaves service detail open).
+- **Optimistic policy writes:** Selecting a policy displays immediately
+  (projecting remaining duration for timed grants until server confirmation)
+  and saves silently in the background without locking Rename, Disconnect,
+  Back, or dismissal. Coalesce consecutive selections in order; on bounded
+  failure or unknown outcome, revert only the failed write (invalidating stale
+  policy if unknown) and show one `Couldn’t confirm the access policy change.`
+  Snackbar in the open panel or service detail.
+- **Custom connector editing, sharing, and deletion:** When viewing a
+  user-managed custom connector that the signed-in member can edit (creators and
+  workspace editors), expose a `More` (`more_horiz`, `48 × 48dp`) overflow menu
+  as the trailing `TopAppBar` action on phone and trailing header action on wide
+  two-pane layouts (omitted for non-owner viewers).
+  - _Edit:_ Available to creators and workspace editors; pushes the full-pane
+    [Custom connector editor](#custom-connector-editor) inside the detail host
+    and restores keyboard focus to `More` on save or close.
+  - _Share (creator only):_ Opens a [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+    titled `Share <name>` with concise helper copy and three radio choices:
+    `Only me`, `Workspace · Can view`, and `Workspace · Can edit`. Moving from
+    a shared workspace role to `Only me` displays a polite warning that other
+    members will lose access and their workflows may stop working. Enable
+    `Save` only when the selection differs from the confirmed access mode, show
+    inline full-width status errors on failure without discarding the selection
+    (removing the connector if it is no longer available and refreshing stale
+    ownership if sharing permission was revoked), and restore keyboard focus to
+    the `More` trigger on save or dismiss.
+  - _Delete (creator only):_ Opens the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+    titled `Delete <name>?` explaining irreversible removal of access and
+    workspace members’ saved secrets (`Error` destructive confirm button,
+    pending `Deleting…` state, inline errors on failure). Confirmed deletion
+    removes the custom connector from the directory, `All` search, and overview,
+    closes detail on phone (or clears selection to the empty placeholder on wide
+    two-pane), and restores focus to the nearest surviving directory row or
+    empty fallback.
 
-The account panel shows the account's distinct identifier and connection
-status below its title. Show the member policy in an
-[Access policy](#access-policy-row) list item. Align
-the scope copy, status and action labels with the row content. Separate
-the policy from Rename and Disconnect with a theme divider. Put any
-required connection repair next to the connection status, above the
-policy. Selecting a policy displays the chosen value
-immediately, projecting
-remaining duration from the current time for timed grants until server
-confirmation supplies the authoritative expiration. Save silently in the
-background without inline saving text, layout shifts, or locking Rename,
-Disconnect, Back, or panel dismissal. Consecutive selections for the same
-account coalesce and save in order, settling only the submitted write
-while preserving newer choices. Safe recoverable failures follow
-[bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
-After rejection or retry exhaustion, drop only the submitted change.
-If the outcome is unknown, invalidate the affected account's policy.
-Refresh the open account view through its
-usual read or reload on reentry. Preserve newer choices. Show one
-`Couldn’t confirm the access policy change.`
-[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
-account panel, or in service detail if the panel has closed. Use the
-shared editor for account
-rename. Trim ends and require a nonblank name of at most 255 characters.
-Cancelling rename, authorization, or
-disconnect restores the account panel and source focus.
+## Custom connector editor
 
-`Reauthorization required` and `Permission update required` expose their matching repair.
-Successful repair updates that account. Cancel or failure preserves
-previous state. Keep other accounts available. For disconnect, use
-the shared confirmation with the selected account and impact on chat
-and automation. Confirmation removes the account and returns to service
-detail. Removing the last account removes the service from Connected
-while leaving that detail open. Unknown result uses failure handling
-and normal synchronization. Returning to an automation restores
-its origin. Report operation failures there or refresh failures using
-the shared read feedback.
+Full-pane adaptive editor (`720dp` cap, `TopAppBar`, scrollable form body +
+pinned bottom `Cancel` / `Create` or `Save` action bar) opened from catalog
+`+ New` (full screen on phone, right detail pane on wide two-pane) or detail
+`More → Edit` (`250ms` push/pop inside the detail host). Clean Back returns
+directly (with predictive Back); dirty edits confirm discard on Back and hub
+navigation; saving locks exit.
+
+- **Type & identity:** Choose `HTTP API` or `MCP · Streamable HTTP` on create
+  (immutable on edit). Optional `56 × 56dp` icon picker (system photo picker
+  images only, accepting PNG, JPEG, or WebP up to `2 MB` and `32 × 32` to
+  `4096 × 4096 px`, normalized into a square icon and removable; saving leaves
+  an unchanged icon intact and clears a removed icon) and `Display name`
+  (`<= 128` chars).
+- **Routing:** Multiline `Allowed URL prefixes` (one HTTPS prefix per line;
+  server invalid-prefix validation errors surface inline under the field, focus
+  the field automatically, and clear on edit) for HTTP API; single-line
+  `MCP server URL` for MCP.
+- **Authentication:** `No authentication`, `API authentication`, `Automatic`
+  (MCP only, defaulted when switching to MCP on create), or `Custom OAuth app`.
+  - _API authentication:_ Dynamic `Header` / `Query parameter` injection rows
+    (`Authorization` / `Bearer {{secret}}` default; target swap with
+    `api_key` / `{{secret}}`; case-insensitive header and case-sensitive query
+    duplicate detection; removing `{{secret}}` from all rows surfaces an inline
+    error). Advanced multi-field or custom-key definitions created on web
+    display a full-width read-only preservation notice and are preserved
+    losslessly unless the authentication mode changes.
+  - _Custom OAuth app:_ Authorization URL, Token URL, Client ID, Token endpoint
+    authentication (`Client secret in request body`, `HTTP Basic authentication`,
+    `None (public client)`), masked Client secret with visibility toggle
+    (protected against screenshots while actively visible; cleared on close,
+    save, auth-mode change, or switch to public client while surviving
+    configuration changes; optional on edit to keep the saved secret when
+    credentials and endpoints stay unchanged, otherwise displaying an inline
+    re-entry prompt `Enter the client secret to save these OAuth changes.`),
+    whitespace/newline Scopes, read-only workspace OAuth callback URL with
+    clipboard copy feedback, and compact inline collapsible `OAuth options`
+    (`16dp` rotating chevron matching [Foundations](../shared/foundations.md#icons);
+    `PKCE` locked to `S256` for public clients; optional `Resource`, `Audience`,
+    `Access type`, `Prompt` while preserving any additional custom
+    authorization parameters configured on the web).
+- **Validation, save & concurrency:** Edited required or over-limit fields show
+  inline supporting errors on blur (matching
+  [Editing and saving](../shared/state-and-feedback.md#editing-and-saving)).
+  Bordered status notices span the full available width. Breaking edits to
+  existing OAuth connectors confirm disconnecting existing workspace OAuth
+  accounts before submitting, and edits refresh account overview and detail
+  status after save. Failed creation shows
+  `Couldn’t create this custom connector. Your draft is kept.`; failed edits
+  show `Couldn’t save. Your changes are kept.`. Successful creation inserts the
+  connector into the catalog and opens its detail screen (switching from
+  `Connected only`, clearing any category filter, and clearing any active
+  search keyword so the new connector remains reachable). Untouched open editors
+  adopt newer confirmed readbacks without clobbering unchanged injection fields;
+  dirty editors keep user edits while updating the comparison baseline; when the
+  connector is no longer available or edit permission is revoked, the catalog
+  and access state refresh cleanly and saving is disabled.
 
 ### Access policy row
 
-Use transparent Material 3 [list items](../shared/components.md#list-rows) in
-the account panel. The whole row opens the existing
-[anchored menu](../shared/components.md#menus-panels-and-confirmation-dialogs)
-and has a 24dp trailing `expand_more`. Use the native touch and focus treatment
-and return focus to the originating row on selection or dismissal. Name the
-control `Access policy` in the account panel, with the account identity above
-the row and workspace scope copy aligned with the row content.
-
-Present the effective policy and time remaining in the supporting slot. Use
-`Allow always`, `Deny`, `Access expired`, or a localized time summary such as
-`Allowed · 7 days remaining`. For a timed grant, display days and hours or
-hours and minutes, suppress zero parts, and round up to the next minute. Show
-`Access expired` when the server confirms expiry, even if the device clock is
-behind. The expired state can open the same menu without repairing the provider
-connection. Mark a known permanent choice in the menu. For an active or expired
-timed grant, show the effective state on the row and leave the menu choices
-unselected.
-
-Selecting `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`, or
-`Deny` applies to this member's chats and drafts throughout the active
-workspace. If the account is no longer available on save, invalidate and
-refresh the service's account list and overview; if policy access is denied,
-clear that account's cached policy.
+Transparent Material 3 `ListItem` labeled `Access policy` opening the anchored
+`244dp` menu (`24dp` trailing `expand_more`, restoring row focus on close).
+Supporting text shows `Allow always`, `Deny`, `Access expired` (server-confirmed
+expiry, still allowing menu changes without reconnecting), or localized time
+remaining (`Allowed · 7 days remaining`, rounding up to the next minute).
+Choices: `Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`,
+`Allow always`, `Deny` (workspace-wide for this member; check-mark permanent
+choices only, leaving menu items unchecked for active/expired timed grants).
 
 ## Firewall permissions
 
-Use a child page with the small `Permissions` app bar, a 720dp content limit
-and the standard 250ms horizontal slide-over page transition. Push in the detail
-pane on wide directory layouts.
-For clean and read-only permissions, use [predictive Back](../shared/layout-and-navigation.md#back-and-restoration).
-Preview the service detail in its pane and restore its
-scroll position and Permissions row focus on commit. A pending edit
-requires discard confirmation on release, and saving keeps the page open.
+Child page with `Permissions` `TopAppBar`, `720dp` cap,
+[250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
+and predictive Back when clean/read-only (discard confirmation when dirty;
+saving locks exit). Any saved account enables editing (even if needing repair
+or denied); without a saved account, read catalog defaults read-only with an
+explanation that connecting an account enables editing.
 
-Firewall rules apply to the member's chats and saved accounts for this service
-throughout the current workspace. Any saved account enables editing, including
-accounts that need repair or have a denied account access policy. With no
-saved account, show the catalog and its defaults with a short explanation
-that connecting an account enables editing. Read only the catalog in this mode.
-
-- Use the shared workspace search field. Filter permission names and
-  descriptions on committed text, and show flat results while searching.
-  Use the shared empty state and `Clear search` when there are no matches.
-- Use a lazy list and the shared segmented list geometry. Put categories in
-  catalog display order, omit empty groups and add a trailing `Other` group
-  for unmapped items. Order names by base name followed by their suffix,
-  with `read` first. Expand a sole category by default and collapse multiple
-  categories. Leave 12dp before each subsequent category heading. Show the
-  effective group policy and a separate 48dp batch menu beside its expand
-  control, using the shared [More symbol](../shared/components.md#icons)
-  (`more_horiz`). For an uncategorized catalog, offer `All permissions`
-  above the list when there is more than one rule to edit.
-- Use one permission per name across HTTP and MCP. A single edit applies
-  to all matching routes. Show approved tools in the member’s list. Reset
-  removes every custom grant for this connector, including hidden search
-  results and permissions from all servers. Refresh the list after reset
-  or when new names appear.
-- When the catalog supports unknown endpoints, show `Other endpoints` in
-  its own section, including when it matches a search. Keep this rule
-  outside named-permission batch actions. It has the same policy choices
-  as a named rule.
-- Use the [access policy menu](#access-policy-row) and its five choices for
-  each editable rule. Display `Ask each time` when this is the effective
-  catalog default. Show localized time remaining for active grants and
-  fall back to the applicable catalog default when they expire. Wrap names
-  and descriptions, including long unbroken names. Read-only rows show the
-  effective label without a menu or expand icon.
-
-Stage individual and batch changes in one local draft. Place
-`Reset to defaults` in the permissions page's top app bar overflow
-(`more_horiz`). It stages a reset in the same draft. Show the defaults
-immediately and allow additional edits before applying. The bottom
-`Cancel` and `Apply` actions use shared form geometry with a 1dp
-`OutlineVariant` divider. Keep them pinned when there is room and scroll
-them with the content in short windows (under 480dp) or when the list and
-actions have less than 240dp of height below search. Back and Cancel confirm
-discard when the pending action would change persisted rules.
-
-Show wrapping save-error text 8dp above the actions. Use the shared
-[size transition](../shared/components.md#motion) for changes in status
-height and update immediately at zero animation scale. Keep pinned controls
-anchored at the bottom during the transition. Show refresh failures as a
-[Snackbar overlay](../shared/state-and-feedback.md#snackbar-and-undo) 8dp above the list
-viewport bottom, including when the actions scroll with the content.
-
-Enable Apply for a difference against confirmed grants. If a save is
-unconfirmed, keep explicit edits and resets actionable even when they match
-the old grants. Recheck for differences on the next confirmed read or save.
-Save once, locking editing and page exit during the request. Use
-`Saving…` in the Apply slot. A normal save patches changed rules only and
-leaves the expiry of untouched grants intact. Selecting permanent allow
-clears a timed grant's expiry. A staged reset replaces grants with the final
-non-default rules and timed overrides. A reset alone clears explicit grants,
-including grants that matched the defaults. Keep reset available if the
-last saved grant expires while the editor is open.
-
-Reuse confirmed catalog and grant reads within the workspace's ten-minute
-memory cache. Connector permission changes refresh visible approval cards
-and invalidate both cached grants and the member’s permission list. In an
-open editor, refresh both in place. If another device resets permissions,
-remove the deleted tools from the list and draft. Keep edits to the
-remaining rules and recalculate Apply against the new baseline. On a
-recoverable save failure, keep the draft and show form feedback. If the
-result is unknown, mark grants stale for the next normal read and describe
-the retained rules as edits. Refresh the catalog after a stale rule is
-rejected. If access is lost, retire the grant data and edits. Show catalog
-defaults when the catalog remains available.
+- **Search & grouped list:** Shared local search filters names and descriptions
+  into a flat list (shared empty state + `Clear search`). Otherwise show
+  [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
+  in catalog category order (omitting empty groups, trailing `Other` group),
+  ordering rules by base name then suffix (`read` first), expanding a sole
+  category and collapsing multiple categories, with effective group policy and
+  a `48dp` `more_horiz` batch menu per group (`All permissions` header when
+  uncategorized with `> 1` rule). Show `Other endpoints` in its own section
+  outside named-rule batch actions when supported. Unify identical permission
+  names across HTTP and MCP routes.
+- **Draft staging & Apply:** Stage individual edits, batch edits, and
+  top-bar-overflow `Reset to defaults` in one local draft (`Ask each time` for
+  catalog default; localized remaining time for active grants). Pinned bottom
+  `Cancel` / `Apply` (`1dp` divider; scrolls with content below `480dp` or
+  `< 240dp` available height) with animated wrapping save-error status `8dp`
+  above actions and refresh-failure Snackbars overlaid above the list.
+- **Save semantics:** Enable `Apply` on difference from confirmed grants (or
+  after an unconfirmed save so explicit resubmission remains possible). Show
+  `Saving…` in place; normal saves patch changed rules only (preserving
+  untouched expiries); staged resets replace with final non-default/timed
+  rules (clearing even grants that matched defaults). Live permission changes
+  invalidate caches and refresh open editors and approval cards in place while
+  retaining remaining edits.
 
 ## Authorization
 
-Connect, Add, Reauthorize, and Update permissions open one adaptive
-panel headed by action and service, including the account name when
-known. One method opens directly. Multiple methods use whole-row
-Material 3 `RadioButton` choices, at least 56dp high. Repair uses
-the account's original method. Use shared fields, headings and buttons.
-Account and operation copy is 14/20sp with 16dp side insets. Use an
-8dp gap between bottom secondary and primary actions and allow wrap.
-Keep the bottom actions separate from scrolling content.
+Connect, Add, Reconnect, Reauthorize, and Update permissions open one
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+headed by action, service, and known account name. Single methods open
+directly; multiple built-in methods show `>= 56dp` whole-row `RadioButton`
+choices; repairs use the account's original method. Custom connectors use the
+same panel for `Custom OAuth app`, `Automatic`, `API authentication`, and
+`No authentication` modes.
 
-| Method                | Interaction                                                                                                                                                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                |
-| Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `Continue to provider`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
-| Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `Checking…` in the action. Clear temporary values on exit.                   |
-| Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                               |
-| No sign-in            | Confirm and check the connection in the same panel.                                                                                                                                                                                         |
+| Method                             | Interaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Play Services authorization | For built-in Google `auth-code` connectors when Play Services is available, launch `Identity.getAuthorizationClient` offline access directly from the panel, exchange the returned `serverAuthCode` via the API callback, and confirm via the attempt receipt. User denial or cancellation returns cleanly to idle/retryable state; Play Services unavailability or misconfiguration falls back automatically to browser authorization.                                               |
+| Strava app authorization           | For the built-in Strava connector when `com.strava` is installed, open `https://www.strava.com/oauth/mobile/authorize` directly in the Strava app (`FLAG_ACTIVITY_REQUIRE_NON_BROWSER` on API 30+), keep the registered HTTPS callback and full granted-scope verification on the API, and return via the existing verified App Link to confirm the original attempt receipt. If Strava is unavailable or fails to launch, start or fall back automatically to browser authorization. |
+| Browser authorization              | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links) with Android native return (`https://app.okou.ai/native/connector-authorization` App Link or `ai.okou.android://connector-authorization/<attemptId>` recovery); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account.                                                                                                                |
+| Device code                        | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.                                                                                                                                                                                                                                                                                                                                               |
+| Returned code                      | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                                                                                                                                                                                                                                                                                                                                                            |
+| Manual setup                       | Required provider or custom fields (protected input for secrets, radio rows for configuration, `Configured` hints on custom reconnect); enable submit when required fields are filled. Custom secret fields wired into an HTTP Basic header template offer a compact `16dp`-chevron collapsible username/password Base64 helper (rejecting `:` in usernames and clearing drafts on direct secret edit or exit).                                                                       |
+| No sign-in                         | Confirm and verify connection inside the same panel.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-On verification retain inputs, previous account and configuration,
-step and action slots. Guard duplicate submission. Confirm and update
-only an account tied to that authorization result. Explain local failure
-using `Error` in the original field or operation status area. Clear
-temporary credential input after completion, cancellation, or leaving.
-If another operation loses access to the service's accounts or policies,
-or saves or loses the response to a policy change while verification is
-reading the accounts, recheck them against the original receipt. An
-account-list denial clears that service's rows from the directory.
-Provider URLs, including device-code and returned-code flows, follow the
-[external link rule](../shared/layout-and-navigation.md#external-links).
-Show a launch failure in the panel's operation status area or the code
-field's supporting text for returned-code authorization.
+Guard duplicate verification, confirm only accounts tied to the attempt
+receipt, surface failures (including browser launch failures and specific MCP
+`Automatic` OAuth discovery, unsupported-authorization, registration,
+unsafe-URL, temporary provider-unavailability, and binding-change failures,
+keeping preflight failures retryable) inline in `Error` inside the panel/field,
+and clear temporary secrets on completion, cancel, or exit.
 
-## Acceptance scenarios
+### Post-connect account naming
 
-- Open Permissions from a connected service and a service without an account.
-  Verify editing eligibility, catalog-only reads for the unconnected service,
-  focus restoration, and detail-pane navigation on wide screens.
-- Cancel and commit predictive Back from clean and read-only permissions at
-  each entry. Verify that cancel keeps permissions open and commit restores
-  the opening row. Repeat with an edit and during Apply to verify the surface
-  stays still and Back respects the discard confirmation or save lock.
-- Search across names and descriptions, change a category and an individual
-  rule, and verify the separate Other endpoints rule. Apply a timed change,
-  switch it to permanent, and reset to defaults with and without an additional
-  edit. Check a concurrent permission update, expiry, save failure and
-  loss of the last account. Verify confirmation on discarding edits.
-- Lose the response to an applied allow. Choose the previous deny or reset
-  to the previous defaults. Verify Apply sends the choice and becomes
-  unavailable once the service confirms it.
-- Verify light and dark themes, 320dp at 200% font scale, and short and wide
-  layouts. Check that long names wrap, the search and menus remain accessible,
-  and Apply stays reachable with save feedback.
-- Expand multiple categories and verify 12dp before each subsequent heading
-  and the segmented gap between rules in a category. Open the category batch
-  menu and the top app bar overflow, and verify that only the latter contains
-  Reset to defaults.
-- Fail a refresh with content loaded in regular and short windows. Verify the
-  Snackbar overlays the bottom of the list without changing its bounds.
-  Fail Apply and verify that the error wraps above the actions, the draft is
-  retained and the pinned action position stays stable. Check the status
-  height transition with motion enabled and its immediate update at zero.
-- From a workflow, open `View connections` and return. Verify the connector
-  slides in and reverses on Back, the workflow keeps its position, and focus
-  returns to the opening control.
+When `Connect account` or `Add account` started from service detail (built-in or
+custom, across all authorization methods) confirms a newly connected account
+without a saved display name, replace the open
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+content in place as a
+[same-level substep](../shared/motion.md#adaptive-panel-transitions) instead of
+closing and reopening a modal:
 
-- Verify `Connected` above deduplicated `Recommended`, keyword search matching
-  saved account names/identities, category filter, `Connected only` with an
-  expired account, and clear on both widths and both themes. Load or fail the
-  leading brand art and check stable title and row geometry.
-- At 320dp and 200% font scale, navigate across the omnibox `FilterChip` strip
-  to the trailing filter button and open the combined scope/category menu. Each
-  focused chip stays fully visible outside the 16dp fade, and changing scope or
-  category preserves the other filter and query.
-- Connect with browser, device code, and protected code input.
-  Verify provider links use Custom Tabs. Fail the browser launch and verify
-  the error stays in the authorization panel. Verify the current attempt
-  receipt, expiry and cancellation. Reauthorize,
-  rename and disconnect, including an unknown result and removing the
-  final account.
-- Change an account policy in service detail. Verify the chosen
-  policy (including projected remaining duration for timed grants) displays
-  immediately without inline saving text, row height shifts, or disabled
-  sibling/panel actions (`Rename`, `Disconnect`, Back, and dismissal).
-  Make consecutive selections on the same account while a save is pending
-  and verify they coalesce to the latest choice. Reject a change and verify
-  the prior policy remains when still authorized. Lose a response after a
-  successful change. Verify the prior policy is unavailable until a fresh
-  read, other accounts stay usable and a newer choice survives. Check one
-  `Couldn’t confirm the access policy change.` Snackbar in the open account
-  panel or in service detail after dismissal. Verify refresh feedback with
-  a visible list.
-- Compare single and multiple accounts in both themes and at 320dp and
-  200% font scale. Verify the entire row opens the menu, long identifiers
-  and policy labels can wrap, and an expired grant is distinguishable from
-  a provider connection needing repair. Verify focus returns on Back from
-  the menu and the account panel. On wide and short windows, verify popup
-  scrolling and reachability of all five choices.
+- **Header and copy:** `Name your <connector> account` (`titleLarge`), optional
+  confirmed account identifier (`bodyMedium` `OnSurfaceVariant`, omitted without
+  blank space when absent), and `Optional. You can rename it anytime.`
+  (`bodyMedium` `OnSurfaceVariant`).
+- **Field and quick presets:** Auto-focused `OutlinedTextField` (`<= 255`
+  characters, `ImeAction.Done` submits when valid, reserved supporting-text
+  slot) followed by a wrapping row (`8dp` horizontal, `4dp` vertical) of six
+  single-select `FilterChip` presets without leading check icons (`Primary`,
+  `Secondary`, `Personal`, `Work`, `Customer`, `Company`) synchronized with
+  trimmed input; tapping the active preset clears the field. Manual
+  `Account → Rename` remains unchanged without preset chips.
+- **Actions and skip semantics:** Pinned `Skip` (`TextButton`) and width-locked
+  `Save` / `Saving…` (filled `Button`). Keep `Save` disabled when trimmed input
+  is empty or exceeds `255` characters (showing
+  `The account name exceeds the character limit of 255.` for over-limit input
+  with no required-field error when blank). `Skip`, Back, and outside dismissal
+  close the panel immediately without sending a rename request, leaving the
+  newly connected account available in service detail.
+- **Exclusions:** Skip this substep for reconnect, reauthorize, or
+  permission-update repairs, conversation authorization cards or mail draft
+  recovery, and deduplicated authorizations that resolve to an already-named
+  account.
+- **Saving, errors, and concurrent readbacks:** Follow
+  [Editing and saving](../shared/state-and-feedback.md#editing-and-saving): lock
+  dismissal while `Saving…` and retain the IME session, show inline save errors
+  (`Couldn’t save. Your changes are kept.` or network error) without discarding
+  the draft or preset selection, close silently when an untouched prompt
+  receives a confirmed remote name, keep dirty edits with an updated comparison
+  baseline when renamed elsewhere, and close cleanly if the account is deleted
+  or loses access.
+
+## Verification
+
+- Verify `Connected`, unconnected `Custom`, and deduplicated `Recommended`
+  ordering, `All` / `Connected only` / `Custom` scope and category interactions,
+  integration-managed connector exclusion, account-identifier and target URL
+  search, and direct workflow round-trip.
+- Verify optimistic policy coalescing, failure Snackbar routing, proactive
+  reconnect, `Setup incomplete` / `Setup unavailable` statuses, account
+  rename/disconnect, custom connector detail (omitting `Permissions`), Basic
+  Auth helper validation/encoding, owner-only custom connector `Share` (revoke
+  warning, error retry, focus return) and `Delete` (directory/search eviction,
+  phone exit and wide selection clear, focus restoration), realtime
+  invalidation, and all authorization methods (including secret clearing,
+  inline browser-launch errors, and distinct retryable MCP `Automatic` OAuth
+  failure messages across detail and conversation panels).
+- Verify post-connect account naming across built-in and custom `Connect` /
+  `Add` flows (in-place substep transition without modal teardown, identifier
+  display vs. omission, six preset chips sync/toggle-clear, absence of presets
+  in manual `Account → Rename`, empty-input disabled `Save` with zero-request
+  `Skip`/Back, reconnect/conversation/deduplicated-account exclusions, inline
+  save failure recovery, concurrent remote rename/deletion readbacks,
+  recreation state retention, and `320dp` / `200%` / compact-height wrapping).
+- Verify custom connector creation and editing across HTTP API and MCP
+  Streamable HTTP (`No authentication`, `API authentication` with header/query
+  injections, missing `{{secret}}` inline error, and advanced-definition
+  preservation, `Automatic`, and `Custom OAuth app` with redirect copy,
+  screenshot-protected and exit-cleared Client secret, optional secret retention
+  vs. re-entry prompt, `16dp` `OAuth options` disclosure, and breaking-edit
+  disconnect confirmation), catalog `+ New` reachability across empty/populated
+  states, icon normalization and error states, inline invalid-prefix error with
+  automatic field focus, on-blur inline validation, full-width status banners,
+  draft/changes-kept save failure copy, owner vs. editor vs. viewer `More`
+  gating, dirty Back and wide-hub discard guards, and `320dp` / `200%` wrapping.
+- Verify Firewall Permissions read-only vs. editable modes, category batch
+  menus vs. overflow `Reset to defaults`, staged apply/reset semantics,
+  predictive Back vs. discard guard, and `320dp` / `200%` wrapping.

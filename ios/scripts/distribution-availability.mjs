@@ -87,7 +87,6 @@ async function catalog(country) {
   const url = new URL("https://itunes.apple.com/lookup");
   url.search = new URLSearchParams({ id: appId, country, entity: "software" });
   const response = await fetch(url, {
-    redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok)
@@ -134,7 +133,8 @@ async function publicVersion(
   );
   let published;
   for (const country of regions) {
-    const id = codes.get(country);
+    // Kosovo's Apple codes are outside ISO 3166-1.
+    const id = country === "XK" ? "XKS" : codes.get(country);
     const status =
       id &&
       territories.find((item) => item.relationships?.territory?.data?.id === id)

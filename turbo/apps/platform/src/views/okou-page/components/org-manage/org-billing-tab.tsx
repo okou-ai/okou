@@ -39,7 +39,6 @@ import {
   openBillingPortal$,
   setConcurrencySubscriptionQuantity$,
   apiTierToBillingTier,
-  openDowngradeDialog$,
   downgradeDialogOpen$,
   openRestoreDialog$,
   closeRestoreDialog$,
@@ -79,7 +78,6 @@ import {
   setBillingSubPage$,
   lockedTarget$,
   selectedTarget$,
-  setLockedTarget$,
   setSelectedTarget$,
 } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { i18n } from "../../../../i18n/index.ts";
@@ -90,6 +88,8 @@ import {
 import {
   confirmPlanDowngrade$,
   dismissPlanDowngrade$,
+  openPlanDowngrade$,
+  replaceBillingCancellationWithPro$,
 } from "../../../../signals/okou-page/settings/billing-plan-actions.ts";
 import { billingPricingMode$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import {
@@ -2130,8 +2130,8 @@ export function OrgBillingTab({
   const buyCreditsScrollRef = useSet(buyCreditsScrollRef$);
   const dismissPlans = useSet(dismissBillingPlans$);
   const pageSignal = useGet(pageSignal$);
-  const openDowngrade = useSet(openDowngradeDialog$);
-  const setLockedTarget = useSet(setLockedTarget$);
+  const openDowngrade = useSet(openPlanDowngrade$);
+  const replaceCancellationWithPro = useSet(replaceBillingCancellationWithPro$);
   const openRestore = useSet(openRestoreDialog$);
   const [portalLoadable, portal] = useLoadableSet(openBillingPortal$);
   const [upgradeLoadable, openUsagePackUpgrade] = useLoadableSet(
@@ -2160,11 +2160,7 @@ export function OrgBillingTab({
       <UsagePackPricingFlowContent
         onReplaceCancellationWithPro={
           currentTier === "team" && scheduledChange?.type === "cancel"
-            ? () => {
-                setBillingSubPage(false);
-                setLockedTarget("pro");
-                openDowngrade();
-              }
+            ? replaceCancellationWithPro
             : undefined
         }
       />
@@ -2181,8 +2177,7 @@ export function OrgBillingTab({
         loading={portalLoading || upgradeLoadable.state === "loading"}
         migration={migration}
         onDowngrade={() => {
-          setLockedTarget(migration ? "limited-free-1" : null);
-          openDowngrade();
+          openDowngrade(migration ? "limited-free-1" : null);
         }}
         onOpenPortal={(event) => {
           detach(

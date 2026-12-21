@@ -60,6 +60,7 @@ export function orgMembersMetadataColumns() {
      * use the workspace are never sent through onboarding.
      */
     onboardingCompletedAt: timestamp("onboarding_completed_at"),
+    debugRunUntil: timestamp("debug_run_until"),
     captureNetworkBodiesRemaining: integer(
       "capture_network_bodies_remaining",
     ).default(0),

@@ -51,6 +51,13 @@ export const createAgentPhoneLinkCode$ = command(
   },
 );
 
+export const openAgentPhoneConnection$ = command(
+  async ({ set }, signal: AbortSignal): Promise<AgentPhoneLinkCodeResponse> => {
+    set(setAgentPhoneConnectDialogOpen$, true);
+    return await set(createAgentPhoneLinkCode$, signal);
+  },
+);
+
 export const reloadAgentPhoneLinkStatus$ = command(({ set }) => {
   set(internalReload$, (prev) => {
     return prev + 1;
@@ -82,6 +89,7 @@ export const subscribeAgentPhoneChanged$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "agentphone:changed",
         loopCommand$: onAgentPhoneChanged$,
       },

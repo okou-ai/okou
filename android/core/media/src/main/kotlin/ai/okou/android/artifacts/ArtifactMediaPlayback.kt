@@ -1,33 +1,46 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.media.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.state.rememberArtifactMediaMuted
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -41,13 +54,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -74,14 +91,35 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
+val ArtifactPlaybackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+fun formatArtifactPlaybackSpeed(speed: Float): String =
+    when (speed) {
+        0.5f -> "0.5x"
+        0.75f -> "0.75x"
+        1f -> "1x"
+        1.25f -> "1.25x"
+        1.5f -> "1.5x"
+        2f -> "2x"
+        else -> "${speed}x"
+    }
+
+private val SingleRowMinSliderWidth = 160.dp
+private val ControlBarGap = 4.dp
+
 @Stable
 class ArtifactMediaController(
     val player: Player?,
     val opened: Boolean,
     val preparing: Boolean,
     val durationMs: Long,
+    val playbackSpeed: Float,
+    val muted: Boolean,
+    val hasAudioTrack: Boolean?,
     val requestPlay: () -> Unit,
     val savePosition: () -> Unit,
+    val setPlaybackSpeed: (Float) -> Unit,
+    val toggleMuted: () -> Unit,
 ) {
     val hasDuration: Boolean
         get() = durationMs != C.TIME_UNSET && durationMs > 0L
@@ -101,11 +139,15 @@ fun rememberArtifactMediaPlayer(
     failed: Boolean,
     onRenewMediaAccess: (suspend () -> HttpUrl?)?,
     onPlaybackFailure: () -> Unit,
+    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
+    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
 ): ArtifactMediaController {
     val playbackActive = active && LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     var opened by playerOpened
     var positionMs by playbackPosition
+    var speed by playbackSpeed
+    var isMuted by muted
     var localFailed by remember(localFile) { mutableStateOf(false) }
     val readableLocal = localFile?.takeUnless { localFailed }
     val mediaKey =
@@ -121,6 +163,7 @@ fun rememberArtifactMediaPlayer(
     var autoPlayPending by remember(autoPlay) { mutableStateOf(autoPlay) }
     var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
     var durationMs by remember { mutableLongStateOf(C.TIME_UNSET) }
+    var hasAudioTrack by remember { mutableStateOf<Boolean?>(null) }
     var renewing by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -131,6 +174,20 @@ fun rememberArtifactMediaPlayer(
     val latestContent by rememberUpdatedState(content)
     val latestRenew by rememberUpdatedState(onRenewMediaAccess)
     val latestFailure by rememberUpdatedState(onPlaybackFailure)
+    val latestSpeed by rememberUpdatedState(speed)
+    val latestMuted by rememberUpdatedState(isMuted)
+
+    fun applyPlaybackSpeed(instance: Player, targetSpeed: Float) {
+        if (instance.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+            instance.playbackParameters = instance.playbackParameters.withSpeed(targetSpeed)
+        }
+    }
+
+    fun applyMuted(instance: Player, targetMuted: Boolean) {
+        if (instance.isCommandAvailable(Player.COMMAND_SET_VOLUME)) {
+            if (targetMuted) instance.mute() else instance.unmute()
+        }
+    }
 
     fun saveCurrentPosition(instance: Player? = player) {
         val current = instance ?: return
@@ -173,6 +230,7 @@ fun rememberArtifactMediaPlayer(
             player = mediaPlayer
             playbackState = mediaPlayer.playbackState
             durationMs = mediaPlayer.duration
+            hasAudioTrack = null
             renewing = false
 
             var disposed = false
@@ -193,6 +251,12 @@ fun rememberArtifactMediaPlayer(
                 playbackState = mediaPlayer.playbackState
                 val reported = mediaPlayer.duration
                 if (reported != C.TIME_UNSET && reported > 0L) durationMs = reported
+                if (
+                    (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) &&
+                        mediaPlayer.isCommandAvailable(Player.COMMAND_GET_TRACKS)
+                ) {
+                    hasAudioTrack = mediaPlayer.currentTracks.containsType(C.TRACK_TYPE_AUDIO)
+                }
             }
 
             val listener =
@@ -280,6 +344,8 @@ fun rememberArtifactMediaPlayer(
                 }
 
             mediaPlayer.addListener(listener)
+            applyPlaybackSpeed(mediaPlayer, latestSpeed)
+            applyMuted(mediaPlayer, latestMuted)
             val item =
                 if (initialLocal != null) MediaItem.fromUri(Uri.fromFile(initialLocal))
                 else remoteMediaItem(checkNotNull(loadedRemoteUrl))
@@ -303,6 +369,7 @@ fun rememberArtifactMediaPlayer(
                 if (player === mediaPlayer) player = null
                 playbackState = Player.STATE_IDLE
                 durationMs = C.TIME_UNSET
+                hasAudioTrack = null
                 renewing = false
                 startRequested = false
             }
@@ -321,6 +388,9 @@ fun rememberArtifactMediaPlayer(
         opened = opened,
         preparing = preparing,
         durationMs = durationMs,
+        playbackSpeed = speed,
+        muted = isMuted,
+        hasAudioTrack = hasAudioTrack,
         requestPlay = {
             if (
                 playbackActive &&
@@ -340,6 +410,22 @@ fun rememberArtifactMediaPlayer(
             }
         },
         savePosition = { saveCurrentPosition() },
+        setPlaybackSpeed = { targetSpeed ->
+            require(targetSpeed.isFinite() && targetSpeed > 0f) {
+                "Playback speed must be positive and finite: $targetSpeed"
+            }
+            if (playbackActive && !paging) {
+                speed = targetSpeed
+                player?.let { applyPlaybackSpeed(it, targetSpeed) }
+            }
+        },
+        toggleMuted = {
+            if (playbackActive && !paging && hasAudioTrack != false) {
+                val nextMuted = !isMuted
+                isMuted = nextMuted
+                player?.let { applyMuted(it, nextMuted) }
+            }
+        },
     )
 }
 
@@ -359,18 +445,42 @@ fun MediaPlaybackControlBar(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = controller.player
     val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+    val speedStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val sampleTime =
         if (controller.durationMs >= 3_600_000L) "00:00:00 / 00:00:00" else "00:00 / 00:00"
-    val timeWidth =
-        if (player == null || !controller.hasDuration) 0.dp
-        else
-            remember(measurer, density, timeStyle, sampleTime) {
-                with(density) {
-                    measurer.measure(sampleTime, timeStyle, softWrap = false).size.width.toDp()
-                }
+    val reservedTimeWidth =
+        remember(measurer, density, timeStyle, sampleTime) {
+            with(density) {
+                measurer.measure(sampleTime, timeStyle, softWrap = false).size.width.toDp()
             }
+        }
+    val reservedSpeedWidth =
+        remember(measurer, density, speedStyle) {
+            with(density) {
+                val width =
+                    measurer.measure("1.25x", speedStyle, softWrap = false).size.width.toDp()
+                maxOf(48.dp, width + 16.dp)
+            }
+        }
+
+    var speedMenuOpen by remember { mutableStateOf(false) }
+    var speedFocused by remember { mutableStateOf(false) }
+    var restoreSpeedFocus by remember { mutableStateOf(false) }
+    val speedFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(interactive) {
+        if (!interactive) {
+            speedMenuOpen = false
+            restoreSpeedFocus = false
+        }
+    }
+    LaunchedWhenInteractive(speedMenuOpen, restoreSpeedFocus, interactive) {
+        if (!speedMenuOpen && restoreSpeedFocus) {
+            restoreSpeedFocus = false
+            if (interactive) speedFocusRequester.requestFocus()
+        }
+    }
 
     @Composable
     fun playPauseSlot(content: @Composable () -> Unit) {
@@ -393,30 +503,63 @@ fun MediaPlaybackControlBar(
     }
 
     @Composable
-    fun playPauseControl(readyPlayer: Player) {
-        playPauseSlot {
-            PlayPauseButton(
-                player = readyPlayer,
-                painter = {
-                    painterResource(
-                        if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+    fun playPauseAction() {
+        if (player == null) {
+            playPauseSlot {
+                IconButton(
+                    onClick = controller.requestPlay,
+                    enabled = active && !controller.preparing,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.okou_ic_play_arrow),
+                        stringResource(R.string.artifact_play),
                     )
-                },
-                contentDescription = {
-                    stringResource(
-                        if (showPlay) R.string.artifact_play else R.string.artifact_pause,
-                    )
-                },
-                onClick = {
-                    if (active) {
-                        if (!showPlay) {
-                            controller.savePosition()
-                            onClick()
-                        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            onClick()
+                }
+            }
+        } else {
+            playPauseSlot {
+                PlayPauseButton(
+                    player = player,
+                    painter = {
+                        painterResource(
+                            if (showPlay) R.drawable.okou_ic_play_arrow
+                            else R.drawable.okou_ic_pause,
+                        )
+                    },
+                    contentDescription = {
+                        stringResource(
+                            if (showPlay) R.string.artifact_play else R.string.artifact_pause,
+                        )
+                    },
+                    onClick = {
+                        if (active) {
+                            if (!showPlay) {
+                                controller.savePosition()
+                                onClick()
+                            } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                onClick()
+                            }
                         }
-                    }
-                },
+                    },
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun sliderControl(sliderModifier: Modifier) {
+        if (player == null) {
+            val idleSlider = remember { SliderState(trackRange = 0f..1f) }
+            Slider(
+                state = idleSlider,
+                onValueChange = {},
+                enabled = false,
+                modifier = sliderModifier.semantics { contentDescription = playbackLabel },
+            )
+        } else {
+            ProgressSlider(
+                player = player,
+                modifier = sliderModifier.semantics { contentDescription = playbackLabel },
             )
         }
     }
@@ -432,65 +575,163 @@ fun MediaPlaybackControlBar(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth().focusProperties { canFocus = active }) {
-        val stackControls =
-            player != null && controller.hasDuration && maxWidth - 48.dp - 16.dp - timeWidth < 96.dp
-        if (stackControls) {
-            Column(Modifier.fillMaxWidth()) {
-                ProgressSlider(
-                    player = player,
-                    modifier =
-                        Modifier.fillMaxWidth().semantics { contentDescription = playbackLabel },
-                )
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    playPauseControl(player)
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        durationControl(player)
+    @Composable
+    fun speedControl() {
+        val speedText = formatArtifactPlaybackSpeed(controller.playbackSpeed)
+        val speedDescription = stringResource(R.string.artifact_playback_speed, speedText)
+        val normalLabel =
+            stringResource(
+                R.string.artifact_playback_speed_normal,
+                formatArtifactPlaybackSpeed(1f),
+            )
+        val speedColor =
+            if (controller.playbackSpeed == 1f) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.primary
+        Box {
+            TextButton(
+                onClick = {
+                    if (interactive) {
+                        restoreSpeedFocus = speedFocused
+                        speedMenuOpen = true
                     }
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                },
+                enabled = active,
+                modifier =
+                    Modifier.sizeIn(minWidth = reservedSpeedWidth, minHeight = 48.dp)
+                        .focusRequester(speedFocusRequester)
+                        .onFocusChanged { speedFocused = it.isFocused }
+                        .semantics { contentDescription = speedDescription }
+                        .testTag("artifact_media_speed"),
+                colors = ButtonDefaults.textButtonColors(contentColor = speedColor),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             ) {
-                if (player == null) {
-                    playPauseSlot {
-                        IconButton(
-                            onClick = controller.requestPlay,
-                            enabled = active && !controller.preparing,
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_play_arrow),
-                                stringResource(R.string.artifact_play),
+                Text(
+                    text = speedText,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = speedStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            val menuVisible = speedMenuOpen && interactive
+            fun closeSpeedMenu() {
+                speedMenuOpen = false
+            }
+            WorkspaceMenu(
+                expanded = menuVisible,
+                items =
+                    if (menuVisible) {
+                        ArtifactPlaybackSpeeds.map { option ->
+                            val label =
+                                if (option == 1f) normalLabel
+                                else formatArtifactPlaybackSpeed(option)
+                            WorkspaceMenuItem(
+                                label = label,
+                                selected = option == controller.playbackSpeed,
+                                key = option,
+                                onClick = {
+                                    controller.setPlaybackSpeed(option)
+                                    closeSpeedMenu()
+                                },
                             )
                         }
-                    }
-                    val idleSlider = remember { SliderState(trackRange = 0f..1f) }
-                    Slider(
-                        state = idleSlider,
-                        onValueChange = {},
-                        enabled = false,
-                        modifier =
-                            Modifier.weight(1f).semantics { contentDescription = playbackLabel },
-                    )
-                } else {
-                    playPauseControl(player)
-                    ProgressSlider(
-                        player = player,
-                        modifier =
-                            Modifier.weight(1f).semantics { contentDescription = playbackLabel },
-                    )
-                    if (controller.hasDuration) {
+                    } else emptyList(),
+                close = ::closeSpeedMenu,
+                showSelectedOnOpen = true,
+            )
+        }
+    }
+
+    @Composable
+    fun muteControl() {
+        val audioTrackMissing = controller.hasAudioTrack == false
+        val showMuted = audioTrackMissing || controller.muted
+        val muteDescription =
+            stringResource(
+                when {
+                    audioTrackMissing -> R.string.artifact_no_audio_track
+                    controller.muted -> R.string.artifact_unmute
+                    else -> R.string.artifact_mute
+                },
+            )
+        IconButton(
+            onClick = controller.toggleMuted,
+            enabled = active && !audioTrackMissing,
+            modifier = Modifier.testTag("artifact_media_mute"),
+        ) {
+            Icon(
+                painterResource(
+                    if (showMuted) R.drawable.okou_ic_volume_off else R.drawable.okou_ic_volume_up,
+                ),
+                contentDescription = muteDescription,
+            )
+        }
+    }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .focusProperties {
+                canFocus = false
+                if (!active) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup(),
+    ) {
+        val singleRowSliderWidth =
+            maxWidth - 48.dp - 48.dp - reservedTimeWidth - reservedSpeedWidth - ControlBarGap * 4
+        val twoRowActionsWidth =
+            48.dp + reservedTimeWidth + reservedSpeedWidth + 48.dp + ControlBarGap * 4
+        when {
+            singleRowSliderWidth >= SingleRowMinSliderWidth ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    playPauseAction()
+                    sliderControl(Modifier.weight(1f))
+                    if (player != null && controller.hasDuration) {
                         durationControl(player)
                     }
+                    speedControl()
+                    muteControl()
                 }
-            }
+            twoRowActionsWidth <= maxWidth ->
+                Column(Modifier.fillMaxWidth()) {
+                    sliderControl(Modifier.fillMaxWidth())
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        playPauseAction()
+                        if (player != null && controller.hasDuration) {
+                            durationControl(player)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        speedControl()
+                        muteControl()
+                    }
+                }
+            else ->
+                Column(Modifier.fillMaxWidth()) {
+                    sliderControl(Modifier.fillMaxWidth())
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        playPauseAction()
+                        Spacer(Modifier.weight(1f))
+                        speedControl()
+                        muteControl()
+                    }
+                    if (player != null && controller.hasDuration) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            durationControl(player)
+                        }
+                    }
+                }
         }
     }
 }
@@ -507,7 +748,7 @@ fun VideoPlayBadge(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painterResource(R.drawable.ic_play_arrow),
+            painterResource(R.drawable.okou_ic_play_arrow),
             contentDescription = null,
             modifier = Modifier.size(iconSize),
             tint = colors.onSecondaryContainer,

@@ -1,9 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItemByModelItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -80,7 +77,7 @@ class ModelUsagePresentationTest {
     @Test
     fun bucketBreakdownShowsTopFourModelsAndAggregatesOverflow() {
         val bucket =
-            UsageSubscriptionTokensBucketsItem(
+            ModelUsageBucket(
                 bucketStart = "2026-12-13T09:00:00.000Z",
                 bucketKey = "b0",
                 label = "09:00",
@@ -121,7 +118,7 @@ class ModelUsagePresentationTest {
     @Test
     fun bucketCacheHitRateAggregatesAcrossModels() {
         val bucket =
-            UsageSubscriptionTokensBucketsItem(
+            ModelUsageBucket(
                 bucketStart = "2026-12-13T09:00:00.000Z",
                 bucketKey = "b0",
                 label = "09:00",
@@ -129,7 +126,7 @@ class ModelUsagePresentationTest {
                 requests = 2.0,
                 byModel =
                     listOf(
-                        UsageSubscriptionTokensBucketsItemByModelItem(
+                        ModelUsageBucketModel(
                             modelKey = "a",
                             totalTokens = 600.0,
                             inputTokens = 100.0,
@@ -138,7 +135,7 @@ class ModelUsagePresentationTest {
                             cacheWriteTokens = 100.0,
                             requests = 1.0,
                         ),
-                        UsageSubscriptionTokensBucketsItemByModelItem(
+                        ModelUsageBucketModel(
                             modelKey = "b",
                             totalTokens = 400.0,
                             inputTokens = 200.0,
@@ -203,7 +200,7 @@ class ModelUsagePresentationTest {
     }
 
     private fun modelSummary(key: String, label: String, total: Double) =
-        UsageSubscriptionTokensModelsItem(
+        ModelUsageModelSummary(
             modelKey = key,
             label = label,
             totalTokens = total,
@@ -215,7 +212,7 @@ class ModelUsagePresentationTest {
         )
 
     private fun bucketModel(key: String, total: Double) =
-        UsageSubscriptionTokensBucketsItemByModelItem(
+        ModelUsageBucketModel(
             modelKey = key,
             totalTokens = total,
             inputTokens = total,

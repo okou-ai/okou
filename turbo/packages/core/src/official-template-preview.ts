@@ -1,3 +1,9 @@
+import { BRAND_GUIDES } from "./brand-guide-templates";
+import {
+  SOCIAL_DESIGNS,
+  SOCIAL_FORMATS,
+  socialImageSelection,
+} from "./social-image-templates";
 import {
   ILLUSTRATION_TEMPLATE_PREVIEW_URLS,
   PRESENTATION_TEMPLATE_EMBED_URLS,
@@ -59,7 +65,17 @@ export function officialTemplatePreviewContentType(
 
 // The official catalog and welcome assets own these resources. Match complete
 // URLs, never a static-host prefix that could admit unrelated executable HTML.
-const officialPreviewUrls = Object.freeze([
+export const officialPreviewUrls = Object.freeze([
+  ...new Set(
+    SOCIAL_DESIGNS.flatMap((design) => {
+      return SOCIAL_FORMATS.map((format) => {
+        return socialImageSelection(design, format).url;
+      });
+    }),
+  ),
+  ...BRAND_GUIDES.flatMap(({ cover, pages }) => {
+    return [cover, ...pages];
+  }),
   ...ILLUSTRATION_TEMPLATE_PREVIEW_URLS,
   ...PRESENTATION_TEMPLATE_EMBED_URLS,
   ...HISTORICAL_VIDEO_TEMPLATE_PREVIEW_URLS,

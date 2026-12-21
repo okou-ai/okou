@@ -518,6 +518,137 @@ class PromotionTest(unittest.TestCase):
         self.save_records()
         self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
 
+    def test_release_pr_requires_one_executed_simulator_producer(self):
+        self.release()
+        jobs = self.records["123"]["jobs"]
+        hosted = jobs[0]
+        jobs.append(dict(hosted, name="build-test-mini"))
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+        jobs[0] = {"name": "build-test", "conclusion": "skipped"}
+        self.save_records()
+        self.assertTrue(
+            json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"]
+        )
+        jobs[-1]["conclusion"] = "failure"
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+
+    def test_worker_receipt_is_required_on_the_mini_importer_only(self):
+        self.release()
+        jobs = self.records["123"]["jobs"]
+        receipt = {
+            "name": "Verify sea-mini-1 simulator test evidence",
+            "conclusion": "success",
+        }
+        jobs[0]["steps"] = [receipt]
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+        jobs[0]["name"] = "build-test-mini"
+        self.save_records()
+        self.assertTrue(json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"])
+        receipt["conclusion"] = "failure"
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+
+    def test_native_receipt_supports_publication_and_release_reuse(self):
+        jobs = self.records["123"]["jobs"]
+        for job in jobs:
+            job["conclusion"] = "skipped"
+        receipt = {
+            "name": "Verify sea-mini-1 archive and both test suites",
+            "conclusion": "success",
+        }
+        jobs.append(
+            {"name": "build-native-mini", "conclusion": "success", "steps": [receipt]}
+        )
+        self.save_records()
+        self.cli("publish", self.work)
+        self.release()
+        self.assertTrue(
+            json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"]
+        )
+        for job in jobs[:3]:
+            job["conclusion"] = "success"
+            self.save_records()
+            if job["name"] != "build-archive":
+                self.cli(
+                    "release-pr-tests",
+                    "--base",
+                    self.base,
+                    error="Builder did not pass",
+                )
+            else:
+                self.capture()
+                self.cli(
+                    "resolve-release",
+                    self.work,
+                    "--wait-seconds",
+                    0,
+                    error="Builder did not pass",
+                )
+            job["conclusion"] = "skipped"
+        receipt["conclusion"] = "failure"
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+
+    def test_mini_import_requires_bound_identity_clean_inputs_and_untampered_archive(
+        self,
+    ):
+        tools = self.root / "toolchain.json"
+        tools.write_text(
+            json.dumps(json.loads(tools.read_bytes()) | {"simulatorSDK": "23C57"})
+        )
+        self.capture()
+        self.env.update(
+            CHILD_ID="124",
+            GITHUB_SHA=self.base,
+            IOS_TEST_DESTINATION="iPhone 17 Pro,OS=26.2",
+            IOS_EXPECTED_XCODE="Xcode 26.3\nBuild version 17C600",
+            IOS_EXPECTED_SDK_BUILD="23C57",
+        )
+        (self.work / "Original.xcarchive").rename(self.root / "Original.xcarchive")
+        identity = self.work / "identity"
+        identity.write_text(f"123 {self.base} 124\n")
+        self.cli("verify-mini", self.work, error="Unexpected native worker bundle")
+        lint = self.work / "lint-inputs.json"
+        shutil.copyfile(self.work / "inputs.json", lint)
+        for key, value in (
+            ("CHILD_ID", "222"),
+            ("GITHUB_SHA", "a" * 40),
+            ("GITHUB_RUN_ID", "999"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+        ):
+            original = self.env[key]
+            self.env[key] = value
+            self.cli("verify-mini", self.work, error="does not match the queue grant")
+            self.env[key] = original
+        for key in (
+            "IOS_EXPECTED_XCODE",
+            "IOS_EXPECTED_SDK_BUILD",
+            "IOS_TEST_DESTINATION",
+        ):
+            original = self.env[key]
+            self.env[key] = "mismatched"
+            self.cli(
+                "verify-mini", self.work, error="Unexpected native worker toolchain"
+            )
+            self.env[key] = original
+        for name in ("test-inputs.json", "package-inputs.json", "lint-inputs.json"):
+            (self.work / name).write_text("{}")
+            self.cli("verify-mini", self.work, error="Wrong native worker inputs")
+            shutil.copyfile(self.work / "inputs.json", self.work / name)
+        # This fixture lacks the app extensions, so a matching checksum alone
+        # must not satisfy the independent device validation.
+        self.cli(
+            "verify-mini", self.work, error="Unexpected application extension inventory"
+        )
+        (self.work / "archive.tar.gz").write_bytes(b"wrong archive")
+        self.cli("verify-mini", self.work, error="checksum mismatch")
+        self.assertFalse((self.work / "ran-tests.txt").exists())
+        (self.work / "test-evidence.json").write_text("{}")
+        self.cli("verify-mini", self.work, error="Unexpected native worker bundle")
+
     def test_release_pr_does_not_treat_skipped_tests_as_execution(self):
         self.release()
         self.records["123"]["jobs"][0]["steps"][0]["conclusion"] = "skipped"

@@ -1,3 +1,4 @@
+import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
 /**
  * High-level Ably-event helpers for use in tests.
  *
@@ -10,6 +11,10 @@ import { triggerAblyEvent } from "./ably.ts";
 /** Simulate a new chat event being created in a thread. */
 export function createChatEvent(threadId: string, payload?: unknown): void {
   triggerAblyEvent(`chatThreadMessageCreated:${threadId}`, payload);
+}
+
+export function changeThreadActivity(threadId: string): void {
+  triggerAblyEvent(threadActivityChangedEvent(threadId));
 }
 
 /** Simulate settled usage changing for a chat thread. */

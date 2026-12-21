@@ -416,12 +416,7 @@ pub fn blank_pool_selection_telemetry(
     exec_config: &ExecutorConfig,
 ) -> Option<JobTelemetry> {
     selection.map(|selection| {
-        let mut telemetry = JobTelemetry::new(
-            exec_config.http.clone(),
-            context.run_id,
-            context.sandbox_token.clone(),
-            exec_config.runner_hostname.clone(),
-        );
+        let mut telemetry = JobTelemetry::for_context(exec_config, context);
         selection.record(&mut telemetry);
         telemetry
     })

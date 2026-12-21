@@ -7,7 +7,10 @@ import type { ComposerConnectorSignals } from "./connectors.ts";
  * composer's own connect surface.
  */
 export interface ComposerConnectHost {
-  readonly connector: Pick<ComposerConnectorSignals, "updateConnectorUiState$">;
+  readonly connector: Pick<
+    ComposerConnectorSignals,
+    "updateConnectorUiState$" | "chatAccess"
+  >;
   readonly refreshConnectors$: Command<void, []>;
 }
 
@@ -41,6 +44,7 @@ export const registerComposerConnectHost$ = command(
         }
         const next = new Map(current);
         next.delete(key);
+        set(host.connector.chatAccess.accountManager.close$);
         set(internalComposerConnectHosts$, next);
       },
       { once: true },

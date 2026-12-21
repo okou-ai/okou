@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.23.40](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.39...claude-mock-v0.23.40) (2026-12-20)
+
+## [0.23.39](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.38...claude-mock-v0.23.39) (2026-12-20)
+
+## [0.23.38](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.37...claude-mock-v0.23.38) (2026-12-20)
+
+## [0.23.37](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.36...claude-mock-v0.23.37) (2026-12-20)
+
+## [0.23.36](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.35...claude-mock-v0.23.36) (2026-12-20)
+
+## [0.23.35](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.34...claude-mock-v0.23.35) (2026-12-19)
+
+## [0.23.34](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.33...claude-mock-v0.23.34) (2026-12-19)
+
+## [0.23.33](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.32...claude-mock-v0.23.33) (2026-12-18)
+
 ## [0.23.32](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.31...claude-mock-v0.23.32) (2026-12-18)
 
 ## [0.23.31](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.30...claude-mock-v0.23.31) (2026-12-17)

@@ -1,12 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
-import { readTemplateGuidanceBundle } from "@okouai/core/template-guidance-bundle";
 import { describe, expect, it } from "vitest";
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { testContext } from "../../../__tests__/test-context";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { userTemplatesRoutes } from "../user-templates";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
@@ -14,14 +10,6 @@ import {
   createChatEventsFixture,
   userMessages,
 } from "./helpers/chat-events-fixture";
-import { mockClerkUsers } from "./helpers/clerk-users";
-import { createRouteMocks } from "./helpers/route-test";
-import {
-  installS3Fixture,
-  tarGz,
-  uploadTemplateFile,
-} from "./helpers/template-publish-fixture";
-
 const context = testContext();
 const {
   chat,
@@ -508,116 +496,6 @@ describe("chat enqueue preparation receipts", () => {
     expectRunEnvironmentParity(queuedExecution.execution);
 
     await cancelChatRun(actor, queuedRunId, queuedExecution.sandboxHeaders);
-  });
-
-  it("mounts user template guidance on an idle existing-thread send with folded environment", async () => {
-    const { actor } = await entitledNativeChatActor();
-    const s3Fixture = installS3Fixture(context);
-    const sourceFileId = await uploadTemplateFile(
-      context,
-      actor,
-      s3Fixture,
-      {
-        filename: "folded-deck.pptx",
-        contentType:
-          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      },
-      Buffer.from("deck-bytes"),
-    );
-    const pageFileId = await uploadTemplateFile(
-      context,
-      actor,
-      s3Fixture,
-      { filename: "folded-page-1.png", contentType: "image/png" },
-      Buffer.from("png-1"),
-    );
-    const packageFileId = await uploadTemplateFile(
-      context,
-      actor,
-      s3Fixture,
-      { filename: "folded-package.tar.gz", contentType: "application/gzip" },
-      tarGz([
-        { path: "SKILL.md", content: "# Folded template guidance" },
-        { path: "design-system.md", content: "Use the folded palette." },
-      ]),
-    );
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    const emailId = `email_${actor.userId}`;
-    mockClerkUsers(context, [
-      {
-        id: actor.userId,
-        emailAddresses: [{ id: emailId, emailAddress: actor.email }],
-        primaryEmailAddressId: emailId,
-        firstName: "Template",
-        lastName: "Owner",
-      },
-    ]);
-    const published = await accept(
-      setupApp({ context, routes: userTemplatesRoutes })(
-        userTemplatesContract,
-      ).publish({
-        headers: { authorization: "Bearer clerk-session" },
-        body: {
-          kind: "presentation",
-          title: "Folded Existing-Thread Template",
-          sourceFileId,
-          pageFileIds: [pageFileId],
-          packageFileId,
-        },
-      }),
-      [200],
-    );
-    const thread = await chat.createThread(actor, {
-      model: "claude-fable-5-1",
-    });
-
-    const userMessage: UserMessageInputDocument = {
-      version: 1,
-      parts: [
-        { type: "text", text: "build deck using folded template" },
-        {
-          type: "template",
-          titleSnapshot: "Folded Existing-Thread Template",
-          template: {
-            type: "custom",
-            selection: { userTemplateId: published.body.id },
-          },
-        },
-      ],
-    };
-    const sent = await sendChatRun(actor, {
-      threadId: thread.id,
-      model: "claude-fable-5-1",
-      prompt: "build deck using folded template",
-      userMessage,
-    });
-    const execution = await runExecution(sent.runId);
-    const templateBundles =
-      execution.execution.startupInputs.contentBundles.templates ?? [];
-    expect(templateBundles).toHaveLength(1);
-    const templateBundle = templateBundles[0];
-    if (!templateBundle) {
-      throw new Error("Expected mounted template bundle");
-    }
-    const archive = s3Fixture.readSignedObject(templateBundle.downloadUrl);
-    const decodedFiles = Object.fromEntries(
-      readTemplateGuidanceBundle(archive, {
-        sha256: templateBundle.sha256,
-        archiveBytes: templateBundle.archiveBytes,
-      }).map((file) => {
-        return [file.path, file.content.toString("utf8")];
-      }),
-    );
-    expect(decodedFiles).toStrictEqual({
-      "SKILL.md": "# Folded template guidance",
-      "design-system.md": "Use the folded palette.",
-    });
-
-    await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
   });
 
   it("preserves connector environment and attachment delivery when an unverified private attachment is verified before publication", async () => {

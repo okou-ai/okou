@@ -1,0 +1,475 @@
+import { randomUUID } from "node:crypto";
+import { http, HttpResponse } from "msw";
+import { expect, test } from "vitest";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { server } from "../../../mocks/server";
+import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
+import {
+  createGmailDraftFixture,
+  gmailSendApproval,
+} from "./helpers/gmail-draft-fixture";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
+
+const context = testContext();
+const {
+  bdd,
+  connectors,
+  chats,
+  accounts,
+  mail,
+  as,
+  connectGmail,
+  link,
+  linked,
+  draftOf,
+  mockGmail,
+  gmailJson,
+  gmailDraftResource,
+  send,
+} = createGmailDraftFixture(context);
+const selections = createRunConnectorSelectionHelper(context);
+const access = createChatConnectorAccessApi(context);
+const target = { kind: "builtin", connectorSlug: "google-gmail-mcp" } as const;
+const draftId = "r-shared";
+const messageId = draftId + "-message";
+
+async function mcpMember(
+  options: { expiringRefreshTo?: string; grantedScope?: string } = {},
+) {
+  const actor = bdd.user();
+  await connectors.updateFeatureSwitches(actor, {
+    _gmailMcpConnector: true,
+    _googleOAuthRemediation: true,
+  });
+  const mcp = await connectGmail(actor, {
+    connectorSlug: target.connectorSlug,
+    ...options,
+  });
+  const { id: threadId } = await chats.createThread(actor, { model: null });
+  const linkFrom = (connectionId: string) => {
+    return mail.linkDraft({
+      headers: as(actor),
+      body: { threadId, provider: "gmail", draftId, connectionId },
+    });
+  };
+  return { actor, threadId, mcp, linkFrom };
+}
+
+function mockGmailMcp(requireApproval = false) {
+  const calls: { token: string | null; tool: string; args: unknown }[] = [];
+  server.use(
+    http.post("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
+      const { id, params } = (await request.json()) as {
+        id: string;
+        params: {
+          name: string;
+          arguments: { draftId: string };
+          requestState?: string;
+        };
+      };
+      calls.push({
+        token: request.headers.get("authorization"),
+        tool: params.name,
+        args: params.arguments,
+      });
+      if (
+        requireApproval &&
+        params.name === "send_message" &&
+        !params.requestState
+      ) {
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result: gmailSendApproval(),
+        });
+      }
+      const draft = {
+        id: draftId,
+        messageId,
+        threadId: draftId + "-thread",
+        subject: "Attachment review",
+      };
+      return HttpResponse.json({
+        id,
+        jsonrpc: "2.0",
+        result:
+          params.arguments.draftId !== draftId
+            ? { isError: true, content: [] }
+            : {
+                structuredContent:
+                  params.name === "get_draft"
+                    ? draft
+                    : { id: "sent", threadId: draft.threadId },
+              },
+      });
+    }),
+  );
+  return calls;
+}
+
+test("links from a Run with only Gmail MCP, then reads and sends the same reviewed revision after the Chat account changes", async () => {
+  const { actor, threadId, mcp, linkFrom } = await mcpMember();
+  const calls = mockGmailMcp();
+  const { mailDraftId, mailDraftUrl } = await selections.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      const response = await accept(
+        mail.linkDraft({ headers, body: { threadId, gmailDraftId: draftId } }),
+        [200],
+      );
+      await accept(
+        mail.getDraft({
+          headers,
+          params: { mailDraftId: response.body.mailDraftId },
+        }),
+        [401, 403],
+      );
+      await accept(
+        mail.sendReviewedDraft({
+          headers,
+          params: { mailDraftId: response.body.mailDraftId },
+          body: { messageId },
+        }),
+        [401, 403],
+      );
+      return response.body;
+    },
+  );
+  expect(mailDraftUrl).toContain("/mail/drafts/" + mailDraftId);
+  expect(
+    (await accept(linkFrom(mcp.connectionId), [200])).body.mailDraftId,
+  ).toBe(mailDraftId);
+  const replacement = await connectGmail(actor, {
+    connectorSlug: target.connectorSlug,
+    subject: "replacement-" + actor.userId,
+    email: "other@example.com",
+  });
+  await selections.select(actor, threadId, {
+    target,
+    connectionId: replacement.connectionId,
+  });
+  await accept(linkFrom(mcp.connectionId), [409]);
+  expect((await link(actor, threadId, draftId)).status).toBe(409);
+
+  const preview = mockGmail(mcp.token, {
+    [draftId]: () => {
+      const draft = gmailDraftResource(draftId);
+      const { payload } = draft.message;
+      return HttpResponse.json({
+        ...draft,
+        message: {
+          ...draft.message,
+          payload: {
+            ...payload,
+            mimeType: "multipart/mixed",
+            body: { size: 0 },
+            parts: [
+              payload,
+              {
+                partId: "1",
+                mimeType: "text/plain",
+                filename: "review.txt",
+                headers: [],
+                body: { size: 2, data: "T0s" },
+              },
+            ],
+          },
+        },
+      });
+    },
+  });
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    provider: "gmail",
+    connectorSlug: target.connectorSlug,
+    from: "sender@example.com",
+    subject: "Attachment review",
+    gmailMessageId: messageId,
+    detailAvailable: true,
+    attachments: [{ filename: "review.txt" }],
+  });
+  expect((await send(actor, mailDraftId)).status).toBe(409);
+  const sent = await accept(
+    mail.sendReviewedDraft({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    }),
+    [200],
+  );
+  expect(sent.body.mailDraft.status).toBe("sent");
+  const token = "Bearer " + mcp.token;
+  expect(calls).toStrictEqual([
+    { token, tool: "get_draft", args: { draftId, messageFormat: "MINIMAL" } },
+    {
+      token,
+      tool: "get_draft",
+      args: { draftId, messageFormat: "METADATA_ONLY" },
+    },
+    { token, tool: "send_message", args: { draftId } },
+  ]);
+  expect(preview.sends).toHaveLength(0);
+});
+
+test("requires the exact Chat connection when Gmail IDs collide across accounts and never probes another grant", async () => {
+  const { actor, threadId, mcp, linkFrom } = await mcpMember();
+  const legacy = await connectGmail(actor, {
+    subject: "legacy-" + actor.userId,
+    email: "legacy@example.com",
+  });
+  const calls = mockGmailMcp();
+  const ambiguous = await link(actor, threadId, draftId);
+  expect(ambiguous).toMatchObject({
+    status: 409,
+    body: { error: { message: expect.stringContaining("--connection-id") } },
+  });
+  await accept(linkFrom(randomUUID()), [409]);
+  expect(calls).toStrictEqual([]);
+  await accept(
+    mail.linkDraft({
+      headers: as(actor),
+      body: {
+        threadId,
+        provider: "gmail",
+        connectionId: mcp.connectionId,
+        draftId: "r-denied",
+      },
+    }),
+    [409],
+  );
+  expect(calls).toStrictEqual([
+    {
+      token: "Bearer " + mcp.token,
+      tool: "get_draft",
+      args: { draftId: "r-denied", messageFormat: "MINIMAL" },
+    },
+  ]);
+  const first = await accept(linkFrom(mcp.connectionId), [200]);
+  const second = await accept(linkFrom(legacy.connectionId), [200]);
+  expect(first.body.mailDraftId).not.toBe(second.body.mailDraftId);
+  await access.setPolicy(
+    actor,
+    { target, connectionId: mcp.connectionId },
+    false,
+  );
+  await accept(linkFrom(mcp.connectionId), [409]);
+  expect(
+    calls.map((call) => {
+      return call.token;
+    }),
+  ).toStrictEqual([
+    "Bearer " + mcp.token,
+    "Bearer " + mcp.token,
+    "Bearer " + legacy.token,
+  ]);
+});
+
+test("never transfers a Google approval to a legacy account with identical draft and message IDs", async () => {
+  const { actor, mcp, linkFrom } = await mcpMember();
+  const legacy = await connectGmail(actor, {
+    subject: "legacy-" + actor.userId,
+    email: "legacy@example.com",
+  });
+  const calls = mockGmailMcp(true);
+  const first = await accept(linkFrom(mcp.connectionId), [200]);
+  const other = await accept(linkFrom(legacy.connectionId), [200]);
+  const headers = as(actor);
+  const prompt = await accept(
+    mail.sendReviewedDraft({
+      headers,
+      params: { mailDraftId: first.body.mailDraftId },
+      body: { messageId },
+    }),
+    [202],
+  );
+  const resume = (mailDraftId: string) => {
+    return mail.sendReviewedDraft({
+      headers,
+      params: { mailDraftId },
+      body: {
+        messageId,
+        answer: { requestId: prompt.body.requestId, choice: "ALLOW_ONCE" },
+      },
+    });
+  };
+  await accept(resume(other.body.mailDraftId), [400]);
+  await accept(resume(first.body.mailDraftId), [200]);
+  await accept(resume(first.body.mailDraftId), [409]);
+  expect(
+    calls.slice(2).map(({ token, tool }) => {
+      return [token, tool];
+    }),
+  ).toStrictEqual([
+    ["Bearer " + mcp.token, "get_draft"],
+    ["Bearer " + mcp.token, "send_message"],
+    ["Bearer " + mcp.token, "get_draft"],
+    ["Bearer " + mcp.token, "send_message"],
+  ]);
+});
+
+test("refreshes the standalone Gmail MCP credential for both linking and review", async () => {
+  const refreshed = "refreshed-" + randomUUID();
+  const { actor, threadId } = await mcpMember({ expiringRefreshTo: refreshed });
+  const calls = mockGmailMcp();
+  const { mailDraftId } = await linked(actor, threadId, draftId);
+  mockGmail(refreshed, { [draftId]: gmailJson(draftId) });
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    connectorSlug: target.connectorSlug,
+    accessStatus: "ready",
+    detailAvailable: true,
+  });
+  expect(calls[0]?.token).toBe("Bearer " + refreshed);
+});
+
+test("rejects an insufficient MCP grant before reading a draft even when legacy Gmail is available", async () => {
+  const { actor, mcp, linkFrom } = await mcpMember({ grantedScope: "" });
+  await connectGmail(actor);
+  const calls = mockGmailMcp();
+  await accept(linkFrom(mcp.connectionId), [409]);
+  expect(calls).toStrictEqual([]);
+});
+
+test("keeps a linked review on its original account when new Gmail MCP connections are disabled", async () => {
+  const { actor, threadId, mcp, linkFrom } = await mcpMember();
+  const calls = mockGmailMcp();
+  const { mailDraftId } = await linked(actor, threadId, draftId);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+    _gmailMcpConnector: false,
+  });
+  await accept(linkFrom(mcp.connectionId), [409]);
+  const legacy = await connectGmail(actor);
+  expect((await link(actor, threadId, draftId)).status).toBe(409);
+  mockGmail(mcp.token, { [draftId]: gmailJson(draftId) });
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    connectorSlug: target.connectorSlug,
+    detailAvailable: true,
+  });
+  const second = await accept(linkFrom(legacy.connectionId), [200]);
+  expect(second.body.mailDraftId).not.toBe(mailDraftId);
+  expect(
+    calls.map((call) => {
+      return call.token;
+    }),
+  ).toStrictEqual(["Bearer " + mcp.token, "Bearer " + legacy.token]);
+});
+
+test("does not substitute legacy credentials after the Gmail MCP grant for the same address is disconnected", async () => {
+  const { actor, threadId, mcp, linkFrom } = await mcpMember();
+  const legacy = await connectGmail(actor);
+  const calls = mockGmailMcp();
+  expect((await link(actor, threadId, draftId)).status).toBe(409);
+  const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
+    .body;
+  await accept(
+    accounts.delete({
+      headers: as(actor),
+      params: { connectionId: mcp.connectionId },
+      body: { target },
+    }),
+    [200],
+  );
+  mockGmail(legacy.token, { [draftId]: gmailJson(draftId) });
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    status: "draft",
+    accessStatus: "reconnect",
+    detailAvailable: false,
+  });
+  await accept(
+    mail.sendReviewedDraft({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    }),
+    [409],
+  );
+  expect(calls).toHaveLength(1);
+});
+
+test.each(["new link", "relink"])(
+  "keeps an explicit legacy Gmail %s off a replacement principal at the same address",
+  async (mode) => {
+    const actor = bdd.user();
+    await connectors.updateFeatureSwitches(actor, {
+      _gmailMcpConnector: true,
+      _googleOAuthRemediation: true,
+    });
+    const legacy = await connectGmail(actor);
+    const { id: threadId } = await chats.createThread(actor, { model: null });
+    const calls = mockGmailMcp();
+    const original =
+      mode === "relink" ? await linked(actor, threadId, draftId) : null;
+    await connectGmail(actor, { connectorSlug: target.connectorSlug });
+    const { mailDraftId } = (
+      await accept(
+        mail.linkDraft({
+          headers: as(actor),
+          body: {
+            threadId,
+            provider: "gmail",
+            draftId,
+            connectionId: legacy.connectionId,
+          },
+        }),
+        [200],
+      )
+    ).body;
+    if (original) {
+      expect(mailDraftId).toBe(original.mailDraftId);
+    }
+    await accept(
+      accounts.delete({
+        headers: as(actor),
+        params: { connectionId: legacy.connectionId },
+        body: { target: { kind: "builtin", connectorSlug: "gmail" } },
+      }),
+      [200],
+    );
+    const replacement = await connectGmail(actor, {
+      subject: "replacement-" + actor.userId,
+    });
+    mockGmail(replacement.token, { [draftId]: gmailJson(draftId) });
+    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+      status: "draft",
+      accessStatus: "reconnect",
+      detailAvailable: false,
+    });
+    await accept(
+      mail.sendReviewedDraft({
+        headers: as(actor),
+        params: { mailDraftId },
+        body: { messageId },
+      }),
+      [409],
+    );
+    expect(calls).toHaveLength(1);
+  },
+);
+
+test("keeps the legacy flow when remediation is off without sending a previously linked MCP draft through it", async () => {
+  const { actor, threadId, mcp, linkFrom } = await mcpMember();
+  const calls = mockGmailMcp();
+  const { mailDraftId } = await linked(actor, threadId, draftId);
+  const legacy = await connectGmail(actor);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+    _gmailMcpConnector: true,
+  });
+  mockGmail(legacy.token, { [draftId]: gmailJson(draftId) });
+  const preview = mockGmail(mcp.token, { [draftId]: gmailJson(draftId) });
+  await accept(linkFrom(mcp.connectionId), [409]);
+  expect((await link(actor, threadId, draftId)).status).toBe(409);
+  const second = await accept(linkFrom(legacy.connectionId), [200]);
+  expect(second.body.mailDraftId).not.toBe(mailDraftId);
+  expect((await send(actor, mailDraftId)).status).toBe(409);
+  const batch = await accept(
+    mail.sendDrafts({
+      headers: as(actor),
+      body: { mailDraftIds: [mailDraftId] },
+    }),
+    [200],
+  );
+  expect(batch.body.results[0]?.outcome).toBe("not_started");
+  expect(preview.sends).toHaveLength(0);
+  expect(calls).toHaveLength(1);
+});

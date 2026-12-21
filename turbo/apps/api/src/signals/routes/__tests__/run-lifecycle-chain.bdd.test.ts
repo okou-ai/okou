@@ -34,7 +34,6 @@ import {
   webhookHeartbeatContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
-  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -72,7 +71,7 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { workflowsRoutes } from "../workflows";
@@ -193,12 +192,8 @@ const webhooksAgentEventsApi = setupApp({
 })(webhookEventsContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
-const webhooksAgentTelemetryApi = setupApp({
-  context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
-})(webhookTelemetryContract);
 const webhooksAgentStoragePrepareApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
@@ -207,10 +202,6 @@ const webhooksAgentStorageCommitApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
 })(webhookStoragesCommitContract);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function officialRunnerHeaders() {
   return {
@@ -545,35 +536,6 @@ async function setFeatureSwitches(
     }),
     [200],
   );
-}
-
-function installRunContextDiagnosticCapture() {
-  const capturedByRunId = new Map<string, Record<string, unknown>>();
-
-  context.mocks.axiom.ingest.mockImplementation(
-    (dataset: unknown, events: unknown) => {
-      if (
-        typeof dataset === "string" &&
-        dataset.endsWith("run-context") &&
-        Array.isArray(events)
-      ) {
-        for (const event of events) {
-          if (
-            isRecord(event) &&
-            typeof event.runId === "string" &&
-            typeof event.prompt === "string"
-          ) {
-            capturedByRunId.set(event.runId.toLowerCase(), event);
-          }
-        }
-      }
-      return true;
-    },
-  );
-
-  return {
-    capturedByRunId,
-  };
 }
 
 async function createReadOnlyConnectorSkill(args: {
@@ -1105,15 +1067,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      const diagnostics = installRunContextDiagnosticCapture();
       const newMember = bdd.user({
         orgId: setup.actor.orgId,
         orgRole: "org:member",
       });
       await addPersonalClaudeProvider(newMember);
-      await setFeatureSwitches(newMember, {
-        [FeatureSwitchKey.OkouDebug]: true,
-      });
 
       const first = await setup.launchChatRun(
         {
@@ -1131,10 +1089,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(firstMemory.storageId).toMatch(UUID_PATTERN);
       expect(firstMemory.versionId).toMatch(/\S+/u);
       expect(firstMemory.missingRootPolicy).toBe("preserveParentVersion");
-
-      expect(
-        diagnostics.capturedByRunId.has(first.runId.toLowerCase()),
-      ).toBeTruthy();
 
       await setup.cancelAndFinishRun(first, newMember);
 
@@ -1240,7 +1194,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     "run-lifecycle-chain.bdd-015 resolves Connector and memory artifacts with exact candidates",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupNativeRunMember();
+      const setup = await setupNativeRunMember({
+        featureSwitches: { [FeatureSwitchKey.OnDemandConnectorSkills]: false },
+      });
       const s3 = installWorkflowVolumeS3Fixture(context);
 
       const skill = await createReadOnlyConnectorSkill({
@@ -1291,7 +1247,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     "run-lifecycle-chain.bdd-017 persists canonical mounts across historyless session continuation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupNativeRunMember();
+      const setup = await setupNativeRunMember({
+        featureSwitches: { [FeatureSwitchKey.OnDemandConnectorSkills]: false },
+      });
       const s3 = installWorkflowVolumeS3Fixture(context);
 
       const [firstSkill, secondSkill] = await Promise.all([
@@ -1615,21 +1573,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
       const sessionId = `claude-lifecycle-${launched.runId}`;
-      const [heartbeatRes, telemetryRes, eventsRes] = await Promise.all([
+      const [heartbeatRes, eventsRes] = await Promise.all([
         accept(
           webhooksAgentHeartbeatApi.send({
             headers,
             body: { runId: launched.runId },
-          }),
-          [200],
-        ),
-        accept(
-          webhooksAgentTelemetryApi.send({
-            headers,
-            body: {
-              runId: launched.runId,
-              systemLog: "Sandbox initialized cleanly",
-            },
           }),
           [200],
         ),
@@ -1652,7 +1600,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         ),
       ]);
       expect(heartbeatRes.status).toBe(200);
-      expect(telemetryRes.status).toBe(200);
       expect(eventsRes.status).toBe(200);
 
       const completeRes = await accept(

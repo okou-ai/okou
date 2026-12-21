@@ -13,6 +13,7 @@ export const CAPABILITIES = [
   "agent-run:read",
   "run-usage:read",
   "subscription:read",
+  "subscription-usage:read",
   "subscription:switch",
   "github:read",
   "github:write",

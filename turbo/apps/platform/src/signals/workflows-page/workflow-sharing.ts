@@ -6,6 +6,7 @@ import { apiClient$ } from "../api-client.ts";
 import {
   currentWorkflowDetail$,
   reloadWorkflows$,
+  setWorkflowDemoteConfirmOpen$,
 } from "./workflows-signals.ts";
 import { workflowReloadVersion$ } from "./workflow-reload.ts";
 
@@ -47,5 +48,21 @@ export const changeWorkflowAccess$ = command(
     set(reloadWorkflows$);
     await get(currentWorkflowAccess$);
     signal.throwIfAborted();
+  },
+);
+
+export const confirmWorkflowPrivateAccess$ = command(
+  async ({ set }, workflowId: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    await set(
+      changeWorkflowAccess$,
+      {
+        workflowId,
+        access: { visibility: "private", organizationRole: "viewer" },
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    set(setWorkflowDemoteConfirmOpen$, false);
   },
 );

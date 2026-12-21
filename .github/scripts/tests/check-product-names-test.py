@@ -167,6 +167,17 @@ class ProductNamesTest(unittest.TestCase):
             "other.ts: +1 marketing_privacy_",
         ])
 
+    def test_info_plist_only_exempts_xcode_version_substitution(self):
+        self.write(
+            "ios/Share/Info.plist",
+            "<string>$(MARKETING_VERSION)</string><key>MARKETING_ORIGIN</key>",
+        )
+        self.write("ios/Other.plist", "$(MARKETING_VERSION)")
+        self.check([
+            "ios/Share/Info.plist: +1 MARKETING_ORIGIN",
+            "ios/Other.plist: +1 MARKETING_VERSION",
+        ])
+
     def test_neutral_names_documentation_and_standard_spellings(self):
         self.write(
             "util.ts",

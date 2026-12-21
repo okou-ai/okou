@@ -18,10 +18,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { irohHostTransportSchema, irohRelayUrlSchema } from "./node-tunnel";
-import {
-  ablyTokenRequestSchema,
-  computerUseCommandNotificationsSchema,
-} from "./realtime";
+import { ablyTokenRequestSchema } from "./realtime";
 import { computerUseHostStatusSchema } from "../validators/computer-use";
 
 export { computerUseHostStatusSchema } from "../validators/computer-use";
@@ -78,17 +75,12 @@ const computerUseRuntimeBodySchema = object({
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
-  /** Accepted for older hosts. Tunnel clients connect with a pipe grant. */
-  localPort: number().int().min(1).max(65535).nullable().optional(),
   /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
   irohTransport: irohHostTransportSchema.nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   installationId: hostInstallationIdSchema,
-  livenessMode: literal("presence").optional(),
-  presenceOnly: boolean().optional(),
-  rendezvous: boolean().optional(),
 });
 
 export const computerUseHostSchema = object({
@@ -105,7 +97,7 @@ export const computerUseHostSchema = object({
   createdAt: string(),
 });
 
-export const computerUseHeartbeatResponseSchema = object({
+const computerUseHostStateResponseSchema = object({
   ok: literal(true),
   hostId: string(),
   /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
@@ -147,14 +139,6 @@ export const computerUseAuthorizationRequestApplyResponseSchema = object({
   ok: literal(true),
   source: computerUseAuthorizationSourceSchema,
   computerUseHostId: uuid(),
-});
-
-export const computerUseHostCommandNextBodySchema = object({
-  supportedCapabilities: supportedCapabilitiesSchema.default([]),
-});
-
-export const computerUseHostCommandNextResponseSchema = object({
-  status: literal("idle"),
 });
 
 const hostPathParamsSchema = object({ hostId: uuid() });
@@ -281,10 +265,9 @@ export const computerUseSessionHostsContract = c.router({
     responses: {
       200: sessionHostGenerationSchema.extend({
         hostId: uuid(),
-        commandNotifications: computerUseCommandNotificationsSchema,
-        rendezvous: boolean().optional(),
-        livenessMode: zEnum(["heartbeat", "presence"]).optional(),
-        presenceOnly: boolean().optional(),
+        // Installed Desktop 1.36.x decoders require this field on registration.
+        rendezvous: literal(false),
+        v3Channel: string().min(1),
         /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
         irohRelays: array(irohRelayUrlSchema).optional(),
         /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
@@ -295,22 +278,6 @@ export const computerUseSessionHostsContract = c.router({
     },
     summary: "Register a computer-use host bound to the current Clerk session",
   },
-  heartbeat: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/heartbeat",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: computerUseRuntimeBodySchema.extend(
-      sessionHostGenerationSchema.shape,
-    ),
-    responses: {
-      200: computerUseHeartbeatResponseSchema.extend({
-        hasPendingCommands: boolean(),
-      }),
-      ...sessionHostResponses,
-    },
-    summary: "Refresh the current session's computer-use host",
-  },
   state: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/state",
@@ -320,24 +287,34 @@ export const computerUseSessionHostsContract = c.router({
       sessionHostGenerationSchema.shape,
     ),
     responses: {
-      200: computerUseHeartbeatResponseSchema.extend({
-        hasPendingCommands: boolean(),
-      }),
+      200: computerUseHostStateResponseSchema,
+      426: desktopUpgradeRequiredSchema,
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
   },
-  rendezvous: {
+  v3Access: {
     method: "POST",
-    path: "/api/computer-use/hosts/:hostId/rendezvous",
+    path: "/api/computer-use/hosts/:hostId/v3-access",
     headers: authHeadersSchema,
     pathParams: sessionHostPathParamsSchema,
     body: sessionHostGenerationSchema,
     responses: {
-      200: object({ url: string(), key: string() }),
+      200: object({
+        control: number().int(),
+        network: number().int(),
+        generation: number().int().positive(),
+        members: array(
+          object({
+            memberId: uuid(),
+            control: number().int(),
+            network: number().int(),
+          }),
+        ).optional(),
+      }),
       ...sessionHostResponses,
     },
-    summary: "Authorize a Node rendezvous socket for this host generation",
+    summary: "Read current revocation versions for this host generation",
   },
   realtimeToken: {
     method: "POST",
@@ -347,18 +324,6 @@ export const computerUseSessionHostsContract = c.router({
     body: sessionHostGenerationSchema,
     responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
     summary: "Issue realtime credentials for this authorized host generation",
-  },
-  connectionEvent: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/connection-events",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema.extend({
-      event: zEnum(["ready", "unavailable"]),
-      reasonCode: number().int().optional(),
-    }),
-    responses: { 204: c.noBody(), ...sessionHostResponses },
-    summary: "Report a host notification transition without changing liveness",
   },
   stop: {
     method: "POST",
@@ -383,22 +348,6 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Revoke a node host credential and take the host offline",
-  },
-  next: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/commands/next",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: computerUseHostCommandNextBodySchema.extend(
-      sessionHostGenerationSchema.shape,
-    ),
-    responses: {
-      200: computerUseHostCommandNextResponseSchema,
-      426: desktopUpgradeRequiredSchema,
-      ...sessionHostResponses,
-    },
-    summary:
-      "Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
   },
   workspaces: {
     method: "GET",

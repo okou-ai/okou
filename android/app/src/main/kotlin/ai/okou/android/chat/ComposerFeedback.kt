@@ -104,19 +104,22 @@ internal fun String.trimEndWebWhitespace(): String {
     return if (end == length) this else substring(0, end)
 }
 
+internal fun selectionRawText(texts: List<AnnotatedString>): String =
+    texts.joinToString("\n") { it.text }.replace("\u2060", "")
+
 internal fun normalizeSelectionQuote(
     selectedTexts: List<AnnotatedString>,
     selectableTexts: List<AnnotatedString>,
     eventId: String? = null,
     source: ComposerFeedbackSource? = null,
 ): ComposerFeedbackSelection? {
-    val rawSelected = selectedTexts.joinToString("\n") { it.text }.replace("\u2060", "")
+    val rawSelected = selectionRawText(selectedTexts)
     val quote = rawSelected.trimWebWhitespace()
     if (quote.isEmpty()) return null
     val normalizedEventId = eventId?.takeIf { it.isNotBlank() }
     val resolvedRange =
         if (normalizedEventId != null && source == null) {
-            val visibleText = selectableTexts.joinToString("\n") { it.text }.replace("\u2060", "")
+            val visibleText = selectionRawText(selectableTexts)
             val first = visibleText.indexOf(quote)
             val last = if (first >= 0) visibleText.lastIndexOf(quote) else -1
             if (first >= 0 && first == last) {

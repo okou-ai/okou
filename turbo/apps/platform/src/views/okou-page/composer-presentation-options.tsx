@@ -6,7 +6,6 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { PRESENTATION_OUTPUT_FORMATS } from "@okouai/core/presentation-output-format";
-import { updatePresentationFormat$ } from "../../signals/okou-page/settings/presentation-format-preference.ts";
 import { presentationFormatPreference$ } from "../../signals/okou-page/presentation-output-format.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -50,8 +49,7 @@ function PresentationFormatSelect({
   const { t } = useTranslation();
   const preference = useLoadable(presentationFormatPreference$);
   const selected = useGet(signals.create.presentationFormat$);
-  const setSelected = useSet(signals.create.presentationFormat$);
-  const select = useSet(updatePresentationFormat$);
+  const selectFormat = useSet(signals.create.selectPresentationFormat$);
   const rootSignal = useGet(rootSignal$);
 
   const items = PRESENTATION_OUTPUT_FORMATS.map((value) => {
@@ -77,8 +75,7 @@ function PresentationFormatSelect({
       }
       onValueChange={(format) => {
         if (format !== null) {
-          setSelected(format);
-          detach(select(format, rootSignal), Reason.DomCallback);
+          detach(selectFormat(format, rootSignal), Reason.DomCallback);
         }
       }}
     >

@@ -34,14 +34,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -344,7 +342,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             kind?.let {
                 val nextSeq = seq++
                 events.add(nextSeq to request.rowEvent(nextSeq, CHAT_PERSONAL, it))
-                MockResponse().setResponseCode(204)
+                httpStatusResponse(204)
             }
         }
         app.responseGate.countDown()
@@ -452,18 +450,14 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
         compose.mainClock.advanceTimeBy(millis)
     }
 
-    private fun withHardwareKeyboard(run: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput {
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        instrumentation.setInTouchMode(false)
         try {
-            compose.activityRule.scenario.recreate()
             run()
         } finally {
             if (RuntimeEnvironment.getQualifiers() != originalQualifiers) {
                 RuntimeEnvironment.setQualifiers(originalQualifiers)
             }
-            instrumentation.resetInTouchMode()
         }
     }
 }

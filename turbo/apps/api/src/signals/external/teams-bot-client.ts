@@ -672,7 +672,7 @@ export async function fetchTeamsFile(
     readonly url: string;
     readonly downloadMode?: "graph";
     readonly downloadInfo?: true;
-    readonly redirect?: "manual";
+    readonly returnDownloadUrl?: true;
   },
   signal: AbortSignal,
 ): Promise<FetchTeamsFileResult> {
@@ -697,7 +697,7 @@ export async function fetchTeamsFile(
     return teamsApiError(502, "Invalid Microsoft Teams file download URL");
   }
   if (
-    args.redirect === "manual" &&
+    args.returnDownloadUrl &&
     !botAttachment &&
     (args.downloadInfo || args.downloadMode === "graph")
   ) {

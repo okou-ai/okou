@@ -1,16 +1,10 @@
-import {
-  useGet,
-  useSet,
-  useLastLoadable,
-  useLastResolved,
-} from "ccstate-react";
+import { useSet, useLastLoadable, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Plus, Clock3 } from "lucide-react";
 import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
-import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
 import { ComputerCapacityDialog } from "../queue-page/queue-drawer.tsx";
 import {
   activeComputerThreads$,
@@ -152,6 +146,11 @@ function CapacityUsage({ usage }: { readonly usage: Usage }) {
         )}
       </div>
       <ActivityBar usage={usage} mine={mine} />
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.computers.privacy;
+        })}
+      </p>
       {full && (
         <p
           role="status"
@@ -168,19 +167,15 @@ function CapacityUsage({ usage }: { readonly usage: Usage }) {
 }
 
 // A chat can disappear before its slot is released. Never infer capacity,
-// task completion, or device assignment from this filtered list.
+// task completion, or device assignment from this list.
 function ActiveChats({ usage }: { readonly usage: Usage | undefined }) {
   const { t } = useTranslation();
-  const term = useGet(connectorsSearch$).trim().toLocaleLowerCase();
   const threads = useLastLoadable(activeComputerThreads$);
   const user = useLastResolved(user$);
   const untitled = t(($) => {
     return $.projects.untitledThread;
   });
   const chats = threads.state === "hasData" ? threads.data : undefined;
-  const matches = chats?.filter((item) => {
-    return (item.title || untitled).toLocaleLowerCase().includes(term);
-  });
   const mine =
     usage?.memberUsage.find((member) => {
       return member.userId === user?.id;
@@ -192,7 +187,7 @@ function ActiveChats({ usage }: { readonly usage: Usage | undefined }) {
           return $.computers.active;
         })}
         <span className="font-normal text-muted-foreground tabular-nums">
-          {matches?.length}
+          {chats?.length}
         </span>
       </h3>
       {threads.state === "hasError" ? (
@@ -201,18 +196,18 @@ function ActiveChats({ usage }: { readonly usage: Usage | undefined }) {
             return $.chat.relations.loadFailed;
           })}
         </p>
-      ) : !matches ? (
+      ) : !chats ? (
         <Skeleton className="h-9" />
       ) : (
         <>
-          {matches.length === 0 && (term || !usage || !mine) && (
+          {chats.length === 0 && !mine && (
             <p className="text-sm text-muted-foreground">
               {t(($) => {
-                return term ? $.computers.noChats : $.computers.empty;
+                return $.computers.empty;
               })}
             </p>
           )}
-          {matches.map((item, index) => {
+          {chats.map((item, index) => {
             return (
               <Link
                 key={item.id}
@@ -237,7 +232,7 @@ function ActiveChats({ usage }: { readonly usage: Usage | undefined }) {
               </Link>
             );
           })}
-          {!term && user && usage && mine !== matches.length && (
+          {user && usage && mine !== chats.length && (
             <p className="text-xs text-muted-foreground">
               {t(($) => {
                 return $.computers.scopeHint;

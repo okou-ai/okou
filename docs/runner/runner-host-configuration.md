@@ -53,6 +53,27 @@ Verify execution inputs, telemetry/Axiom dimensions, and distinct hostnames on
 hosts running the same version. Remove a historical query fallback only after
 its bounded observation window expires.
 
+## Direct telemetry delivery
+
+A non-local Runner with `AXIOM_TOKEN_TELEMETRY` and `AXIOM_DATASET_SUFFIX`
+(`prod` or `dev`) shares one set of ingest clients across
+[Guest RPC](runner-rpc-transport.md#receipt-confirmed-guest-telemetry) and
+host telemetry. Only the host holds the credential. Run-scoped uploads use
+the user and framework published with the assignment. Host operations without
+a current Run retain the official Runner attribution.
+
+The Runner uploads network logs after completion using the existing file,
+batch and time limits. It preserves the network field allowlist and capture
+opt-in. After Axiom confirms a raw batch, the Runner emits the corresponding
+`model_provider_request` and `sandbox_network_summary` operations on a
+best-effort basis. DNS rows contribute only to raw logs.
+
+Missing or invalid Axiom configuration disables remote delivery. Missing
+assignment identity disables run-scoped delivery. Neither condition nor an
+ingest failure sends data through the API. Local OOM evidence remains
+available. Check for disabled delivery and ingest warnings, then compare
+Run IDs across all four datasets.
+
 ## Active and Parked Sandbox Memory
 
 Active Guests keep a traditional balloon target of zero. Stable free-page

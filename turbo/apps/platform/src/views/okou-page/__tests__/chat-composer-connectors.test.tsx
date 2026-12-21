@@ -54,10 +54,8 @@ const personal = connectorAccount({
   isDefault: false,
 });
 
-function installAccounts(
-  personalEnabled: boolean,
-  accounts = [work, personal],
-) {
+function installAccounts(personalEnabled: boolean) {
+  const accounts = [work, personal];
   installComposerConnectorFixture({
     catalog: [
       builtinConnector({
@@ -260,6 +258,38 @@ test("Refresh Composer eligibility when a member policy save finishes after clos
   await expect(accounts.findByText("Deny")).resolves.toBeInTheDocument();
 });
 
+test("Opening connector permissions from the Composer popover closes the popover and opens the permissions dialog", async () => {
+  const user = userEvent.setup({ delay: null });
+  const policies = installAccounts(true);
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        chatConnectorOverviewFixture({
+          target,
+          label: "GitHub",
+          accounts: [work, personal],
+          policies,
+          hasPermissions: true,
+        }),
+      ]);
+    },
+  );
+  await setupPage({
+    context,
+    path: `/chats/${SCOUT_THREAD_ID}`,
+    locale: "en-US",
+  });
+  await user.click(await openMenu());
+  await user.click(await findFastControl("button", "Permissions"));
+  await expect(
+    screen.findByRole("dialog", { name: "GitHub permissions" }),
+  ).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Connectors" })).toBeNull();
+  });
+});
+
 test("chat-composer-connector-focus-011 Filtering after inspecting an account closes its panel and restores the launcher on Escape", async () => {
   namedMenuAccounts(context, "Focus app", 21);
   const trigger = await openChatMenu(context);
@@ -363,35 +393,11 @@ test("Opening the connector directory keeps search focused as accounts arrive an
   });
 });
 
-async function openConnectionsSidebar(
-  name: "Connectors" | "Computers",
-  {
-    accounts = [work, personal],
-    mobile = false,
-  }: {
-    accounts?: (typeof work)[];
-    mobile?: boolean;
-  } = {},
-) {
+async function openComputersSidebar(mobile = false) {
   context.mocks.browser.matchMedia((query) => {
     return !mobile && query.startsWith("(min-width:");
   });
-  installAccounts(true, accounts);
-  if (!accounts.length) {
-    context.mocks.api(
-      chatConnectorAccessContract.memberOverview,
-      ({ respond }) => {
-        return respond(200, [
-          chatConnectorOverviewFixture({
-            target,
-            label: "GitHub",
-            accounts,
-            hasPermissions: true,
-          }),
-        ]);
-      },
-    );
-  }
+  installAccounts(true);
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
       enabled: [FeatureSwitchKey.Computers],
@@ -440,6 +446,7 @@ async function openConnectionsSidebar(
   });
   const editor = await findComposer();
   await fill(editor, "Keep this draft");
+  const name = "Remote devices";
   if (mobile) {
     click(await findFastControl("button", "More actions"));
     const menu = await screen.findByRole("menu");
@@ -450,15 +457,11 @@ async function openConnectionsSidebar(
   const panel = await screen.findByRole("complementary", {
     name,
   });
-  const triggers = queryAllByRoleFast("button").filter((button) => {
-    return button.getAttribute("aria-label") === "Connectors";
-  });
-  expect(triggers).toHaveLength(mobile ? 0 : 1);
   return { editor, panel };
 }
 
 test("Find a computer in a chat and inspect the scope of device access without losing the draft", async () => {
-  const { editor, panel } = await openConnectionsSidebar("Computers");
+  const { editor, panel } = await openComputersSidebar();
   const sidebar = within(panel);
   await expect(
     findFastControl("button", /Office Mac/, panel),
@@ -475,10 +478,10 @@ test("Find a computer in a chat and inspect the scope of device access without l
   );
   expect(
     sidebar.getByText(
-      "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+      "Revocation blocks new access across chats. Existing connections may stay open.",
     ),
   ).toBeInTheDocument();
-  click(await findFastControl("button", "Close computers", panel));
+  click(await findFastControl("button", "Close remote devices", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
@@ -486,7 +489,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
 });
 
 test("Manage device permissions from a collapsed sidebar row without losing the search or draft", async () => {
-  const { editor, panel } = await openConnectionsSidebar("Computers");
+  const { editor, panel } = await openComputersSidebar();
   const search = within(panel).getByRole("searchbox");
   await fill(search, "Home");
   const row = await findFastControl("button", "Home", panel);
@@ -496,7 +499,7 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
     panel,
   );
   await userEvent.click(permissions);
-  await findFastControl("menuitem", "Allow for 1h");
+  await findFastControl("menuitem", "Allow for 1 hour");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(permissions).toHaveFocus();
@@ -506,105 +509,11 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
   expect(editor).toHaveTextContent("Keep this draft");
 });
 
-test("Open connector permissions directly from a sidebar row and return to the filtered list", async () => {
-  const { panel } = await openConnectionsSidebar("Connectors", {
-    mobile: true,
-  });
-  const sidebar = within(panel);
-  await fill(sidebar.getByRole("searchbox"), "permissions");
-  const permissionButton = await findFastControl(
-    "button",
-    "GitHub permissions",
-    panel,
-  );
-  await userEvent.click(permissionButton);
-  const dialog = await screen.findByRole("dialog", {
-    name: "GitHub permissions",
-  });
-  expect(dialog).toHaveTextContent(
-    "These rules apply to this connector across your chats and accounts.",
-  );
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-  });
-  expect(sidebar.getByRole("searchbox")).toHaveValue("permissions");
-  await waitFor(() => {
-    expect(permissionButton).toHaveFocus();
-  });
-});
-
-test("Open the account manager directly from the sidebar and return to the connector", async () => {
-  const { panel } = await openConnectionsSidebar("Connectors", {
-    mobile: true,
-  });
-  const accounts = await findFastControl(
-    "button",
-    /GitHub\s*2 Accounts/,
-    panel,
-  );
-  await userEvent.click(accounts);
-  const dialog = await screen.findByRole("dialog", {
-    name: "Manage GitHub accounts",
-  });
-  await expect(
-    findFastControl("button", "Work access, Allow, Always", dialog),
-  ).resolves.toBeInTheDocument();
-  await expect(
-    findFastControl("button", "Personal access, Allow, Always", dialog),
-  ).resolves.toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(accounts).toHaveFocus();
-  });
-});
-
-test("Offer account setup without a count for an empty connector", async () => {
-  const { panel } = await openConnectionsSidebar("Connectors", {
-    accounts: [],
-  });
-  await userEvent.click(
-    await findFastControl("button", /^GitHub\s*Accounts$/, panel),
-  );
-  const dialog = await screen.findByRole("dialog", {
-    name: "Manage GitHub accounts",
-  });
-  await expect(
-    findFastControl("button", "Add account", dialog),
-  ).resolves.toBeEnabled();
-});
-
-test("Switch from filtered connectors to all remote devices without losing the chat draft", async () => {
-  const { panel, editor } = await openConnectionsSidebar("Connectors");
-  await fill(within(panel).getByRole("searchbox"), "GitHub");
-  await expect(
-    findFastControl("button", "GitHub permissions", panel),
-  ).resolves.toBeInTheDocument();
-  const connectors = await findFastControl("button", "Connectors");
-  expect(connectors).toHaveAttribute("aria-pressed", "true");
-  const remote = await findFastControl("button", "Computers");
-  click(remote);
-  const devices = await screen.findByRole("complementary", {
-    name: "Computers",
-  });
-  await expect(
-    findFastControl("button", /Office Mac/, devices),
-  ).resolves.toBeInTheDocument();
-  expect(within(devices).getByRole("searchbox")).toHaveValue("");
-  expect(connectors).toHaveAttribute("aria-pressed", "false");
-  expect(remote).toHaveAttribute("aria-pressed", "true");
-  click(remote);
-  await waitFor(() => {
-    expect(devices).not.toBeInTheDocument();
-  });
-  expect(editor).toHaveTextContent("Keep this draft");
-});
-
 test("Computers in the chat sidebar keeps the draft and separates owned and shared devices", async () => {
-  const { editor, panel } = await openConnectionsSidebar("Computers");
+  const { editor, panel } = await openComputersSidebar(true);
   const sidebar = within(panel);
-  await sidebar.findByText("My Computers");
-  await sidebar.findByText("Team Computers");
+  await sidebar.findByText("My devices");
+  await sidebar.findByText("Devices shared with me");
   expect(sidebar.queryByText("Okou Computers")).toBeNull();
   expect(sidebar.queryByText(/active in workspace/)).toBeNull();
   await sidebar.findByText("Office Mac");

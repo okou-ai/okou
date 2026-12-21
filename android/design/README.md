@@ -1,87 +1,117 @@
 # Okou Android design
 
-Use this specification when designing, implementing, and reviewing Android
-product changes. Shared chapters define reusable behavior and appearance.
-Feature chapters define the interactions, variants, and exceptions for each
-surface. The [Android engineering guides](../../docs/docs.md#android) cover
-development and implementation conventions.
+Use this specification when designing, implementing, and reviewing Android product
+UI and user-facing behavior. The specification is organized into three layers:
 
-## Design principles
+1. **[Design principles](principles.md)** — Durable product and Android design
+   values that guide trade-offs across the app.
+2. **Shared design specifications (`shared/`)** — Cross-surface foundations,
+   layout, components, motion, and state/feedback rules defined once and reused
+   everywhere.
+3. **Feature specifications (`features/`)** — Surface-specific user flows, states,
+   shipped English copy, and deliberate exceptions linked back to `shared/`.
 
-- **Optimize common tasks first.** Make frequent actions easy to find and
-  complete. Judge visual hierarchy, spacing, and balance at default window and
-  font sizes. In narrow or short windows, in split screen, or at large font
-  sizes, the layout may reflow and look less balanced. Verify that people can
-  still read the content, reach the controls, and complete the task. Revisit
-  the task when exceptions begin to complicate the path.
-- **Keep exceptional cases simple.** Start with the simplest behavior that
-  meets the user's needs. Reuse standard interactions, platform behavior,
-  and existing recovery paths. Accept minor limitations in uncommon cases
-  when the task remains usable and safe. Add special handling only when the
-  user benefit justifies the complexity. Protect data, permissions,
-  accessibility, and irreversible actions.
-- **Keep similar interactions consistent.** Reuse components, copy, visual
-  specifications, and motion for the same purpose. Define a shared rule once
-  and document the reason and scope of a deliberate exception.
-- **Prefer native Android behavior.** Start with platform APIs, official
-  libraries, and component defaults. Where they fall short, consider a
-  maintained community library. Discuss custom implementations with
-  substantial complexity or trade-offs before building them.
-- **Preserve the user's context.** Retain usable content, reading position,
-  drafts, and focus through loading, refresh, resize, and Back. Keep gesture
-  motion continuous within the viewport and honor reduced motion.
-- **Choose a data pattern for each operation.** Specify when feedback appears,
-  when the result takes effect, and what the UI preserves on failure or pending
-  confirmation. Document feature-specific exceptions against the shared rules.
-- **Recover automatically where safe.** Keep safe retries in the background.
-  Explain a required wait, outcome, or next action near its origin. Explain
-  the object, scope, and impact of deletion, authorization, or public sharing.
-  Offer Undo where the reversal is safe.
-- **Share the product contract across Android, Web, and iOS.** Treat confirmed
-  server state as authoritative and use the same business semantics across
-  clients. Base entries, available choices, and visible content on current
-  permissions, capability, and data.
+For engineering architecture, local storage, Compose state ownership, manifest
+security, and testing conventions, see the
+[Android engineering guides](../../docs/docs.md#android).
 
-## Shared specifications
+## Specification index
 
-| Chapter                                                  | Scope                                                                                 |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, short windows, entry screens, Back, and focus restoration              |
-| [State and feedback](shared/state-and-feedback.md)       | Cache, loading, retries, write outcomes, feedback, and Undo                           |
-| [Components](shared/components.md)                       | Native variants, tokens, geometry, accessibility, motion, icons, and color exceptions |
+### 1. Design principles
 
-## Features
+| Chapter                               | Scope                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------- |
+| [Design principles](principles.md)    | Eight durable principles governing hierarchy, native defaults, context, and sync |
 
-| Chapter                                                    | Scope                                                                    |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| [Workspace](features/workspace.md)                         | Sign-in, cold start, selection, switching, and access recovery           |
-| [Inbox](features/inbox.md)                                 | Home, chat list, Projects, filters, and workspace search                 |
-| [For You](features/for-you.md)                             | Entry, unread count, paging, composition, feedback, and credit reminders |
-| [Conversation](features/conversation.md)                   | Message reading, read state, run feedback, recovery, and message actions |
-| [Composer](features/composer.md)                           | Input, drafts, attachments, references, delivery, and Project targeting  |
-| [Workflows](features/workflows.md)                         | Workflow directory, editor, schedules, and automations                   |
-| [Connectors](features/connectors.md)                       | Discovery, accounts, authorization, and member access policies           |
-| [Artifacts and sharing](features/artifacts-and-sharing.md) | Artifacts, original images, previews, saving, sharing, and access        |
-| [Settings](features/settings.md)                           | Appearance, language, preferences, models, credits, and email            |
-| [Home screen](features/home-screen.md)                     | App Shortcuts, Quick Settings Tiles, widgets, and quick-entry routing    |
-| [App updates](features/app-updates.md)                     | Checking, downloading, installing, and required updates                  |
+### 2. Shared design specifications
+
+| Chapter                                                               | Scope                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Foundations](shared/foundations.md)                                  | Value sources, typography, spacing, accessibility, color roles & exceptions, and icons     |
+| [Layout and navigation](shared/layout-and-navigation.md)              | Panes, insets, app bars, full-screen entry screens, external links, Back, and stability    |
+| [Components](shared/components.md)                                    | Material 3 component selections and Okou overrides for lists, search, forms, and panels      |
+| [Motion](shared/motion.md)                                            | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
+| [State and feedback](shared/state-and-feedback.md)                    | Data patterns, caches, retries, loading/empty/error states, saving, Snackbar, and copy     |
+
+### 3. Feature specifications
+
+| Chapter                                                       | Scope                                                                               |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Workspace](features/workspace.md)                            | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out |
+| [Inbox](features/inbox.md)                                    | Home toolbar, filters, chat & Project rows, running pulse, gestures, and Undo       |
+| [Workspace search](features/workspace-search.md)              | Unified omnibox hub, Home-to-Search transition, blank directories, and search       |
+| [For You](features/for-you.md)                                | Inbox entry, unread badge, card paging, custom directions, feedback, and reminders  |
+| [Conversation](features/conversation.md)                      | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources   |
+| [Conversation content](features/conversation-content.md)      | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview |
+| [Conversation cards](features/conversation-cards.md)          | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP    |
+| [Mail review](features/mail-review.md)                        | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions   |
+| [Composer](features/composer.md)                              | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue |
+| [Workflows](features/workflows.md)                            | Workflow catalog, detail, editor, automations, and schedule editor                  |
+| [Connectors](features/connectors.md)                          | Connector catalog, service detail, accounts, access policy, firewall, authorization |
+| [Computers](features/computers.md)                            | Okou Cloud Computers concurrency, remote devices catalog, presence, access, sharing |
+| [Artifacts and viewers](features/artifacts-and-viewers.md)    | Artifact catalog, continuous browsing, document/code/ZIP/image/media/PDF/deck views |
+| [Sharing](features/sharing.md)                                | Shared link-visibility contract, conversation snapshots, artifact export & access   |
+| [Settings](features/settings.md)                              | Overview, preferences & sync, Personal Instructions, time zone, tools, licenses     |
+| [Models and usage](features/models-and-usage.md)              | Model picker, model accounts & quota, subscription token usage, credit balance, and credit usage |
+| [Notifications](features/notifications.md)                    | Notification setting, permission timing, tray appearance, tap routing, and sync     |
+| [Developer options](features/developer-options.md)            | Debug-gated build commit, push diagnostics, recent push records, and feature switches |
+| [Home screen](features/home-screen.md)                        | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets   |
+| [App updates](features/app-updates.md)                        | Check timing, toolbar & Settings entry, update detail, downloads, and forced update |
+
+## What belongs in `android/design/`
+
+Keep this directory strictly focused on **user-observable product design and
+interaction contracts** that guide designers, engineers, and reviewers.
+
+| Belongs in `android/design/`                                                    | Belongs elsewhere                                                                                          | Authoritative home                                                                    |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Durable product and Android UX principles                                       | Engineering architecture, state-graph ownership, module layering, and concurrency rules                    | [`docs/android/`](../../docs/docs.md#android)                                         |
+| Visual foundations, Material 3 component choices, and deliberate Okou overrides | Verbatim recitations of unmodified Material 3 library default dimensions, alphas, or internal tokens       | Material 3 library defaults and source                                                |
+| User-facing flows, layout rules, copy, states, recovery, and accessibility      | HTTP endpoints (`/api/...`), internal feature-switch keys, raw API JSON field names, and host regexes      | API contracts, server schemas, and source code                                        |
+| Semantic component roles and product-level motion/timing intent                 | App-private Kotlin/Compose class, composable, modifier, drawable-file, or Intent/Service symbol names      | Self-explanatory Kotlin source and comments                                           |
+| Disposable-cache user effects (e.g., offline reuse, revocation clearing)        | Low-level storage paths (`cacheDir`, `noBackupFilesDir`), byte/LRU caps, and third-party media/PDF APIs    | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md) and source |
+| High-level behavioral verification criteria for key flows                       | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math          | Automated tests and [`docs/android/android-testing.md`](../../docs/android/android-testing.md) |
+| Current shipped product design (or active design in the same PR)                | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs  | Git history or the owning GitHub issue/PR                                             |
 
 ## Maintaining the specification
 
-The Android implementation follows this specification. Before adding product
-UI or changing its specified behavior or presentation, add or update the
-relevant design section and acceptance scenarios. Then implement and verify
-the change against the specification. Design and implementation may share a PR.
+The Android implementation follows this specification. Before adding product UI
+or changing its specified behavior or presentation, update the relevant chapter
+and its verification criteria, then implement and verify against the spec.
+Design and implementation may share one PR.
 
-Write the specification and its UI examples in English. Use the existing
-Android English copy for shipped controls.
+### Authoring rules
 
-Record the native component and variant where they affect the design. Use the
-library default for standard color, sizing, and interaction parameters. Record
-each deliberate override with the affected state, theme role or measurement,
-and where it applies. Link to a shared rule from each feature that uses it.
-Describe verifiable states and transitions as written acceptance scenarios.
-Use Git history for design revisions.
-
-The migration baseline is the
-[published Android design v527](https://dpl-b59177d4-5c48-417a-8249-2c215429215f.okou.app).
+- **Write in English** and use the exact shipped Android English copy for
+  user-facing labels, buttons, empty states, and error messages.
+- **Place every rule in one layer only:**
+  - Put cross-app trade-offs in [principles.md](principles.md).
+  - Put reusable geometry, typography, color exceptions, motion, retries,
+    feedback, and copy patterns once in `shared/`. Register every deliberate
+    color or typography override in [Foundations](shared/foundations.md).
+  - Put surface-specific flows, state transitions, copy, and feature-scoped
+    exceptions in `features/`, linking to `shared/` instead of repeating shared
+    spacing, 48dp touch targets, 200% text scaling, reduced motion, or retry
+    rules.
+- **Describe behavior, not plumbing:**
+  - Name standard Material 3 components (such as `TopAppBar`, `ListItem`,
+    `FilterChip`, `OutlinedTextField`, `ModalBottomSheet`), Material theme
+    roles (`SurfaceContainerLow`, `Primary`, `OnSurfaceVariant`, `Error`), and
+    Material Symbols Outlined glyph names where they define the design.
+  - Use plain semantic names for app composites (such as *shared adaptive
+    panel*, *shared confirmation dialog*, *shared action menu*, *shared
+    composer*) instead of internal Kotlin class or function names.
+  - Describe server capabilities and workspace gates in user terms ("when model
+    usage is enabled for the workspace", "when the account has no visible name
+    or email") rather than HTTP routes, feature-switch keys, or JSON fields.
+- **Record overrides, not defaults:** Specify the native Material 3 component
+  and variant, then document only deliberate Okou values or overrides with
+  their affected state, role or measurement, and scope.
+- **Keep verification concise:** End feature chapters with a short
+  `## Verification` list covering the key user-observable states and edge cases
+  (narrow/short windows, 200% font, light/dark, RTL, reduced motion, failure
+  recovery) without embedding test instructions inside normative prose or
+  duplicating unit-test checklists.
+- **Keep files focused and current:** Split a chapter when it accumulates
+  independent domains, remove retired or unimplemented behavior in the same PR
+  that changes the product, and rely on Git history for revision records.

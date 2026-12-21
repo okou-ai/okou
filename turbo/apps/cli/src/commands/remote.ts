@@ -3,8 +3,6 @@ import {
   hasComputerUpdate,
   stableComputerVersion,
 } from "@okouai/api-contracts/validators/computer-version";
-import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
-import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
 
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
@@ -17,11 +15,15 @@ import {
   computerServiceSchema,
   remoteApprovalScope,
   remoteDeviceApprovalSchema,
+  remoteBatchPath,
+  remoteBatchItems,
+  type RemoteBatchItem,
   deviceApprovalKey,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
-import { uuid } from "zod";
+import { readFile } from "node:fs/promises";
+import { uuid, array, object, string } from "zod";
 import { getClientConfig, handleError } from "../lib/api/core/client-factory";
 import { decodeSandboxTokenPayload } from "../lib/api/sandbox-token";
 import { withErrorHandler } from "../lib/command/with-error-handler";
@@ -31,16 +33,12 @@ import {
   DEFAULT_TRANSFER_MAX_BYTES,
 } from "../lib/remote/job";
 import { getPlatformOrigin } from "../lib/platform-url";
-import {
-  runRemoteDaemonProcess,
-  requestDaemon,
-  resourceSnapshot,
-} from "../lib/remote/daemon";
+import { runRemoteDaemonProcess, requestDaemon } from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import {
-  openCliTunnel,
   openSandboxTunnel,
+  openThreadTunnel,
   type CliTunnel,
 } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
@@ -81,7 +79,6 @@ async function readDirectory(inspect?: string) {
       accessAllowed,
       accessExpiresAt,
       services,
-      unifiedAccess,
       managed,
       sharedWithMe,
       sharing,
@@ -90,6 +87,7 @@ async function readDirectory(inspect?: string) {
     return {
       id,
       serviceSessions: item.serviceSessions,
+      supportsTunnelV3: item.supportsTunnelV3,
       software: item.software,
       kind: connection.kind,
       displayName: connection.displayName,
@@ -99,7 +97,6 @@ async function readDirectory(inspect?: string) {
       accessAllowed,
       accessExpiresAt,
       services,
-      ...(unifiedAccess ? { unifiedAccess } : {}),
       ...(managed ? { managed } : {}),
       ...(sharedWithMe ? { sharedWithMe } : {}),
     };
@@ -127,6 +124,10 @@ async function resolveConnection(
     return entry.id === connectionId.toLowerCase();
   });
   if (match) {
+    if (!inspect && !(match.supportsTunnelV3 && match.serviceSessions))
+      throw new Error(
+        "This computer does not support Tunnel v3 service sessions.",
+      );
     return match;
   }
   throw new Error(
@@ -218,7 +219,7 @@ function approvalService(
   device: ResolvedConnection,
   requested: ApprovalService | undefined,
 ) {
-  if (!device.services || device.unifiedAccess) {
+  if (!device.services) {
     throw new Error(
       "This computer requires device-wide approval. Update before requesting separate Control or Network access.",
     );
@@ -237,60 +238,205 @@ function approvalService(
   return scope.target === "forward" ? "network" : "control";
 }
 
-interface Delegation {
-  readonly connectionId: string;
-  readonly services?: string[];
+interface ApprovalOptions {
+  readonly batchFile?: string;
+  readonly reason?: string;
   readonly service?: string;
-  readonly operations?: string[];
+  readonly callbackPrompt?: string;
+  readonly json?: boolean;
 }
 
-function delegatedScopes({ service, operations, services }: Delegation) {
-  if (services && (service !== undefined || operations)) {
-    throw new Error(
-      "Choose --service with --operations or use --services alone.",
-    );
-  }
-  if (
-    !services &&
-    (!computerServiceSchema.safeParse(service).success || !operations)
-  ) {
-    throw new Error(
-      "Choose --service control --operations fs or --service network --operations tcp.",
-    );
-  }
-  const requested =
-    services ??
-    operations?.map((op) => {
-      return op === "tcp" ? op : "svc:" + op;
+async function readBatch(
+  batchFile: string,
+  connections: readonly ResolvedConnection[],
+) {
+  const input: unknown = JSON.parse(await readFile(batchFile, "utf8"));
+  const rows = array(
+    object({
+      connectionId: uuid(),
+      service: computerServiceSchema,
+      reason: string().trim().min(1).max(500),
+    }).strict(),
+  )
+    .min(1)
+    .max(20)
+    .parse(input);
+  const unique = new Map<string, RemoteBatchItem>();
+  for (const row of rows) {
+    const id = row.connectionId.toLowerCase();
+    const device = connections.find((d) => {
+      return d.id === id;
     });
-  const parsed = nodeTunnelServicesSchema.safeParse(requested);
-  if (!parsed.success)
-    throw new Error(
-      "Specify unique operations from exec, fs, resources, meta or tcp.",
-    );
-  const network = service === "network" || services?.includes("tcp") === true;
+    if (!device)
+      throw new Error(
+        "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
+      );
+    const service = approvalService(device, row.service);
+    const scope = remoteApprovalScope(device, row.service);
+    if (!scope) throw new Error("This service is unavailable");
+    if (
+      scope.services.every((p) => {
+        return p.action === "allow";
+      })
+    )
+      continue;
+    const key = id + ":" + service;
+    const previous = unique.get(key);
+    const reason =
+      previous && previous.reason !== row.reason
+        ? previous.reason + "\n" + row.reason
+        : row.reason;
+    unique.set(key, {
+      deviceId: id,
+      service,
+      reason,
+      operations: scope.services.map((p) => {
+        return p.service;
+      }),
+    });
+  }
+  return unique;
+}
+
+function validateAccessOptions(
+  deviceId: string | undefined,
+  options: ApprovalOptions,
+) {
+  const { batchFile } = options;
   if (
-    parsed.data.some((target) => {
-      return (target === "tcp") !== network;
-    })
+    batchFile !== undefined &&
+    (deviceId !== undefined ||
+      options.service !== undefined ||
+      options.reason !== undefined)
   ) {
     throw new Error(
-      "Delegate Control and Network separately. Only Network supports tcp.",
+      "Use --batch-file without a connection ID, --reason or --service.",
     );
   }
-  return parsed.data;
+  if (batchFile === undefined && (!deviceId || !options.reason))
+    throw new Error("Supply a connection ID and --reason, or --batch-file.");
+  return batchFile;
+}
+
+async function requestAccess(
+  deviceId: string | undefined,
+  options: ApprovalOptions,
+) {
+  const batchFile = validateAccessOptions(deviceId, options);
+  const { chatThreadId, connections } = await readDirectory();
+  const actionId = randomUUID();
+  const origin = await getPlatformOrigin();
+  let single = {
+    id: deviceId,
+    service: options.service,
+    reason: options.reason,
+  };
+  if (batchFile !== undefined) {
+    const unique = await readBatch(batchFile, connections);
+    if (!unique.size) {
+      console.log(
+        options.json
+          ? JSON.stringify({ alreadyAllowed: true })
+          : "All requested services are already allowed.",
+      );
+      return;
+    }
+    const items = remoteBatchItems.parse([...unique.values()]);
+    if (items.length > 1) {
+      const url = new URL(remoteBatchPath, origin);
+      url.searchParams.set("actionId", actionId);
+      const encoded = JSON.stringify(items);
+      url.searchParams.set("items", encoded);
+      const authorizationUrl = finalizeActionUrl(
+        url,
+        options.callbackPrompt,
+        () => {
+          return chatThreadId;
+        },
+      );
+      if (Buffer.byteLength(authorizationUrl) > 8192)
+        throw new Error(
+          "Approval URL exceeds 8192 bytes. Shorten the reasons or split the batch.",
+        );
+      const callbackPrompt = new URL(authorizationUrl).searchParams.get(
+        "callbackPrompt",
+      );
+      if (!callbackPrompt) throw new Error("Supply --callback-prompt");
+      const client = initClient(remoteDevicesContract, await getClientConfig());
+      const result = await client.requestBatch({
+        body: {
+          threadId: chatThreadId,
+          actionId,
+          items: encoded,
+          callbackPrompt,
+        },
+      });
+      if (result.status !== 204)
+        handleError(result, "Cannot request remote device access");
+      if (options.json)
+        console.log(JSON.stringify({ items, authorizationUrl }));
+      else {
+        console.log(authorizationUrl);
+        printCallbackTurnInstruction();
+      }
+      return;
+    }
+    const first = items[0];
+    if (!first) return;
+    single = {
+      id: first.deviceId,
+      service: first.service,
+      reason: first.reason,
+    };
+  }
+  const action = remoteDeviceApprovalSchema.parse({
+    deviceId: single.id?.toLowerCase(),
+    service: single.service,
+    actionId,
+    reason: single.reason,
+  });
+
+  const device = connections.find(({ id }) => {
+    return id === action.deviceId;
+  });
+  if (!device) {
+    throw new Error(
+      "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
+    );
+  }
+  const service = approvalService(device, action.service);
+  const url = new URL(`/chats/${chatThreadId}`, origin);
+  url.searchParams.set(deviceApprovalKey, device.id);
+  url.searchParams.set("remoteService", service);
+  url.searchParams.set("reason", action.reason);
+  url.searchParams.set("actionId", action.actionId);
+  const authorizationUrl = finalizeActionUrl(
+    url,
+    options.callbackPrompt,
+    () => {
+      return chatThreadId;
+    },
+  );
+  if (options.json) {
+    console.log(
+      JSON.stringify({
+        connectionId: device.id,
+        displayName: device.displayName,
+        authorizationUrl,
+      }),
+    );
+    return;
+  }
+  console.log(
+    `Review ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
+  );
+  console.log(authorizationUrl);
+  printCallbackTurnInstruction();
 }
 
 function describePermissions(device: ResolvedConnection) {
-  const {
-    services,
-    accessAllowed,
-    accessExpiresAt,
-    unifiedAccess,
-    ...identity
-  } = device;
-  if (!services || unifiedAccess)
-    return { ...identity, accessAllowed, accessExpiresAt };
+  const { services, accessAllowed, accessExpiresAt, ...identity } = device;
+  if (!services) return { ...identity, accessAllowed, accessExpiresAt };
   const time = Date.now();
   return {
     ...identity,
@@ -324,7 +470,6 @@ function displayAccess(device: ResolvedConnection) {
 }
 
 function daemonService(connection: ResolvedConnection) {
-  if (!connection.serviceSessions) return {};
   return {
     service: connection.sharedWithMe
       ? ("shared-control" as const)
@@ -429,6 +574,33 @@ function parsePositiveInt(value: string, label: string): number {
     throw new InvalidArgumentError(`${label} must be a non-negative integer`);
   }
   return parsed;
+}
+
+interface PipeOptions {
+  readonly connectionId?: string;
+  readonly runId?: string;
+  readonly threadId?: string;
+  readonly service?: string;
+  readonly reason: string;
+  readonly remoteHost: string;
+  readonly remotePort?: number;
+}
+
+function validatePipeTarget(options: PipeOptions) {
+  if (options.threadId !== undefined && options.runId !== undefined)
+    throw new Error("Choose either --thread-id or --run-id.");
+  if (options.service !== undefined) {
+    if (options.threadId !== undefined) {
+      if (
+        options.service !== "svc:agent" &&
+        options.service !== "svc:agent:context"
+      )
+        throw new Error("Use svc:agent or svc:agent:context with --thread-id.");
+    } else if (options.service !== "svc:agent" || options.runId === undefined)
+      throw new Error("Use --service svc:agent with --run-id or --thread-id.");
+    if (options.remotePort !== undefined)
+      throw new Error("Choose either --service or --remote-port.");
+  }
 }
 
 function parseRemoteHost(value: string): string {
@@ -584,20 +756,14 @@ export function createRemoteCommand(): Command {
           assertDeviceAccess(resolved, "resources");
           assertCapability("computer-use:shell:write", "Remote resources");
           const snapshot = async () => {
-            if (resolved.serviceSessions)
-              return requestDaemon(resolved.id, {
+            return requestDaemon(
+              resolved.id,
+              {
                 type: "resources",
                 reason: options.reason,
-              });
-            const tunnel = await openCliTunnel({
-              connectionId: resolved.id,
-              services: ["svc:resources"],
-            });
-            try {
-              return await resourceSnapshot(tunnel, options.reason);
-            } finally {
-              tunnel.close("Resource snapshot complete");
-            }
+              },
+              undefined,
+            );
           };
           console.log(
             JSON.stringify(
@@ -687,17 +853,17 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the current user for one hour of Control or Network access across chats",
+      "Ask the user to choose how long to allow Control or Network across chats",
     )
     .argument(
-      "<connection-id>",
+      "[connection-id]",
       "Exact connection ID from okou remote list --json",
     )
     .option(
       "--service <service>",
       "control (default) for computer access or network for TCP forwarding only.",
     )
-    .requiredOption(
+    .option(
       "--reason <reason>",
       "Why the task needs this device (1–500 characters)",
     )
@@ -706,66 +872,11 @@ export function createRemoteCommand(): Command {
       "Required. Describe the task and next step after approval (max 200 characters)",
     )
     .option("--json", "Print the exact review URL as JSON")
-    .action(
-      withErrorHandler(
-        async (
-          deviceId: string,
-          options: {
-            readonly reason: string;
-            readonly service?: string;
-            readonly callbackPrompt?: string;
-            readonly json?: boolean;
-          },
-        ) => {
-          const action = remoteDeviceApprovalSchema.parse({
-            deviceId: deviceId.toLowerCase(),
-            service: options.service,
-            actionId: randomUUID(),
-            reason: options.reason,
-          });
-          const { chatThreadId, connections } = await readDirectory();
-          const device = connections.find(({ id }) => {
-            return id === action.deviceId;
-          });
-          if (!device) {
-            throw new Error(
-              "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
-            );
-          }
-          const service = approvalService(device, action.service);
-          const url = new URL(
-            `/chats/${chatThreadId}`,
-            await getPlatformOrigin(),
-          );
-          url.searchParams.set(deviceApprovalKey, device.id);
-          url.searchParams.set("remoteService", service);
-          url.searchParams.set("reason", action.reason);
-          url.searchParams.set("actionId", action.actionId);
-          const authorizationUrl = finalizeActionUrl(
-            url,
-            options.callbackPrompt,
-            () => {
-              return chatThreadId;
-            },
-          );
-          if (options.json) {
-            console.log(
-              JSON.stringify({
-                connectionId: device.id,
-                displayName: device.displayName,
-                authorizationUrl,
-              }),
-            );
-            return;
-          }
-          console.log(
-            `Review one hour of ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
-          );
-          console.log(authorizationUrl);
-          printCallbackTurnInstruction();
-        },
-      ),
-    );
+    .option(
+      "--batch-file <path>",
+      "JSON array of 1–20 {connectionId, service: control|network, reason} requests. One review and one callback.",
+    )
+    .action(withErrorHandler(requestAccess));
 
   remote
     .command("exec")
@@ -962,44 +1073,21 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     );
 
   remote
-    .command("delegate")
-    .description(
-      "Issue a short-lived JWT for okou-node pipe. Pipe stdout directly to the client over a trusted channel.",
-    )
-    .requiredOption("--connection-id <id>", "Target node connection ID")
-    .option("--service <service>", "control or network")
-    .option(
-      "--operations <names...>",
-      "Limit control to exec, fs, resources or meta. Network supports tcp only.",
-    )
-    .option("--services <scopes...>", "Legacy exact scopes within one service")
-    .action(
-      withErrorHandler(async (options: Delegation) => {
-        if (process.stdout.isTTY)
-          throw new Error(
-            "Pipe stdout to okou-node pipe. Do not display the ticket.",
-          );
-        assertCapability("computer-use:shell:write", "Node delegation");
-        const ticket = await delegateNodePipe({
-          connectionId: uuid().parse(options.connectionId),
-          services: delegatedScopes(options),
-        });
-        process.stdout.write(ticket + "\n");
-      }),
-    );
-
-  remote
     .command("pipe")
     .description(
-      "Forward a loopback port via --connection-id (Desktop/Node) or --run-id (Sandbox port or agent)",
+      "Forward a loopback port via --connection-id (Desktop/Node) or --thread-id (Sandbox port or agent)",
+    )
+    .option(
+      "--thread-id <id>",
+      "Another Thread of yours with a running Sandbox in this organization.",
     )
     .option(
       "--run-id <id>",
-      "Another active Run of yours in this organization. TCP requires okou remote publish --port.",
+      "Legacy Run publication. Use --thread-id for Thread nodes.",
     )
     .option(
       "--service <target>",
-      "Use svc:agent with --run-id for the active agent service (normally read-only context). Requires chat-event:write.",
+      "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher. Requires chat-event:write.",
     )
     .option(
       "--connection-id <id>",
@@ -1023,86 +1111,70 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       parsePort,
     )
     .action(
-      withErrorHandler(
-        async (
-          port: number,
-          options: {
-            readonly connectionId?: string;
-            readonly runId?: string;
-            readonly service?: string;
-            readonly reason: string;
-            readonly remoteHost: string;
-            readonly remotePort?: number;
-          },
-        ) => {
-          if (options.service !== undefined) {
-            if (options.service !== "svc:agent" || options.runId === undefined)
-              throw new Error("Use --service svc:agent with --run-id.");
-            if (options.remotePort !== undefined)
-              throw new Error("Choose either --service or --remote-port.");
-          }
-          const destination = options.remotePort ?? port;
-          const address =
-            options.service ?? `${options.remoteHost}:${destination}`;
-          const log = (message: string) => {
-            console.error(`okou remote pipe: ${message}`);
-          };
-          if (options.runId !== undefined) {
-            if (options.connectionId !== undefined)
-              throw new Error("Choose either --run-id or --connection-id.");
-            if (options.remoteHost !== "127.0.0.1")
-              throw new Error("Sandbox pipes only support 127.0.0.1.");
-            if (!uuid().safeParse(options.runId).success)
-              throw new Error("Expected a Run UUID for --run-id.");
-            assertCapability(
-              options.service ? "chat-event:write" : "sandbox-node:publish",
-              "Sandbox pipe",
+      withErrorHandler(async (port: number, options: PipeOptions) => {
+        validatePipeTarget(options);
+        const destination = options.remotePort ?? port;
+        const address =
+          options.service ?? `${options.remoteHost}:${destination}`;
+        const log = (message: string) => {
+          console.error(`okou remote pipe: ${message}`);
+        };
+        const peerId = options.threadId ?? options.runId;
+        if (peerId !== undefined) {
+          if (options.connectionId !== undefined)
+            throw new Error(
+              options.threadId !== undefined
+                ? "Choose either --thread-id or --connection-id."
+                : "Choose either --run-id or --connection-id.",
             );
-            const peer = await openSandboxTunnel(
-              options.runId,
-              options.service ?? destination,
+          if (options.remoteHost !== "127.0.0.1")
+            throw new Error("Sandbox pipes only support 127.0.0.1.");
+          if (!uuid().safeParse(peerId).success)
+            throw new Error(
+              options.threadId !== undefined
+                ? "Expected a Thread UUID for --thread-id."
+                : "Expected a Run UUID for --run-id.",
             );
-            return runTunnelForward(
-              peer,
-              "sandbox",
-              port,
-              address,
-              log,
-              options.reason,
-            );
-          }
-          if (!options.connectionId)
-            throw new Error("Specify --run-id or --connection-id.");
-          const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "forward");
-          assertCapability("computer-use:shell:write", "Desktop remote pipe");
-          if (resolved.serviceSessions) {
-            await requestDaemon(
-              resolved.id,
-              { type: "forward", port, address, reason: options.reason },
-              () => {
-                log(
-                  `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+          if (options.threadId !== undefined && options.service)
+            assertCapability("sandbox-node:publish", "Thread pipe");
+          assertCapability(
+            options.service ? "chat-event:write" : "sandbox-node:publish",
+            "Sandbox pipe",
+          );
+          const peer =
+            options.threadId !== undefined
+              ? await openThreadTunnel(
+                  peerId.toLowerCase(),
+                  options.service ?? "tcp://" + address,
+                )
+              : await openSandboxTunnel(
+                  peerId,
+                  options.service ? "svc:agent" : destination,
                 );
-              },
-            );
-            return;
-          }
-          const tunnel = await openCliTunnel({
-            connectionId: resolved.id,
-            services: ["tcp"],
-            log,
-          });
-          await runTunnelForward(
-            tunnel,
-            "computer",
+          return runTunnelForward(
+            peer,
+            "sandbox",
             port,
             address,
             log,
             options.reason,
           );
-        },
-      ),
+        }
+        if (!options.connectionId)
+          throw new Error("Specify --thread-id, --run-id or --connection-id.");
+        const resolved = await resolveConnection(options.connectionId);
+        assertDeviceAccess(resolved, "forward");
+        assertCapability("computer-use:shell:write", "Desktop remote pipe");
+        await requestDaemon(
+          resolved.id,
+          { type: "forward", port, address, reason: options.reason },
+          () => {
+            log(
+              `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+            );
+          },
+        );
+      }),
     );
 
   remote
@@ -1207,7 +1279,10 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       "Register a local Agent service only as svc:agent",
       parsePort,
     )
-    .option("--json", "Print the Run ID and registered targets as JSON")
+    .option(
+      "--json",
+      "Print the Thread ID when available, Run ID and targets as JSON",
+    )
     .action(
       withErrorHandler(
         async (options: {
@@ -1234,14 +1309,15 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
                 log: (message) => {
                   return console.error(message);
                 },
-                ready: (runId, targets) => {
+                ready: (runId, targets, threadId) => {
                   console.log(
                     options.json
-                      ? JSON.stringify({ runId, targets })
+                      ? JSON.stringify({ threadId, runId, targets })
                       : "Registered " +
                           targets.join(", ") +
-                          " on Run " +
-                          runId +
+                          (threadId
+                            ? " on Thread " + threadId
+                            : " on Run " + runId) +
                           ". Keep this process running to stay connected.",
                   );
                 },
@@ -1259,12 +1335,12 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
   remote
     .command("__daemon", { hidden: true })
     .description(
-      "Internal detached relay daemon for a remote Desktop connection",
+      "Internal detached tunnel daemon for a remote Desktop connection",
     )
     .argument("<connection-id>", "Desktop connection ID")
-    .argument("[service]", "Service session")
+    .argument("<service>", "Service session")
     .action(
-      withErrorHandler(async (connectionId: string, service?: string) => {
+      withErrorHandler(async (connectionId: string, service: string) => {
         await runRemoteDaemonProcess(connectionId, service);
       }),
     );

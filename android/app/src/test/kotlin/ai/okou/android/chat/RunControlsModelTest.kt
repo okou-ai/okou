@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.chat
 
 import ai.okou.android.*
@@ -8,7 +10,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
@@ -16,9 +17,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -30,7 +33,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class RunControlsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val secondRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -62,14 +64,16 @@ internal abstract class RunControlsModelTestFixture {
         seq: Long,
         run: String? = HISTORY_RUN,
         type: String = "input.prompt",
+        text: String = "Keep all input",
+        revoke: String? = null,
     ) =
         historyEventWire(
             if (id.length == 36) id else eventId(id),
             seq,
             type = type,
-            payload =
-                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Keep all input"}]}}""",
+            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
             run = run,
+            revoke = revoke,
         )
 
     protected fun controlEvent(
@@ -88,15 +92,12 @@ internal abstract class RunControlsModelTestFixture {
             revoke = revoke,
         )
 
-    protected class Remote(api: ChatListApiFixture) {
+    protected inner class Remote(api: ChatListApiFixture) {
         val rows = AtomicReference<List<HistoryEvent>>(emptyList())
         val posts = ConcurrentLinkedQueue<JsonObject>()
         val requests = ConcurrentLinkedQueue<RecordedRequest>()
         val failRows = AtomicBoolean()
-        @Volatile
-        var write: (JsonObject) -> MockResponse = {
-            jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
-        }
+        @Volatile var write: (JsonObject) -> MockResponse = { acceptedResponse() }
 
         fun set(vararg values: String) = rows.set(values.map(HistoryEvent::decode))
 
@@ -144,6 +145,7 @@ internal abstract class RunControlsModelTestFixture {
         val retired: CompletableDeferred<Unit>,
         val dispatcher: CoroutineDispatcher,
         val cache: ChatCacheStore,
+        val scopeJobs: MutableList<Job>,
     )
 
     protected class Peer(
@@ -159,45 +161,57 @@ internal abstract class RunControlsModelTestFixture {
         dispatcher: CoroutineDispatcher,
         authorized: () -> Boolean,
         onAuthFailure: (ViewModelStore, Exception) -> Unit,
+        scopeJobs: MutableList<Job>,
         beforeWait: (RunControlsModel) -> Unit = {},
         block:
             suspend TestScope.(ConversationHistoryModel, RunControlsModel, ViewModelStore) -> Unit,
     ) {
         val lease = cache.open(api.identity, authorized)
-        val history =
-            ConversationHistoryModel(
-                api.service,
-                lease,
-                backgroundScope,
-                authorized,
-                { throw it },
-                {},
-                dispatcher,
-            )
         val owners = ViewModelStore()
+        var history: ConversationHistoryModel? = null
         try {
+            val activeHistory =
+                ConversationHistoryModel(
+                    api.service,
+                    lease,
+                    backgroundScope,
+                    authorized,
+                    { throw it },
+                    {},
+                    dispatcher,
+                )
+            history = activeHistory
             val controls =
                 RunControlsModel(
                         api.service,
                         registry,
                         api.identity,
-                        history,
+                        activeHistory,
                         authorized,
                         { onAuthFailure(owners, it) },
                         dispatcher,
                     )
-                    .also { owners.put("controls", it) }
-            history.open(thread())
+                    .also {
+                        owners.put("controls", it)
+                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                    }
+            activeHistory.open(thread())
             beforeWait(controls)
-            history.uiState.first {
+            activeHistory.uiState.first {
                 it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
             }
             runCurrent()
-            block(history, controls, owners)
+            block(activeHistory, controls, owners)
         } finally {
-            owners.clear()
-            history.close()
-            lease.close()
+            try {
+                owners.clear()
+            } finally {
+                try {
+                    history?.close()
+                } finally {
+                    lease.close()
+                }
+            }
         }
     }
 
@@ -213,47 +227,57 @@ internal abstract class RunControlsModelTestFixture {
         block: suspend TestScope.(Fixture) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
+        val scopeJobs = mutableListOf<Job>()
         Dispatchers.setMain(dispatcher)
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-        val registry = RunControlOwners()
-        val auth = AtomicBoolean(true)
-        val retired = CompletableDeferred<Unit>()
         try {
-            ChatListApiFixture().use { api ->
-                val remote = Remote(api).apply { set(*initial.toTypedArray()) }
-                withOwnerSession(
-                    api,
-                    cache,
-                    registry,
-                    dispatcher,
-                    auth::get,
-                    { owners, e ->
-                        if (!retireOnFailure) throw e
-                        auth.set(false)
-                        owners.clear()
-                        retired.complete(Unit)
-                    },
-                    beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
-                ) { history, controls, owners ->
-                    block(
-                        Fixture(
+            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+            val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
+            try {
+                try {
+                    val registry = RunControlOwners()
+                    val auth = AtomicBoolean(true)
+                    val retired = CompletableDeferred<Unit>()
+                    ChatListApiFixture().use { api ->
+                        val remote = Remote(api).apply { set(*initial.toTypedArray()) }
+                        withOwnerSession(
                             api,
-                            remote,
-                            history,
-                            controls,
-                            registry,
-                            owners,
-                            auth,
-                            retired,
-                            dispatcher,
                             cache,
-                        ),
-                    )
+                            registry,
+                            dispatcher,
+                            auth::get,
+                            { owners, e ->
+                                if (!retireOnFailure) throw e
+                                auth.set(false)
+                                owners.clear()
+                                retired.complete(Unit)
+                            },
+                            scopeJobs,
+                            beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
+                        ) { history, controls, owners ->
+                            block(
+                                Fixture(
+                                    api,
+                                    remote,
+                                    history,
+                                    controls,
+                                    registry,
+                                    owners,
+                                    auth,
+                                    retired,
+                                    dispatcher,
+                                    cache,
+                                    scopeJobs,
+                                ),
+                            )
+                        }
+                    }
+                } finally {
+                    drainScopeJobs(scopeJobs)
                 }
+            } finally {
+                withContext(NonCancellable) { cache.close() }
             }
         } finally {
-            cache.close()
             Dispatchers.resetMain()
         }
     }
@@ -269,9 +293,25 @@ internal abstract class RunControlsModelTestFixture {
             fixture.dispatcher,
             { true },
             { _, e -> throw e },
+            fixture.scopeJobs,
         ) { history, controls, owners ->
             block(Peer(controls, history, owners))
         }
+
+    protected fun Fixture.setWithTwoRuns(extra: String) = remote.set(*twoRuns.toTypedArray(), extra)
+
+    protected fun Fixture.setTerminalReplacement() =
+        remote.set(
+            input("input", 1),
+            controlEvent("terminal", 2, "run.completed"),
+            input("replacement", 3, secondRun),
+        )
+
+    protected fun Fixture.assertPosts(count: Int, label: String = "") =
+        assertEquals(label, count, remote.posts.size)
+
+    protected val Fixture.lastPostEventId
+        get() = remote.posts.last().str("clientEventId")
 
     protected suspend fun Fixture.refresh() {
         val old = history.state.confirmation?.revision ?: 0
@@ -285,8 +325,20 @@ internal abstract class RunControlsModelTestFixture {
         it.phases[id] == phase
     }
 
+    protected suspend fun RunControlsModel.awaitAllPhase(phase: Phase) = uiState.first {
+        it.phases.values.all { p -> p == phase }
+    }
+
     protected suspend fun RunControlsModel.awaitSingleAccepted(): RunControlIntent =
         uiState.first { it.phases.values.singleOrNull() == Phase.Accepted }.pending.single()
+
+    protected suspend fun RunControlsModel.awaitTargetAccepted(targetId: String): RunControlIntent =
+        uiState
+            .first { s ->
+                s.pending.any { it.targetId == targetId && s.phases[it.id] == Phase.Accepted }
+            }
+            .pending
+            .single { it.targetId == targetId }
 
     protected suspend fun Fixture.accept(
         count: Int = 1,
@@ -305,67 +357,41 @@ internal abstract class RunControlsModelTestFixture {
         .pending
         .single()
 
-    protected suspend fun withGate(
-        install: (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-        onFinally: () -> Unit = {},
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
-    ) {
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        install(entered, release)
-        try {
-            block(entered, release)
-        } finally {
-            onFinally()
-            release.countDown()
-        }
-    }
-
     protected suspend fun Fixture.withHeldEventRows(
         onHold: (RecordedRequest) -> Unit = {},
         onFinally: () -> Unit = {},
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+        block: suspend (TestGate) -> Unit,
     ) {
         val first = AtomicBoolean(true)
-        withGate(
-            install = { entered, release ->
-                api.beforeHistoryResponse = { request ->
-                    if (
-                        request.requestUrl?.pathSegments?.last() == "event-rows" &&
-                            first.getAndSet(false)
-                    ) {
-                        onHold(request)
-                        entered.complete(Unit)
-                        release.await()
-                    }
+        withGate(onFinally = onFinally) { gate ->
+            api.beforeHistoryResponse = { request ->
+                if (
+                    request.requestUrl?.pathSegments?.last() == "event-rows" &&
+                        first.getAndSet(false)
+                ) {
+                    onHold(request)
+                    gate.hold()
                 }
-            },
-            onFinally = onFinally,
-            block = block,
-        )
+            }
+            block(gate)
+        }
     }
 
     protected suspend fun Fixture.withHeldWrite(
         predicate: (JsonObject) -> Boolean = { true },
-        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+        block: suspend (TestGate) -> Unit,
     ) {
         val first = AtomicBoolean(true)
-        withGate(
-            install = { entered, release ->
-                remote.write = { body ->
-                    if (predicate(body) && first.getAndSet(false)) {
-                        entered.complete(Unit)
-                        release.await()
-                    }
-                    acceptedResponse()
-                }
-            },
-            block = block,
-        )
+        withGate { gate ->
+            remote.write = { body ->
+                if (predicate(body) && first.getAndSet(false)) gate.hold()
+                acceptedResponse()
+            }
+            block(gate)
+        }
     }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class RunControlsModelTest : RunControlsModelTestFixture() {
@@ -380,7 +406,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 setOf(HISTORY_RUN, secondRun),
                 f.remote.posts.map { it.str("interruptsRunId") }.toSet(),
             )
-            assertEquals(2, f.remote.posts.size)
+            f.assertPosts(2)
             assertEquals(2, f.remote.posts.map { it.str("clientEventId") }.distinct().size)
             assertTrue(
                 f.remote.requests.all { it.getHeader("Authorization") == "Bearer fixture-token" },
@@ -398,14 +424,14 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             val receipt = failed.actionFailures.single()
             val intent = receipt.value
             assertEquals(Phase.Retryable, failed.phases[intent.id])
-            assertEquals(3, f.remote.posts.size)
+            f.assertPosts(3)
             assertEquals(1, f.remote.posts.distinct().size)
             assertTrue(f.controls.consumeActionFailure(receipt))
             assertFalse(f.controls.consumeActionFailure(receipt))
             f.remote.write = { acceptedResponse() }
             f.controls.retry(intent.id)
             f.controls.retryAndAwait(intent.id, Phase.Accepted)
-            assertEquals(4, f.remote.posts.size)
+            f.assertPosts(4)
             assertEquals(f.remote.posts.first(), f.remote.posts.last())
         }
 
@@ -417,38 +443,30 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.remote.set(input("input", 1), controlEvent("other-actor", 2, "control.interrupt"))
             f.controls.check(CHAT_PERSONAL)
             assertTrue(f.controls.awaitSettled().actionFailures.isEmpty())
-            assertEquals(1, f.remote.posts.size)
+            f.assertPosts(1)
         }
 
     @Test
-    fun supersedingRunAndStaleDisplayedThreadCannotInheritAnOldStop() = controlsTest { f ->
-        f.remote.set(
-            input("input", 1),
-            controlEvent("terminal", 2, "run.completed"),
-            input("new", 3, secondRun),
-        )
-        f.refresh()
-        f.controls.stopRuns()
-        assertTrue(f.remote.posts.isEmpty())
-        f.history.open(thread(CHAT_IN_PROJECT))
-        f.controls.stopRuns(secondRun)
-        assertTrue(f.remote.posts.isEmpty())
-    }
-
-    @Test
-    fun retryOfAnOldRunThatEndedCannotStopTheReplacementRun() = controlsTest { f ->
-        f.controls.stopRuns()
-        val intent = f.controls.awaitSingleAccepted()
-        f.refresh()
-        f.controls.checkAndAwait(intent.id, Phase.Retryable)
-        f.remote.set(
-            input("input", 1),
-            controlEvent("end", 2, "run.completed"),
-            input("replacement", 3, secondRun),
-        )
-        f.controls.retry(intent.id)
-        f.controls.awaitSettled()
-        assertEquals(1, f.remote.posts.size)
+    fun supersedingRunCannotInheritAFreshOrRetriedOldStop() = runTest {
+        withControls { f ->
+            f.setTerminalReplacement()
+            f.refresh()
+            f.controls.stopRuns()
+            f.assertPosts(0)
+            f.history.open(thread(CHAT_IN_PROJECT))
+            f.controls.stopRuns(secondRun)
+            f.assertPosts(0)
+        }
+        withControls { f ->
+            f.controls.stopRuns()
+            val intent = f.controls.awaitSingleAccepted()
+            f.refresh()
+            f.controls.checkAndAwait(intent.id, Phase.Retryable)
+            f.setTerminalReplacement()
+            f.controls.retry(intent.id)
+            f.controls.awaitSettled()
+            f.assertPosts(1)
+        }
     }
 
     @Test
@@ -492,7 +510,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.controls.skip(CHAT_PERSONAL, active)
             f.controls.skip(CHAT_PERSONAL, manual)
             assertTrue(f.controls.state.pending.isEmpty())
-            assertTrue(f.remote.posts.isEmpty())
+            f.assertPosts(0)
             f.controls.skip(CHAT_PERSONAL, automation)
             f.controls.awaitSingleAccepted()
             assertEquals(automation, f.remote.posts.single().str("revokesEventId"))
@@ -501,17 +519,11 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 input("input", 1),
                 input(manual, 2, null),
                 queuedAuto,
-                controlEvent(
-                    "consumed",
-                    4,
-                    "input.automation",
-                    run = secondRun,
-                    revoke = automation,
-                ),
+                controlEvent("consumed", 4, "input.automation", secondRun, automation),
             )
             f.controls.check(CHAT_PERSONAL)
             f.controls.awaitSettled()
-            assertEquals(1, f.remote.posts.size)
+            f.assertPosts(1)
         }
     }
 
@@ -533,29 +545,26 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             assertTrue(submitted.visibleQueueIds(f.history.state, CHAT_PERSONAL).isEmpty())
             f.remote.failRows.set(true)
             f.controls.check(CHAT_PERSONAL)
-            f.controls.uiState.first { it.phases.values.all { phase -> phase == Phase.Unknown } }
+            f.controls.awaitAllPhase(Phase.Unknown)
             f.remote.failRows.set(false)
             f.refresh()
             f.controls.checkUnknown(CHAT_PERSONAL)
-            val checked =
-                f.controls.uiState.first {
-                    it.phases.values.all { phase -> phase == Phase.Retryable }
-                }
+            val checked = f.controls.awaitAllPhase(Phase.Retryable)
             assertEquals(submitted.pending, checked.actionFailures.map { it.value })
             assertEquals(
                 setOf(earlier, automation),
                 checked.visibleQueueIds(f.history.state, CHAT_PERSONAL),
             )
-            assertEquals(2, f.remote.posts.size)
+            f.assertPosts(2)
         }
     }
 
     @Test
     fun aStopSettledByReadbackCannotBeSubmittedAgainAgainstHeldHistory() = controlsTest { f ->
         val intent = f.acceptStop()
-        f.withHeldEventRows { entered, release ->
+        f.withHeldEventRows { gate ->
             f.history.refresh()
-            entered.await()
+            gate.awaitEntered()
             f.remote.set(input("input", 1), controlEvent(intent.id, 2, "control.interrupt"))
             f.controls.check(CHAT_PERSONAL)
             val settled = f.controls.awaitSettled()
@@ -563,8 +572,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             assertEquals(HISTORY_RUN, f.history.state.transcript?.activeRunId)
             f.controls.stopRuns()
             runCurrent()
-            assertEquals(1, f.remote.posts.size)
-            release.countDown()
+            f.assertPosts(1)
+            gate.open()
         }
         f.history.uiState.first { HISTORY_RUN in it.transcript?.terminatedRunIds.orEmpty() }
         f.controls.uiState.first { it.settledRuns[CHAT_PERSONAL].isNullOrEmpty() }
@@ -579,16 +588,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 listOf(
                     input("input", 1),
                     controlEvent("completed", 2, "run.completed"),
-                    input(original, 3, run = null, type = "input.automation"),
-                    historyEventWire(
-                        id = queued,
-                        seq = 4,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Check the checklist"}]}}""",
-                        run = null,
-                        revoke = original,
-                    ),
+                    input(original, 3, null, "input.automation"),
+                    input(queued, 4, null, "input.automation", "Check the checklist", original),
                 ),
         ) { f ->
             assertEquals(setOf(queued), f.history.state.transcript?.pendingInputIds)
@@ -598,52 +599,49 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             )
             f.controls.skip(CHAT_PERSONAL, queued)
             assertTrue(f.controls.state.pending.isEmpty())
-            assertTrue(f.remote.posts.isEmpty())
+            f.assertPosts(0)
         }
     }
 
     @Test
-    fun missingHistoryDuringStopCheckClearsTranscriptAndStoredPosition() = controlsTest { f ->
-        val intent = f.acceptStop()
-        f.history.rememberReadingAnchor(CHAT_PERSONAL, ConversationAnchor(eventId("input"), 18f))
-        runCurrent()
-        f.api.historyRows = { errorResponse("NOT_FOUND", "Chat missing", 404) }
-        f.controls.checkAndAwait(intent.id, Phase.Unknown)
-        runCurrent()
-        assertEquals(HistoryPhase.Missing, f.history.state.phase)
-        assertNull(f.history.state.transcript)
-        assertNull(f.history.restoreReadingAnchor(CHAT_PERSONAL))
-        assertEquals(1, f.remote.posts.size)
-        f.cache.open(f.api.identity, f.authorized::get).use { reopened ->
-            assertNull(reopened.loadHistory(CHAT_PERSONAL))
-            assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
-        }
-    }
-
-    @Test
-    fun olderStopCheckDenialCannotEraseReconfirmedHistory() = controlsTest { f ->
-        val intent = f.acceptStop()
+    fun stopCheckDenialsClearMissingHistoryUnlessSupersededByReconfirmation() = runTest {
         val anchor = ConversationAnchor(eventId("input"), 18f)
-        f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
-        val rows = f.api.historyRows
-        withGate(
-            install = { entered, release ->
+        withControls { f ->
+            val intent = f.acceptStop()
+            f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+            runCurrent()
+            f.api.historyRows = { errorResponse("NOT_FOUND", "Chat missing", 404) }
+            f.controls.checkAndAwait(intent.id, Phase.Unknown)
+            runCurrent()
+            assertEquals(HistoryPhase.Missing, f.history.state.phase)
+            assertNull(f.history.state.transcript)
+            assertNull(f.history.restoreReadingAnchor(CHAT_PERSONAL))
+            f.assertPosts(1)
+            f.cache.open(f.api.identity, f.authorized::get).use { reopened ->
+                assertNull(reopened.loadHistory(CHAT_PERSONAL))
+                assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
+            }
+        }
+        withControls { f ->
+            val intent = f.acceptStop()
+            f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+            val rows = f.api.historyRows
+            val first = AtomicBoolean(true)
+            withGate { gate ->
                 f.api.historyRows = { request ->
-                    if (entered.complete(Unit)) {
-                        release.await()
-                        errorResponse("FORBIDDEN", "Access denied", 403)
+                    if (first.getAndSet(false)) {
+                        gate.hold { errorResponse("FORBIDDEN", "Access denied", 403) }
                     } else rows(request)
                 }
-            },
-        ) { entered, _ ->
-            f.controls.check(CHAT_PERSONAL)
-            entered.await()
-            f.refresh()
+                f.controls.check(CHAT_PERSONAL)
+                gate.awaitEntered()
+                f.refresh()
+            }
+            f.controls.awaitPhase(intent.id, Phase.Unknown)
+            assertEquals(HistoryPhase.Ready, f.history.state.phase)
+            assertEquals(anchor, f.history.restoreReadingAnchor(CHAT_PERSONAL))
+            f.assertPosts(1)
         }
-        f.controls.awaitPhase(intent.id, Phase.Unknown)
-        assertEquals(HistoryPhase.Ready, f.history.state.phase)
-        assertEquals(anchor, f.history.restoreReadingAnchor(CHAT_PERSONAL))
-        assertEquals(1, f.remote.posts.size)
     }
 
     @Test
@@ -660,7 +658,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.controls.retry(intent.id)
             f.refresh()
             assertEquals(HistoryPhase.Ready, f.history.state.phase)
-            assertEquals(1, f.remote.posts.size)
+            f.assertPosts(1)
         }
 
     @Test
@@ -681,55 +679,54 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 }
             }
             val first = AtomicBoolean(true)
-            withGate(
-                install = { entered, release ->
-                    f.api.historyDetail = {
-                        if (first.getAndSet(false)) {
-                            entered.complete(Unit)
-                            release.await()
-                        }
-                        detailResponse(CHAT_DATE)
-                    }
-                },
-                onFinally = { f.remote.failRows.set(false) },
-            ) { entered, release ->
+            withGate(onFinally = { f.remote.failRows.set(false) }) { gate ->
+                f.api.historyDetail = {
+                    if (first.getAndSet(false)) gate.hold()
+                    detailResponse(CHAT_DATE)
+                }
                 f.history.invalidateDetail(CHAT_PERSONAL)
-                entered.await()
+                gate.awaitEntered()
                 f.remote.failRows.set(true)
                 val failed =
                     if (retry) f.controls.retryAndAwait(intent.id, Phase.Unknown)
                     else f.controls.checkAndAwait(intent.id, Phase.Unknown)
                 assertEquals(label, ChatReadPhase.Loading, f.history.state.detailPhase)
                 assertEquals(label, Phase.Unknown, failed.phases[intent.id])
-                release.countDown()
+                gate.open()
                 val recovered = f.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
                 assertEquals(label, CHAT_DATE, recovered.detail?.lastReadAt)
                 assertEquals(label, Phase.Unknown, f.controls.state.phases[intent.id])
                 assertEquals(label, listOf(intent), f.controls.state.pending)
-                assertEquals(label, 1, f.remote.posts.size)
+                f.assertPosts(1, label)
             }
         }
     }
 
     @Test
-    fun metadataFailureFinishesWhileOutcomeReadIsPendingAndDoesNotPreventReconciliation() =
-        controlsTest { f ->
-            val intent = f.acceptStop()
-            f.withHeldEventRows { entered, release ->
-                f.controls.check(CHAT_PERSONAL)
-                entered.await()
-                f.api.historyDetail = { errorResponse("UNAVAILABLE", "Metadata unavailable", 503) }
-                f.history.refreshDetail { it.detailPhase == ChatReadPhase.Failed }
-                val failed = f.controls.state
-                assertEquals(Phase.Checking, failed.phases[intent.id])
-                assertEquals(listOf(intent), failed.pending)
-                f.api.historyDetail = { detailResponse(null) }
-                release.countDown()
-                f.controls.awaitPhase(intent.id, Phase.Retryable)
-                f.history.refreshDetail()
-                assertEquals(1, f.remote.posts.size)
-            }
+    fun heldControlReadDoesNotBlockHistoryOrMetadataRecovery() = controlsTest { f ->
+        val intent = f.acceptStop()
+        f.withHeldEventRows { gate ->
+            f.controls.check(CHAT_PERSONAL)
+            gate.awaitEntered()
+            f.refresh()
+            assertEquals(HistoryPhase.Ready, f.history.state.phase)
+            assertEquals(Phase.Checking, f.controls.state.phases[intent.id])
+            assertEquals(
+                "Keep all input",
+                f.history.state.transcript!!.messages.single().blocks.single().text,
+            )
+            f.api.historyDetail = { errorResponse("UNAVAILABLE", "Metadata unavailable", 503) }
+            f.history.refreshDetail { it.detailPhase == ChatReadPhase.Failed }
+            val failed = f.controls.state
+            assertEquals(Phase.Checking, failed.phases[intent.id])
+            assertEquals(listOf(intent), failed.pending)
+            f.api.historyDetail = { detailResponse(null) }
+            gate.open()
+            f.controls.awaitPhase(intent.id, Phase.Retryable)
+            f.history.refreshDetail()
+            f.assertPosts(1)
         }
+    }
 
     @Test
     fun newerRecoveryReadSurvivesAnOlderOutcomeReadFailure() = controlsTest { f ->
@@ -740,39 +737,21 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
         }
         f.api.historyDetail = { detailResponse(null) }
-        f.withHeldEventRows { entered, release ->
+        f.withHeldEventRows { gate ->
             f.controls.check(CHAT_PERSONAL)
-            entered.await()
+            gate.awaitEntered()
             f.history.refreshDetail {
                 it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == null
             }
             f.remote.failRows.set(true)
-            release.countDown()
+            gate.open()
             val failed = f.controls.awaitPhase(intent.id, Phase.Unknown)
             assertEquals(ChatReadPhase.Ready, f.history.state.detailPhase)
             assertNull(f.history.state.detail?.lastReadAt)
             assertEquals(Phase.Unknown, failed.phases[intent.id])
             assertEquals(listOf(intent), failed.pending)
-            assertEquals(1, f.remote.posts.size)
+            f.assertPosts(1)
         }
-    }
-
-    @Test
-    fun heldControlReadDoesNotBlockOrdinaryHistory() = controlsTest { f ->
-        val intent = f.acceptStop()
-        f.withHeldEventRows { entered, _ ->
-            f.controls.check(CHAT_PERSONAL)
-            entered.await()
-            f.refresh()
-            assertEquals(HistoryPhase.Ready, f.history.state.phase)
-            assertEquals(Phase.Checking, f.controls.state.phases[intent.id])
-            assertEquals(
-                "Keep all input",
-                f.history.state.transcript!!.messages.single().blocks.single().text,
-            )
-            assertEquals(1, f.remote.posts.size)
-        }
-        f.controls.awaitPhase(intent.id, Phase.Retryable)
     }
 
     @Test
@@ -781,27 +760,25 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             val label = "readFails=$readFails"
             withControls(initial = twoRuns) { f ->
                 val original = f.acceptStop()
-                f.withHeldEventRows(onFinally = { f.remote.failRows.set(false) }) {
-                    readEntered,
-                    releaseRead ->
-                    f.withHeldWrite { postEntered, releasePost ->
+                f.withHeldEventRows(onFinally = { f.remote.failRows.set(false) }) { readGate ->
+                    f.withHeldWrite { postGate ->
                         f.controls.check(CHAT_PERSONAL)
-                        readEntered.await()
+                        readGate.awaitEntered()
                         f.controls.stopRuns(secondRun)
-                        postEntered.await()
+                        postGate.awaitEntered()
                         val newer = f.controls.state.pending.single { it.targetId == secondRun }
                         assertEquals(label, Phase.Sending, f.controls.state.phases[newer.id])
                         f.remote.failRows.set(readFails)
-                        releaseRead.countDown()
+                        readGate.open()
                         val checked =
                             f.controls.awaitPhase(
                                 original.id,
                                 if (readFails) Phase.Unknown else Phase.Retryable,
                             )
                         assertEquals(label, Phase.Sending, checked.phases[newer.id])
-                        assertEquals(label, 2, f.remote.posts.size)
+                        f.assertPosts(2, label)
                         f.remote.failRows.set(false)
-                        releasePost.countDown()
+                        postGate.open()
                         f.controls.awaitPhase(newer.id, Phase.Accepted)
                     }
                 }
@@ -810,8 +787,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
-    fun unauthorizedReadRetiresItsOwnerBeforePublishingAnyFailureState() =
-        controlsTest(retireOnFailure = true) { f ->
+    fun retiredAuthorizationPreventsPublishingLateReadOrAcceptanceState() = runTest {
+        withControls(retireOnFailure = true) { f ->
             f.acceptStop()
             f.api.historyRows = { errorResponse("UNAUTHENTICATED", "Session expired", 401) }
             f.controls.check(CHAT_PERSONAL)
@@ -819,28 +796,25 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.retired.await()
             runCurrent()
             assertEquals(before.withAllUnknown(), f.controls.state)
-            assertEquals(1, f.remote.posts.size)
+            f.assertPosts(1)
         }
-
-    @Test
-    fun retiredAuthorizationCannotPublishALateAcceptanceOrIssueAnotherControl() =
-        controlsTest { f ->
-            f.withHeldWrite { entered, release ->
+        withControls { f ->
+            f.withHeldWrite { gate ->
                 f.controls.stopRuns()
-                entered.await()
+                gate.awaitEntered()
                 val before = f.controls.state
                 f.authorized.set(false)
                 f.owners.clear()
-                release.countDown()
+                gate.open()
                 runCurrent()
                 f.controls.stopRuns()
                 assertEquals(before.withAllUnknown(), f.controls.state)
-                assertEquals(1, f.remote.posts.size)
+                f.assertPosts(1)
             }
         }
+    }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
@@ -856,16 +830,11 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 f.owners.clear()
                 assertEquals(both.pending, peer.controls.state.pending)
             }
-
-            f.remote.set(
-                input("first", 1),
-                input("second", 2, secondRun),
-                controlEvent(first.id, 3, "control.interrupt"),
-            )
+            f.setWithTwoRuns(controlEvent(first.id, 3, "control.interrupt"))
             withPeer(f) { fresh ->
                 assertTrue(fresh.controls.state.pending.isEmpty())
                 assertEquals(listOf(secondRun), fresh.history.state.transcript?.liveRunIds)
-                assertEquals(2, f.remote.posts.size)
+                f.assertPosts(2)
             }
         }
 
@@ -873,32 +842,26 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
     fun peerDeduplicatesHeldTargetAndCanRetryItsOriginalCommandAfterInitiatorRetires() =
         controlsTest(initial = twoRuns) { f ->
             withPeer(f) { peer ->
-                f.withHeldWrite(predicate = { it.interruptsRun() == HISTORY_RUN }) {
-                    entered,
-                    release ->
+                f.withHeldWrite(predicate = { it.interruptsRun() == HISTORY_RUN }) { gate ->
                     f.controls.stopRuns()
-                    entered.await()
+                    gate.awaitEntered()
                     val a = f.controls.state.pending.single()
                     peer.controls.stopRuns(HISTORY_RUN, secondRun)
-                    peer.controls.uiState.first { state ->
-                        state.pending.size == 2 &&
-                            state.pending
-                                .filter { it.targetId == secondRun }
-                                .all { state.phases[it.id] == Phase.Accepted }
-                    }
-                    assertEquals(2, f.remote.posts.size)
+                    peer.controls.awaitTargetAccepted(secondRun)
+                    assertEquals(2, peer.controls.state.pending.size)
+                    f.assertPosts(2)
                     assertEquals(1, f.remote.posts.count { it.interruptsRun() == HISTORY_RUN })
                     f.owners.clear()
                     peer.controls.awaitPhase(a.id, Phase.Unknown)
                     peer.controls.checkAndAwait(a.id, Phase.Retryable)
                     peer.controls.retry(a.id)
                     peer.controls.retryAndAwait(a.id, Phase.Accepted)
-                    assertEquals(3, f.remote.posts.size)
+                    f.assertPosts(3)
                     val repeated = f.remote.posts.filter { it.interruptsRun() == HISTORY_RUN }
                     assertEquals(2, repeated.size)
                     assertEquals(repeated.first(), repeated.last())
                     assertEquals(a.id, repeated.last().str("clientEventId"))
-                    release.countDown()
+                    gate.open()
                     runCurrent()
                     assertEquals(Phase.Accepted, peer.controls.state.phases[a.id])
                 }
@@ -914,11 +877,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 peer.controls.stopRuns(secondRun)
                 val b =
                     peer.controls.awaitAllAccepted(2).pending.single { it.targetId == secondRun }
-                f.remote.set(
-                    input("first", 1),
-                    input("second", 2, secondRun),
-                    controlEvent("first-settled", 3, "run.completed"),
-                )
+                f.setWithTwoRuns(controlEvent("first-settled", 3, "run.completed"))
                 peer.controls.check(CHAT_PERSONAL)
                 val settled = peer.controls.uiState.first { it.pending == listOf(b) }
                 assertFalse(a.id in settled.phases)
@@ -926,7 +885,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     listOf(b),
                     f.controls.uiState.first { it.pending == listOf(b) }.pending,
                 )
-                assertEquals(2, f.remote.posts.size)
+                f.assertPosts(2)
             }
         }
 
@@ -941,32 +900,23 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     if (request === held.get()) errorResponse("UNAVAILABLE", "Old read failed", 503)
                     else rows(request)
                 }
-                f.withHeldEventRows(onHold = held::set) { entered, release ->
+                f.withHeldEventRows(onHold = held::set) { gate ->
                     f.controls.check(CHAT_PERSONAL)
-                    entered.await()
+                    gate.awaitEntered()
                     peer.controls.stopRuns(secondRun)
-                    val newer =
-                        peer.controls.uiState
-                            .first { state ->
-                                state.pending.any {
-                                    it.targetId == secondRun &&
-                                        state.phases[it.id] == Phase.Accepted
-                                }
-                            }
-                            .pending
-                            .single { it.targetId == secondRun }
+                    val newer = peer.controls.awaitTargetAccepted(secondRun)
                     f.owners.clear()
                     assertEquals(Phase.Unknown, peer.controls.state.phases[original.id])
                     assertEquals(Phase.Accepted, peer.controls.state.phases[newer.id])
                     peer.controls.checkAndAwait(original.id, Phase.Retryable)
-                    release.countDown()
+                    gate.open()
                     runCurrent()
                     assertEquals(Phase.Retryable, peer.controls.state.phases[original.id])
                     assertEquals(setOf(original, newer), peer.controls.state.pending.toSet())
-                    assertEquals(2, f.remote.posts.size)
+                    f.assertPosts(2)
                     peer.controls.retryAndAwait(original.id, Phase.Accepted)
-                    assertEquals(3, f.remote.posts.size)
-                    assertEquals(original.id, f.remote.posts.last().str("clientEventId"))
+                    f.assertPosts(3)
+                    assertEquals(original.id, f.lastPostEventId)
                 }
             }
         }
@@ -1001,7 +951,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
             assertEquals(CHAT_PERSONAL, f.history.state.thread?.id)
             assertEquals(ChatReadPhase.Failed, f.history.state.detailPhase)
             assertEquals(CHAT_IN_PROJECT, peer.history.state.thread?.id)
-            assertTrue(f.remote.posts.isEmpty())
+            f.assertPosts(0)
             f.api.historyDetail = { detailResponse(null) }
             assertNull(f.history.refreshDetail().detail?.lastReadAt)
             assertEquals(CHAT_DATE, peer.history.state.detail?.lastReadAt)
@@ -1015,32 +965,23 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
             withControls(initial = twoRuns) { f ->
                 if (checking) f.acceptStop()
                 withPeer(f) { peer ->
-                    val runBody: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit =
-                        { entered, release ->
-                            if (checking) f.controls.check(CHAT_PERSONAL) else f.controls.stopRuns()
-                            entered.await()
-                            val intent = peer.controls.state.pending.single()
-                            checkNotNull(f.controls.viewModelScope.coroutineContext[Job])
-                                .cancelAndJoin()
-                            assertEquals(
-                                label,
-                                Phase.Unknown,
-                                peer.controls.state.phases[intent.id],
-                            )
-                            f.controls.stopRuns(secondRun)
-                            runCurrent()
-                            assertEquals(label, listOf(intent), peer.controls.state.pending)
-                            f.owners.clear()
-                            release.countDown()
-                            peer.controls.checkAndAwait(intent.id, Phase.Retryable)
-                            peer.controls.retryAndAwait(intent.id, Phase.Accepted)
-                            assertEquals(
-                                label,
-                                intent.id,
-                                f.remote.posts.last().str("clientEventId"),
-                            )
-                            assertEquals(label, 2, f.remote.posts.size)
-                        }
+                    val runBody: suspend (TestGate) -> Unit = { gate ->
+                        if (checking) f.controls.check(CHAT_PERSONAL) else f.controls.stopRuns()
+                        gate.awaitEntered()
+                        val intent = peer.controls.state.pending.single()
+                        checkNotNull(f.controls.viewModelScope.coroutineContext[Job])
+                            .cancelAndJoin()
+                        assertEquals(label, Phase.Unknown, peer.controls.state.phases[intent.id])
+                        f.controls.stopRuns(secondRun)
+                        runCurrent()
+                        assertEquals(label, listOf(intent), peer.controls.state.pending)
+                        f.owners.clear()
+                        gate.open()
+                        peer.controls.checkAndAwait(intent.id, Phase.Retryable)
+                        peer.controls.retryAndAwait(intent.id, Phase.Accepted)
+                        assertEquals(label, intent.id, f.lastPostEventId)
+                        f.assertPosts(2, label)
+                    }
                     if (checking) f.withHeldEventRows(block = runBody)
                     else f.withHeldWrite(block = runBody)
                 }

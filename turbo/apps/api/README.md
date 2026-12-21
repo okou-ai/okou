@@ -73,6 +73,16 @@ Worker's packed runtime configuration and adds `GCP_MTLS_CERTIFICATE_CHAIN`; the
 shared Vercel environment retains its OIDC provider. Incomplete certificate
 configuration fails before a build or resource mutation.
 
+## Preview API deployment
+
+The Turbo workflow deploys a single API Worker for each same-repository PR,
+merge group and staging build that needs a live backend. It reuses the prepared
+Neon branch. The App, CLI, Runner, callbacks and E2E use the same HTTPS origin,
+`okou-api-preview-<ref>.vm0.workers.dev`, with `pr-<number>` or `staging` as
+the reference. The API middleware still checks the preview automation credential.
+CI publishes the preview link after `/health` succeeds and `/api/build-info`
+reports the checkout SHA. Closing a PR releases that PR's Worker and Hyperdrive.
+
 ## Production Worker deployment
 
 After the canonical Vercel API release succeeds, `release-please` deploys the
@@ -96,17 +106,13 @@ an exact-subject grant on the production service account. The existing
 reconciliation, and use of that certificate in `CF_ACCOUNT_ID`. Certificate
 provisioning, private-key backup, and rotation remain operator-owned.
 
-Optional `CF_API_LOGS_DESTINATION_PRODUCTION` and
-`CF_API_TRACES_DESTINATION_PRODUCTION` select preconfigured production OTLP
-destinations. Development destination variables are not used. Native telemetry
-replacement remains disabled, preserving the production application's existing
-telemetry exports.
+Production needs two dedicated native OTLP destinations. See
+[Worker observability](#worker-observability) for their configuration.
 
-The new `workers.dev` origin is publicly reachable and uses normal production
-route authentication, not the preview automation bypass. It accesses production
-data. Custom routes and cron triggers remain empty; canonical API, OAuth,
-webhook, and self-call URLs continue to use the existing production service.
-This deployment does not switch `api.okou.ai` traffic or add a second cron owner.
+The `workers.dev` origin is publicly reachable and uses normal production
+authentication. It accesses production data. The API Worker has no custom
+routes or cron triggers. Deploying it leaves the separate API router's traffic
+allocation unchanged.
 
 Worker contract checks, deployment, and verification each use
 `continue-on-error: true`. Failures appear as warnings and in the workflow
@@ -119,3 +125,59 @@ before routing clients to this origin.
 The current production rollback workflow only rolls back the canonical API;
 it does not update this auxiliary Worker. Include the Worker in the rollback
 and request-drain plan before a traffic cutover.
+
+## Production API router
+
+[okou-api-router](router/wrangler.json) runs independently of the API release.
+Its wildcard route covers `api.okou.ai/*`. Keep the two existing scoped routes
+and the more specific OpenAI verification route with their current owners.
+Same-zone fetch forwards to Vercel. The `API` service binding forwards to
+`okou-api-production`. Each request goes to a single backend, including on
+errors. Inspect the `X-Okou-API-Route` response header in the Network panel.
+
+- By default, HTTPS Web sessions sample `GET /api/indicators` at 50% and
+  message sends on `POST /api/chat/events` at 10%. Both cohorts use the same
+  session hash. Other requests go to Vercel.
+- Lab → Alpha → `cloudflareApi` enables `X-Okou-API-Route: worker` on Web
+  contract requests. For `X-Client-Type: App`, this takes priority over both
+  samples on HTTPS `/api/` paths. Preflights and feature-switch operations
+  stay on Vercel so members can turn the switch off. Both backends enforce
+  normal authentication and authorization. The header grants no permissions.
+- Publish the API CORS allowlist before enabling the Web control. Confirm an
+  OPTIONS request from the Web origin permits `X-Okou-API-Route`. Test both
+  routes with `pnpm --dir turbo/apps/api test:worker-build` before rollout.
+
+Deploy the router version and its zone routes separately. To undo only the
+wildcard, detach it and leave the scoped routes intact. For full bypass,
+disable all routes bound to `okou-api-router` and verify the Vercel response
+without the router header. Preserve the independent OpenAI challenge route.
+
+## Worker observability
+
+Cloudflare exports structured application, request, lifecycle, operation timing
+and run phase records, plus HTTP and SQL spans. Each request emits distinct
+request and lifecycle records. Count requests using only the request records.
+Vercel retains its SDK log transport and trace exporter.
+
+| Worker         | GitHub Actions variable                | Cloudflare destination slug |
+| -------------- | -------------------------------------- | --------------------------- |
+| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         |
+| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       |
+| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        |
+| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      |
+
+Provision the two [OTLP destinations](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/)
+per environment outside CI. Each destination owns its ingest-only credential
+and physical dataset. Keep production credentials and datasets isolated.
+`axiom_dataset` identifies the logical record type within the logs dataset.
+A mismatched slug or dataset suffix stops the Worker deployment before build
+or Hyperdrive changes. CI cannot verify the destination's underlying headers.
+Verify delivery by correlating a known request in the logs and traces datasets
+by trace ID and release SHA before routing traffic. Include the native datasets
+in dashboards and alerts that read the Vercel datasets.
+
+Private run snapshots may contain prompts. These continue to use the dedicated
+run-context store with request-owned background delivery. The Runner upload
+route retains its separate system, metrics and network data writes, including
+the verified receipt required to acknowledge OOM evidence. Never send these
+payloads to the general log destination or treat a console write as a receipt.

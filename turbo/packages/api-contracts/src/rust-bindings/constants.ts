@@ -15,11 +15,12 @@ import {
   CLIENT_TYPE_RUNNER,
   CLIENT_VERSION_HEADER,
 } from "../contracts/client-headers";
+import { WEB_IMAGE_UPLOAD_WHISPER } from "../contracts/inner-voice";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "../contracts/native-context-recovery";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
   AGENT_EXECUTION_TIMEOUT_SECONDS,
-  AGENT_TELEMETRY_HTTP_TIMEOUT_MS,
+  AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS,
   AGENT_TELEMETRY_INCIDENT_ATTEMPTS,
   AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS,
   AGENT_FINAL_TELEMETRY_FLUSH_TIMEOUT_MS,
@@ -326,6 +327,14 @@ export const rustConstantBindings = [
   },
   {
     rustModulePath: ["runners"],
+    rustConstName: "WEB_IMAGE_UPLOAD_WHISPER",
+    value: rustString(WEB_IMAGE_UPLOAD_WHISPER),
+    rustDoc: [
+      "Inner Voice reminder after the first saved native image in a Web turn.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
     rustConstName: "NATIVE_CONTEXT_RECOVERY_PROMPT",
     value: rustString(NATIVE_CONTEXT_RECOVERY_PROMPT),
     rustDoc: [
@@ -352,10 +361,10 @@ export const rustConstantBindings = [
   },
   {
     rustModulePath: ["runners"],
-    rustConstName: "AGENT_TELEMETRY_HTTP_TIMEOUT_MS",
-    value: rustU64(AGENT_TELEMETRY_HTTP_TIMEOUT_MS),
+    rustConstName: "AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS",
+    value: rustU64(AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS),
     rustDoc: [
-      "Ordinary telemetry HTTP budget including downstream ingest and API/transport headroom.",
+      "Guest deadline for all Runner RPC batches in one ordinary telemetry flush.",
     ],
   },
   {
@@ -379,7 +388,7 @@ export const rustConstantBindings = [
     rustConstName: "AGENT_FINAL_TELEMETRY_FLUSH_TIMEOUT_MS",
     value: rustU64(AGENT_FINAL_TELEMETRY_FLUSH_TIMEOUT_MS),
     rustDoc: [
-      "Aggregate final telemetry budget: in-flight and final HTTP/incident delivery plus local settling.",
+      "Final telemetry budget including in-flight and final RPC flushes, incident delivery and local settling.",
     ],
   },
   {

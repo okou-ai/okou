@@ -11,7 +11,6 @@ import { SubscriptionUsageRing } from "./subscription-usage-ring.tsx";
 import { sidebarSubscriptionUsage$ } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import {
   sidebarSubscriptionOpen$,
-  setSidebarSubscriptionEntry$,
   previewSidebarSubscriptionUsage$,
   openSidebarSubscriptionUsageDialog$,
   openSidebarSubscriptionResetDialog$,
@@ -28,7 +27,6 @@ export function SidebarSubscriptionUsage({
   const { t } = useTranslation();
   const usage = useLastResolved(sidebarSubscriptionUsage$);
   const open = useGet(sidebarSubscriptionOpen$);
-  const setEntry = useSet(setSidebarSubscriptionEntry$);
   const previewUsage = useSet(previewSidebarSubscriptionUsage$);
   const openUsageDialog = useSet(openSidebarSubscriptionUsageDialog$);
   const openResetDialog = useSet(openSidebarSubscriptionResetDialog$);
@@ -46,7 +44,6 @@ export function SidebarSubscriptionUsage({
   return (
     <Popover open={open} onOpenChange={previewUsage}>
       <PopoverTrigger
-        ref={setEntry}
         aria-describedby="sidebar-subscription-ring-summary"
         aria-label={
           usage.lowUsage

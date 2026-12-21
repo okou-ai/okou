@@ -108,6 +108,7 @@ bitvec = { version = "1", default-features = false }
 bytes = { version = "1", default-features = false }
 chrono = { version = "0.4", default-features = false }
 clap = { version = "4", default-features = false }
+ext4-view = { version = "1.0.0", default-features = false }
 flate2 = { version = "1", default-features = false }
 futures-util = { version = "0.3", default-features = false }
 getrandom = { version = "0.4", default-features = false }
@@ -119,14 +120,18 @@ httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
+ignore = { version = "0.4", default-features = false }
 iroh = { version = "1.7", default-features = false }
 iroh-relay = { version = "1.7", default-features = false }
+jsonwebtoken = { version = "12", default-features = false }
 js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
 nix = { version = "0.32", default-features = false }
 noq-proto = { version = "1.7", default-features = false }
+nucleo-matcher = { version = "0.3", default-features = false }
 pin-project-lite = { version = "0.2", default-features = false }
+plist = { version = "1", default-features = false }
 proc-macro2 = { version = "1", default-features = false }
 proptest = { version = "1", default-features = false }
 rcgen = { version = "0.14", default-features = false }
@@ -147,7 +152,7 @@ sha2 = { version = "0.11", default-features = false }
 sigstore-verify = { version = "0.18", default-features = false }
 struson = { version = "0.8", default-features = false }
 subtle = { version = "2.6", default-features = false }
-sysinfo = { version = "0.39", default-features = false }
+sysinfo = { version = "0.40", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }
 thiserror = { version = "2", default-features = false }
@@ -155,6 +160,7 @@ tokio = { version = "1.53.3", default-features = false }
 tokio-rustls = { version = "0.26", default-features = false }
 tokio-tungstenite = { version = "0.30", default-features = false }
 tokio-util = { version = "0.7", default-features = false }
+tokio-websockets = { version = "0.13.4", default-features = false }
 toml_edit = { version = "0.25", default-features = false }
 tracing = { version = "0.1", default-features = false }
 tracing-appender = { version = "0.2", default-features = false }
@@ -166,12 +172,11 @@ unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
-vt100 = { version = "0.17", default-features = false }
+vt100 = { version = "0.18", default-features = false }
 wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
-webrtc = { version = "0.17.3", default-features = false }
 yamux = { version = "=0.14.1", default-features = false }
 zeroize = { version = "1", default-features = false }
 zstd = { version = "0.14", default-features = false }

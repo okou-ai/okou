@@ -40,6 +40,7 @@ ably = "2.2.0"
 sentry-android = "8.67.0"
 sentry-gradle = "6.28.0"
 firebase-messaging = "26.0.2"
+play-services-auth = "22.0.0"
 play-services-base = "18.11.1"
 
 [libraries]
@@ -52,6 +53,7 @@ webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 clerk-api = { module = "com.clerk:clerk-android-api", version.ref = "clerk" }
 clerk-ui = { module = "com.clerk:clerk-android-ui", version.ref = "clerk" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 coil-video = { module = "io.coil-kt.coil3:coil-video", version.ref = "coil" }
@@ -112,6 +114,7 @@ ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ra
 ably-device = { module = "io.ably.pubsub:device", version.ref = "ably" }
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry-android" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
+play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "play-services-auth" }
 play-services-base = { module = "com.google.android.gms:play-services-base", version.ref = "play-services-base" }
 
 [plugins]

@@ -6,7 +6,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { LinuxInstall } from "./linux-install.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
-import type { ComponentProps } from "react";
 import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Download, Laptop, Plus } from "lucide-react";
@@ -323,12 +322,10 @@ export function ComputerUseDownloadDialog({
   open,
   onOpenChange,
   downloadUrl,
-  finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   downloadUrl: string;
-  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }) {
   const sidebar = useLastResolved(computersEnabled$);
   return (
@@ -337,7 +334,6 @@ export function ComputerUseDownloadDialog({
         maxWidth={560}
         scrollable={false}
         contentClassName="flex flex-col"
-        finalFocus={finalFocus}
       >
         {sidebar ? (
           <InstallNode downloadUrl={downloadUrl} />

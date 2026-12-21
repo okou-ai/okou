@@ -7,6 +7,7 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.entry.clearAppEntryExtras
 import ai.okou.android.entry.extractAppEntryRequest
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.preferences.toUiColorPalette
@@ -128,12 +129,14 @@ class MainActivity : AppCompatActivity() {
                     searchRecents = app.searchRecents,
                     updatesRequired = app.updates.required,
                     incomingShares = app.incomingShares,
+                    connectorAuthorizationReturns = app.connectorAuthorizationReturns,
                     pushRegistrar = app.pushRegistrar,
                     pushForeground = app.pushForeground,
                     notificationTaps = app.notificationTaps,
                     notificationReconciler = app.notificationReconciler,
                     appEntries = app.appEntries,
                     homeScreenSync = app.homeScreenSync,
+                    authenticatedWebProfileStore = app.authenticatedWebProfileStore,
                     defaultWorkspaceName = {
                         ContextCompat.getString(app, R.string.auth_default_workspace_name)
                     },
@@ -247,91 +250,97 @@ class MainActivity : AppCompatActivity() {
                         else -> Unit
                     }
                 }
-                UpdateHost(
-                    updateState.copy(required = updateRequired),
-                    { updates.check() },
-                    { updateInstall.download(it, advanceRetry = true) },
-                    ::installUpdate,
-                    installProgress,
-                    detailsOpen = updateDetails,
-                ) { openUpdates ->
-                    SessionRoot(
-                        sessionState,
-                        { authentication.retry(presentedGeneration) },
-                        { id -> authentication.chooseWorkspace(id, presentedGeneration) },
-                        { authentication.signOut(presentedGeneration) },
-                        acceptInvitation = { id ->
-                            authentication.acceptInvitation(id, presentedGeneration)
-                        },
-                        createWorkspace = { authentication.createWorkspace(presentedGeneration) },
-                        refreshWorkspaceChooser = {
-                            authentication.refreshWorkspaceChooser(presentedGeneration)
-                        },
-                        account = account,
-                        appUpdates = {
-                            AppUpdateSettings(
-                                updateState,
-                                openUpdates,
-                                updateDetails.value,
-                            )
-                        },
-                        notifications = {
-                            val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
-                            val pushAvailable by
-                                pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
-                            val notificationsEnabled =
-                                remember(notificationsRevision) {
-                                    pushRegistrar.notificationsEnabledNow()
-                                }
-                            NotificationsSettings(
-                                status =
-                                    resolveNotificationSettingStatus(
-                                        pushAvailable = pushAvailable,
-                                        registrationState = pushState,
-                                        notificationsEnabled = notificationsEnabled,
-                                    ),
-                                onClick = ::openNotificationSettingsOrRequestPermission,
-                            )
-                        },
-                        pushDiagnostics = {
-                            PushDiagnosticsSettings(
-                                (application as OkouApplication).pushDiagnostics,
-                                notificationsRevision,
-                            )
-                        },
-                        updateToolbarAction =
-                            updateToolbarAction(
+                ProvideSystemTimeFormatRevision {
+                    UpdateHost(
+                        updateState.copy(required = updateRequired),
+                        { updates.check() },
+                        { updateInstall.download(it, advanceRetry = true) },
+                        ::installUpdate,
+                        installProgress,
+                        detailsOpen = updateDetails,
+                    ) { openUpdates ->
+                        SessionRoot(
+                            sessionState,
+                            { authentication.retry(presentedGeneration) },
+                            { id -> authentication.chooseWorkspace(id, presentedGeneration) },
+                            { authentication.signOut(presentedGeneration) },
+                            acceptInvitation = { id ->
+                                authentication.acceptInvitation(id, presentedGeneration)
+                            },
+                            createWorkspace = {
+                                authentication.createWorkspace(presentedGeneration)
+                            },
+                            refreshWorkspaceChooser = {
+                                authentication.refreshWorkspaceChooser(presentedGeneration)
+                            },
+                            account = account,
+                            appUpdates = {
+                                AppUpdateSettings(
                                     updateState,
-                                    { updateInstall.download(it) },
-                                    ::installUpdate,
-                                    installProgress,
                                     openUpdates,
+                                    updateDetails.value,
                                 )
-                                ?.copy(detailsOpen = updateDetails.value),
-                        incomingShare =
-                            pendingShare.takeUnless { updateRequired || sessionState.signingOut },
-                        consumeIncomingShare = incomingShares::consume,
-                        notificationTaps =
-                            notificationTaps.takeUnless {
-                                updateRequired || sessionState.signingOut
                             },
-                        appEntries =
-                            appEntries.takeUnless {
-                                updateRequired || sessionState.signingOut
+                            notifications = {
+                                val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
+                                val pushAvailable by
+                                    pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
+                                val notificationsEnabled =
+                                    remember(notificationsRevision) {
+                                        pushRegistrar.notificationsEnabledNow()
+                                    }
+                                NotificationsSettings(
+                                    status =
+                                        resolveNotificationSettingStatus(
+                                            pushAvailable = pushAvailable,
+                                            registrationState = pushState,
+                                            notificationsEnabled = notificationsEnabled,
+                                        ),
+                                    onClick = ::openNotificationSettingsOrRequestPermission,
+                                )
                             },
-                        notificationSwitchFailureId =
-                            notificationSwitchFailureId.takeUnless {
-                                updateRequired || sessionState.signingOut
+                            pushDiagnostics = {
+                                PushDiagnosticsSettings(
+                                    (application as OkouApplication).pushDiagnostics,
+                                    notificationsRevision,
+                                )
                             },
-                        dismissNotificationSwitchFailure =
-                            authentication::dismissNotificationSwitchFailure,
-                        dismissHostOverlays = {
-                            updateDetails.value = false
-                            if (attempt is UpdateInstallAttempt.Explain) {
-                                updateInstall.dismissExplanation(attempt)
-                            }
-                        },
-                    )
+                            updateToolbarAction =
+                                updateToolbarAction(
+                                        updateState,
+                                        { updateInstall.download(it) },
+                                        ::installUpdate,
+                                        installProgress,
+                                        openUpdates,
+                                    )
+                                    ?.copy(detailsOpen = updateDetails.value),
+                            incomingShare =
+                                pendingShare.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            consumeIncomingShare = incomingShares::consume,
+                            notificationTaps =
+                                notificationTaps.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            appEntries =
+                                appEntries.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            notificationSwitchFailureId =
+                                notificationSwitchFailureId.takeUnless {
+                                    updateRequired || sessionState.signingOut
+                                },
+                            dismissNotificationSwitchFailure =
+                                authentication::dismissNotificationSwitchFailure,
+                            dismissHostOverlays = {
+                                updateDetails.value = false
+                                if (attempt is UpdateInstallAttempt.Explain) {
+                                    updateInstall.dismissExplanation(attempt)
+                                }
+                            },
+                        )
+                    }
                 }
                 if (
                     attempt is UpdateInstallAttempt.Explain &&
@@ -583,8 +592,8 @@ private class UpdateInstallModel(private val updates: AppUpdates) : ViewModel() 
         if (!state.canInstall) return null
         val current = attempt
         if (current is UpdateInstallAttempt.Installer && current.release == state.selectedRelease)
-            return R.string.updates_installing
-        return R.string.updates_waiting_to_install.takeIf {
+            return UpdatesR.string.updates_installing
+        return UpdatesR.string.updates_waiting_to_install.takeIf {
             current != UpdateInstallAttempt.Idle || automaticRelease == state.selectedRelease
         }
     }

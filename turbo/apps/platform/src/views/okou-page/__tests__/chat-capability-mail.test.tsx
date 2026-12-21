@@ -702,76 +702,86 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   expect(location.pathname).toBe(chatPath);
 });
 
-test("the Gmail panel preserves the draft on denial and only sends after a fresh user action", async () => {
-  const id = crypto.randomUUID();
-  const draft = gmailDraft({
-    subject: "Release review",
-    body: "Please check the dates.",
-  });
-  const drafts = new Map([[id, draft]]);
-  mockMailDrafts(drafts);
-  const requestId = crypto.randomUUID();
-  const calls: unknown[] = [];
-  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
-    calls.push(body);
-    if (body.answer) {
-      return respond(204);
-    }
-    if (calls.length === 1) {
-      return respond(202, {
-        requestId,
-        payload: {
-          v: 1,
-          source: "gmail",
-          message: "Send to reviewer@example.com?",
-          requestedSchema: {
-            type: "object",
-            properties: {
-              approval_choice: {
-                type: "string",
-                title: "Send email?",
-                enum: ["DENY_ONCE", "ALLOW_ONCE"],
-                enumNames: ["Deny", "Allow once"],
-              },
-            },
-            required: ["approval_choice"],
-          },
-        },
-      });
-    }
-    const sent: MailDraft = { ...draft, status: "sent", sentAt: TIMESTAMP };
-    drafts.set(id, sent);
-    return respond(200, {
-      mailDraftId: id,
-      mailDraftUrl: mailUrl(id),
-      mailDraft: sent,
+test.each(["DENY_ONCE", "ALLOW_ONCE"] as const)(
+  "the Gmail panel requires a fresh send action after %s ends a review",
+  async (choice) => {
+    const id = crypto.randomUUID();
+    const draft = gmailDraft({
+      subject: "Release review",
+      body: "Please check the dates.",
     });
-  });
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
-  });
-  await readyChat();
-  const panel = await openMail("Open draft email: Release review");
-  click(action("Send", panel));
-  await within(panel).findByText("Send to reviewer@example.com?");
-  expect(calls).toHaveLength(1);
-  click(action("Deny", panel));
-  await waitFor(() => {
-    expect(action("Send", panel)).toBeEnabled();
-  });
-  expect(calls).toStrictEqual([
-    { messageId: "message-1" },
-    { messageId: "message-1", answer: { requestId, choice: "DENY_ONCE" } },
-  ]);
-  expect(within(panel).getByText("Draft")).toBeInTheDocument();
-  click(action("Send", panel));
-  await within(panel).findByText("Sent");
-  expect(calls).toHaveLength(3);
-});
+    const drafts = new Map([[id, draft]]);
+    mockMailDrafts(drafts);
+    const requestId = crypto.randomUUID();
+    const calls: unknown[] = [];
+    context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+      calls.push(body);
+      if (body.answer) {
+        return choice === "DENY_ONCE"
+          ? respond(204)
+          : respond(400, {
+              error: {
+                code: "BAD_REQUEST",
+                message: "Gmail rejected this send",
+              },
+            });
+      }
+      if (calls.length === 1) {
+        return respond(202, {
+          requestId,
+          payload: {
+            v: 1,
+            source: "gmail",
+            message: "Send to reviewer@example.com?",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  title: "Send email?",
+                  enum: ["DENY_ONCE", "ALLOW_ONCE"],
+                  enumNames: ["Deny", "Allow once"],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        });
+      }
+      const sent: MailDraft = { ...draft, status: "sent", sentAt: TIMESTAMP };
+      drafts.set(id, sent);
+      return respond(200, {
+        mailDraftId: id,
+        mailDraftUrl: mailUrl(id),
+        mailDraft: sent,
+      });
+    });
+    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    const panel = await openMail("Open draft email: Release review");
+    click(action("Send", panel));
+    await within(panel).findByText("Send to reviewer@example.com?");
+    expect(calls).toHaveLength(1);
+    click(action(choice === "DENY_ONCE" ? "Deny" : "Allow once", panel));
+    await waitFor(() => {
+      expect(action("Send", panel)).toBeEnabled();
+    });
+    expect(calls).toStrictEqual([
+      { messageId: "message-1" },
+      { messageId: "message-1", answer: { requestId, choice } },
+    ]);
+    expect(within(panel).getByText("Draft")).toBeInTheDocument();
+    click(action("Send", panel));
+    await within(panel).findByText("Sent");
+    expect(calls).toHaveLength(3);
+  },
+);
 
 test("A Gmail connection timeout lets the user retry the read in place", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";

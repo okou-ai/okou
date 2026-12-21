@@ -121,7 +121,7 @@ export const prepareDirectRunContext$ = command(
   },
 );
 
-export function completeDirectRunPreparation(
+export async function completeDirectRunPreparation(
   input: DirectRunCompletionInput,
   {
     prepared,
@@ -139,7 +139,7 @@ export function completeDirectRunPreparation(
   );
   const { run, facts } = input;
   const context = prepared.context;
-  const executionContext = buildExecutionContext({
+  const executionContext = await buildExecutionContext({
     run,
     reuseKey: input.reuseKey,
     preparedContext: context,
@@ -201,8 +201,8 @@ export function completeDirectRunPreparation(
   };
 }
 
-export type CompletedDirectRunPreparation = ReturnType<
-  typeof completeDirectRunPreparation
+export type CompletedDirectRunPreparation = Awaited<
+  ReturnType<typeof completeDirectRunPreparation>
 >;
 
 /** The pick entry owns this optional publication independently of delivery. */

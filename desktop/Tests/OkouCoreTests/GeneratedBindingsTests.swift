@@ -51,38 +51,25 @@ final class GeneratedBindingsTests: XCTestCase {
       ApiRoutes.enabledFeatureSwitches.path, "/api/feature-switches/enabled")
     XCTAssertEqual(ApiRoutes.remoteDevicesDirectory.method, "GET")
     XCTAssertEqual(ApiRoutes.remoteDevicesDirectory.path, "/api/remote-devices/directory")
-    XCTAssertEqual(ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").method, "PUT")
+    XCTAssertEqual(ApiRoutes.remoteDeviceSetServiceAccess(deviceId: "dev 1").method, "PUT")
     XCTAssertEqual(
-      ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").path,
-      "/api/remote-devices/dev%201/access")
+      ApiRoutes.remoteDeviceSetServiceAccess(deviceId: "dev 1").path,
+      "/api/remote-devices/dev%201/service-access")
     XCTAssertEqual(ApiRoutes.personalModelProviderUpsert.method, "POST")
     XCTAssertEqual(ApiRoutes.personalModelProviderUpsert.path, "/api/me/model-providers")
   }
 
-  func testPublishedHostResponsesDecodeForRendezvous() throws {
+  func testPublishedHostResponsesDecodeForPresence() throws {
     let registration = try decode(
       ComputerUseHostRegistration.self,
       #"""
       {
         "hostId":"00000000-0000-0000-0000-000000000001","connectionGeneration":3,
-        "rendezvous":true,"livenessMode":"presence","presenceOnly":true,
-        "commandNotifications":{"channelName":"host-channel","eventName":"commandsChanged"}
+        "v3Channel":"host-channel"
       }
       """#)
-    XCTAssertTrue(registration.rendezvous)
+    XCTAssertEqual(registration.v3Channel, "host-channel")
     XCTAssertEqual(registration.connectionGeneration, 3)
-    let state = try decode(
-      ComputerUseHostState.self, #"{"ok":true,"hostId":"host","hasPendingCommands":false}"#)
-    XCTAssertTrue(state.ok)
-  }
-
-  func testRegistrationDecodesRendezvous() throws {
-    let registration = try decode(
-      ComputerUseHostRegistration.self,
-      #"{"hostId":"00000000-0000-0000-0000-000000000001","connectionGeneration":3,"#
-        + #""rendezvous":true}"#)
-    XCTAssertEqual(registration.connectionGeneration, 3)
-    XCTAssertTrue(registration.rendezvous)
   }
 
   func testStateAndUpgradeRequiredDecode() throws {

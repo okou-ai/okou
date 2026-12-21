@@ -1,5 +1,10 @@
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/client/chat-thread-activity-summary";
+import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
+import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -10,32 +15,72 @@ import {
   type State,
 } from "ccstate";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { createLiveDiagnostics } from "../agent-context.ts";
+import { createAgentStream } from "../agent-context.ts";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { computers$ } from "../computer-signals.ts";
+import type { ThinkingIndicators } from "./chat-panel-signals.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
-export function createRunActivitySync(
-  chatEvents: Pick<ChatEventSignals, "liveRunId$" | "activeRunId$">,
+export function createAgentActivity(
+  chatEvents: Pick<
+    ChatEventSignals,
+    "liveRunId$" | "activeRunId$" | "threadId" | "chatEvents$"
+  >,
+  summary$: Computed<Promise<ThinkingIndicators | null>>,
 ) {
-  const diagnostics = createLiveDiagnostics(chatEvents.liveRunId$);
   // null outside the lifetime of a thread with the feature enabled. The pane
   // width only decides in CSS whether the panel is shown.
   const visible$ = state<boolean | null>(null);
-  const activityRunId$ = computed((get) => {
-    return get(visible$) ? get(chatEvents.activeRunId$) : null;
+  const { activeRunId$, liveRunId$, threadId } = chatEvents;
+  const saved = createSavedActivity(chatEvents, visible$);
+  const plan$ = computed(async (get) => {
+    const activeId = get(activeRunId$);
+    if (!activeId) {
+      return;
+    }
+    const row = await get(saved.activity$);
+    return row?.runId === activeId ? row.activity?.panel.tasks : undefined;
   });
-  const syncRun$ = command(({ get, set }, includesTail: boolean) => {
-    set(diagnostics.syncRows$, get(activityRunId$), includesTail);
+  const stream = createAgentStream(
+    threadId,
+    liveRunId$,
+    activeRunId$,
+    visible$,
+  );
+  const setup$ = createActivitySetup(
+    threadId,
+    visible$,
+    saved.refresh$,
+    stream.subscribe$,
+  );
+  const current$ = createActivityPanel(visible$, activeRunId$, saved, stream);
+  const usage$ = computed((get) => {
+    const frame = get(stream.frame$);
+    return frame?.liveRates
+      ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
+      : undefined;
   });
-  return { diagnostics, visible$, syncRun$ };
+  const subagents$ = computed((get) => {
+    return get(stream.frame$)?.subagents;
+  });
+  return {
+    setup$,
+    summary$,
+    current$,
+    plan$,
+    usage$,
+    subagents$,
+    liveRunId$,
+    sync$: stream.syncRows$,
+    openChange$: stream.openChange$,
+  };
 }
 
 function createActivityConnectors(
-  panel$: Computed<Promise<LiveRunDiagnostics["panel"]>>,
+  panel$: Computed<RunActivity["panel"] | undefined>,
 ) {
   // Keep one lookup per observed slug for the lifetime of this Run.
   const builtins = new Map<
@@ -43,7 +88,7 @@ function createActivityConnectors(
     ReturnType<typeof connectorCatalogItemBySlug>
   >();
   return computed(async (get) => {
-    const ids = (await get(panel$))?.connectors ?? [];
+    const ids = get(panel$)?.connectors ?? [];
     const targets = [...new Set(ids)].map(async (id) => {
       if (id.startsWith("custom:")) {
         const customId = id.slice("custom:".length);
@@ -74,60 +119,147 @@ function createActivityConnectors(
   });
 }
 
-export function createRunActivity(
-  events: Pick<ChatEventSignals, "chatEvents$">,
-  {
-    diagnostics,
-    resourceCatalog,
-    visible$,
-    syncVisibleRows$,
-  }: {
-    diagnostics: ReturnType<typeof createLiveDiagnostics>;
-    resourceCatalog: ArtifactCatalogViewSignals;
-    visible$: State<boolean | null>;
-    syncVisibleRows$: Command<void, []>;
-  },
+function createSavedActivity(
+  events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
+  visible$: State<boolean | null>,
 ) {
-  const syncVisibility$ = command(({ get, set }) => {
-    const visible = !document.hidden;
-    if (visible !== get(visible$)) {
-      set(visible$, visible);
-      set(syncVisibleRows$);
-    }
+  const version$ = state(0);
+  const refresh$ = command(({ set }) => {
+    set(version$, (version) => {
+      return version + 1;
+    });
   });
-  const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const flags = await get(featureSwitches$);
-    signal.throwIfAborted();
-    if (!flags[FeatureSwitchKey.ChatRunActivity]) {
-      return;
+  // Ably catch-up updates the transcript. Reload once per terminal event,
+  // including after reconnect, without fetching on every streaming message.
+  const terminalId$ = computed((get) => {
+    const rows = get(events.chatEvents$);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const event = rows[i]!;
+      if (
+        event.seqId !== undefined &&
+        isChatRunTerminalEventType(event.eventType)
+      ) {
+        return event.id;
+      }
     }
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(visible$, null);
-      },
-      { once: true },
-    );
-    document.addEventListener(
-      "visibilitychange",
-      () => {
-        set(syncVisibility$);
-      },
-      { signal },
-    );
-    set(syncVisibility$);
+    return undefined;
   });
-  const current$ = computed((get) => {
-    const runId = get(diagnostics.activityRunId$);
+  const activity$ = computed(async (get) => {
+    if (!get(visible$)) {
+      return null;
+    }
+    get(version$);
+    get(terminalId$);
+    const response = await accept(
+      get(apiClient$)(chatThreadActivitySummaryContract).readActivity({
+        params: { id: events.threadId },
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return response.body;
+  });
+  return { activity$, refresh$ };
+}
+
+function createActivitySetup(
+  threadId: string,
+  visible$: State<boolean | null>,
+  refresh$: Command<void, []>,
+  subscribe$: Command<void, [AbortSignal]>,
+) {
+  return command(
+    async (
+      { get, set },
+      syncVisibleRows$: Command<void, []>,
+      signal: AbortSignal,
+    ) => {
+      const flags = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (flags[FeatureSwitchKey.ChatRunActivity]) {
+        set(
+          setAblyInvalidationLoop$,
+          {
+            scope: "credential",
+            topic: threadActivityChangedEvent(threadId),
+            invalidations: [refresh$],
+          },
+          signal,
+        );
+        const syncVisibility = () => {
+          set(visible$, !document.hidden);
+          set(syncVisibleRows$);
+        };
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(visible$, null);
+          },
+          { once: true },
+        );
+        document.addEventListener("visibilitychange", syncVisibility, {
+          signal,
+        });
+        syncVisibility();
+      }
+      window.addEventListener(
+        "online",
+        () => {
+          set(syncVisibleRows$);
+        },
+        { signal },
+      );
+      set(subscribe$, signal);
+    },
+  );
+}
+
+function createActivityPanel(
+  visible$: State<boolean | null>,
+  activeRunId$: Computed<string | null>,
+  store: ReturnType<typeof createSavedActivity>,
+  stream: ReturnType<typeof createAgentStream>,
+) {
+  const hasLiveActivity$ = computed((get) => {
+    const frame = get(stream.frame$);
+    return Boolean(
+      frame?.subagents?.length ||
+      frame?.panel?.connectors.length ||
+      frame?.panel?.connections.length,
+    );
+  });
+  return computed(async (get) => {
+    if (!get(visible$)) {
+      return null;
+    }
+    const activeId = get(activeRunId$);
+    const row = await get(store.activity$);
+    // Keep the completed plan until the active run has something to show.
+    const historical =
+      row?.completedAt && row.runId !== activeId && !get(hasLiveActivity$);
+    const runId = historical ? row.runId : activeId;
     if (!runId) {
       return null;
     }
-    const panel$ = computed(async (get) => {
-      return (await get(diagnostics.frame$))?.panel;
+    const saved = row?.runId === runId ? row.activity : null;
+    const live$ = computed((get) => {
+      return !historical && get(activeRunId$) === runId
+        ? get(stream.frame$)
+        : undefined;
+    });
+    const subagents$ = computed((get) => {
+      return get(live$)?.subagents ?? saved?.subagents;
+    });
+    const panel$ = computed((get) => {
+      const panel = get(live$)?.panel;
+      return panel
+        ? { tasks: saved?.panel.tasks ?? [], ...panel }
+        : saved?.panel;
     });
     const connectors$ = createActivityConnectors(panel$);
     const devices$ = computed(async (get) => {
-      const ids = (await get(panel$))?.connections;
+      const ids = get(panel$)?.connections;
       if (!ids?.length) {
         return [];
       }
@@ -140,35 +272,12 @@ export function createRunActivity(
         return computer ? [computer] : [];
       });
     });
-    // The thread catalog has timestamps but no run id. Show only changes
-    // since the active prompt, never the whole catalog on a partial window.
-    const startedAt$ = computed((get) => {
-      const first = get(events.chatEvents$).find((event) => {
-        return event.runId === runId || event.id === runId;
-      });
-      return first ? Date.parse(first.createdAt) : null;
-    });
-    const files$ = computed(async (get) => {
-      const start = get(startedAt$);
-      if (start === null) {
-        return [];
-      }
-      const { artifacts } = await get(resourceCatalog.catalog$);
-      return artifacts.filter((artifact) => {
-        return (
-          artifact.kind !== "shared-thread" &&
-          Date.parse(artifact.updatedAt) >= start
-        );
-      });
-    });
     return {
       runId,
       panel$,
       connectors$,
       devices$,
-      files$,
-      frame$: diagnostics.frame$,
+      subagents$,
     };
   });
-  return { setup$, current$ };
 }

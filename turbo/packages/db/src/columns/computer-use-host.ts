@@ -30,6 +30,8 @@ export function computerUseHostColumns() {
     sessionValidatedAt: timestamp("session_validated_at"),
     nodeCredentialHash: text("gateway_credential_hash"),
     connectionGeneration: integer("connection_generation").default(0).notNull(),
+    controlRevocation: integer("control_revocation").default(0).notNull(),
+    networkRevocation: integer("network_revocation").default(0).notNull(),
     appVersion: text("app_version").notNull(),
     osVersion: text("os_version").notNull(),
     supportedCapabilities: jsonb("supported_capabilities")
@@ -40,14 +42,8 @@ export function computerUseHostColumns() {
       .$type<ComputerUsePermissions>()
       .default({ accessibility: false, screenRecording: false })
       .notNull(),
-    livenessMode: text("liveness_mode")
-      .$type<"heartbeat" | "presence" | "presence-only">()
-      .default("heartbeat")
-      .notNull(),
     status: text("status").default("online").notNull(),
     lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
-    localPort: integer("local_port"),
-    localToken: text("local_token"),
     irohTransport: jsonb("iroh_transport").$type<ComputerUseIrohTransport>(),
     personalSkills: jsonb("personal_skills")
       .$type<ComputerUseHostPersonalSkills>()

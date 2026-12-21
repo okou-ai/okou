@@ -1,5 +1,7 @@
 import { enum as zEnum, type infer as zInfer } from "zod";
 
+export const DEBUG_RUN_DURATIONS = ["1min", "5min", "1h", "24h", "7d"] as const;
+
 export const COLOR_THEMES = [
   // The product's own palette. The App clears palette attributes for it and
   // uses the shared semantic tokens as they are.

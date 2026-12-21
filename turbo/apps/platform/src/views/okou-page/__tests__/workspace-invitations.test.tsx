@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
+import { billingCheckoutCompletionContract } from "@okouai/api-contracts/contracts/billing";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   mockedClerk,
@@ -131,4 +132,54 @@ test("clerk-user-003 An invitation waiting through sign-in belongs to the first 
     screen.findByText("Invitation accepted for Field team"),
   ).resolves.toBeInTheDocument();
   await entry.ready;
+});
+
+test("A pending billing redirect does not block the invitation redirect toast, and its failure still surfaces", async () => {
+  const checkoutStarted = context.mocks.deferred<void>();
+  const finishCheckout = context.mocks.deferred<void>();
+  context.mocks.api(
+    billingCheckoutCompletionContract.complete,
+    async ({ respond }) => {
+      if (!checkoutStarted.settled()) {
+        checkoutStarted.resolve();
+      }
+      await finishCheckout.promise;
+      return respond(500, {
+        error: { code: "INTERNAL_ERROR", message: "Billing unavailable" },
+      });
+    },
+  );
+  const query = new URLSearchParams({
+    billing: "pro",
+    billing_session_id: "cs_test_isolation",
+    __clerk_status: "complete",
+    __clerk_ticket: invitationTicket("org_current"),
+  });
+
+  await setupPage({
+    context,
+    path: `/?${query}`,
+    host: "app.okou.ai",
+    auth: {
+      user: { id: "user_invited", fullName: "Riley Chen" },
+      organization: {
+        activeOrg: { id: "org_current", name: "Current Workspace" },
+        memberships: [
+          {
+            id: "orgmem_current",
+            organization: { id: "org_current", name: "Current Workspace" },
+          },
+        ],
+      },
+    },
+  });
+
+  await checkoutStarted.promise;
+  await expect(
+    screen.findByText("Invitation accepted for Current Workspace"),
+  ).resolves.toBeInTheDocument();
+  finishCheckout.resolve();
+  await expect(
+    screen.findByText("Billing unavailable"),
+  ).resolves.toBeInTheDocument();
 });

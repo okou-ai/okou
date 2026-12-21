@@ -33,7 +33,7 @@ test("Trusted preview access reaches the matching preview API", async () => {
     screen.findByText("Export my data"),
   ).resolves.toBeInTheDocument();
   expect(statusRequest.latest).toStrictEqual({
-    origin: "https://pr-431-api.vm6.ai",
+    origin: "https://okou-api-preview-pr-431.vm0.workers.dev",
     bypass: secret,
   });
 });

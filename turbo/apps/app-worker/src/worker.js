@@ -1,12 +1,18 @@
 import { createClerkClient } from "@clerk/backend";
-import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
+import {
+  derivePlatformServiceOrigin,
+  okouApiWorkerPreviewJobRef,
+} from "@okouai/core/platform-service-origin";
 import { isDomainConnectReturn } from "@okouai/core/integration-routes";
 import { artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
 
 import { isBoundPublicPreview } from "./preview-origin.js";
-import { nativeConnectorAuthorizationResponse } from "./native-connector-authorization.js";
+import {
+  androidConnectorCallbackApiPath,
+  nativeConnectorAuthorizationResponse,
+} from "./native-connector-authorization.js";
 
 import posthogClientMetadata from "../assets/posthog-metadata.json" with { type: "json" };
 
@@ -17,8 +23,6 @@ const COPPER_CALLBACK_FIELDS = ["code", "state", "error", "error_description"];
 const COPPER_CALLBACK_MAX_BODY_BYTES = 16 * 1024;
 const SHARED_THREAD_PATH =
   /^\/share\/threads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/iu;
-const PREVIEW_API_ORIGIN_PATTERN =
-  /^https:\/\/(?:staging|pr-[0-9]+)-api\.vm6\.ai$/u;
 const APP_ASSET_PATH_PREFIX = "/okou-app/assets/";
 const APP_API_PREFETCH_PATHS = [
   "/api/feature-switches/enabled",
@@ -739,7 +743,8 @@ function fetchShellAsset(request, embeddedShell, env) {
 
 function metaRequestHeaders(requestUrl, origin) {
   const headers = new Headers({ Accept: "application/json" });
-  if (PREVIEW_API_ORIGIN_PATTERN.test(origin)) {
+  const api = new globalThis.URL(origin);
+  if (api.protocol === "https:" && okouApiWorkerPreviewJobRef(api.host)) {
     const bypass = requestUrl.searchParams.get(VERCEL_PROTECTION_BYPASS);
     if (bypass) {
       headers.set(VERCEL_PROTECTION_BYPASS, bypass);
@@ -834,7 +839,8 @@ function withAppHeaders(response, requestUrl) {
     hasPrefillContinuation(requestUrl) ||
     requestUrl.pathname === COPPER_CALLBACK_PATH ||
     isDomainConnectReturn(requestUrl) ||
-    requestUrl.pathname === "/native/connector-authorization"
+    requestUrl.pathname === "/native/connector-authorization" ||
+    androidConnectorCallbackApiPath(requestUrl) !== null
   ) {
     headers.set("Cache-Control", "no-store");
     headers.set("CDN-Cache-Control", "no-store");
@@ -891,8 +897,6 @@ async function artifactPageResponse(
     const result = await apiFetcher(url, {
       headers: metaRequestHeaders(requestUrl, origin),
       cache: "no-store",
-      // Workers supports manual redirects; the non-OK check below rejects them.
-      redirect: "manual",
       signal: globalThis.AbortSignal.any([
         request.signal,
         globalThis.AbortSignal.timeout(3000),
@@ -1062,6 +1066,7 @@ async function handleRequest(
   const nativeResponse = nativeConnectorAuthorizationResponse(
     request,
     requestUrl,
+    apiOrigin,
   );
   if (nativeResponse) return nativeResponse;
   if (

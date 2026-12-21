@@ -7,7 +7,6 @@ import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import { searchParams$ } from "../route.ts";
 import { setAblyLoop$ } from "../realtime.ts";
-import { onRef } from "../utils.ts";
 
 const reload$ = state(0);
 const internalDialogOpen$ = state(false);
@@ -15,22 +14,6 @@ const internalCodeRequest$ = state<Promise<{
   readonly code: string;
   readonly expiresAt: string;
 }> | null>(null);
-const internalTrigger$ = state<HTMLButtonElement | null>(null);
-export const emailConnectionTriggerRef$ = onRef(
-  command(({ set }, element: HTMLButtonElement, signal: AbortSignal) => {
-    set(internalTrigger$, element);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(internalTrigger$, null);
-      },
-      { once: true },
-    );
-  }),
-);
-export const emailConnectionFinalFocus$ = command(({ get }) => {
-  return get(internalTrigger$);
-});
 export const emailConnectionCode$ = computed(async (get) => {
   return await get(internalCodeRequest$);
 });
@@ -170,6 +153,7 @@ export const watchEmailConnection$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyLoop$,
     {
+      scope: "member",
       topic: "email:changed",
       loopCommand$: refreshEmailFromChange$,
     },
@@ -178,6 +162,7 @@ export const watchEmailConnection$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyLoop$,
     {
+      scope: "member",
       topic: "connector:changed",
       loopCommand$: refreshEmailFromChange$,
     },

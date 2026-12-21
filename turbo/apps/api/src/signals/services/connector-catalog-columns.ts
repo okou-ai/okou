@@ -58,25 +58,23 @@ export const connectorCatalogCompatibilityColumns = Object.freeze({
   mcp: entry.mcp,
 });
 
-const metadataColumns = Object.freeze({
+const catalogSearchColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
   description: entry.description,
-  category: entry.category,
-  icon: entry.icon,
   tags: entry.tags,
+  category: entry.category,
   generation: entry.generation,
+});
+
+const metadataColumns = Object.freeze({
+  ...catalogSearchColumns,
+  icon: entry.icon,
 });
 
 export const connectorCatalogDisplayColumns = Object.freeze({
   ...metadataColumns,
   permissionSummary: entry.permissionSummary,
-});
-
-const catalogSearchColumns = Object.freeze({
-  ...connectorCatalogCompatibilityColumns,
-  label: entry.label,
-  description: entry.description,
 });
 
 export const connectorCatalogSkillSourceVersionId =
@@ -159,7 +157,14 @@ export type ConnectorCatalogRuntimeConnector = Pick<
 
 export type ConnectorCatalogSearchConnector = Pick<
   CatalogEntry,
-  "slug" | "authMethods" | "mcp" | "label" | "description"
+  | "slug"
+  | "authMethods"
+  | "mcp"
+  | "label"
+  | "description"
+  | "tags"
+  | "category"
+  | "generation"
 >;
 
 export type ConnectorCatalogDisplayConnector = Pick<

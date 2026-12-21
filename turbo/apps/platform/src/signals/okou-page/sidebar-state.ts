@@ -1,4 +1,8 @@
 import { command, computed, state } from "ccstate";
+import {
+  cancelChatThreadEmojiCategoryJump$,
+  resetChatThreadEmojiPicker$,
+} from "../chat-page/chat-thread-emoji.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import { hideKeyboardShortcutHints$ } from "../keyboard-shortcut-hints.ts";
 
@@ -114,15 +118,19 @@ export const emojiMenuTitle$ = computed((get) => {
 
 export const openChatThreadEmojiMenu$ = command(
   (
-    { set },
+    { get, set },
     { threadId, title }: { threadId: string; title: string | null | undefined },
   ) => {
+    if (get(internalEmojiMenuThreadId$) !== threadId) {
+      set(resetChatThreadEmojiPicker$);
+    }
     set(internalEmojiMenuTitle$, title?.trim() || null);
     set(internalEmojiMenuThreadId$, threadId);
   },
 );
 
 export const closeChatThreadEmojiMenu$ = command(({ set }) => {
+  set(cancelChatThreadEmojiCategoryJump$);
   set(internalEmojiMenuThreadId$, null);
   set(internalEmojiMenuTitle$, null);
 });

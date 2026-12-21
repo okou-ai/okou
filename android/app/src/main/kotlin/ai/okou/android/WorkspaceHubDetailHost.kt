@@ -1,10 +1,13 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.rememberHubArtifactQuoteHandler
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.remotedevices.ComputerDetailHost
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowsRoute
@@ -50,7 +53,7 @@ internal fun WorkspaceDirectWorkflowHost(
     val linkedWorkflowId = route.id.takeIf { route.triggerSource != null }
     if (linkedWorkflowId != null) {
         val workflowState = input ?: WorkflowState()
-        val failure = workflowState.detailFailure.takeIf { workflowState.detail == null }
+        val failure = workflowState.detailFailure.takeIf { !workflowState.hasDetail }
         LaunchedWhenInteractive(linkedWorkflowId, failure) {
             if (failure != null) {
                 if (failure == WorkflowReadFailure.Unavailable) {
@@ -75,6 +78,8 @@ internal fun WorkspaceDirectWorkflowHost(
             WorkflowDetailHost(
                 model = models.workflows,
                 state = input,
+                initialRuleId =
+                    route.sourceReturnRow?.substringAfter("automation:", "")?.ifEmpty { null },
                 actionsEnabled = state.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
                 workflowId = route.id,
@@ -187,9 +192,9 @@ internal fun WorkspaceHubDetailHost(
             }
         }
         HubDetailKind.Connector -> {
-            // Retain selected connector slug across the phone Pop exit.
+            // Retain selected connector target across the phone Pop exit.
             val selectedConnector =
-                retainLivePageContent(interactive, frame.hub.hubSelectedConnectorSlug)
+                retainLivePageContent(interactive, frame.hub.hubSelectedConnectorTarget)
             ConnectorDetailHost(
                 model = models.connectors,
                 state =
@@ -197,7 +202,7 @@ internal fun WorkspaceHubDetailHost(
                         ?: remember { ConnectorUiState() },
                 selected = selectedConnector,
                 filter = frame.hub.connectorBrowseFilter,
-                connectedOnly = frame.connectorConnectedOnly,
+                scope = frame.connectorScope,
                 wide = frame.listWidth != null,
                 detailAnnouncements = chrome.connectorDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
@@ -205,6 +210,29 @@ internal fun WorkspaceHubDetailHost(
                 onBack = actions::closeHubConnectorDetail,
                 pendingPermissionExit = chrome.pendingPermissionExit,
                 dismissPermissionExit = { chrome.pendingPermissionExit = null },
+                pendingEditorExit = chrome.pendingCustomEditorExit,
+                dismissEditorExit = { chrome.pendingCustomEditorExit = null },
+                webOrigin = BuildConfig.WEB_ORIGIN,
+                handleCleanCreateBack = false,
+            )
+        }
+        HubDetailKind.Computer -> {
+            // Retain selected computer id across the phone Pop exit.
+            val selectedComputerId =
+                retainLivePageContent(interactive, frame.hub.hubSelectedComputerId)
+            ComputerDetailHost(
+                model = models.computers,
+                state =
+                    models.computers?.uiState?.collectAsStateWithLifecycle()?.value
+                        ?: remember { RemoteDeviceDirectoryUiState() },
+                selectedId = selectedComputerId,
+                currentUserId = models.actionUserId,
+                wide = frame.listWidth != null,
+                detailAnnouncements = chrome.computersDetailAnnouncements,
+                actionsEnabled = frame.workspaceReady,
+                startupRecovery = startupRecovery.takeIf { models.chats == null },
+                onBack = actions::closeHubComputerDetail,
+                onDeleted = actions::handleDeletedHubComputer,
             )
         }
         HubDetailKind.Artifact -> {
@@ -216,6 +244,19 @@ internal fun WorkspaceHubDetailHost(
                 retainLivePageContent(interactive, frame.detailArtifactFromAllSearch)
             val retainedOpeningMode = retainLivePageContent(interactive, frame.openingHubMode)
             val artifactContent: @Composable () -> Unit = {
+                val hubQuoteHandler =
+                    models.artifacts?.let { artifactsModel ->
+                        rememberHubArtifactQuoteHandler(
+                            composer = models.composer,
+                            composerInput = models.composerInput,
+                            threadsState = models.threadsState,
+                            parseArtifact = artifactsModel::parseArtifact,
+                            onQuoteAccepted = { request ->
+                                state.platform.cancelNotificationRouting()
+                                actions.openArtifactSourceFromHub(request)
+                            },
+                        )
+                    }
                 ArtifactDetailPane(
                     model = models.artifacts,
                     page = previewVisit.page,
@@ -229,6 +270,7 @@ internal fun WorkspaceHubDetailHost(
                     onSource = actions::openArtifactSourceFromHub,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
                     chatReturn = chrome.hubChatReturn,
+                    quoteHandler = hubQuoteHandler,
                 )
             }
             if (retainedArtifactId != null) {

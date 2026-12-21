@@ -13,12 +13,11 @@ import {
   type OnboardingIndustry,
 } from "@okouai/core/onboarding-industry";
 import {
-  captureSourceOnboardingExperienceAnswered$,
-  captureSourceOnboardingIndustrySelected$,
-} from "../../signals/bootstrap/source-onboarding-telemetry.ts";
+  answerSourcesFirstExperience$,
+  selectSourcesFirstIndustry$,
+} from "../../signals/onboarding/onboarding-actions.ts";
 import {
   nextSourcesFirstStep,
-  updateSourcesFirstDraft$,
   type SubscriptionProvider,
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 import {
@@ -44,14 +43,11 @@ import { useSourcesFirstFlow } from "./use-sources-first-flow.ts";
 
 export function OnboardingIndustryPage() {
   const { t } = useTranslation();
-  const updateDraft = useSet(updateSourcesFirstDraft$);
+  const selectIndustry = useSet(selectSourcesFirstIndustry$);
   const catalog = useLastLoadable(onboardingSourceConnectors$);
   const pageSignal = useGet(pageSignal$);
   const [continueLoadable, continueToSources] = useLoadableSet(
     continueSourcesFirstIndustry$,
-  );
-  const captureIndustrySelected = useSet(
-    captureSourceOnboardingIndustrySelected$,
   );
   const flow = useSourcesFirstFlow("industry");
 
@@ -88,15 +84,7 @@ export function OnboardingIndustryPage() {
       <RadioGroup
         value={flow.draft.industry ?? ""}
         onValueChange={(value) => {
-          const industry = value as OnboardingIndustry;
-          updateDraft({
-            industry,
-            startingPromptDraft: "",
-            startingPromptKey: "",
-            recommendationJobId: null,
-            recommendationStartedAt: null,
-          });
-          captureIndustrySelected(industry);
+          selectIndustry(value as OnboardingIndustry);
         }}
         className="grid grid-cols-2 gap-2 sm:gap-3"
       >
@@ -332,10 +320,7 @@ function SubscriptionPlanCard({
  */
 export function OnboardingExperiencePage() {
   const { t } = useTranslation();
-  const updateDraft = useSet(updateSourcesFirstDraft$);
-  const captureExperienceAnswered = useSet(
-    captureSourceOnboardingExperienceAnswered$,
-  );
+  const answerExperience = useSet(answerSourcesFirstExperience$);
   const flow = useSourcesFirstFlow("experience");
   const { experienced, provider } = flow.draft;
 
@@ -380,18 +365,14 @@ export function OnboardingExperiencePage() {
           <RadioGroup
             value={experienced === false ? "no" : (provider ?? "")}
             onValueChange={(value) => {
-              const answer =
+              answerExperience(
                 value === "no"
                   ? { experienced: false, provider: null }
                   : {
                       experienced: true,
-                      provider:
-                        value === "codex"
-                          ? ("codex" as const)
-                          : ("claudeCode" as const),
-                    };
-              updateDraft(answer);
-              captureExperienceAnswered(answer.experienced, answer.provider);
+                      provider: value === "codex" ? "codex" : "claudeCode",
+                    },
+              );
             }}
             className="grid gap-3 sm:grid-cols-3 sm:gap-4"
           >

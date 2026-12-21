@@ -42,7 +42,7 @@ def package(archive, output, version):
             info["CFBundleIdentifier"] != identifier
             or info["CFBundleShortVersionString"] != version
             or info["CFBundleSupportedPlatforms"] != ["iPhoneOS"]
-            or info.get("APIBaseURL") != "https://staging-api.vm6.ai"
+            or info.get("APIBaseURL") != "https://okou-api-preview-staging.vm0.workers.dev"
             or not info.get("ClerkPublishableKey", "").startswith("pk_test_")
             or info.get("SentryDSN")
             or info.get("ClerkKeychainAccessGroup")

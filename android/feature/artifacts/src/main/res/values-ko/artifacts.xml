@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">아직 채팅 자료가 없습니다</string>
+    <string name="chat_resources">대화 자료</string>
+    <string name="chat_resources_back">대화 자료로 돌아가기</string>
+    <string name="artifact_title">결과물</string>
+    <string name="chat_resources_syncing">대화 자료 동기화 중</string>
+    <string name="chat_resources_related">관련 채팅</string>
+    <string name="chat_resources_related_access_lost">관련 채팅을 더 이상 사용할 수 없습니다</string>
+    <string name="chat_resources_origin">출처</string>
+    <string name="chat_resources_workflows">이전에 실행된 워크플로</string>
     <string name="artifact_scope_document_media">문서 내 미디어</string>
     <string name="artifact_type_filter">결과물 유형으로 필터링</string>
-    <string name="artifact_all">전체</string>
     <string name="artifact_filter_files">파일</string>
     <string name="artifact_filter_sites">웹사이트</string>
     <string name="artifact_filter_images">이미지</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">링크 액세스를 확인할 수 없습니다</string>
     <string name="artifact_link_save_failed">액세스 권한 변경을 확인하지 못했습니다.</string>
     <string name="artifact_link_handoff_failed">Android 공유 패널을 열 수 없습니다</string>
-    <string name="artifact_link_who_can_access">액세스할 수 있는 사람</string>
     <string name="artifact_workspace_link_hint">%1$s 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>
     <string name="artifact_workspace_unnamed_hint">원래 워크스페이스의 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>
     <string name="artifact_workspace_role_hint">이전 워크스페이스 역할을 대체할 역할을 선택하세요.</string>
@@ -66,15 +73,13 @@
     <string name="artifact_pdf_unavailable">PDF를 사용할 수 없음</string>
     <string name="artifact_pdf_password_title">비밀번호 필요</string>
     <string name="artifact_pdf_password_message">이 PDF를 열려면 비밀번호를 입력하세요.</string>
-    <string name="artifact_pdf_password_label">비밀번호</string>
     <string name="artifact_pdf_password_incorrect">비밀번호가 올바르지 않습니다. 다시 시도하세요.</string>
     <string name="artifact_pdf_password_unlock">잠금 해제</string>
     <string name="artifact_pdf_password_locked">이 PDF는 비밀번호로 보호되어 있습니다</string>
     <string name="artifact_pdf_password_unsupported">이 기기에서는 비밀번호로 보호된 PDF를 지원하지 않습니다</string>
     <string name="artifact_pdf_link_title">링크를 열까요?</string>
-    <string name="artifact_pdf_link_open">열기</string>
     <string name="artifact_pdf_link_unsupported">이 링크를 열 수 없습니다.</string>
-    <string name="artifact_zip">ZIP 압축 파일</string>
+    <string name="artifact_zip">압축 파일</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">파일 %d개</item>
     </plurals>
@@ -85,6 +90,73 @@
     <string name="artifact_zip_all_encrypted_notice">이 압축 파일의 모든 항목이 암호화되어 있어 미리 볼 수 없습니다.</string>
     <string name="artifact_zip_empty">이 압축 파일은 비어 있습니다</string>
     <string name="artifact_zip_too_large">32MB를 초과하는 압축 파일은 미리 볼 수 없습니다</string>
-    <string name="artifact_zip_invalid">이 ZIP 압축 파일을 열 수 없습니다</string>
+    <string name="artifact_zip_invalid">이 압축 파일을 열 수 없습니다</string>
     <string name="artifact_zip_too_many_entries">파일이 너무 많아 미리 볼 수 없습니다</string>
+    <string name="artifact_text_truncated_of_total_exportable">전체 %2$s 중 처음 %1$s만 표시 중입니다. 전체 내용을 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_text_truncated_of_total">전체 %2$s 중 처음 %1$s만 표시 중입니다.</string>
+    <string name="artifact_text_truncated_exportable">처음 %1$s만 표시 중입니다. 전체 내용을 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_text_truncated">처음 %1$s만 표시 중입니다.</string>
+    <string name="artifact_table_truncated_of_total_exportable">전체 %2$s 중 처음 %1$s행만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_table_truncated_of_total">전체 %2$s 중 처음 %1$s행만 표시 중입니다.</string>
+    <string name="artifact_table_truncated_exportable">처음 %1$s행만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_table_truncated">처음 %1$s행만 표시 중입니다.</string>
+    <string name="artifact_find_hint">미리보기에서 찾기</string>
+    <string name="artifact_find_filter_files_hint">파일 필터링</string>
+    <string name="artifact_find_filter_rows_hint">행 필터링</string>
+    <string name="artifact_find_close">찾기 닫기</string>
+    <string name="artifact_find_previous">이전 일치 항목</string>
+    <string name="artifact_find_next">다음 일치 항목</string>
+    <string name="artifact_find_searching">검색 중…</string>
+    <string name="artifact_find_no_matches">일치 항목 없음</string>
+    <string name="artifact_find_no_matching_files">일치하는 파일이 없습니다</string>
+    <string name="artifact_find_no_matching_rows">일치하는 행이 없습니다</string>
+    <string name="artifact_find_match_position">%2$s개 중 %1$s번째 일치</string>
+    <string name="artifact_find_match_position_capped">%2$s개 초과 중 %1$s번째 일치</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">파일 %2$d개 중 %1$d개</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">%2$d행 중 %1$d행</item>
+    </plurals>
+    <string name="artifact_database">SQLite 데이터베이스</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="other">테이블 %d개</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="other">뷰 %d개</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="other">%d열</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="other">%1$s행</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+행</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+열</string>
+    <string name="artifact_sqlite_empty">이 데이터베이스에는 테이블이나 뷰가 없습니다</string>
+    <string name="artifact_sqlite_too_large">32MB를 초과하는 데이터베이스는 미리 볼 수 없습니다</string>
+    <string name="artifact_sqlite_invalid">이 데이터베이스를 열 수 없습니다</string>
+    <string name="artifact_sqlite_table_load_failed">이 테이블을 불러올 수 없습니다</string>
+    <string name="artifact_sqlite_table_empty">이 테이블에는 행이 없습니다</string>
+    <string name="artifact_sqlite_tables_section">테이블</string>
+    <string name="artifact_sqlite_views_section">뷰</string>
+    <string name="artifact_sqlite_unsupported_section">지원되지 않음</string>
+    <string name="artifact_sqlite_view_label">뷰</string>
+    <string name="artifact_sqlite_virtual_label">가상 테이블 · 지원되지 않음</string>
+    <string name="artifact_sqlite_schema_action">테이블 스키마</string>
+    <string name="artifact_sqlite_schema_title">스키마</string>
+    <string name="artifact_sqlite_schema_empty">열 세부 정보가 없습니다</string>
+    <string name="artifact_sqlite_primary_key">기본 키</string>
+    <string name="artifact_sqlite_back">데이터베이스로 돌아가기</string>
+    <string name="artifact_sqlite_truncated_objects">처음 %1$s개 항목만 표시 중입니다.</string>
+    <string name="artifact_sqlite_truncated_columns">처음 %1$s열만 표시 중입니다.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">처음 %1$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">처음 %1$s행 및 %2$s열만 표시 중입니다.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">처음 %1$s행 및 %2$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_table_sort_ascending">오름차순 정렬</string>
+    <string name="artifact_table_sort_descending">내림차순 정렬</string>
+    <string name="artifact_table_sort_clear">정렬 해제</string>
+    <string name="artifact_table_sorted_ascending">오름차순 정렬됨</string>
+    <string name="artifact_table_sorted_descending">내림차순 정렬됨</string>
+    <string name="artifact_table_not_sorted">정렬 안 됨</string>
 </resources>

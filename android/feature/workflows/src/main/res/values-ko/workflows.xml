@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">자동화 추가</string>
-    <string name="workflow_all">전체</string>
     <string name="workflow_automations">자동화</string>
+    <string name="workflow_last_run">마지막 실행 · %1$s</string>
+    <string name="workflow_view_rule">규칙 보기</string>
+    <string name="workflow_run_now">지금 실행</string>
+    <string name="workflow_queueing">대기열에 추가 중</string>
+    <string name="workflow_queued">대기열에 추가됨</string>
+    <string name="workflow_run_rejected">이 자동화를 실행할 수 없습니다.</string>
+    <string name="workflow_run_unconfirmed">실행 여부를 확인할 수 없습니다. 다시 시도하기 전에 채팅을 확인하세요.</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">캘린더 ID</string>
-    <string name="workflow_cancel">취소</string>
     <string name="workflow_chat">채팅</string>
     <string name="workflow_chat_finished">채팅 실행 종료</string>
     <string name="workflow_connect_provider">이 규칙을 활성화하려면 %1$s에 연결하세요.</string>
     <string name="workflow_create_uncertain">생성을 확인할 수 없습니다. 편집기를 닫고 규칙을 확인한 후 다시 시도하세요.</string>
     <string name="workflow_daily">매일</string>
     <string name="workflow_daily_schedule">매일 %1$s</string>
-    <string name="workflow_edit">편집</string>
     <string name="workflow_edit_automation">자동화 편집</string>
     <string name="workflow_edit_instructions">지침 편집</string>
     <string name="workflow_empty">아직 워크플로가 없습니다</string>
@@ -86,14 +90,12 @@
     <string name="workflow_notion_updated">Notion 페이지 업데이트됨</string>
     <string name="workflow_pause">일시 중지</string>
     <string name="workflow_paused">자동화 일시 중지됨</string>
-    <string name="workflow_private">나만</string>
     <string name="workflow_purpose">목적</string>
     <string name="workflow_resume_provider">%1$s 연결 후 이 규칙이 다시 실행됩니다.</string>
     <string name="workflow_refresh_failed">새로 고치지 못했습니다. 마지막으로 불러온 데이터를 표시합니다.</string>
     <string name="workflow_rule_paused">일시 중지됨</string>
     <string name="workflow_rule_stays_paused">활성화할 때까지 이 규칙은 일시 중지 상태로 유지됩니다.</string>
     <string name="workflow_rule_timezone">시간대 · %1$s</string>
-    <string name="workflow_save">저장</string>
     <string name="workflow_schedule">일정</string>
     <string name="workflow_scope_filter">워크플로 범위로 필터링</string>
     <string name="workflow_select">워크플로를 선택하면 세부정보를 볼 수 있습니다</string>
@@ -104,7 +106,6 @@
     <string name="workflow_show_all">전체 보기</string>
     <string name="workflow_status_connection">%1$s · 연결 필요</string>
     <string name="workflow_time">시간</string>
-    <string name="workflow_timezone">시간대</string>
     <string name="workflow_transcript">Google Meet 스크립트 준비됨</string>
     <string name="workflow_trigger">트리거</string>
     <string name="workflow_trigger_rules">트리거 규칙</string>

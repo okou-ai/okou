@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Yams
 
 public struct WorkspaceSkillEntry: Equatable, Sendable {
   public let name: String
@@ -269,7 +270,7 @@ public struct WorkspaceSkillScanner: Sendable {
       return nil
     }
 
-    let frontmatter = parseFrontmatter(content)
+    guard let frontmatter = parseFrontmatter(content) else { return nil }
     if let userInvocable = frontmatter["user-invocable"]?.lowercased(),
       userInvocable == "false" || userInvocable == "no"
     {
@@ -311,56 +312,21 @@ public struct WorkspaceSkillScanner: Sendable {
     return absolutePath
   }
 
-  private static func parseFrontmatter(_ content: String) -> [String: String] {
+  private static func parseFrontmatter(_ content: String) -> [String: String]? {
     let normalized = content.replacingOccurrences(of: "\r\n", with: "\n")
     guard normalized.hasPrefix("---\n") else { return [:] }
     let body = normalized.dropFirst(4)
-    guard let endRange = body.range(of: "\n---") else { return [:] }
-    let header = String(body[..<endRange.lowerBound])
+    guard let end = body.firstMatch(of: /(?m)^---[ \t]*$/) else { return nil }
+    let header = String(body[..<end.range.lowerBound])
+    if header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [:] }
+    guard let mapping = try? Yams.compose(yaml: header)?.mapping else { return nil }
 
     var values: [String: String] = [:]
-    var currentKey: String?
-    var multilineBuffer: [String] = []
-
-    func flushMultiline() {
-      guard let key = currentKey, !multilineBuffer.isEmpty else { return }
-      values[key] = multilineBuffer.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-      multilineBuffer.removeAll()
-      currentKey = nil
+    for (key, value) in mapping {
+      guard let name = key.string?.lowercased(), let text = value.string else { continue }
+      values[name] = text
     }
-
-    for line in header.split(separator: "\n", omittingEmptySubsequences: false) {
-      let text = String(line)
-      if let key = currentKey, (text.hasPrefix("  ") || text.hasPrefix("\t")) {
-        multilineBuffer.append(text.trimmingCharacters(in: .whitespaces))
-        continue
-      } else {
-        flushMultiline()
-      }
-      guard let colon = text.firstIndex(of: ":") else { continue }
-      let key = String(text[..<colon]).trimmingCharacters(in: .whitespaces).lowercased()
-      guard !key.isEmpty else { continue }
-      let rawValue = String(text[text.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-      if rawValue == "|" || rawValue == ">" || rawValue == "|-" || rawValue == ">-" || rawValue.isEmpty {
-        currentKey = key
-        multilineBuffer = []
-      } else {
-        values[key] = unquoteYAMLValue(rawValue)
-      }
-    }
-    flushMultiline()
     return values
-  }
-
-  private static func unquoteYAMLValue(_ value: String) -> String {
-    if (value.hasPrefix("\"") && value.hasSuffix("\""))
-      || (value.hasPrefix("'") && value.hasSuffix("'"))
-    {
-      if value.count >= 2 {
-        return String(value.dropFirst().dropLast())
-      }
-    }
-    return value
   }
 
   private static func finalize(_ entries: [WorkspaceSkillEntry]) -> WorkspaceSkillScanResult {

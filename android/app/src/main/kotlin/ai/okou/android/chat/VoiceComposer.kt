@@ -4,6 +4,8 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LiveTransitionLayer
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -44,7 +46,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -274,8 +275,8 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                 color = MaterialTheme.colorScheme.error,
             )
             if (failure == R.string.voice_permission) {
-                TextButton(
-                    enabled = LocalDestinationInteractive.current,
+                OkouActionButton(
+                    label = stringResource(R.string.updates_open_settings),
                     onClick = {
                         input?.error = 0
                         val intent =
@@ -286,9 +287,9 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                         if (intent.resolveActivity(context.packageManager) != null)
                             context.startActivity(intent)
                     },
-                ) {
-                    Text(stringResource(R.string.updates_open_settings))
-                }
+                    enabled = LocalDestinationInteractive.current,
+                    treatment = OkouActionTreatment.Text,
+                )
             } else if (failure != 0) {
                 VoiceButton(UiR.drawable.okou_ic_close, R.string.voice_dismiss) { input?.error = 0 }
             }
@@ -400,7 +401,7 @@ private fun VoiceUploadFailure(
     onRetry: () -> Unit,
 ) {
     val failed = stringResource(R.string.chat_attachment_failed)
-    val retry = stringResource(R.string.retry)
+    val retry = stringResource(UiR.string.okou_retry)
     val status = if (clip.canRetryUpload) attachmentRetryStatus(failed, retry) else failed
     val action =
         if (clip.canRetryUpload)

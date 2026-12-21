@@ -5,13 +5,13 @@ Single-binary device host daemon for Linux and macOS (`linux-x86_64`, `linux-aar
 Provides Okou Desktop's device capabilities without requiring a GUI app or Node.js on the host:
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
-- **Node rendezvous** uses an outbound Pipe Worker WebSocket for presence, encrypted wakes, WebRTC signaling and revocation.
-- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a paired native session. See the [wire contract](../../docs/node-tunnel-protocol.md).
+- **Presence** uses an authenticated Ably channel. The Node synchronizes access versions with the API on attach, on notifications and while sessions are active.
+- **Node tunnel v3** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a signed stream grant on a QUIC session. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--activity-log` to opt into local records. Owners and
 members can connect directly or use the relay. Revocation blocks new grants and
-renewals. A running direct session may survive a Worker revocation until expiry.
+renewals. The host checks access versions before admission and closes affected sessions when it observes revocation.
 
 Sharing includes the local shell. Members can open, watch, take over and end
 existing terminals under the account running the node. Closing the browser or
@@ -72,7 +72,7 @@ hosts an embedded pointer can trail the local arrow.
 ### Optional X11 login screen on a dedicated Ubuntu workstation
 
 This requires GDM on seat0, a running X11 greeter on display `:0` and
-systemd with a lingering user manager. The Linux node advertises paired
+systemd with a lingering user manager. The Linux node advertises desktop
 video before login when its account owns the private systemd socket.
 The socket activates a separate helper as `gdm`. The node stays under
 its normal account and never receives GDM's Xauthority.
@@ -118,35 +118,6 @@ and `gir1.2-gtk-3.0` installed.
 ```sh
 dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py
 ```
-
-## Delegated pipe (beta)
-
-An authorized Sandbox can stream a JWT to a trusted client on A. Set `B` to
-the target connection UUID and `A` to the SSH destination. Use an authenticated
-channel and keep the ticket out of logs, arguments and shell history.
-
-```sh
-okou remote delegate --connection-id "$B" --services tcp |
-  ssh -T "$A" okou-node pipe 8080 --connection-id "$B" --target tcp://127.0.0.1:8000
-```
-
-On A, connect to `127.0.0.1:8080` to reach B's loopback port 8000.
-Web sessions can request the same ticket with
-`POST /api/node-tunnel/delegate` and a JSON body containing `connectionId` and
-`services`. Send the returned `ticket` on stdin immediately. The host waits
-up to 90 seconds for pairing. The JWT is a bearer credential for one pipe,
-one destination and the listed scopes. It expires within five minutes or at
-the earliest permission deadline. A cannot renew it.
-
-Use `tcp` for loopback IP targets on B, or pass a service name such as
-`svc:meta`, `svc:fs`, `svc:resources` or `svc:exec` as the target. Service HTTP requests must
-also carry the same JWT as a bearer token. Meta and file scopes require file
-access, TCP requires forwarding, resources requires device usage access, and exec requires command access. Each scope
-is checked independently. Revoking any included permission closes the pipe.
-
-For delegated connections, WebRTC can carry new streams once
-ready. The authenticated relay remains connected for revocation and fallback.
-Both nodes need delegation support. Older managed nodes support direct delegation only for the owner.
 
 ## Install
 
@@ -267,7 +238,7 @@ On Linux use `journalctl --user -u okou-node.service -n 30`.
 Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
 (`arm64`, `x86_64`). No Docker, `tar`, or Node.js is required.
 
-For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
+For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. The default configuration is `~/.config/okou/node.json`. If only `gateway.json` exists in the same directory, `run`, `install`, `login`, `logout`, and `doctor --fix` move it to `node.json` without changing the installation ID. Migration waits until the previous runtime and updater have released their locks. `status` and `doctor` can read the old file in place. An explicit `OKOU_NODE_CONFIG` disables migration.
 
 To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Releases are published under `https://static.okou.io/node-updates/okou/releases/v<version>/` with assets named `okou-node-<os>-<arch>`.
 

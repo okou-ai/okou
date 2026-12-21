@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">अपठित</string>
     <string name="chat_swipe_archive">आर्काइव</string>
     <string name="chat_swipe_restore">बहाल करें</string>
-    <string name="chat_swipe_new_chat">नई चैट</string>
     <string name="chat_row_action_pending">चैट अपडेट हो रही है…</string>
     <string name="chat_row_action_rejected">चैट में बदलाव पूरा नहीं हो सका।</string>
     <string name="chat_rename">चैट का नाम बदलें</string>
@@ -49,7 +48,6 @@
     <string name="chat_move_pin_down">नीचे ले जाएँ</string>
     <string name="chat_title_field">नया नाम</string>
     <string name="chat_rename_confirm">नाम बदलें</string>
-    <string name="chat_rename_cancel">रद्द करें</string>
     <string name="chat_delete">चैट हटाएं</string>
     <string name="chat_delete_rejected">चैट हटाई नहीं जा सकी।</string>
     <string name="chat_delete_title">चैट हटाएं?</string>
@@ -57,14 +55,10 @@
     <string name="chat_rename_project">प्रोजेक्ट का नाम बदलें</string>
     <string name="chat_project_name">प्रोजेक्ट का नाम</string>
     <string name="chat_project_create">नया प्रोजेक्ट</string>
-    <string name="chat_project_create_confirm">बनाएँ</string>
     <string name="chat_project_create_and_move">बनाएँ और ले जाएँ</string>
-    <string name="chat_project_creating">बनाया जा रहा है…</string>
-    <string name="chat_project_checking">जाँच हो रही है…</string>
     <string name="chat_project_create_checking_status">जाँच की जा रही है कि प्रोजेक्ट बना या नहीं</string>
     <string name="chat_project_create_failed">प्रोजेक्ट नहीं बन सका। नाम बरकरार रखा गया है।</string>
     <string name="chat_project_name_too_long">प्रोजेक्ट का नाम %1$d वर्णों से अधिक नहीं हो सकता</string>
-    <string name="chat_project_rename_save">सहेजें</string>
     <string name="chat_project_rename_pending">प्रोजेक्ट का नाम बदला जा रहा है…</string>
     <string name="chat_move_project">चैट ले जाएँ</string>
     <string name="chat_project_outside">प्रोजेक्ट से बाहर</string>
@@ -84,11 +78,10 @@
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
     <string name="inline_image_view_original">मूल इमेज देखें</string>
     <string name="inline_image_open_link">लिंक खोलें</string>
-    <string name="chat_list_sync_failed">चैट सिंक नहीं हो सकीं।</string>
     <string name="chat_options_title">चैट के विकल्प</string>
-    <string name="chat_options_settings">बातचीत की सेटिंग</string>
+    <string name="chat_options_settings">चैट की सेटिंग</string>
     <string name="chat_options_model">मॉडल</string>
-    <string name="workflow_creation_prompt">एक निजी वर्कफ़्लो बनाने में मेरी मदद करें। workflow-setup स्किल का उपयोग करें। पूछें कि मैं कौन-सा काम दोहराना चाहता हूँ और सहेजने से पहले पुष्टि के लिए निर्देश दिखाएँ। मेरे कहने पर ही ऑटोमेशन बनाएँ।</string>
+    <string name="workflow_creation_prompt">एक निजी वर्कफ़्लो बनाने में मेरी मदद करें। पहले okou workflow guide चलाकर निर्देश पढ़ें। पूछें कि मैं कौन-सा काम दोहराना चाहता हूँ और सहेजने से पहले पुष्टि के लिए निर्देश दिखाएँ। मेरे कहने पर ही ऑटोमेशन बनाएँ।</string>
     <string name="workflow_draft_unavailable">नया चैट ड्राफ़्ट नहीं खुल सका। आपका मौजूदा ड्राफ़्ट सुरक्षित है।</string>
     <string name="workflow_search">वर्कफ़्लो खोजें</string>
     <string name="workflow_history_scheduled">शेड्यूल किया गया ट्रिगर</string>

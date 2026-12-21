@@ -609,6 +609,7 @@ export const clientContractImportManifest = [
       "builtinConnectorOpenIdStartContract",
       "builtinConnectorsMainContract",
       "builtinConnectorsSearchContract",
+      "connectorSkillContract",
     ],
     bindings: [
       {
@@ -657,7 +658,6 @@ export const clientContractImportManifest = [
       "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
-      "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
     ],
     bindings: [],
@@ -1326,7 +1326,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "node-tunnel",
-    contracts: ["nodeTunnelContract"],
+    contracts: ["nodeTunnelContract", "threadNodeContract"],
     bindings: [],
   },
   {
@@ -1585,6 +1585,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "run-resources",
+    contracts: ["runResourcesContract"],
+    bindings: [],
+  },
+  {
     module: "run-routes",
     contracts: ["runsCancelContract", "runsQueueContract"],
     bindings: [
@@ -1611,8 +1616,8 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "runner-home-backups",
-    contracts: ["runnerHomeBackupsContract"],
+    module: "runner-session-backups",
+    contracts: ["runnerSessionBackupsContract"],
     bindings: [],
   },
   {
@@ -1623,6 +1628,7 @@ export const clientContractImportManifest = [
   {
     module: "runners",
     contracts: [
+      "runInnerVoiceContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",
@@ -1949,22 +1955,10 @@ export const clientContractImportManifest = [
       "webhookStripeConnectContract",
       "webhookStripeContract",
       "webhookSubscriptionUsageContract",
-      "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",
     ],
-    bindings: [
-      {
-        name: "homeReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "homeReuseResultSchema",
-      },
-      {
-        name: "sandboxReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "sandboxReuseResultSchema",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "welcome-chat-threads",

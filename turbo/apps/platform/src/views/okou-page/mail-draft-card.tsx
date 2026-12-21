@@ -243,16 +243,9 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   const draftLoadable = useLastLoadable(signals.draft$);
   const selectedMailDraftId = useGet(activeSidebarMailDraftId$);
   const openSidebar = useSet(openThreadMailDraft$);
-  const reconnectConnectionId =
-    draftLoadable.state === "hasData"
-      ? draftLoadable.data?.reconnectConnectionId
-      : undefined;
   const { connectorIcon, reconnect, reconnectDisabled, reconnecting } =
     useMailReconnect(
-      draftLoadable.state === "hasData"
-        ? (draftLoadable.data?.provider ?? "gmail")
-        : "gmail",
-      reconnectConnectionId,
+      draftLoadable.state === "hasData" ? draftLoadable.data : null,
     );
 
   if (draftLoadable.state === "loading") {

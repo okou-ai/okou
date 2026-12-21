@@ -2,12 +2,15 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactWebScroll
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
@@ -59,7 +62,7 @@ suspend fun shareArtifactOriginal(
     original: ArtifactSave,
 ): ArtifactSaveResult =
     shareOriginalFile(context, original.filename, original.contentType) { copy ->
-        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
+        model.previewStore.prepareOriginalHandoff(id, original, copy, PreviewHandoffKind.Share)
     }
 
 suspend fun openArtifactOriginal(
@@ -67,9 +70,15 @@ suspend fun openArtifactOriginal(
     model: ArtifactCatalogModel,
     id: String,
     original: ArtifactSave,
+    allowPackageInstall: Boolean = false,
 ): ArtifactOpenResult =
-    openOriginalFile(context, original.filename, original.contentType) { copy ->
-        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
+    openOriginalFile(
+        context = context,
+        filename = original.filename,
+        contentType = original.contentType,
+        allowPackageInstall = allowPackageInstall,
+    ) { copy ->
+        model.previewStore.prepareOriginalHandoff(id, original, copy, PreviewHandoffKind.Open)
     }
 
 @Composable
@@ -162,6 +171,8 @@ fun VideoViewerPage(
     chrome: ViewerPageChrome = ViewerPageChrome(),
     playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
+    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
+    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
 ) {
     val preview = source.preview
     val model = source.model
@@ -207,6 +218,8 @@ fun VideoViewerPage(
         chrome = chrome,
         playerOpened = playerOpened,
         playbackPosition = playbackPosition,
+        playbackSpeed = playbackSpeed,
+        muted = muted,
     )
 }
 
@@ -218,6 +231,8 @@ fun AudioArtifactPreview(
     playbackPosition: MutableLongState,
     onPlaybackFailure: () -> Unit,
     paging: Boolean = false,
+    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
+    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
 ) {
     val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
     val readableLocal =
@@ -237,6 +252,8 @@ fun AudioArtifactPreview(
         playbackPosition = playbackPosition,
         onPlaybackFailure = onPlaybackFailure,
         paging = paging,
+        playbackSpeed = playbackSpeed,
+        muted = muted,
     )
 }
 

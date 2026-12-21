@@ -500,7 +500,7 @@ function createBatchReviewSignals(
 
   const consumeReviewStream$ = command(
     async ({ set }, reader: MailReviewReader, signal: AbortSignal) => {
-      for await (const items of reader.items()) {
+      for await (const items of reader.items) {
         signal.throwIfAborted();
         set(reviewStatusesState$, (current) => {
           let next: Map<string, MailDraftStatus | null> | null = null;
@@ -899,6 +899,7 @@ export function createMailDraftBatchCardSignalsRegistry(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: onConnectorNotice$,
       },

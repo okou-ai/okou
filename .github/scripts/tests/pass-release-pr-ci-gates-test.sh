@@ -44,6 +44,7 @@ mkdir -p \
   "${SEED}/native/helper/src" \
   "${SEED}/native/guest-control-tests/src" \
   "${SEED}/turbo/apps/app/src" \
+  "${SEED}/turbo/packages/db" \
   "${SEED}/turbo/packages/tool"
 cp "$CHECK_COVERAGE" "${SEED}/.github/scripts/checks/check-release-please-workspace-coverage.sh"
 cp "$CHECK_CYCLES" "${SEED}/.github/scripts/checks/check-rust-workspace-cycles.py"
@@ -71,6 +72,8 @@ printf '%s\n' \
   >"${SEED}/turbo/pnpm-workspace.yaml"
 printf '%s\n' '{"name":"app","version":"1.0.0"}' \
   >"${SEED}/turbo/apps/app/package.json"
+printf '%s\n' '{"name":"db","version":"1.0.0"}' \
+  >"${SEED}/turbo/packages/db/package.json"
 printf '%s\n' '{"name":"tool","private":true,"version":"0.0.0"}' \
   >"${SEED}/turbo/packages/tool/package.json"
 printf 'app source\n' >"${SEED}/turbo/apps/app/src/index.ts"
@@ -98,10 +101,10 @@ printf 'helper source\n' >"${SEED}/native/helper/src/lib.rs"
 printf 'test source\n' >"${SEED}/native/guest-control-tests/src/lib.rs"
 cargo generate-lockfile --quiet --manifest-path "${SEED}/native/Cargo.toml"
 printf '%s\n' \
-  '{"packages":{"ios":{"release-type":"simple"},"native/helper":{"release-type":"rust"},"turbo/apps/app":{"release-type":"node"}},"plugins":[{"type":"cargo-workspace","cargoWorkspacePath":"native"}]}' \
+  '{"packages":{"ios":{"release-type":"simple"},"native/helper":{"release-type":"rust"},"turbo/apps/app":{"release-type":"node"},"turbo/packages/db":{"release-type":"node"}},"plugins":[{"type":"cargo-workspace","cargoWorkspacePath":"native"}]}' \
   >"${SEED}/release-please-config.json"
 printf '%s\n' \
-  '{"ios":"1.0.0","native/helper":"1.0.0","turbo/apps/app":"1.0.0"}' \
+  '{"ios":"1.0.0","native/helper":"1.0.0","turbo/apps/app":"1.0.0","turbo/packages/db":"1.0.0"}' \
   >"${SEED}/.release-please-manifest.json"
 
 git -C "$SEED" add --all
@@ -165,6 +168,20 @@ git -C "$SEED" add --all
 git -C "$SEED" commit -qm "chore: release invalid action pins"
 INVALID_PINS_HEAD=$(git -C "$SEED" rev-parse HEAD)
 git -C "$SEED" push -q origin release-invalid-pins
+
+git -C "$SEED" switch -q -c release-db-without-api main
+jq -c '.["turbo/packages/db"] = "1.0.1"' \
+  "${SEED}/.release-please-manifest.json" \
+  >"${SEED}/.release-please-manifest.next.json"
+mv \
+  "${SEED}/.release-please-manifest.next.json" \
+  "${SEED}/.release-please-manifest.json"
+printf '%s\n' '{"name":"db","version":"1.0.1"}' \
+  >"${SEED}/turbo/packages/db/package.json"
+git -C "$SEED" add --all
+git -C "$SEED" commit -qm "chore: release db without api"
+DB_WITHOUT_API_HEAD=$(git -C "$SEED" rev-parse HEAD)
+git -C "$SEED" push -q origin release-db-without-api
 
 git clone -q "$REMOTE" "$CALLER"
 
@@ -245,6 +262,8 @@ assert_contains \
   "validation failed for exact head $INVALID_HEAD"
 grep -Eq 'name=ci-gate-security .*conclusion=failure' "$GH_LOG" ||
   fail "the inconsistent release head should receive a failing security gate"
+grep -Eq "name=ci-gate-android .*head_sha=${INVALID_HEAD} .*conclusion=success" "$GH_LOG" ||
+  fail "the inconsistent release head should still publish skipped ci-gate-android"
 [ "$(git -C "$CALLER" rev-parse HEAD)" = "$MAIN_HEAD" ] ||
   fail "exact-head validation changed the caller checkout"
 jq -e 'has("native/guest-control-tests") | not' \
@@ -289,11 +308,28 @@ valid_output=$(run_gates "$VALID_HEAD" 2>&1) || {
 assert_contains \
   "$valid_output" \
   "workspace coverage passed for exact head $VALID_HEAD"
-[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 4 ] ||
-  fail "the valid fast path should create exactly four required gate checks"
-for gate in ci-gate-turbo ci-gate-crates ci-gate-security ci-gate-ios; do
+[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 5 ] ||
+  fail "the valid fast path should create exactly five required gate checks"
+for gate in ci-gate-turbo ci-gate-crates ci-gate-android ci-gate-security ci-gate-ios; do
   grep -Eq "name=${gate} .*conclusion=success" "$GH_LOG" ||
     fail "the valid fast path should pass ${gate}"
+done
+
+: >"$GH_LOG"
+db_without_api_output=""
+if db_without_api_output=$(run_gates "$DB_WITHOUT_API_HEAD" 2>&1); then
+  fail "a DB release without an API release should fail"
+fi
+assert_contains \
+  "$db_without_api_output" \
+  "turbo/packages/db release PR changes must ship with turbo/apps/api."
+[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 5 ] ||
+  fail "the DB-without-API failure path should create all five required gate checks"
+grep -Eq "name=ci-gate-turbo .*head_sha=${DB_WITHOUT_API_HEAD} .*conclusion=failure" "$GH_LOG" ||
+  fail "a DB release without an API release should fail ci-gate-turbo"
+for gate in ci-gate-crates ci-gate-android ci-gate-security ci-gate-ios; do
+  grep -Eq "name=${gate} .*head_sha=${DB_WITHOUT_API_HEAD} .*conclusion=success" "$GH_LOG" ||
+    fail "the DB-without-API failure path should publish ${gate} as success"
 done
 
 for ios_input in .github/workflows/ios.yml .github/scripts/checks/changed-base-ref.sh $'ios/line\nbreak.swift'; do

@@ -1,3 +1,4 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import type { input } from "zod";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -286,4 +287,97 @@ describe("sends and drafts", () => {
     });
     await expect(draftThreadIds(owner)).resolves.not.toContain(threadId);
   });
+});
+
+function syncDraft(
+  member: Member,
+  threadId: string,
+  body: input<typeof chatThreadDraftContract.saveComposer.body>,
+) {
+  return threadsClient(member)(chatThreadDraftContract).syncComposer({
+    headers: sessionHeaders,
+    params: { id: threadId },
+    body,
+  });
+}
+
+test("concurrent thread edits retain inline references, attachment metadata and the private draft indicator", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  const other = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const initial = (await accept(readDraft(member, id), [200])).body;
+  const attachment = {
+    id: randomUUID(),
+    url: "https://cdn.example.test/one.pdf",
+    filename: "one.pdf",
+    size: 12,
+    contentType: "application/pdf",
+  };
+  const file = {
+    type: "file" as const,
+    fileId: attachment.id,
+    filenameSnapshot: attachment.filename,
+    contentType: attachment.contentType,
+  };
+  const reference = {
+    type: "chat_thread" as const,
+    threadId: other,
+    titleSnapshot: "Other",
+  };
+  const left = syncDraft(member, id, {
+    sync: initial.sync,
+    draftUserMessage: { version: 1, parts: [reference, file] },
+    draftAttachments: [attachment],
+  });
+  const right = syncDraft(member, id, {
+    sync: initial.sync,
+    draftUserMessage: textDocument("hello"),
+  });
+  await Promise.all([accept(left, [200]), accept(right, [200])]);
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:" + id,
+    null,
+  );
+  const view = (await accept(readDraft(member, id), [200])).body;
+  expect(view.draftUserMessage?.parts).toStrictEqual(
+    expect.arrayContaining([reference, file, { type: "text", text: "hello" }]),
+  );
+  expect(view.draftAttachments).toStrictEqual([attachment]);
+  await expect(draftThreadIds(member)).resolves.toContain(id);
+  await accept(
+    syncDraft(member, other, { sync: view.sync, draftUserMessage: null }),
+    [400],
+  );
+  await accept(
+    syncDraft(member, id, { sync: view.sync, draftUserMessage: null }),
+    [200],
+  );
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+  expect((await accept(readDraft(member, id), [200])).body.sync?.epoch).toBe(0);
+});
+
+test("a send clears the last autosave and a repeated receipt preserves the next thread draft", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const { sync } = (await accept(readDraft(member, id), [200])).body;
+  const receipt = { sync, draftUserMessage: null, sent: true };
+  await accept(
+    syncDraft(member, id, { sync, draftUserMessage: textDocument("First") }),
+    [200],
+  );
+  const sent = await accept(syncDraft(member, id, receipt), [200]);
+  expect(sent.body.sync.epoch).toBe(1);
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+
+  const next = textDocument("Next");
+  await accept(
+    syncDraft(member, id, { sync: sent.body.sync, draftUserMessage: next }),
+    [200],
+  );
+  await accept(syncDraft(member, id, receipt), [200]);
+  const draft = (await accept(readDraft(member, id), [200])).body;
+  expect(draft.draftUserMessage).toStrictEqual(next);
+  expect(draft.sync?.epoch).toBe(1);
 });

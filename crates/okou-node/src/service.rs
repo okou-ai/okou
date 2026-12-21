@@ -158,7 +158,10 @@ pub struct ServiceFile {
 }
 
 pub fn default_config(home: &Path, path: &Path) -> bool {
-    path == home.join(".config/okou/node.json")
+    let current = home.join(".config/okou/node.json");
+    path == current
+        || (path == home.join(".config/okou/gateway.json")
+            && matches!(current.try_exists(), Ok(false)))
 }
 
 pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
@@ -184,28 +187,38 @@ impl ServiceFile {
     /// A second installation (for example a private test node) must never
     /// restart the user's default service.
     pub(crate) fn uses(&self, exe: &Path) -> io::Result<bool> {
-        let definition = fs::read_to_string(&self.path)?;
         #[cfg(not(target_os = "macos"))]
-        return Ok(definition.lines().any(|line| {
-            line.starts_with(&format!(
-                "ExecStart={} run ",
-                systemd_quote(&exe.to_string_lossy())
-            ))
-        }));
+        {
+            let definition = fs::read_to_string(&self.path)?;
+            Ok(definition.lines().any(|line| {
+                line.starts_with(&format!(
+                    "ExecStart={} run ",
+                    systemd_quote(&exe.to_string_lossy())
+                ))
+            }))
+        }
         #[cfg(target_os = "macos")]
         {
-            let host = exe.with_file_name("Okou Node.app/Contents/MacOS/okou-node");
-            let first = definition
-                .split_once("<key>ProgramArguments</key>")
-                .and_then(|(_, rest)| rest.split_once("<string>"))
-                .and_then(|(_, rest)| rest.split_once("</string>"))
-                .map(|(program, _)| program);
-            // Only the canonical sibling refreshes the signed app (see
-            // mac_bundle::service_executable). A renamed CLI is independent.
-            let matches = |path: &Path| first == Some(xml_escape(&path.to_string_lossy()).as_str());
-            Ok(matches(exe) || (exe.ends_with("okou-node") && matches(&host)))
+            launchd_uses(&self.path, exe)
         }
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn launchd_uses(file: &Path, exe: &Path) -> io::Result<bool> {
+    let definition = plist::Value::from_file(file)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let first = definition
+        .as_dictionary()
+        .and_then(|dict| dict.get("ProgramArguments"))
+        .and_then(plist::Value::as_array)
+        .and_then(|args| args.first())
+        .and_then(plist::Value::as_string)
+        .map(Path::new);
+    // Only the canonical sibling refreshes the signed app (see
+    // mac_bundle::service_executable). A renamed CLI is independent.
+    let host = exe.with_file_name("Okou Node.app/Contents/MacOS/okou-node");
+    Ok(first == Some(exe) || (exe.ends_with("okou-node") && first == Some(host.as_path())))
 }
 
 pub fn install_user_service(
@@ -299,6 +312,27 @@ mod tests {
         assert!(plist.contains("<string>ai.okou.node</string>"));
         assert!(plist.contains("<string>/usr/local/bin/okou-node</string>"));
         assert!(plist.contains("<string>dev-box</string>"));
+    }
+
+    #[test]
+    fn launchd_ownership_uses_the_decoded_program_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("node.plist");
+        let exe = Path::new("/Users/A & B/okou-node");
+        let host = exe.with_file_name("Okou Node.app/Contents/MacOS/okou-node");
+        let definition = render_launchd_plist(
+            &InstallOptions {
+                executable: host,
+                host_name: None,
+            },
+            dir.path(),
+            LAUNCHD_LABEL,
+            LaunchdSession::from_manager_name("Aqua").unwrap(),
+        )
+        .unwrap();
+        fs::write(&file, definition).unwrap();
+        assert!(launchd_uses(&file, exe).unwrap());
+        assert!(!launchd_uses(&file, &exe.with_file_name("test-node")).unwrap());
     }
 
     #[test]

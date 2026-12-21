@@ -1,5 +1,6 @@
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
+import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
 import {
   connectorHttpsReturnState,
   connectorHttpsCallbackUrl,
@@ -70,7 +71,18 @@ import {
   connectorOAuthStateExpiresAt,
   generateConnectorOAuthState,
 } from "../../lib/connector-oauth-state";
-import { safeJsonParse, settle } from "../utils";
+import {
+  safeJsonParse,
+  settle,
+  settleIncludingAbort,
+  throwIfAbort,
+} from "../utils";
+import { connectorCredentialStatusForAccess } from "./connector-credential-status.service";
+import { CustomConnectorNetworkError } from "./custom-connector-network-error";
+import {
+  McpOAuthUnattributedResponseError,
+  McpOAuthUnsafeUrlError,
+} from "./mcp-oauth-safe-fetch.service";
 import { db$, writeDb$ } from "../external/db";
 import {
   exchangeFeishuOAuthCode,
@@ -462,8 +474,14 @@ async function requestToken(
     result.error.status >= 300
   ) {
     fetched = result.error.response;
-  } else {
+  } else if (
+    result.error instanceof McpOAuthUnsafeUrlError ||
+    result.error instanceof McpOAuthUnattributedResponseError ||
+    result.error instanceof CustomConnectorNetworkError
+  ) {
     throw result.error;
+  } else {
+    throw new CustomConnectorOAuthTokenTransportError(result.error);
   }
   const response: PublicHttpsResponse = {
     status: fetched.status,
@@ -540,6 +558,7 @@ async function requestAndEnrichStaticCustomOAuthToken(
     readonly config: CustomConnectorOAuthConfigRow;
     readonly clientSecret: string | null;
     readonly form: URLSearchParams;
+    readonly boundedForRefresh?: boolean;
   },
   signal: AbortSignal,
 ): Promise<CustomConnectorOAuthTokenResult> {
@@ -554,6 +573,7 @@ async function requestAndEnrichStaticCustomOAuthToken(
         accessToken: token.accessToken,
         idToken: token.idToken,
         fetchFn: args.fetchFn,
+        boundedForRefresh: args.boundedForRefresh,
       },
       signal,
     ),
@@ -628,7 +648,7 @@ async function refreshCustomConnectorOAuth2Token(
   });
   applyStaticOAuthTokenResource(form, args.config);
   return await requestAndEnrichStaticCustomOAuthToken(
-    { ...args, form },
+    { ...args, form, boundedForRefresh: true },
     signal,
   );
 }
@@ -699,7 +719,7 @@ interface AutomaticOAuthClientPresentation {
 }
 
 interface StartCustomConnectorOAuth2Args {
-  readonly nativeCallback?: "ios-https";
+  readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -1164,7 +1184,7 @@ const commitAutomaticNoAuthConnection$ = command(
       return { changed: true as const };
     }
     await Promise.all([
-      publishCustomConnectorChanged(args.userId, connector.id),
+      publishCustomConnectorChanged(args, connector.id),
       set(publishBestEffortConnectorRuntimeWakeups$, {
         scope: { orgId: args.orgId, userId: args.userId },
         targets: [{ kind: "custom", customConnectorId: connector.id }],
@@ -1366,9 +1386,13 @@ function oauthConnectionUsableForReauthorization(
 ): connection is StoredConnection {
   return (
     connection !== null &&
-    !connection.needsReconnect &&
     Boolean(connection.encryptedAccessToken) &&
-    connectionAccessTokenIsCurrent(connection)
+    connectorCredentialStatusForAccess({
+      storedNeedsReconnect: connection.needsReconnect,
+      tokenExpiresAt: connection.tokenExpiresAt,
+      now: nowDate(),
+      isRefreshable: Boolean(connection.encryptedRefreshToken),
+    }) === "available"
   );
 }
 
@@ -2106,6 +2130,13 @@ function storedConnectionAccessToken(
   };
 }
 
+export class CustomConnectorOAuthTokenTransportError extends Error {
+  constructor(cause: unknown) {
+    super("Custom connector OAuth 2.0 token request failed", { cause });
+    this.name = "CustomConnectorOAuthTokenTransportError";
+  }
+}
+
 export class CustomConnectorOAuth2TokenRefreshError extends Error {
   constructor(cause: unknown) {
     super("Custom connector OAuth 2.0 token refresh failed", { cause });
@@ -2129,8 +2160,11 @@ interface ResolveCustomConnectorOAuth2AccessTokenArgs {
 function currentAfterLostPublication(
   current: StoredConnection | null,
 ): CustomConnectorOAuth2AccessTokenResolution {
-  if (!current || current.needsReconnect) {
+  if (!current) {
     return { kind: "unavailable" };
+  }
+  if (current.needsReconnect) {
+    return { kind: "reconnect-required" };
   }
   const accessToken = storedConnectionAccessToken(current);
   return accessToken.kind === "available" &&
@@ -2167,8 +2201,8 @@ const markCustomOAuthRefreshReconnect$ = command(
       readonly reason:
         "missing_refresh_token" | "authorization_expired_or_revoked";
     },
-  ): Promise<{ readonly kind: "reconnect-required" }> => {
-    await set(writeDb$)
+  ): Promise<{ readonly kind: "reconnect-required" | "publication-lost" }> => {
+    const [updated] = await set(writeDb$)
       .update(connectors)
       .set({
         needsReconnect: true,
@@ -2183,11 +2217,14 @@ const markCustomOAuthRefreshReconnect$ = command(
         ),
       )
       .returning({
+        id: connectors.id,
         auditEventId: connectorAccountAuditSql("account.reconnect_required").as(
           "audit_event_id",
         ),
       });
-    return { kind: "reconnect-required" };
+    return updated
+      ? { kind: "reconnect-required" }
+      : { kind: "publication-lost" };
   },
 );
 const retireAutomaticOAuthRefreshRegistration$ = command(
@@ -2211,7 +2248,7 @@ const handleAutomaticOAuthRefreshFailure$ = command(
       readonly binding: CustomConnectorAutomaticOAuthBinding;
       readonly error: unknown;
     },
-  ): Promise<{ readonly kind: "reconnect-required" }> => {
+  ): Promise<{ readonly kind: "reconnect-required" | "publication-lost" }> => {
     if (
       isAutomaticOAuthInvalidClient(args.error) &&
       args.binding.registrationMethod === "dcr"
@@ -2246,7 +2283,29 @@ type RefreshedProviderTokenOutcome =
       readonly refreshToken: string;
       readonly token: CustomConnectorOAuthTokenResult;
     }
-  | { readonly kind: "unavailable" | "reconnect-required" };
+  | {
+      readonly kind: "unavailable" | "reconnect-required" | "publication-lost";
+    };
+
+/**
+ * Settle an irreversible provider refresh without discarding an issued rotated
+ * token if the caller aborts during optional post-refresh identity discovery;
+ * failures (including aborts before token issuance) still propagate abort.
+ */
+async function settleProviderRefresh<T>(
+  task: Promise<T>,
+  signal: AbortSignal,
+): Promise<
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown }
+> {
+  const result = await settleIncludingAbort(task);
+  if (!result.ok) {
+    throwIfAbort(result.error);
+    signal.throwIfAborted();
+  }
+  return result;
+}
 
 const requestProviderRefreshToken$ = command(
   async (
@@ -2292,7 +2351,7 @@ const requestProviderRefreshToken$ = command(
         { connector },
         signal,
       );
-      const refreshResult = await settle(
+      const refreshResult = await settleProviderRefresh(
         set(
           refreshCustomConnectorAutomaticOAuthToken$,
           {
@@ -2334,7 +2393,7 @@ const requestProviderRefreshToken$ = command(
       { connector },
       signal,
     );
-    const refreshResult = await settle(
+    const refreshResult = await settleProviderRefresh(
       refreshCustomConnectorOAuth2Token(
         {
           config: connector.oauthConfig,
@@ -2346,7 +2405,6 @@ const requestProviderRefreshToken$ = command(
       ),
       signal,
     );
-    signal.throwIfAborted();
     if (!refreshResult.ok) {
       if (
         !isOAuthProviderHttpError(refreshResult.error) ||
@@ -2464,7 +2522,10 @@ const resolveCustomConnectorOAuth2AccessToken$ = command(
     if (refreshed.kind !== "publication-lost") {
       return refreshed;
     }
-    const current = await set(loadCustomOAuthConnection$, readArgs);
+    const current = await set(loadCustomOAuthConnection$, {
+      ...readArgs,
+      dbMode: "write",
+    });
     signal.throwIfAborted();
     return currentAfterLostPublication(current);
   },

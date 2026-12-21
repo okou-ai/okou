@@ -28,6 +28,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import {
   currentWorkflowAccess$,
   changeWorkflowAccess$,
+  confirmWorkflowPrivateAccess$,
 } from "../../signals/workflows-page/workflow-sharing.ts";
 import {
   workflowDemoteConfirmOpen$,
@@ -233,7 +234,7 @@ function WorkflowPrivateConfirmation({
   const signal = useGet(pageSignal$);
   const confirmOpen = useGet(workflowDemoteConfirmOpen$);
   const setConfirmOpen = useSet(setWorkflowDemoteConfirmOpen$);
-  const [operation, save] = useLoadableSet(changeWorkflowAccess$);
+  const [operation, confirm] = useLoadableSet(confirmWorkflowPrivateAccess$);
   const saving = operation.state === "loading";
   return (
     <Dialog
@@ -282,22 +283,7 @@ function WorkflowPrivateConfirmation({
           <Button
             disabled={saving}
             onClick={() => {
-              detach(
-                (async () => {
-                  await save(
-                    {
-                      workflowId: detail.id,
-                      access: {
-                        visibility: "private",
-                        organizationRole: "viewer",
-                      },
-                    },
-                    signal,
-                  );
-                  setConfirmOpen(false);
-                })(),
-                Reason.DomCallback,
-              );
+              detach(confirm(detail.id, signal), Reason.DomCallback);
             }}
           >
             {saving && <Loader2 size={14} className="animate-spin" />}

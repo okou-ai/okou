@@ -74,16 +74,14 @@ test.each([
     ).resolves.toBeInTheDocument();
   },
 );
-test("chat-emoji-005 the chat takes focus after its change-icon button closes the picker", async () => {
+test("chat-emoji-005 the change-icon button keeps focus after closing the picker", async () => {
   const { trigger } = await visitEmoji(false);
-  click(trigger);
+  await userEvent.click(trigger);
   await screen.findByPlaceholderText("Search emoji");
-  click(trigger);
+  await userEvent.click(trigger);
   await waitFor(() => {
     expect(screen.queryByPlaceholderText("Search emoji")).toBeNull();
-    expect(
-      document.activeElement?.closest("[data-chat-thread-container-id]"),
-    ).toHaveAttribute("data-chat-thread-container-id", RUN_THREAD_ID);
+    expect(trigger).toHaveFocus();
   });
 });
 test("chat-emoji-010 moving between emoji categories retains search until the new category is selected", async () => {
@@ -122,4 +120,49 @@ test("chat-emoji-004 the selected icon appears before the held rename closes the
   await waitFor(() => {
     return expect(search).not.toBeInTheDocument();
   });
+});
+
+test("Reopening the emoji picker via trigger or Shift+F2 clears prior search and active category", async () => {
+  const { trigger } = await visitEmoji(true);
+  click(trigger);
+  const firstSearch = await screen.findByPlaceholderText("Search emoji");
+  await userEvent.type(firstSearch, "watermelon");
+  const smileys = await findFastControl("button", "Smileys & Emotion");
+  click(smileys);
+  expect(smileys).toHaveAttribute("aria-current", "location");
+  await userEvent.type(firstSearch, "eye");
+  expect(firstSearch).toHaveValue("eye");
+
+  click(trigger);
+  await waitFor(() => {
+    expect(screen.queryByPlaceholderText("Search emoji")).toBeNull();
+  });
+
+  click(trigger);
+  const reopenedSearch = await screen.findByPlaceholderText("Search emoji");
+  expect(reopenedSearch).toHaveValue("");
+  await expect(
+    findFastControl("button", "Frequently used"),
+  ).resolves.toHaveAttribute("aria-current", "location");
+
+  const reopenedSmileys = await findFastControl("button", "Smileys & Emotion");
+  click(reopenedSmileys);
+  expect(reopenedSmileys).toHaveAttribute("aria-current", "location");
+  await userEvent.type(reopenedSearch, "eye");
+
+  // Pressing Shift+F2 while already open keeps the active search query.
+  await userEvent.keyboard("{Shift>}{F2}{/Shift}");
+  expect(reopenedSearch).toHaveValue("eye");
+
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByPlaceholderText("Search emoji")).toBeNull();
+  });
+
+  await userEvent.keyboard("{Shift>}{F2}{/Shift}");
+  const shortcutSearch = await screen.findByPlaceholderText("Search emoji");
+  expect(shortcutSearch).toHaveValue("");
+  await expect(
+    findFastControl("button", "Frequently used"),
+  ).resolves.toHaveAttribute("aria-current", "location");
 });

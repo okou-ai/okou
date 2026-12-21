@@ -7,6 +7,8 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSegmentedItem
@@ -19,10 +21,12 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
+import ai.okou.android.formatRemainingDuration
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.searchClearAction
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +49,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -117,6 +120,7 @@ internal fun ConnectorPermissionsScreen(
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
+            modifier = Modifier.testTag("connector-permissions-top-bar"),
             onBack = ::close,
             backEnabled = !saving,
             wrapTitle = true,
@@ -298,7 +302,7 @@ private fun ConnectorPermissionList(
             onClear = clearSearch,
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
                     .focusRequester(searchFocus),
         )
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -339,9 +343,12 @@ private fun ConnectorPermissionList(
                                         Modifier.fillMaxWidth(),
                                         illustrationLayout = ContentIllustrationLayout.Section,
                                         action = {
-                                            TextButton(onClick = clearSearch) {
-                                                Text(stringResource(UiR.string.chat_search_clear))
-                                            }
+                                            OkouActionButton(
+                                                label =
+                                                    stringResource(UiR.string.chat_search_clear),
+                                                onClick = clearSearch,
+                                                treatment = OkouActionTreatment.Text,
+                                            )
                                         },
                                     )
                                 }
@@ -553,7 +560,7 @@ private fun PermissionRow(
             rule.expiresAt != null && rule.policy == ConnectorFirewallPolicy.Allow ->
                 stringResource(
                     R.string.connector_access_timed,
-                    formatConnectorPolicyDuration(
+                    formatRemainingDuration(
                         LocalConfiguration.current.locales[0],
                         rule.expiresAt - now,
                     ),
@@ -562,7 +569,7 @@ private fun PermissionRow(
                 stringResource(
                     when (rule.policy) {
                         ConnectorFirewallPolicy.Allow -> R.string.connector_access_allow_always
-                        ConnectorFirewallPolicy.Deny -> R.string.connector_access_deny
+                        ConnectorFirewallPolicy.Deny -> UiR.string.access_deny
                         ConnectorFirewallPolicy.Ask -> R.string.connector_permissions_ask
                     },
                 )
@@ -644,10 +651,10 @@ private fun ConnectorPermissionFooter(
             confirmLabel = if (saving) savingLabel else applyLabel,
             cancel = cancel,
             confirm = apply,
-            confirmEnabled = canApply && !saving,
+            confirmEnabled = canApply,
             cancelEnabled = !saving,
             confirmLayoutLabels = listOf(applyLabel, savingLabel),
-            keepConfirmFocusWhilePending = true,
+            confirmPending = saving,
         )
     }
 }
@@ -677,7 +684,7 @@ private val ConnectorFirewallChoice.label: Int
             ConnectorFirewallChoice.AllowHour -> R.string.connector_access_allow_hour
             ConnectorFirewallChoice.AllowDay -> R.string.connector_access_allow_day
             ConnectorFirewallChoice.AllowWeek -> R.string.connector_access_allow_week
-            ConnectorFirewallChoice.Deny -> R.string.connector_access_deny
+            ConnectorFirewallChoice.Deny -> UiR.string.access_deny
         }
 
 @StringRes
@@ -697,5 +704,5 @@ fun rememberConnectorPermissionTime(
     grants: Map<String, ConnectorPermissionGrant>?,
 ): Instant {
     val expiries = remember(grants) { grants.orEmpty().values.mapNotNull { it.expiresAt } }
-    return rememberConnectorExpiryClock(expiries)
+    return rememberExpiryClock(expiries)
 }

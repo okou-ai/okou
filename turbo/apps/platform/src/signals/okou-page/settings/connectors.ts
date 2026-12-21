@@ -773,9 +773,6 @@ async function isConnectedDefaultBuiltinAccount(
 }
 
 const resetBuiltinConnectorConnectionSignal$ = resetSignal();
-export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
-  set(resetBuiltinConnectorConnectionSignal$);
-});
 
 interface GrantParams {
   readonly connectorSlug: ConnectorSlug;
@@ -1176,6 +1173,12 @@ export const clearBuiltinConnectorExternalCode$ = command(({ set }) => {
   set(internalConnectorExternalCodeState$, idleCodeFlowState());
 });
 
+export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
+  set(resetBuiltinConnectorConnectionSignal$);
+  set(clearBuiltinConnectorOAuthDeviceAuth$);
+  set(clearBuiltinConnectorExternalCode$);
+});
+
 export const setBuiltinConnectorExternalCodeAuthorizationCode$ = command(
   (
     { get, set },
@@ -1448,6 +1451,7 @@ const waitForConnectorAuthorization$ = command(
     const changed = set(
       waitAblyPayloadLoopUntil$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: onActiveConnectorChanged$,
       },

@@ -4,7 +4,6 @@ import { getStartedContract } from "@okouai/api-contracts/contracts/get-started"
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflows";
-import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -399,10 +398,7 @@ describe("workflow execution public run", () => {
 
       await runsApi.heartbeatRunner(runnerGroup);
       const secondExec = await runsApi.executionInput(secondRunId);
-      expect(skillNames(secondExec)).toStrictEqual([
-        sharedName,
-        ...BUILT_IN_SKILLS,
-      ]);
+      expect(skillNames(secondExec)).toStrictEqual([sharedName]);
       expect(readSkillMd(storage.objects, secondExec, sharedName)).toContain(
         "private body",
       );

@@ -1,5 +1,99 @@
 # Changelog
 
+## [1.34.1](https://github.com/okou-ai/okou/compare/okou-node-v1.34.0...okou-node-v1.34.1) (2026-12-21)
+
+
+### Refactoring
+
+* replace node lifecycle and idle address polling with events ([#58032](https://github.com/okou-ai/okou/issues/58032)) ([e60203f](https://github.com/okou-ai/okou/commit/e60203f1287ca1d3f4821a5b3522af5408ed9cc0))
+
+## [1.34.0](https://github.com/okou-ai/okou/compare/okou-node-v1.33.3...okou-node-v1.34.0) (2026-12-20)
+
+
+### Features
+
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+## [1.33.3](https://github.com/okou-ai/okou/compare/okou-node-v1.33.2...okou-node-v1.33.3) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
+## [1.33.2](https://github.com/okou-ai/okou/compare/okou-node-v1.33.1...okou-node-v1.33.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **tunnel:** bound local websocket buffers for the quic bridge ([#57892](https://github.com/okou-ai/okou/issues/57892)) ([8d8fb6a](https://github.com/okou-ai/okou/commit/8d8fb6a0ef72bf7b9efc34e6c003aeb57b126fb9))
+
+## [1.33.1](https://github.com/okou-ai/okou/compare/okou-node-v1.33.0...okou-node-v1.33.1) (2026-12-19)
+
+
+### Refactoring
+
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+
+## [1.33.0](https://github.com/okou-ai/okou/compare/okou-node-v1.32.2...okou-node-v1.33.0) (2026-12-19)
+
+
+### Features
+
+* **tunnel:** bridge chrome v3 control sessions through local iroh ([#57739](https://github.com/okou-ai/okou/issues/57739)) ([216ae76](https://github.com/okou-ai/okou/commit/216ae76f69468b8772dc95b300482b659e3e96a1))
+
+
+### Performance Improvements
+
+* **node:** pace v3 desktop capture using the selected iroh path ([#57744](https://github.com/okou-ai/okou/issues/57744)) ([8112420](https://github.com/okou-ai/okou/commit/8112420d09ff728ffce6c3aef23574c9d59b6d15))
+
+## [1.32.2](https://github.com/okou-ai/okou/compare/okou-node-v1.32.1...okou-node-v1.32.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **node:** close revoked v3 sessions by member and service ([#57662](https://github.com/okou-ai/okou/issues/57662)) ([316f6da](https://github.com/okou-ai/okou/commit/316f6da1b14313bd44a784540792c43fa250e65d))
+* **node:** keep desktop quic sessions open across relay list changes ([#57661](https://github.com/okou-ai/okou/issues/57661)) ([633d253](https://github.com/okou-ai/okou/commit/633d253c271b1abac8dd9c27c355a7d176f4774c))
+* **node:** replace custom tunnel, ticket and file handling with standard libraries ([#57666](https://github.com/okou-ai/okou/issues/57666)) ([da650bf](https://github.com/okou-ai/okou/commit/da650bf2c0e4063b28573fcdf0794544a29ece7c))
+
+## [1.32.1](https://github.com/okou-ai/okou/compare/okou-node-v1.32.0...okou-node-v1.32.1) (2026-12-18)
+
+
+### Refactoring
+
+* **node:** decouple tunnel v3 from pipe and yamux ([#57627](https://github.com/okou-ai/okou/issues/57627)) ([8f32be3](https://github.com/okou-ai/okou/commit/8f32be354493e67bea3b78d2df3ce0a635824ae4))
+
+## [1.32.0](https://github.com/okou-ai/okou/compare/okou-node-v1.31.2...okou-node-v1.32.0) (2026-12-18)
+
+
+### Features
+
+* **node:** use ably presence and api pairing for tunnel v3 ([#57625](https://github.com/okou-ai/okou/issues/57625)) ([04ead47](https://github.com/okou-ai/okou/commit/04ead47fb8c277a4093b50eceef914dd53b7dfcf))
+
+
+### Bug Fixes
+
+* **runner:** harden http/1.1 and http/2 across guest builds, guest-agent, and mitm-addon ([#57541](https://github.com/okou-ai/okou/issues/57541)) ([0c02cfd](https://github.com/okou-ai/okou/commit/0c02cfde9d46f72c2b986f6db33ef67a895c91c4))
+
+## [1.31.2](https://github.com/okou-ai/okou/compare/okou-node-v1.31.1...okou-node-v1.31.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **remote-desktop:** show live iroh rtt and relay details for tunnel v3 ([#57590](https://github.com/okou-ai/okou/issues/57590)) ([5687e6e](https://github.com/okou-ai/okou/commit/5687e6e09aee691a59209c6d8702a5403a5d5ac4))
+
+## [1.31.1](https://github.com/okou-ai/okou/compare/okou-node-v1.31.0...okou-node-v1.31.1) (2026-12-18)
+
+
+### Refactoring
+
+* remove abandoned pi delegation feature switch and control stream ([#57576](https://github.com/okou-ai/okou/issues/57576)) ([2613fc1](https://github.com/okou-ai/okou/commit/2613fc1275a5ade276bcc127565ae8a96e801589))
+
 ## [1.31.0](https://github.com/okou-ai/okou/compare/okou-node-v1.30.0...okou-node-v1.31.0) (2026-12-18)
 
 

@@ -15,7 +15,8 @@ export const WEBSITE_EXAMPLE_CATEGORIES = [
   "shop",
 ] as const;
 
-type WebsiteExampleCategory = (typeof WEBSITE_EXAMPLE_CATEGORIES)[number];
+export type WebsiteExampleCategory =
+  (typeof WEBSITE_EXAMPLE_CATEGORIES)[number];
 
 // Only presentation metadata. The API catalog owns the templates, order and
 // media; a catalog website is an example once it has a purpose here and its
@@ -56,7 +57,7 @@ export function hasWebsiteExampleCopy(
 export function createWebsiteExampleSignals(
   editor: WorkflowComposerSignals["editor"],
   insertTemplate$: WorkflowComposerSignals["insertTemplate$"],
-  usePrompt$: Command<Promise<void>, [string, AbortSignal]>,
+  usePrompt$: Command<Promise<void>, [string, boolean, AbortSignal]>,
 ) {
   const lastChip$ = state<ProseMirrorNode | null>(null);
   const choose$ = command(
@@ -67,6 +68,7 @@ export function createWebsiteExampleSignals(
         readonly attachment: ComposerTemplateAttachment;
       },
       prompt: string,
+      keepOpen: boolean,
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
@@ -86,12 +88,19 @@ export function createWebsiteExampleSignals(
       const position = editor.state.selection.from;
       set(insertTemplate$, selection.template, selection.attachment);
       set(lastChip$, editor.state.doc.nodeAt(position));
-      await set(usePrompt$, prompt, signal);
+      await set(usePrompt$, prompt, keepOpen, signal);
     },
   );
+  const query$ = state("");
+  const category$ = state<WebsiteExampleCategory>("all");
+  const resetFilters$ = command(({ set }) => {
+    set(category$, "all");
+    set(query$, "");
+  });
   return {
-    query$: state(""),
-    category$: state<WebsiteExampleCategory>("all"),
+    query$,
+    category$,
+    resetFilters$,
     choose$,
   };
 }

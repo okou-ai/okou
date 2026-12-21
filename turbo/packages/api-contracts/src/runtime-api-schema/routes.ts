@@ -2,7 +2,7 @@ import { runDataRouterRequestContract } from "../contracts/data-router";
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
-import { runnerHomeBackupsContract } from "../contracts/runner-home-backups";
+import { runnerSessionBackupsContract } from "../contracts/runner-session-backups";
 import {
   runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
@@ -48,9 +48,9 @@ export interface RuntimeApiRouteBinding {
 
 const runtimeServiceRouteBindings = [
   {
-    id: "runners.homeBackups.access",
+    id: "runners.sessionBackups.access",
     owner: "runner",
-    route: runnerHomeBackupsContract.access,
+    route: runnerSessionBackupsContract.access,
   },
   {
     id: "runners.runs.startup",
@@ -88,6 +88,11 @@ const runtimeServiceRouteBindings = [
     route: runWebhookContract.complete,
   },
   {
+    id: "webhooks.run.activity",
+    owner: "guest-agent",
+    route: runWebhookContract.activity,
+  },
+  {
     id: "webhooks.run.heartbeat",
     owner: "guest-agent",
     route: runWebhookContract.heartbeat,
@@ -101,11 +106,6 @@ const runtimeServiceRouteBindings = [
     id: "webhooks.run.sessionOutput",
     owner: "guest-agent",
     route: runWebhookContract.sessionOutput,
-  },
-  {
-    id: "webhooks.run.telemetry",
-    owner: "guest-agent",
-    route: runWebhookContract.telemetry,
   },
   {
     id: "webhooks.run.storages.prepare",

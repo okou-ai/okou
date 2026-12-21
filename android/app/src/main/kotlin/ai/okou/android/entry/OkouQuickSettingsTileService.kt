@@ -1,6 +1,7 @@
 package ai.okou.android.entry
 
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
@@ -78,7 +79,7 @@ class OkouNewChatTileService :
         entryAction = AppEntryAction.NewChat,
         requestCode = REQUEST_CODE_NEW_CHAT_TILE,
         labelRes = R.string.qs_tile_new_chat_label,
-        subtitleRes = R.string.qs_tile_new_chat_subtitle,
+        subtitleRes = UiR.string.composer_new,
     )
 
 class OkouVoiceTileService :

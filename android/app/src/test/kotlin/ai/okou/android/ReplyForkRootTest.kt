@@ -242,4 +242,28 @@ class ReplyForkRootTest {
         compose.onNode(hasTestTag("chat_list")).assertIsDisplayed()
         compose.onNode(hasTestTag("conversation"), useUnmergedTree = true).assertDoesNotExist()
     }
+
+    @Test
+    fun outsideTapInForkSheetDismissesMentionSuggestionPopup() {
+        app.readDrafts.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val fork = hasContentDescription("Fork from here")
+        compose.waitUntilExactlyOneExists(fork, 10_000)
+        compose.onNode(fork).performClick()
+
+        val sheet = hasAnyAncestor(isDialog())
+        val editor = hasTestTag("message_input") and hasSetTextAction() and sheet
+        compose.waitUntilExactlyOneExists(editor, 10_000)
+        compose.onNode(editor).performTextInput("@")
+
+        val popup = hasTestTag("composer-mention-popup")
+        compose.waitUntilExactlyOneExists(popup, 10_000)
+
+        // Tapping the sheet header outside the composer card dismisses the suggestion popup.
+        compose.onNode(hasText("Forked from Personal chat") and sheet).performClick()
+        compose.waitUntilDoesNotExist(popup, 10_000)
+        compose.onNodeWithText("Fork chat").assertIsDisplayed()
+        compose.onNode(editor).assertTextContains("@")
+    }
 }

@@ -393,6 +393,80 @@ describe("okou connector custom update", () => {
     expect(updateBody).not.toHaveProperty("oauthConfig.clientSecret");
   });
 
+  it("allows updating a public PKCE OAuth definition and rejects clientSecret with auth method none", async () => {
+    const publicDefinition = {
+      ...oauthMcpDefinition(),
+      oauthConfig: {
+        ...oauthMcpDefinition().oauthConfig,
+        tokenEndpointAuthMethod: "none" as const,
+        pkceMethod: "S256" as const,
+      },
+    };
+    let updateBody: unknown;
+    let putCalls = 0;
+    server.use(
+      http.put(
+        `http://localhost:3000/api/custom-connectors/${CONNECTOR_ID}`,
+        async ({ request }) => {
+          putCalls += 1;
+          updateBody = await request.json();
+          return HttpResponse.json({
+            ...mcpResponse(manualMcpDefinition()),
+            displayName: publicDefinition.displayName,
+            endpoint: publicDefinition.endpoint,
+            fields: [],
+            headerInjections: [...publicDefinition.headerInjections],
+            authMode: "oauth",
+            oauthConfig: publicDefinition.oauthConfig,
+          });
+        },
+      ),
+    );
+
+    await customConnectorCommand.parseAsync([
+      "node",
+      "okou",
+      "update",
+      CONNECTOR_ID,
+      "--file",
+      writeDefinition(publicDefinition),
+    ]);
+    expect(putCalls).toBe(1);
+    expect(updateBody).toStrictEqual(publicDefinition);
+
+    const invalidPath = writeDefinition({
+      ...publicDefinition,
+      oauthConfig: {
+        ...publicDefinition.oauthConfig,
+        clientSecret: "unexpected-secret",
+      },
+    });
+    const mockConsoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
+      return undefined as never;
+    });
+    try {
+      await customConnectorCommand.parseAsync([
+        "node",
+        "okou",
+        "update",
+        CONNECTOR_ID,
+        "--file",
+        invalidPath,
+      ]);
+      expect(putCalls).toBe(1);
+      expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+        "Invalid configuration input",
+      );
+      expect(mockExit).toHaveBeenCalledWith(1);
+    } finally {
+      mockConsoleError.mockRestore();
+      mockExit.mockRestore();
+    }
+  });
+
   it.each([CONNECTOR_ID, "_acme-mcp"])(
     "rejects hybrid protocol files before resolving %s",
     async (selector) => {

@@ -622,7 +622,7 @@ const retireBrowserWindow$ = command(
     });
     if (target.threadId !== null) {
       progress.phase = "publish-window-change";
-      await publishBrowserSessionChangedSafely(profile.userId, {
+      await publishBrowserSessionChangedSafely(profile, {
         threadId: current.chatThreadId,
         ...(target.operationId ? { operationId: target.operationId } : {}),
       });
@@ -825,7 +825,7 @@ export const stopBrowserForRestart$ = command(
         claim.value.flatMap(({ restart_closing: window }) => {
           return window
             ? [
-                publishBrowserSessionChangedSafely(owner.userId, {
+                publishBrowserSessionChangedSafely(owner, {
                   threadId: window.chatThreadId,
                 }),
               ]

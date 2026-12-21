@@ -1,5 +1,7 @@
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { sandboxNodeRoutes } from "../sandbox-node";
+import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { countPublishedTo } from "./helpers/realtime-publications";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
+import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
@@ -45,9 +47,6 @@ describe("thread activity summary", () => {
   const context = testContext();
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
-  const sandbox = setupAppWithRoutes({ context, routes: sandboxNodeRoutes })(
-    nodeTunnelContract,
-  );
   const summaryClient = setupAppWithRoutes({
     context,
     routes: chatThreadActivitySummaryRoutes,
@@ -160,208 +159,234 @@ describe("thread activity summary", () => {
     );
   }
 
-  it("returns a scoped task snapshot for the wide chat Beta without forwarding command text", async () => {
+  const publisher = setupAppWithRoutes({
+    context,
+    routes: webhooksAgentCompleteRoutes,
+  })(runWebhookContract);
+  const entries = [
+    {
+      sequence: 1,
+      index: 0,
+      kind: "message" as const,
+      callId: "",
+      name: "",
+      excerpt: "The launch checks passed.",
+    },
+    {
+      sequence: 2,
+      index: 0,
+      kind: "tool" as const,
+      name: "Bash",
+      callId: "a",
+      excerpt: JSON.stringify({ command: "echo private-command" }),
+    },
+    {
+      sequence: 3,
+      index: 0,
+      kind: "result" as const,
+      name: "",
+      callId: "a",
+      excerpt: "private-output",
+    },
+  ];
+  const finalTasks = [
+    { id: "check", label: "Verify the launch", status: "completed" },
+  ];
+
+  function activityNotifications(run: {
+    actor: ApiTestUser;
+    threadId: string;
+  }) {
+    return countPublishedTo(context.mocks, {
+      channel: `user-org:${run.actor.userId}:${run.actor.orgId}`,
+      topic: threadActivityChangedEvent(run.threadId),
+    });
+  }
+
+  const liveTasks = [{ id: "check", label: "Checking", status: "inProgress" }];
+  async function finishActivityRun(watched = false) {
     const run = await startTrackedRun();
     await updateFeatureSwitchesForUser(
       context,
       { userId: run.actor.userId, orgId: run.actor.orgId! },
       { [FeatureSwitchKey.ChatRunActivity]: true },
     );
-    const tasks = [
-      { id: "search", label: "Check release notes", status: "inProgress" },
-    ];
-    const requests: string[] = [];
-    const connectionId = randomUUID();
-    let ready = false;
-    server.use(
-      http.get(
-        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
-        () => {
-          if (!ready) {
-            return HttpResponse.json({ revision: "empty", entries: [] });
-          }
-          return HttpResponse.json({
-            revision: "live-panel",
-            entries: [
-              {
-                sequence: 1,
-                index: 0,
-                kind: "tool",
-                name: "Bash",
-                callId: "a",
-                excerpt: JSON.stringify({
-                  command: "okou slack search private-pattern",
-                }),
-              },
-              {
-                sequence: 2,
-                index: 0,
-                kind: "result",
-                name: "",
-                callId: "a",
-                excerpt: "private-pattern okou discord list",
-              },
-              {
-                sequence: 3,
-                index: 0,
-                kind: "tool",
-                name: "command",
-                callId: "codex",
-                excerpt: "/bin/bash -lc 'gh pr list --json title'",
-              },
-              {
-                sequence: 4,
-                index: 0,
-                kind: "tool",
-                name: "exec_command",
-                callId: "b",
-                excerpt: JSON.stringify({
-                  cmd: `okou remote exec --connection-id ${connectionId} ls`,
-                }),
-              },
-            ],
-          });
-        },
-      ),
-      http.post(
-        "https://openrouter.ai/api/v1/chat/completions",
-        async ({ request }) => {
-          requests.push(await request.text());
-          return HttpResponse.json({
-            choices: [{ message: { content: JSON.stringify({ tasks }) } }],
-          });
-        },
-      ),
+    if (watched) {
+      let calls = 0;
+      server.use(
+        http.post(OPENROUTER_URL, () => {
+          calls++;
+          return openRouterTextResponse(JSON.stringify({ tasks: liveTasks }));
+        }),
+      );
+      const result = await accept(
+        publisher.activity({
+          headers: {
+            authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+          },
+          body: {
+            runId: run.runId,
+            entries,
+            provisionalActivity: {
+              panel: { tasks: [], connectors: ["github"], connections: [] },
+            },
+          },
+        }),
+        [200],
+      );
+      expect(result.body.activity?.panel.tasks).toStrictEqual(liveTasks);
+      expect(calls).toBe(1);
+      const read = await accept(
+        summaryClient.readActivity({
+          headers: fixture.sessionHeaders(run.actor),
+          params: { id: run.threadId },
+        }),
+        [200],
+      );
+      expect(read.body).toStrictEqual({
+        runId: run.runId,
+        completedAt: null,
+        activity: result.body.activity,
+      });
+      await flushWaitUntilForTest();
+      expect(activityNotifications(run)).toBe(1);
+    }
+    const completed = await webhooks.requestAgentComplete(
+      {
+        runId: run.runId,
+        exitCode: 0,
+        completion: {},
+        finalActivityFollows: true,
+      },
+      run.sandboxHeaders,
+      [200],
     );
-    const headers = {
-      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    if (completed.status !== 200) {
+      throw new Error("Completion failed");
+    }
+    const { provisionalActivity } = completed.body;
+    run.markSettled();
+    await flushWaitUntilForTest();
+    return {
+      ...run,
+      provisionalActivity,
+      submit: async () => {
+        const response = await accept(
+          publisher.activity({
+            headers: run.sandboxHeaders,
+            body: { runId: run.runId, entries, provisionalActivity },
+          }),
+          [200],
+        );
+        return response.body.activity;
+      },
+      read: async (actor = run.actor) => {
+        const result = await accept(
+          summaryClient.readActivity({
+            headers: fixture.sessionHeaders(actor),
+            params: { id: run.threadId },
+          }),
+          [200],
+        );
+        return result.body;
+      },
     };
-    const body = { nativePlan: false };
-    const empty = await accept(
-      sandbox.sandboxActivity({ headers, body }),
-      [200],
-    );
-    expect(empty.body.current).toBeNull();
-    expect(requests).toHaveLength(0);
-    ready = true;
-    const response = await accept(
-      sandbox.sandboxActivity({ headers, body }),
-      [200],
-    );
-    const current = response.body.current;
-    expect(current?.panel).toStrictEqual({
-      tasks,
-      connectors: [],
-      connections: [],
-    });
-    expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
-    expect(requests[0]).not.toContain("private-pattern");
-    const unchanged = await accept(
-      sandbox.sandboxActivity({
-        headers,
-        body: { ...body, previous: current ?? undefined },
+  }
+
+  it("returns and stores the same final tasks without a viewer", async () => {
+    const run = await finishActivityRun();
+    const requests: string[] = [];
+    server.use(
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        requests.push(await request.text());
+        return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
       }),
-      [200],
     );
-    expect(unchanged.body.current).toBeNull();
-    const native = await accept(
-      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
-      [200],
-    );
-    expect(native.body.current?.panel.tasks).toStrictEqual([]);
-    await accept(
-      sandbox.sandboxActivity({
-        headers: fixture.sessionHeaders(run.actor),
-        body,
-      }),
-      [403, 401],
-    );
+    const saved = await run.submit();
+    await flushWaitUntilForTest();
+    expect(activityNotifications(run)).toBe(1);
+    expect(saved?.panel.tasks).toStrictEqual(finalTasks);
+    expect((await run.read())?.activity).toStrictEqual(saved);
     expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("The launch checks passed.");
+    expect(requests[0]).not.toMatch(/private-command|private-output/u);
+    expect(requests[0]).toContain("Prepare the launch checklist");
+    const member = fixture.bdd.user({
+      orgId: run.actor.orgId,
+      orgRole: "org:member",
+    });
+    await expect(run.read(member)).resolves.toBeNull();
+    await expect(
+      run.read({ ...run.actor, orgId: `org_${randomUUID()}` }),
+    ).resolves.toBeNull();
   });
 
-  it("spends one inference per revision after a native plan clears and respects disabling the Beta", async () => {
-    const run = await startTrackedRun();
-    const actor = { userId: run.actor.userId, orgId: run.actor.orgId! };
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.ChatRunActivity]: true,
+  it("discards provisional activity on model failure without retrying or changing run identity", async () => {
+    const run = await finishActivityRun(true);
+    expect(run.provisionalActivity?.panel.tasks[0]?.status).toBe("inProgress");
+    await expect(run.read()).resolves.toMatchObject({
+      runId: run.runId,
+      activity: null,
     });
-    const headers = {
-      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
-    };
-    let revision = 1;
     let attempts = 0;
-    const tasks = [
-      { id: "verify", label: "Verify the release", status: "inProgress" },
-    ];
     server.use(
-      http.get(
-        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
-        () => {
-          return HttpResponse.json({
-            revision: String(revision),
-            entries: [
-              {
-                sequence: revision,
-                index: 0,
-                kind: "message",
-                name: "",
-                callId: "",
-                excerpt:
-                  revision === 1
-                    ? "Inspecting the release"
-                    : "Checking release notes",
-              },
-            ],
-          });
-        },
-      ),
-      http.post("https://openrouter.ai/api/v1/chat/completions", () => {
+      http.post(OPENROUTER_URL, () => {
         attempts++;
-        return HttpResponse.json({
-          choices: [
-            {
-              message: {
-                content: attempts === 1 ? "invalid" : JSON.stringify({ tasks }),
-              },
-            },
-          ],
-        });
+        return new HttpResponse(null, { status: 503 });
       }),
     );
-    const plan = await accept(
-      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
-      [200],
-    );
-    expect(plan.body.current?.panel.tasks).toStrictEqual([]);
-    const failed = await accept(
-      sandbox.sandboxActivity({
-        headers,
-        body: { nativePlan: false, previous: plan.body.current ?? undefined },
-      }),
-      [200],
-    );
-    expect(failed.body.current?.panel.tasks).toStrictEqual([]);
-    const body = {
-      nativePlan: false,
-      previous: failed.body.current ?? undefined,
-    };
-    const unchanged = await accept(
-      sandbox.sandboxActivity({ headers, body }),
-      [200],
-    );
-    expect(unchanged.body.current).toBeNull();
+    await run.submit();
+    await flushWaitUntilForTest();
     expect(attempts).toBe(1);
-    revision++;
-    const updated = await accept(
-      sandbox.sandboxActivity({ headers, body }),
-      [200],
-    );
-    expect(updated.body.current?.panel.tasks).toStrictEqual(tasks);
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.ChatRunActivity]: false,
+    expect(activityNotifications(run)).toBe(2);
+    await expect(run.read()).resolves.toMatchObject({
+      runId: run.runId,
+      activity: null,
     });
-    await accept(sandbox.sandboxActivity({ headers, body }), [404]);
-    expect(attempts).toBe(2);
+  });
+
+  it("saves the live response before completion and replaces it with the final result", async () => {
+    const run = await finishActivityRun(true);
+    await expect(run.read()).resolves.toMatchObject({ activity: null });
+    server.use(
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
+      }),
+    );
+    await run.submit();
+    await flushWaitUntilForTest();
+    expect((await run.read())?.activity).toStrictEqual({
+      panel: { tasks: finalTasks, connectors: ["github"], connections: [] },
+    });
+  });
+
+  it("does not attach a late summary to the next completed run", async () => {
+    const run = await finishActivityRun();
+    const next = await fixture.sendChatRun(run.actor, {
+      threadId: run.threadId,
+      prompt: "Continue the release",
+    });
+    const execution = await fixture.runExecution(next.runId);
+    const started = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(OPENROUTER_URL, async () => {
+        started.resolve();
+        await release.promise;
+        return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
+      }),
+    );
+    const submitted = run.submit();
+    await started.promise;
+    await fixture.completeChatRunOk(next.runId, execution.sandboxHeaders);
+    release.resolve();
+    await submitted;
+    await flushWaitUntilForTest();
+    expect(activityNotifications(run)).toBe(0);
+    await expect(run.read()).resolves.toMatchObject({
+      runId: next.runId,
+      activity: null,
+    });
   });
 
   it(

@@ -580,6 +580,9 @@ pub mod runners {
                     pub event_id: String,
                     /// Materialized prompt sent to the active Guest.
                     pub prompt: String,
+                    /// Internal reminder that still requires a steered declaration.
+                    #[serde(default, skip_serializing_if = "Option::is_none")]
+                    pub inner_voice: Option<bool>,
                     /// Ordered voice attachment metadata for native audio input.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub voice: Option<ResponseInputVoice>,
@@ -665,6 +668,9 @@ pub mod webhooks {
             #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
             pub struct Request {
+                /// The Guest will submit activity independently after completion.
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub final_activity_follows: Option<bool>,
                 /// Optional aggregate counters for the completed run.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub diagnostics: Option<serde_json::Value>,

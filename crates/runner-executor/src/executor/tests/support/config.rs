@@ -53,6 +53,7 @@ pub(in crate::executor::tests) async fn test_executor_config_with_http(
         network_log_upload_health: crate::network_logs::NetworkLogUploadHealthTracker::new(),
         mitm_jsonl_flush: None,
         connector_runtime_sync: None,
+        session_backup_reader: None,
         guest_rpc: None,
         run_context_mounts: None,
         active_runs: None,
@@ -176,12 +177,7 @@ pub(in crate::executor::tests) fn test_telemetry(
     config: &ExecutorConfig,
     ctx: &ExecutionContext,
 ) -> JobTelemetry {
-    crate::telemetry::JobTelemetry::new(
-        config.http.clone(),
-        ctx.run_id,
-        ctx.sandbox_token.clone(),
-        config.runner_hostname.clone(),
-    )
+    crate::telemetry::JobTelemetry::new(ctx.run_id, config.runner_hostname.clone())
 }
 
 pub(in crate::executor::tests) async fn assert_proxy_registry_empty(dir: &Path) {

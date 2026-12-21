@@ -314,6 +314,7 @@ final class ConversationStore {
   /// must not wait for the new detail view's independent metadata read to become sendable.
   func send(
     initialMessage: PendingMessage? = nil, initialComputerAccess: ChatComputerAccess? = nil,
+    sourceDraft: ComposerDraftStore? = nil,
     willSend: (@MainActor (String) -> Void)? = nil
   ) async {
     guard composer.hasContent, composer.canSend, attachmentDraft.isReady,
@@ -334,9 +335,11 @@ final class ConversationStore {
     message.computerAccess = initialComputerAccess
     pending.append(message)
     reconcileProjection()
+    let source = sourceDraft ?? composer
+    source.beginDraftSubmission()
     composer.clear()
     composer.requestSync()
-    await submit(message)
+    await submit(message, source: source)
   }
 
   func retry(_ message: PendingMessage) async {
@@ -348,7 +351,7 @@ final class ConversationStore {
     await submit(message)
   }
 
-  private func submit(_ message: PendingMessage) async {
+  private func submit(_ message: PendingMessage, source: ComposerDraftStore? = nil) async {
     guard sendTask == nil, !closed, !needsUpgrade, !Task.isCancelled else { return }
     updateDelivery { $0.isSending = true }
     modelSelection?.isSending = true
@@ -405,7 +408,9 @@ final class ConversationStore {
     sendTask = task
     // API acceptance ends sending. History can publish a failure card before its
     // read/mark-read work settles, and that card must already accept recovery.
-    guard await task.value, !closed, !needsUpgrade, !Task.isCancelled else { return }
+    let accepted = await task.value
+    await source?.finishDraftSubmission(accepted: accepted)
+    guard accepted, !closed, !needsUpgrade, !Task.isCancelled else { return }
     await refresh()
     didSend()
   }

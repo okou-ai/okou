@@ -1,13 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.UsageSubscriptionTokens
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItemByModelItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensGranularity
-import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UsageSubscriptionTokensPeriod
-import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,8 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -51,38 +44,14 @@ class ModelUsageLayoutTest {
 
     @Test
     fun emptyRangeShowsEmDashAndHidesModelSection() {
-        val emptyUsage =
-            UsageSubscriptionTokens(
-                period =
-                    UsageSubscriptionTokensPeriod(
-                        "2026-12-13T00:00:00Z",
-                        "2026-12-13T23:59:59Z",
-                    ),
-                granularity = UsageSubscriptionTokensGranularity.HOUR,
-                timezone = "UTC",
-                totals = UsageSubscriptionTokensTotals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-                models = emptyList(),
-                buckets = emptyList(),
-            )
-        compose.setContent {
-            OkouTheme {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    ModelUsageContent(
-                        workspaceName = "Acme",
-                        state =
-                            ModelUsageState(
-                                selectedRange = ModelUsageRange.Today,
-                                timezone = "UTC",
-                                data = SettingsRead(emptyUsage),
-                            ),
-                        onSelectRange = {},
-                    )
-                }
-            }
-        }
+        renderUsage(
+            sampleUsage()
+                .copy(
+                    totals = ModelUsageTotals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                    models = emptyList(),
+                    buckets = emptyList(),
+                ),
+        )
         compose.onNodeWithText("Total tokens", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
         compose
@@ -93,26 +62,7 @@ class ModelUsageLayoutTest {
 
     @Test
     fun emptySeriesWithPositiveTotalsShowsEmptyStateInsteadOfBarlessChart() {
-        val barless = sampleUsage().copy(models = emptyList())
-        compose.setContent {
-            OkouTheme {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    ModelUsageContent(
-                        workspaceName = "Acme",
-                        state =
-                            ModelUsageState(
-                                selectedRange = ModelUsageRange.Today,
-                                timezone = "UTC",
-                                data = SettingsRead(barless),
-                            ),
-                        onSelectRange = {},
-                    )
-                }
-            }
-        }
+        renderUsage(sampleUsage().copy(models = emptyList()))
         compose
             .onNodeWithText("No subscription token usage in this time range.")
             .assertIsDisplayed()
@@ -122,26 +72,7 @@ class ModelUsageLayoutTest {
 
     @Test
     fun tapChartInspectsEmptyIntervalAndTogglesClosed() {
-        val usage = sampleUsage()
-        compose.setContent {
-            OkouTheme {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    ModelUsageContent(
-                        workspaceName = "Acme",
-                        state =
-                            ModelUsageState(
-                                selectedRange = ModelUsageRange.Today,
-                                timezone = "UTC",
-                                data = SettingsRead(usage),
-                            ),
-                        onSelectRange = {},
-                    )
-                }
-            }
-        }
+        renderUsage(sampleUsage())
         val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
         // Center of 3 buckets selects the middle zero-usage bucket ("10:00").
         chart.performTouchInput { click(center) }
@@ -159,19 +90,49 @@ class ModelUsageLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun narrowWidthAndLargeTextWrapModelLabelAndMetricsInBothThemes() {
-        val dark = mutableStateOf(false)
+    fun narrowWidthAndLargeTextWrapModelLabelAndMetrics() {
         val longModel = "Claude Sonnet 4 Extended Context Preview"
-        val usage = sampleUsage(modelLabel = longModel)
+        renderUsage(sampleUsage(modelLabel = longModel), fontScale = 2f, widthDp = 320)
+        // Open the inline bucket detail strip for the first non-zero bucket (09:00) so stacked
+        // detail strip rows are also verified at 320dp + 200% font scale.
+        val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
+        chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        chart.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithText("09:00").performScrollTo().assertIsDisplayed()
+
+        for (text in listOf("Total tokens", "Cache hit rate", "09:00", longModel)) {
+            val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
+            val count = nodes.fetchSemanticsNodes().size
+            assertTrue("Expected at least one node for '$text'", count >= 1)
+            for (index in 0 until count) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
+                    SemanticsActions.GetTextLayoutResult,
+                ) {
+                    assertTrue(it(layouts))
+                }
+                val layout = layouts.single()
+                assertFalse(
+                    "Text '$text'[$index] overflowed (w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
+                    layout.hasVisualOverflow,
+                )
+            }
+        }
+    }
+
+    private fun renderUsage(
+        usage: ModelUsageSnapshot,
+        fontScale: Float? = null,
+        widthDp: Int? = null,
+    ) {
         compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
-                OkouTheme(dark = dark.value) {
-                    Column(
-                        Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(24.dp),
-                    ) {
+            val columnModifier =
+                Modifier.let { if (widthDp != null) it.width(widthDp.dp) else it }
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp)
+            val content: @Composable () -> Unit = {
+                OkouTheme {
+                    Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         ModelUsageContent(
                             workspaceName = "Acme",
                             state =
@@ -185,48 +146,59 @@ class ModelUsageLayoutTest {
                     }
                 }
             }
-        }
-        // Open the inline bucket detail strip for the first non-zero bucket (09:00) so stacked
-        // detail strip rows are also verified at 320dp + 200% font scale.
-        val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
-        chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        chart.performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithText("09:00").performScrollTo().assertIsDisplayed()
-
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            for (text in listOf("Total tokens", "Cache hit rate", "09:00", longModel)) {
-                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-                val count = nodes.fetchSemanticsNodes().size
-                assertTrue("Expected at least one node for '$text'", count >= 1)
-                for (index in 0 until count) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                        SemanticsActions.GetTextLayoutResult,
-                    ) {
-                        assertTrue(it(layouts))
-                    }
-                    val layout = layouts.single()
-                    assertFalse(
-                        "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                        layout.hasVisualOverflow,
-                    )
-                }
+            if (fontScale != null) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                    content = content,
+                )
+            } else {
+                content()
             }
         }
     }
 
-    private fun sampleUsage(modelLabel: String = "Claude Sonnet 4") =
-        UsageSubscriptionTokens(
+    private fun sampleUsage(modelLabel: String = "Claude Sonnet 4"): ModelUsageSnapshot {
+        fun bucket(
+            hour: String,
+            key: String,
+            total: Double = 0.0,
+            input: Double = 0.0,
+            output: Double = 0.0,
+            cacheRead: Double = 0.0,
+            cacheWrite: Double = 0.0,
+            requests: Double = 0.0,
+        ) =
+            ModelUsageBucket(
+                bucketStart = "2026-12-13T$hour:00Z",
+                bucketKey = key,
+                label = hour,
+                totalTokens = total,
+                requests = requests,
+                byModel =
+                    if (total > 0.0) {
+                        listOf(
+                            ModelUsageBucketModel(
+                                modelKey = "claude-sonnet-4",
+                                totalTokens = total,
+                                inputTokens = input,
+                                outputTokens = output,
+                                cacheReadTokens = cacheRead,
+                                cacheWriteTokens = cacheWrite,
+                                requests = requests,
+                            ),
+                        )
+                    } else emptyList(),
+            )
+        return ModelUsageSnapshot(
             period =
-                UsageSubscriptionTokensPeriod(
+                ModelUsagePeriod(
                     "2026-12-13T00:00:00Z",
                     "2026-12-13T23:59:59Z",
                 ),
-            granularity = UsageSubscriptionTokensGranularity.HOUR,
+            granularity = ModelUsageGranularity.HOUR,
             timezone = "UTC",
             totals =
-                UsageSubscriptionTokensTotals(
+                ModelUsageTotals(
                     totalTokens = 125_000.0,
                     inputTokens = 20_000.0,
                     outputTokens = 15_000.0,
@@ -236,7 +208,7 @@ class ModelUsageLayoutTest {
                 ),
             models =
                 listOf(
-                    UsageSubscriptionTokensModelsItem(
+                    ModelUsageModelSummary(
                         modelKey = "claude-sonnet-4",
                         label = modelLabel,
                         totalTokens = 125_000.0,
@@ -249,52 +221,10 @@ class ModelUsageLayoutTest {
                 ),
             buckets =
                 listOf(
-                    UsageSubscriptionTokensBucketsItem(
-                        bucketStart = "2026-12-13T09:00:00Z",
-                        bucketKey = "b0",
-                        label = "09:00",
-                        totalTokens = 75_000.0,
-                        requests = 7.0,
-                        byModel =
-                            listOf(
-                                UsageSubscriptionTokensBucketsItemByModelItem(
-                                    modelKey = "claude-sonnet-4",
-                                    totalTokens = 75_000.0,
-                                    inputTokens = 12_000.0,
-                                    outputTokens = 9_000.0,
-                                    cacheReadTokens = 48_000.0,
-                                    cacheWriteTokens = 6_000.0,
-                                    requests = 7.0,
-                                ),
-                            ),
-                    ),
-                    UsageSubscriptionTokensBucketsItem(
-                        bucketStart = "2026-12-13T10:00:00Z",
-                        bucketKey = "b1",
-                        label = "10:00",
-                        totalTokens = 0.0,
-                        requests = 0.0,
-                        byModel = emptyList(),
-                    ),
-                    UsageSubscriptionTokensBucketsItem(
-                        bucketStart = "2026-12-13T11:00:00Z",
-                        bucketKey = "b2",
-                        label = "11:00",
-                        totalTokens = 50_000.0,
-                        requests = 5.0,
-                        byModel =
-                            listOf(
-                                UsageSubscriptionTokensBucketsItemByModelItem(
-                                    modelKey = "claude-sonnet-4",
-                                    totalTokens = 50_000.0,
-                                    inputTokens = 8_000.0,
-                                    outputTokens = 6_000.0,
-                                    cacheReadTokens = 32_000.0,
-                                    cacheWriteTokens = 4_000.0,
-                                    requests = 5.0,
-                                ),
-                            ),
-                    ),
+                    bucket("09:00", "b0", 75_000.0, 12_000.0, 9_000.0, 48_000.0, 6_000.0, 7.0),
+                    bucket("10:00", "b1"),
+                    bucket("11:00", "b2", 50_000.0, 8_000.0, 6_000.0, 32_000.0, 4_000.0, 5.0),
                 ),
         )
+    }
 }

@@ -27,12 +27,12 @@ public enum ApiConstants {
   /// The `:product` segment of the Desktop update, release, and download routes.
   public static let desktopUpdateLineOkou = "ai-okou-desktop"
 
-  /// Node rendezvous event notifying Desktop that workspace bindings changed.
+  /// Node presence event notifying Desktop that workspace bindings changed.
   public static let computerUseWorkspacesChangedEvent = "workspacesChanged"
 
   /// Owner request to check for and install an official update.
   public static let computerUseUpdateRequestedEvent = "updateRequested"
 
-  /// Node rendezvous event notifying Desktop that remote device access changed.
+  /// Node presence event notifying Desktop that remote device access changed.
   public static let computerUseAccessChangedEvent = "accessChanged"
 }

@@ -843,10 +843,7 @@ export const renameConnectorAccount$ = command(
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
     if (updated && args.target.kind === "custom") {
-      await publishCustomConnectorChanged(
-        args.userId,
-        args.target.customConnectorId,
-      );
+      await publishCustomConnectorChanged(args, args.target.customConnectorId);
     }
     return updated?.updatedAt ?? null;
   },
@@ -1132,10 +1129,7 @@ const publishConnectorDefault$ = command(
       throw new Error("Connector default update returned no timestamp");
     }
     if (args.target.kind === "custom") {
-      await publishCustomConnectorChanged(
-        args.userId,
-        args.target.customConnectorId,
-      );
+      await publishCustomConnectorChanged(args, args.target.customConnectorId);
     }
     return updated.updatedAt;
   },

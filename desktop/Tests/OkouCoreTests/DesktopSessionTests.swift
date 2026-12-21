@@ -427,21 +427,35 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   }
 
   @MainActor
-  func testPendingSessionCannotBecomeOnlineUntilItIsActive() async throws {
+  func testClerkActivationAndSignOutStartAndRetireHostAccess() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary(signedInSnapshot(active: false))
     let view = SessionView()
+    let verified = expectation(description: "Active workspace is verified and configured")
+    let retired = expectation(description: "Clerk sign-out stops the host")
     let (api, session) = sessionTestAPI()
     defer { session.invalidateAndCancel() }
     let coordinator = DesktopSessionCoordinator(
-      source: source, api: api, stopHost: {}, onChange: view.apply)
+      source: source, api: api,
+      stopHost: {
+        if source.snapshot.identity == nil { retired.fulfill() }
+      },
+      onChange: view.apply)
     await coordinator.start()
     XCTAssertFalse(view.state.signedIn)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 0)
+    view.conditions = [
+      ("verified", { $0.canAuthenticateHost && $0.antigravityAvailable }, verified)
+    ]
     source.change(signedInSnapshot())
-    await coordinator.synchronize()
+    await fulfillment(of: [verified], timeout: 1)
     XCTAssertTrue(view.state.signedIn)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
+    source.change(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
+    await fulfillment(of: [retired], timeout: 1)
+    XCTAssertFalse(view.state.signedIn)
+    XCTAssertFalse(view.state.canAuthenticateHost)
+    XCTAssertFalse(view.state.antigravityAvailable)
     await coordinator.stop()
   }
 

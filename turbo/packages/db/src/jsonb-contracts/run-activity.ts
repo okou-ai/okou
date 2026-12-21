@@ -1,3 +1,7 @@
+import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
+
+export type RunActivitySnapshot = RunActivity & { runId: string };
+
 /** Disposable, normalized public evidence; never a conversation history. */
 export interface RunActivityEntry {
   readonly sequence: number;

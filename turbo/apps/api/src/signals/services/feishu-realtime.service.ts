@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMembersSignal } from "../external/realtime";
 
 export function feishuOrgChangedAdminReadPlan(orgId: string) {
   return {
@@ -57,7 +57,7 @@ export const publishFeishuOrgChanged$ = command(
       args.additionalUserIds,
     );
     if (userIds.length > 0) {
-      await publishUserSignal(userIds, "feishu:changed");
+      await publishMembersSignal(args.orgId, userIds, "feishu:changed");
     }
   },
 );

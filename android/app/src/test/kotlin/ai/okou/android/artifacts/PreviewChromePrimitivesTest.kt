@@ -9,6 +9,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentFilePreview
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.runWithManualClock
+import ai.okou.android.withKeyboardInput
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -28,7 +30,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -163,17 +164,23 @@ class PreviewChromePrimitivesTest {
     fun viewerStartupPlaceholderHonorsLoadingInteractivityAndBottomReserve() {
         val loading = mutableStateOf(false)
         val interactive = mutableStateOf(true)
+        val mode = mutableStateOf<ArtifactPreviewMode?>(null)
         val scale = mutableFloatStateOf(0f)
         compose.setContent {
             InteractiveTheme(interactive.value, scale) {
-                ViewerStartupPlaceholder(
-                    loading = loading.value,
-                    ratio = 16f / 9f,
-                    loadingLabel = MediaR.string.inline_video_loading,
-                    tag = "test_startup_skeleton",
-                    modifier = Modifier.size(320.dp, 300.dp).testTag("test_startup_container"),
-                    bottomReservedHeight = 72.dp,
-                )
+                val previewMode = mode.value
+                if (previewMode == null) {
+                    ViewerStartupPlaceholder(
+                        loading = loading.value,
+                        ratio = 16f / 9f,
+                        loadingLabel = MediaR.string.inline_video_loading,
+                        tag = "test_startup_skeleton",
+                        modifier = Modifier.size(320.dp, 300.dp).testTag("test_startup_container"),
+                        bottomReservedHeight = 72.dp,
+                    )
+                } else {
+                    ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
+                }
             }
         }
 
@@ -188,18 +195,6 @@ class PreviewChromePrimitivesTest {
         )
         compose.runOnIdle { interactive.value = false }
         skeleton.assertIsDisplayed().assert(noLiveRegion)
-    }
-
-    @Test
-    fun artifactStartupPlaceholderSuppressesLiveRegionWhenNotInteractive() {
-        val interactive = mutableStateOf(true)
-        val mode = mutableStateOf(ArtifactPreviewMode.Image)
-        val scale = mutableFloatStateOf(0f)
-        compose.setContent {
-            InteractiveTheme(interactive.value, scale) {
-                ArtifactStartupPlaceholder(mode.value, true, Modifier.size(320.dp, 300.dp))
-            }
-        }
 
         listOf(
                 ArtifactPreviewMode.Image to "artifact_image_loading_skeleton",
@@ -219,52 +214,43 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun viewportPagingFocusRestoresFocusAndAllowsFocusToLeave() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
+    fun viewportPagingFocusRestoresFocusAndAllowsFocusToLeave() = compose.withKeyboardInput {
         val restorePending = mutableStateOf(false)
         var restored = 0
-        try {
-            compose.activityRule.scenario.recreate()
-            compose.setContent {
-                InteractiveTheme {
-                    Column(Modifier.size(360.dp, 400.dp)) {
-                        Button(onClick = {}, modifier = Modifier.testTag("sibling")) {
-                            Text("Sibling")
-                        }
-                        Box(
-                            Modifier.size(360.dp, 240.dp)
-                                .viewportPagingFocus(
-                                    enabled = true,
-                                    contentDescription = "Slides",
-                                    pagingActions = emptyList(),
-                                    onFocusRestored =
-                                        if (restorePending.value) {
-                                            {
-                                                restorePending.value = false
-                                                restored++
-                                            }
-                                        } else null,
-                                ),
-                        )
-                    }
+        compose.setContent {
+            InteractiveTheme {
+                Column(Modifier.size(360.dp, 400.dp)) {
+                    Button(onClick = {}, modifier = Modifier.testTag("sibling")) { Text("Sibling") }
+                    Box(
+                        Modifier.size(360.dp, 240.dp)
+                            .viewportPagingFocus(
+                                enabled = true,
+                                contentDescription = "Slides",
+                                pagingActions = emptyList(),
+                                onFocusRestored =
+                                    if (restorePending.value) {
+                                        {
+                                            restorePending.value = false
+                                            restored++
+                                        }
+                                    } else null,
+                            ),
+                    )
                 }
             }
-
-            val slides = compose.onNodeWithContentDescription("Slides")
-            val sibling = compose.onNodeWithTag("sibling")
-            slides.assertExists().assertIsNotFocused()
-            compose.runOnIdle { restorePending.value = true }
-            compose.waitForIdle()
-            assertEquals(1, restored)
-            assertFalse(restorePending.value)
-            slides.assertIsFocused()
-            sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            sibling.assertIsFocused()
-            slides.assertIsNotFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
         }
+
+        val slides = compose.onNodeWithContentDescription("Slides")
+        val sibling = compose.onNodeWithTag("sibling")
+        slides.assertExists().assertIsNotFocused()
+        compose.runOnIdle { restorePending.value = true }
+        compose.waitForIdle()
+        assertEquals(1, restored)
+        assertFalse(restorePending.value)
+        slides.assertIsFocused()
+        sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        sibling.assertIsFocused()
+        slides.assertIsNotFocused()
     }
 
     @Test
@@ -346,7 +332,7 @@ class PreviewChromePrimitivesTest {
         val archive = File(temporary.root, "bundle.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         compose.setContent { InteractiveTheme { AttachmentFilePreviewHost(archive) } }
 
-        val saveButton = compose.onNodeWithText(str(R.string.chat_attachment_save))
+        val saveButton = compose.onNodeWithText(str(UiR.string.instructions_save))
         saveButton.assertIsEnabled().performClick()
         val firstLaunch = nextActivityForResult()
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, firstLaunch.intent.action)
@@ -370,7 +356,7 @@ class PreviewChromePrimitivesTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { InteractiveTheme { AttachmentFilePreviewHost(archive) } }
 
-        val saveButton = compose.onNodeWithText(str(R.string.chat_attachment_save))
+        val saveButton = compose.onNodeWithText(str(UiR.string.instructions_save))
         saveButton.assertIsEnabled().performClick()
         val launch = nextActivityForResult()
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
@@ -497,73 +483,37 @@ class PreviewChromePrimitivesTest {
     @Test
     fun localPreviewExportCancelsInFlightOpenWithOnActiveKeyChange() {
         val activeKey = mutableStateOf("first")
-        val openGate = CompletableDeferred<ArtifactOpenResult>()
-        var started = false
-        var cancelled = false
-        lateinit var export: LocalPreviewExport
-        compose.setContent {
-            InteractiveTheme {
-                val pickerTarget = remember { mutableStateOf<String?>(null) }
-                export =
-                    rememberLocalPreviewExport(
-                        activeKey = activeKey.value,
-                        pickerTarget = pickerTarget,
-                        feedbackKey = activeKey.value,
-                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
-                        shouldReportShareFailure = { key -> key == activeKey.value },
-                    )
-                Box(Modifier.fillMaxSize()) {
-                    ViewerActionFeedbackOverlay(
-                        feedback =
-                            resolveViewerActionFeedback(
-                                sharing = export.isSharing(activeKey.value),
-                                saveResult = export.saveResultFor(activeKey.value),
-                                opening = export.isOpening(activeKey.value),
-                            ),
-                        snackbar = export.snackbar,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
-
-        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        val export =
+            setExportContent(
+                activeKey = { activeKey.value },
+                feedbackKey = { activeKey.value },
+                showFullOverlay = true,
+                shouldReportShareFailure = { key -> key == activeKey.value },
+            )
+        val open = startGatedOpen(export(), "first", "report.pdf", "application/pdf")
         compose.runOnIdle {
-            export.openWith("first") {
-                started = true
-                try {
-                    openGate.await()
-                } catch (e: CancellationException) {
-                    cancelled = true
-                    throw e
-                }
-            }
-        }
-        waitForText(preparingLabel)
-        compose.waitUntil(5_000) { started }
-        compose.runOnIdle {
-            assertTrue(export.isOpening("first"))
-            assertFalse(export.enabled)
+            assertTrue(export().isOpening("first"))
+            assertFalse(export().enabled)
         }
 
         // Switching activeKey cancels the in-flight open job and re-enables export on the new page.
         compose.runOnIdle { activeKey.value = "second" }
         compose.waitForIdle()
-        assertTrue(cancelled)
-        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        assertTrue(open.isCancelled())
+        compose.onNodeWithText(str(MediaR.string.artifact_open_preparing)).assertDoesNotExist()
         compose.runOnIdle {
-            assertFalse(export.isOpening("first"))
-            assertFalse(export.isOpening("second"))
-            assertTrue(export.enabled)
+            assertFalse(export().isOpening("first"))
+            assertFalse(export().isOpening("second"))
+            assertTrue(export().enabled)
             // Stale-key openWith callbacks are ignored once activeKey has moved on.
             var staleStarted = false
-            export.openWith("first") {
+            export().openWith("first", "report.pdf", "application/pdf") { _ ->
                 staleStarted = true
                 ArtifactOpenResult.Opened
             }
             assertFalse(staleStarted)
-            assertFalse(export.isOpening("first"))
-            assertTrue(export.enabled)
+            assertFalse(export().isOpening("first"))
+            assertTrue(export().enabled)
         }
         compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
     }
@@ -571,141 +521,62 @@ class PreviewChromePrimitivesTest {
     @Test
     fun localPreviewExportCancelsInFlightOpenWithWhenDestinationBecomesNonInteractive() {
         val interactive = mutableStateOf(true)
-        val openGate = CompletableDeferred<ArtifactOpenResult>()
-        var started = false
-        var cancelled = false
-        lateinit var export: LocalPreviewExport
-        compose.setContent {
-            InteractiveTheme(interactive = interactive.value) {
-                val pickerTarget = remember { mutableStateOf<String?>(null) }
-                export =
-                    rememberLocalPreviewExport(
-                        activeKey = "archive",
-                        pickerTarget = pickerTarget,
-                        feedbackKey = "archive",
-                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
-                    )
-                Box(Modifier.fillMaxSize()) {
-                    ViewerActionFeedbackOverlay(
-                        feedback =
-                            resolveViewerActionFeedback(
-                                sharing = export.isSharing("archive"),
-                                saveResult = export.saveResultFor("archive"),
-                                opening = export.isOpening("archive"),
-                            ),
-                        snackbar = export.snackbar,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
-
-        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        val export =
+            setExportContent(
+                activeKey = { "archive" },
+                feedbackKey = { "archive" },
+                interactive = { interactive.value },
+                showFullOverlay = true,
+            )
+        val open = startGatedOpen(export(), "archive", "archive.zip", "application/zip")
         compose.runOnIdle {
-            export.openWith("archive") {
-                started = true
-                try {
-                    openGate.await()
-                } catch (e: CancellationException) {
-                    cancelled = true
-                    throw e
-                }
-            }
-        }
-        waitForText(preparingLabel)
-        compose.waitUntil(5_000) { started }
-        compose.runOnIdle {
-            assertTrue(export.isOpening("archive"))
-            assertFalse(export.enabled)
+            assertTrue(export().isOpening("archive"))
+            assertFalse(export().enabled)
         }
 
         // Pushing an overlay or starting a back transition cancels openWith without switching key.
         compose.runOnIdle { interactive.value = false }
         compose.waitForIdle()
-        assertTrue(cancelled)
-        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        assertTrue(open.isCancelled())
+        compose.onNodeWithText(str(MediaR.string.artifact_open_preparing)).assertDoesNotExist()
         compose.runOnIdle {
-            assertFalse(export.isOpening("archive"))
-            assertTrue(export.enabled)
+            assertFalse(export().isOpening("archive"))
+            assertTrue(export().enabled)
             // Non-interactive destination refuses new openWith starts.
-            export.openWith("archive") { ArtifactOpenResult.Opened }
-            assertFalse(export.isOpening("archive"))
-            assertTrue(export.enabled)
+            export().openWith("archive", "archive.zip", "application/zip") { _ ->
+                ArtifactOpenResult.Opened
+            }
+            assertFalse(export().isOpening("archive"))
+            assertTrue(export().enabled)
         }
     }
 
     @Test
     fun localPreviewExportCancelHandoffCancelsSynchronouslyBeforeRecomposition() {
-        val openGate = CompletableDeferred<ArtifactOpenResult>()
-        val shareGate = CompletableDeferred<ArtifactSaveResult>()
-        var openStarted = false
-        var openCancelled = false
-        var shareStarted = false
-        var shareCancelled = false
-        lateinit var export: LocalPreviewExport
-        compose.setContent {
-            InteractiveTheme(interactive = true) {
-                val pickerTarget = remember { mutableStateOf<String?>(null) }
-                export =
-                    rememberLocalPreviewExport(
-                        activeKey = "doc",
-                        pickerTarget = pickerTarget,
-                        feedbackKey = "doc",
-                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
-                    )
-                Box(Modifier.fillMaxSize()) {
-                    ViewerActionFeedbackOverlay(
-                        feedback =
-                            resolveViewerActionFeedback(
-                                sharing = export.isSharing("doc"),
-                                saveResult = export.saveResultFor("doc"),
-                                opening = export.isOpening("doc"),
-                            ),
-                        snackbar = export.snackbar,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
+        val export = setExportContent("doc", feedbackKey = "doc", showFullOverlay = true)
 
-        val preparingOpenLabel = str(MediaR.string.artifact_open_preparing)
-        compose.runOnIdle {
-            export.openWith("doc") {
-                openStarted = true
-                try {
-                    openGate.await()
-                } catch (e: CancellationException) {
-                    openCancelled = true
-                    throw e
-                }
-            }
-        }
-        waitForText(preparingOpenLabel)
-        compose.waitUntil(5_000) { openStarted }
-
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.runOnUiThread {
-                export.cancelHandoff()
-                openGate.complete(ArtifactOpenResult.Denied)
-                compose.mainClock.scheduler.runCurrent()
-            }
-            assertTrue(openCancelled)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
+        val open = startGatedOpen(export(), "doc", "doc.pdf", "application/pdf")
+        assertCancelsHandoffSynchronously(
+            export(),
+            open.gate,
+            ArtifactOpenResult.Denied,
+            open.isCancelled,
+        )
         compose.waitForIdle()
-        compose.onNodeWithText(preparingOpenLabel).assertDoesNotExist()
+        compose.onNodeWithText(str(MediaR.string.artifact_open_preparing)).assertDoesNotExist()
         compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
         compose.runOnIdle {
-            assertFalse(export.isOpening("doc"))
-            assertTrue(export.enabled)
+            assertFalse(export().isOpening("doc"))
+            assertTrue(export().enabled)
         }
 
         // Unified handoff cancellation also cancels in-flight share synchronously.
+        val shareGate = CompletableDeferred<ArtifactSaveResult>()
+        var shareStarted = false
+        var shareCancelled = false
         val preparingShareLabel = str(MediaR.string.artifact_share_preparing)
         compose.runOnIdle {
-            export.share("doc") {
+            export().share("doc") {
                 shareStarted = true
                 try {
                     shareGate.await()
@@ -717,25 +588,81 @@ class PreviewChromePrimitivesTest {
         }
         waitForText(preparingShareLabel)
         compose.waitUntil(5_000) { shareStarted }
-
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.runOnUiThread {
-                export.cancelHandoff()
-                shareGate.complete(ArtifactSaveResult.Denied)
-                compose.mainClock.scheduler.runCurrent()
-            }
-            assertTrue(shareCancelled)
-        } finally {
-            compose.mainClock.autoAdvance = true
+        assertCancelsHandoffSynchronously(
+            export(),
+            shareGate,
+            ArtifactSaveResult.Denied,
+        ) {
+            shareCancelled
         }
         compose.waitForIdle()
         compose.onNodeWithText(preparingShareLabel).assertDoesNotExist()
         compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
         compose.runOnIdle {
-            assertFalse(export.isSharing("doc"))
-            assertTrue(export.enabled)
+            assertFalse(export().isSharing("doc"))
+            assertTrue(export().enabled)
         }
+    }
+
+    @Test
+    fun localPreviewExportPromptsForPackageOpenAndDismissesOnCancelSwitchOrCancelHandoff() {
+        val activeKey = mutableStateOf("apk-1")
+        var openedConfirmed: Boolean? = null
+        val export =
+            setExportContent(activeKey = { activeKey.value }, feedbackKey = { activeKey.value })
+
+        val title = str(MediaR.string.artifact_open_package_title)
+        val confirm = str(MediaR.string.artifact_open_package_confirm)
+        val cancel = str(UiR.string.settings_cancel)
+
+        fun openPackage(key: String, filename: String) {
+            compose.runOnIdle {
+                export().openWith(key, filename, "application/octet-stream") { confirmed ->
+                    openedConfirmed = confirmed
+                    ArtifactOpenResult.Opened
+                }
+            }
+            waitForText(title)
+        }
+
+        // Requesting APK open shows confirmation without running performOpen; Cancel aborts.
+        openPackage("apk-1", "release.apk")
+        compose.onNodeWithText("release.apk", substring = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertFalse(export().isOpening("apk-1"))
+            assertFalse(export().enabled)
+            assertNull(openedConfirmed)
+        }
+        compose.onNodeWithText(cancel).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(export().enabled)
+            assertNull(openedConfirmed)
+        }
+
+        // Switching activeKey dismisses an open confirmation dialog.
+        openPackage("apk-1", "release.apk")
+        compose.runOnIdle { activeKey.value = "apk-2" }
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(export().enabled)
+            assertNull(openedConfirmed)
+        }
+
+        // cancelHandoff dismisses an open confirmation dialog.
+        openPackage("apk-2", "bundle.xapk")
+        compose.runOnIdle { export().cancelHandoff() }
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
+        compose.runOnIdle { assertNull(openedConfirmed) }
+
+        // Confirming passes allowPackageInstall = true to performOpen.
+        openPackage("apk-2", "bundle.xapk")
+        compose.onNodeWithText(confirm).performClick()
+        compose.waitUntil(5_000) { openedConfirmed == true }
+        compose.onNodeWithText(title).assertDoesNotExist()
     }
 
     @Composable
@@ -771,6 +698,52 @@ class PreviewChromePrimitivesTest {
         )
     }
 
+    private data class GatedOpen(
+        val gate: CompletableDeferred<ArtifactOpenResult>,
+        val isCancelled: () -> Boolean,
+    )
+
+    private fun startGatedOpen(
+        export: LocalPreviewExport,
+        key: String,
+        filename: String,
+        mimeType: String,
+    ): GatedOpen {
+        val gate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        compose.runOnIdle {
+            export.openWith(key, filename, mimeType) { _ ->
+                started = true
+                try {
+                    gate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(str(MediaR.string.artifact_open_preparing))
+        compose.waitUntil(5_000) { started }
+        return GatedOpen(gate) { cancelled }
+    }
+
+    private fun <T> assertCancelsHandoffSynchronously(
+        export: LocalPreviewExport,
+        gate: CompletableDeferred<T>,
+        completion: T,
+        isCancelled: () -> Boolean,
+    ) {
+        compose.runWithManualClock {
+            compose.runOnUiThread {
+                export.cancelHandoff()
+                gate.complete(completion)
+                compose.mainClock.scheduler.runCurrent()
+            }
+            assertTrue(isCancelled())
+        }
+    }
+
     private fun setExportContent(
         activeKey: String,
         feedbackKey: Any = Unit,
@@ -780,17 +753,40 @@ class PreviewChromePrimitivesTest {
         writeSave: suspend (String, Uri) -> ArtifactSaveResult = { _, _ ->
             ArtifactSaveResult.Saved
         },
+    ): () -> LocalPreviewExport =
+        setExportContent(
+            activeKey = { activeKey },
+            feedbackKey = { feedbackKey },
+            showFullOverlay = showFullOverlay,
+            showSnackbarOnly = showSnackbarOnly,
+            onPicker = onPicker,
+            writeSave = writeSave,
+        )
+
+    private fun setExportContent(
+        activeKey: () -> String,
+        feedbackKey: () -> Any = { Unit },
+        interactive: () -> Boolean = { true },
+        showFullOverlay: Boolean = false,
+        showSnackbarOnly: Boolean = false,
+        onPicker: (MutableState<String?>) -> Unit = {},
+        shouldReportShareFailure: (String) -> Boolean = { true },
+        writeSave: suspend (String, Uri) -> ArtifactSaveResult = { _, _ ->
+            ArtifactSaveResult.Saved
+        },
     ): () -> LocalPreviewExport {
         lateinit var export: LocalPreviewExport
         compose.setContent {
-            InteractiveTheme {
+            InteractiveTheme(interactive = interactive()) {
+                val key = activeKey()
                 val pickerTarget = remember { mutableStateOf<String?>(null) }.also(onPicker)
                 export =
                     rememberLocalPreviewExport(
-                        activeKey = activeKey,
+                        activeKey = key,
                         pickerTarget = pickerTarget,
-                        feedbackKey = feedbackKey,
+                        feedbackKey = feedbackKey(),
                         writeSave = writeSave,
+                        shouldReportShareFailure = shouldReportShareFailure,
                     )
                 if (showFullOverlay || showSnackbarOnly) {
                     Box(Modifier.fillMaxSize()) {
@@ -799,9 +795,9 @@ class PreviewChromePrimitivesTest {
                             ViewerActionFeedbackOverlay(
                                 feedback =
                                     resolveViewerActionFeedback(
-                                        sharing = export.isSharing(activeKey),
-                                        saveResult = export.saveResultFor(activeKey),
-                                        opening = export.isOpening(activeKey),
+                                        sharing = export.isSharing(key),
+                                        saveResult = export.saveResultFor(key),
+                                        opening = export.isOpening(key),
                                     ),
                                 snackbar = export.snackbar,
                                 modifier = bottom,

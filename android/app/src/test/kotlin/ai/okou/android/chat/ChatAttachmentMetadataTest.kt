@@ -3,8 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.artifactDocumentFormat
-import android.content.ContentProvider
-import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -47,16 +45,16 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun concreteGetTypeTakesPrecedenceOverStreamTypesClipHintAndExtension() {
-        val authority = "com.external.meta.precedence"
-        registerMetadataProvider(
-            authority,
-            type = "image/png; charset=utf-8",
-            streamTypes = arrayOf("image/jpeg"),
-            displayName = "photo.jpg",
-            size = 42L,
-        )
-        val uri = Uri.parse("content://$authority/item")
-        val metadata = app.contentResolver.attachmentMetadata(uri, clipMimeHint = "image/webp")
+        val metadata =
+            meta(
+                "precedence",
+                type = "image/png; charset=utf-8",
+                streamTypes = arrayOf("image/jpeg"),
+                displayName = "photo.jpg",
+                size = 42L,
+                path = "item",
+                clipMimeHint = "image/webp",
+            )
         assertEquals("image/png", metadata.contentType)
         assertEquals("photo.jpg.png", metadata.filename)
         assertEquals(42L, metadata.size)
@@ -65,77 +63,58 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun wildcardAndCursorTypesFallBackThroughStreamTypesClipHintAndExtension() {
-        val streamAuthority = "com.external.meta.stream"
-        registerMetadataProvider(
-            streamAuthority,
-            type = "vnd.android.cursor.item/photo",
-            streamTypes = arrayOf("image/*", "image/jpeg"),
-            displayName = "42",
-        )
         val fromStream =
-            app.contentResolver.attachmentMetadata(
-                Uri.parse("content://$streamAuthority/42"),
+            meta(
+                "stream",
+                type = "vnd.android.cursor.item/photo",
+                streamTypes = arrayOf("image/*", "image/jpeg"),
+                displayName = "42",
+                path = "42",
                 clipMimeHint = "image/png",
             )
         assertEquals("image/jpeg", fromStream.contentType)
         assertTrue(fromStream.filename == "42.jpg" || fromStream.filename == "42.jpeg")
 
-        val clipAuthority = "com.external.meta.clip"
-        registerMetadataProvider(
-            clipAuthority,
-            type = "image/*",
-            streamTypes = null,
-            displayName = "sticker",
-        )
         val fromClip =
-            app.contentResolver.attachmentMetadata(
-                Uri.parse("content://$clipAuthority/sticker"),
+            meta(
+                "clip",
+                type = "image/*",
+                displayName = "sticker",
+                path = "sticker",
                 clipMimeHint = "image/webp",
             )
         assertEquals("image/webp", fromClip.contentType)
         assertEquals("sticker.webp", fromClip.filename)
 
-        val extAuthority = "com.external.meta.ext"
-        registerMetadataProvider(
-            extAuthority,
-            type = "application/octet-stream",
-            streamTypes = null,
-            displayName = "contract.pdf",
-        )
         val fromExt =
-            app.contentResolver.attachmentMetadata(Uri.parse("content://$extAuthority/contract"))
+            meta(
+                "ext",
+                type = "application/octet-stream",
+                displayName = "contract.pdf",
+                path = "contract",
+            )
         assertEquals("application/pdf", fromExt.contentType)
         assertEquals("contract.pdf", fromExt.filename)
     }
 
     @Test
     fun wildcardImageDoesNotAdoptNonImageFilenameExtension() {
-        val authority = "com.external.meta.wildcard"
-        registerMetadataProvider(
-            authority,
-            type = "image/*",
-            streamTypes = null,
-            displayName = "capture.pdf",
-        )
         val resolved =
-            app.contentResolver.resolveAttachmentMetadata(
-                Uri.parse("content://$authority/1"),
+            resolvedMeta(
+                "wildcard",
+                type = "image/*",
+                displayName = "capture.pdf",
                 clipMimeHint = "text/plain",
             )
         assertEquals("application/octet-stream", resolved.attachment.contentType)
         assertEquals("capture.pdf", resolved.attachment.filename)
         assertTrue(resolved.sniffStagedImage)
 
-        val videoAuthority = "com.external.meta.wildcardvideo"
-        registerMetadataProvider(
-            videoAuthority,
-            type = "video/*",
-            streamTypes = null,
-            displayName = "clip.txt",
-        )
         val videoResolved =
-            app.contentResolver.resolveAttachmentMetadata(
-                Uri.parse("content://$videoAuthority/1"),
+            resolvedMeta(
+                "wildcardvideo",
+                type = "video/*",
+                displayName = "clip.txt",
                 clipMimeHint = "image/png",
             )
         assertEquals("application/octet-stream", videoResolved.attachment.contentType)
@@ -145,31 +124,11 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun blankDisplayNamePreservesUriLastPathSegmentFallback() {
-        val nullAuthority = "com.external.meta.nullname"
-        registerMetadataProvider(
-            nullAuthority,
-            type = null,
-            streamTypes = null,
-            displayName = null,
-        )
-        val fromNull =
-            app.contentResolver.attachmentMetadata(
-                Uri.parse("content://$nullAuthority/screenshot.png"),
-            )
+        val fromNull = meta("nullname", path = "screenshot.png")
         assertEquals("screenshot.png", fromNull.filename)
         assertEquals("image/png", fromNull.contentType)
 
-        val blankAuthority = "com.external.meta.blankname"
-        registerMetadataProvider(
-            blankAuthority,
-            type = null,
-            streamTypes = null,
-            displayName = "   ",
-        )
-        val fromBlank =
-            app.contentResolver.attachmentMetadata(
-                Uri.parse("content://$blankAuthority/report.pdf"),
-            )
+        val fromBlank = meta("blankname", displayName = "   ", path = "report.pdf")
         assertEquals("report.pdf", fromBlank.filename)
         assertEquals("application/pdf", fromBlank.contentType)
     }
@@ -177,15 +136,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun headerSniffingOverridesMismatchedExtensionWhenProviderAndClipLackConcreteMime() {
-        val authority = "com.external.meta.sniffoverride"
-        registerMetadataProvider(
-            authority,
-            type = "image/*",
-            streamTypes = null,
-            displayName = "photo.jpg",
-        )
-        val resolved =
-            app.contentResolver.resolveAttachmentMetadata(Uri.parse("content://$authority/1"))
+        val resolved = resolvedMeta("sniffoverride", type = "image/*", displayName = "photo.jpg")
         assertEquals("image/jpeg", resolved.attachment.contentType)
         assertTrue(resolved.sniffStagedImage)
 
@@ -201,15 +152,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("image/png", finalizedPng.contentType)
         assertEquals("photo.jpg.png", finalizedPng.filename)
 
-        val pdfAuthority = "com.external.meta.pdfkeep"
-        registerMetadataProvider(
-            pdfAuthority,
-            type = "application/octet-stream",
-            streamTypes = null,
-            displayName = "contract.pdf",
-        )
         val resolvedPdf =
-            app.contentResolver.resolveAttachmentMetadata(Uri.parse("content://$pdfAuthority/1"))
+            resolvedMeta("pdfkeep", type = "application/octet-stream", displayName = "contract.pdf")
         assertEquals("application/pdf", resolvedPdf.attachment.contentType)
         assertTrue(resolvedPdf.sniffStagedImage)
 
@@ -248,6 +192,29 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals(jpegBytes.size.toLong(), jpgFinal.size)
         assertEquals("image/jpeg", jpgFinal.contentType)
         assertTrue(jpgFinal.filename == "clipboard.jpg" || jpgFinal.filename == "clipboard.jpeg")
+
+        val svgBytes =
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect/></svg>"""
+                .toByteArray()
+        val svgFile = File(temporary.root, "staged-svg").apply { writeBytes(svgBytes) }
+        val svgInitial = DraftChatAttachment("k3", "vector", "application/octet-stream")
+        val svgFinal = finalizeStagedAttachment(svgInitial, svgFile, svgBytes.size.toLong())
+        assertEquals("image/svg+xml", svgFinal.contentType)
+        assertEquals("vector.svg", svgFinal.filename)
+
+        val htmlWithSvg =
+            File(temporary.root, "page").apply {
+                writeText("<!DOCTYPE html><html><body><svg></svg></body></html>")
+            }
+        assertNull(sniffStagedImageMimeType(htmlWithSvg))
+
+        assertEquals("live.heics", normalizeAttachmentFilename("live", "image/heic-sequence"))
+        assertEquals("stream.flv", normalizeAttachmentFilename("stream", "video/x-flv"))
+        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2t"))
+        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2ts"))
+        assertEquals("clip.m2ts", normalizeAttachmentFilename("clip.m2ts", "video/mp2ts"))
+        assertEquals("clip.mts", normalizeAttachmentFilename("clip.mts", "video/mp2ts"))
+        assertEquals("voice.opus", normalizeAttachmentFilename("voice", "audio/opus"))
     }
 
     @Test
@@ -299,41 +266,31 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun codeAndConfigAttachmentsResolveDocumentMimeWithoutMisclassifyingTypeScriptAsVideo() {
-        val tsAuthority = "com.external.meta.typescript"
-        registerMetadataProvider(
-            tsAuthority,
-            type = "application/octet-stream",
-            streamTypes = null,
-            displayName = "app.ts",
-            size = 64L,
-        )
-        val tsMeta = app.contentResolver.attachmentMetadata(Uri.parse("content://$tsAuthority/1"))
+        val tsMeta =
+            meta(
+                "typescript",
+                type = "application/octet-stream",
+                displayName = "app.ts",
+                size = 64L,
+            )
         assertEquals("text/plain", tsMeta.contentType)
         assertEquals("app.ts", tsMeta.filename)
         assertEquals(
             LocalFilePreviewKind.Document,
-            localFilePreviewKind(tsMeta.contentType, tsMeta.filename, tsMeta.size),
+            localFilePreviewKind(tsMeta.contentType, tsMeta.filename),
         )
         assertEquals(
             ArtifactDocumentFormat.Code("ts"),
             artifactDocumentFormat(tsMeta.contentType, tsMeta.filename),
         )
 
-        val videoTsAuthority = "com.external.meta.mpegts"
-        registerMetadataProvider(
-            videoTsAuthority,
-            type = "video/mp2ts",
-            streamTypes = null,
-            displayName = "clip.ts",
-            size = 1024L,
-        )
         val videoTsMeta =
-            app.contentResolver.attachmentMetadata(Uri.parse("content://$videoTsAuthority/1"))
+            meta("mpegts", type = "video/mp2ts", displayName = "clip.ts", size = 1024L)
         assertEquals("video/mp2ts", videoTsMeta.contentType)
         assertEquals("clip.ts", videoTsMeta.filename)
         assertEquals(
             LocalFilePreviewKind.Video,
-            localFilePreviewKind(videoTsMeta.contentType, videoTsMeta.filename, videoTsMeta.size),
+            localFilePreviewKind(videoTsMeta.contentType, videoTsMeta.filename),
         )
 
         val configCases =
@@ -353,19 +310,11 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 ),
             )
         configCases.forEachIndexed { index, (name, providerType, expectedFormat) ->
-            val authority = "com.external.meta.config$index"
-            registerMetadataProvider(
-                authority,
-                type = providerType,
-                streamTypes = null,
-                displayName = name,
-                size = 64L,
-            )
-            val meta = app.contentResolver.attachmentMetadata(Uri.parse("content://$authority/1"))
+            val meta = meta("config$index", type = providerType, displayName = name, size = 64L)
             assertEquals(name, meta.filename)
             assertEquals(
                 LocalFilePreviewKind.Document,
-                localFilePreviewKind(meta.contentType, meta.filename, meta.size),
+                localFilePreviewKind(meta.contentType, meta.filename),
             )
             assertEquals(expectedFormat, artifactDocumentFormat(meta.contentType, meta.filename))
         }
@@ -373,39 +322,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun unreadableProviderMetadataMarksSourceUnavailable() {
-        val authority = "com.external.meta.denied"
-        ShadowContentResolver.registerProviderInternal(
-            authority,
-            object : ContentProvider() {
-                override fun onCreate() = true
-
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor? = throw SecurityException("Denied")
-
-                override fun getType(uri: Uri): String? = throw SecurityException("Denied")
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-            },
-        )
-        val metadata = app.contentResolver.attachmentMetadata(Uri.parse("content://$authority/x"))
+        val metadata = meta("denied", path = "x", failure = SecurityException("Denied"))
         assertEquals(AttachmentFailure.SourceUnavailable, metadata.failure)
     }
 
@@ -416,20 +333,15 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             val blockedUploads = MutableStateFlow(0)
             val releaseUploads = CompletableDeferred<Unit>()
             val delegate = checkNotNull(service.attachmentService)
-            service.attachmentService =
-                object : ChatAttachmentService by delegate {
-                    override suspend fun uploadChatAttachment(
-                        file: File,
-                        attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
-                    ): ChatAttachmentReference {
-                        if (attachment.filename != "third.txt") {
-                            blockedUploads.update { it + 1 }
-                            releaseUploads.await()
-                        }
-                        return delegate.uploadChatAttachment(file, attachment, progress)
+            service.setAttachmentService(
+                upload = { file, attachment ->
+                    if (attachment.filename != "third.txt") {
+                        blockedUploads.update { it + 1 }
+                        releaseUploads.await()
                     }
-                }
+                    delegate.uploadChatAttachment(file, attachment) {}
+                },
+            )
 
             val first = Uri.parse("content://com.external.slots/first.txt")
             val second = Uri.parse("content://com.external.slots/second.txt")
@@ -493,20 +405,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     @Test
     fun pastedAttachmentDuringWorkspacePreparingStagesLocallyAndAutoUploadsOnReady() =
         check { service, store, _ ->
-            service.enableAttachments()
             val uploaded = mutableListOf<String>()
-            val delegate = checkNotNull(service.attachmentService)
-            service.attachmentService =
-                object : ChatAttachmentService by delegate {
-                    override suspend fun uploadChatAttachment(
-                        file: File,
-                        attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
-                    ): ChatAttachmentReference {
-                        uploaded += attachment.filename
-                        return delegate.uploadChatAttachment(file, attachment, progress)
-                    }
-                }
+            service.enableAttachments { uploaded += it.filename }
             val uri = Uri.parse("content://com.external.paste/pasted.png")
             shadowOf(store.contentResolver)
                 .registerInputStream(uri, "pasted-bytes".toByteArray().inputStream())
@@ -514,15 +414,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             val preparingOwner = ViewModelStore()
             val readyOwner = ViewModelStore()
             try {
-                val preparingComposer =
-                    ViewModelProvider(
-                        preparingOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(null, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                val preparingComposer = createComposer(preparingOwner, null, store)
                 preparingComposer.open(ComposerTarget())
                 assertTrue(preparingComposer.canStageAttachments)
 
@@ -542,15 +434,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 assertTrue(preparingComposer.attachmentFile(staged.key).isFile)
                 assertTrue(uploaded.isEmpty())
 
-                val readyComposer =
-                    ViewModelProvider(
-                        readyOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(service, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                val readyComposer = createComposer(readyOwner, service, store)
                 readyComposer.open(ComposerTarget())
                 val finished =
                     readyComposer.uiState
@@ -585,6 +469,18 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
     }
 
+    private fun createComposer(
+        owner: ViewModelStore,
+        service: ChatComposerService?,
+        store: ComposerJournalStore,
+    ): ChatComposerModel =
+        ViewModelProvider(
+            owner,
+            viewModelFactory {
+                initializer { ChatComposerModel(service, store, identity, { true }, {}, {}) }
+            },
+        )[ChatComposerModel::class.java]
+
     private fun encodeTestImage(format: Bitmap.CompressFormat): ByteArray {
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         return try {
@@ -597,46 +493,67 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         }
     }
 
+    private fun meta(
+        suffix: String,
+        type: String? = null,
+        streamTypes: Array<String>? = null,
+        displayName: String? = null,
+        size: Long? = null,
+        path: String = "1",
+        clipMimeHint: String? = null,
+        failure: RuntimeException? = null,
+    ): DraftChatAttachment {
+        val authority = "com.external.meta.$suffix"
+        registerMetadataProvider(authority, type, streamTypes, displayName, size, failure)
+        return app.contentResolver.attachmentMetadata(
+            Uri.parse("content://$authority/$path"),
+            clipMimeHint = clipMimeHint,
+        )
+    }
+
+    private fun resolvedMeta(
+        suffix: String,
+        type: String? = null,
+        displayName: String? = null,
+        clipMimeHint: String? = null,
+    ): ResolvedAttachmentMetadata {
+        val authority = "com.external.meta.$suffix"
+        registerMetadataProvider(authority, type = type, displayName = displayName)
+        return app.contentResolver.resolveAttachmentMetadata(
+            Uri.parse("content://$authority/1"),
+            clipMimeHint = clipMimeHint,
+        )
+    }
+
     private fun registerMetadataProvider(
         authority: String,
-        type: String?,
-        streamTypes: Array<String>?,
-        displayName: String?,
+        type: String? = null,
+        streamTypes: Array<String>? = null,
+        displayName: String? = null,
         size: Long? = null,
+        failure: RuntimeException? = null,
     ) {
         val provider =
-            object : ContentProvider() {
-                override fun onCreate() = true
-
+            object : StubContentProvider() {
                 override fun query(
                     uri: Uri,
                     projection: Array<out String>?,
                     selection: String?,
                     selectionArgs: Array<out String>?,
                     sortOrder: String?,
-                ): Cursor =
-                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+                ): Cursor {
+                    failure?.let { throw it }
+                    return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
                         .apply { addRow(arrayOf<Any?>(displayName, size)) }
+                }
 
-                override fun getType(uri: Uri): String? = type
+                override fun getType(uri: Uri): String? {
+                    failure?.let { throw it }
+                    return type
+                }
 
                 override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =
                     streamTypes
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
             }
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
         ShadowContentResolver.registerProviderInternal(authority, provider)

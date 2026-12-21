@@ -60,11 +60,13 @@ internal data class ConversationTurnActions(
 }
 
 internal data class ConversationReplyTarget(
-    val message: HistoryMessage,
+    val results: List<HistoryMessage>,
     val promptId: String?,
     val phase: ReplyPhase,
     val forkMessage: HistoryMessage? = null,
-)
+) {
+    val message = results.last()
+}
 
 internal data class ConversationContent(
     val messages: List<ConversationMessage>,
@@ -167,7 +169,7 @@ internal fun HistoryMessage.canFork() =
         !streaming &&
         !queued &&
         !rejected &&
-        blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
+        hasCopyableReplyText()
 
 internal fun HistoryMessage.isOutputReply() = status == null && hasReplyBody()
 
@@ -206,6 +208,10 @@ internal fun conversationTurns(
             val failureEvents = failure?.let { turn.filter { it.isFailureFeedback() } }.orEmpty()
             val replies = turn.filter { it.hasReplyBody() }
             val latestReply = replies.lastOrNull()
+            // The final output and any saved cards form one answer, in event order.
+            val (results, work) =
+                if (replies.size <= 1) replies to emptyList()
+                else replies.partition { it === latestReply || it.isWorkflowRecap }
             val feedbackHeader =
                 if (latestReply == null) turn.firstOrNull { it.isTurnFeedback() } else null
             val phase =
@@ -242,8 +248,10 @@ internal fun conversationTurns(
                 if (message === latestReply) {
                     add(
                         ConversationMessage(
-                            message,
-                            replies.dropLast(1),
+                            results,
+                            work,
+                            firstMessageId = replies.first().id,
+                            replyAnchorId = replies.first().replyAnchorId,
                             summary = summary.takeIf { runId != null },
                         ),
                     )
@@ -255,7 +263,7 @@ internal fun conversationTurns(
                         } else message
                     add(
                         ConversationMessage(
-                            display,
+                            listOf(display),
                             preview = previews[display.id],
                             feedbackHeaderPhase =
                                 if (message !== feedbackHeader) null
@@ -271,7 +279,7 @@ internal fun conversationTurns(
             val turnRunId = runId?.takeIf { it.isNotBlank() }
             val replyTarget = latestReply?.let {
                 ConversationReplyTarget(
-                    it,
+                    results,
                     input?.id,
                     phase,
                     if (phase == ReplyPhase.Replying || it.streaming) null

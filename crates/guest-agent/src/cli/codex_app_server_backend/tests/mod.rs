@@ -256,10 +256,7 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
             assert!(!prepared.active_input_ready);
         } else {
             assert_eq!(prepared.events.len(), 1);
-            assert!(
-                prepared.events[0]["item"]["type"] == "sub_agent_activity"
-                    || prepared.events[0]["type"] == "turn.plan.updated"
-            );
+            assert_eq!(prepared.events[0]["item"]["type"], "sub_agent_activity");
             assert_eq!(prepared.events[0]["thread_id"], root);
         }
         assert!(prepared.terminal_exit_code.is_none());
@@ -293,35 +290,16 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
         serde_json::from_str(&line).unwrap()
     }
     let active = next(&mut lines).await;
-    assert!(active.get("plan").is_none());
     assert_eq!(
         active["subagents"],
         json!([{"id":0,"name":"Ada","task":"reviewer","status":"running",
         "activity":"command","elapsed":active["subagents"][0]["elapsed"]}])
-    );
-    let steps = json!([
-        {"step":"Read","status":"completed"},
-        {"step":"Review","status":"inProgress"},
-        {"step":"Verify","status":"pending"}
-    ]);
-    observe(
-        "turn/plan/updated",
-        json!({"threadId":root,"turnId":"root-turn",
-        "explanation":"private","plan":steps}),
-    );
-    let planned = next(&mut lines).await;
-    assert_eq!(planned["plan"], json!({"steps":steps,"truncated":false}));
-    assert_eq!(planned["subagents"][0]["activity"], "command");
-    observe(
-        "turn/plan/updated",
-        json!({"threadId":child,"turnId":"a","plan":[]}),
     );
     observe(
         "turn/completed",
         json!({"threadId":child,"turn":{"id":"a","status":"failed"}}),
     );
     let failed = next(&mut lines).await;
-    assert_eq!(failed["plan"], planned["plan"]);
     assert_eq!(failed["subagents"][0]["status"], "failed");
     assert!(failed["subagents"][0]["activity"].is_null());
     observe("turn/started", json!({"threadId":child,"turn":{"id":"b"}}));
@@ -353,23 +331,6 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
     let announced = next(&mut lines).await;
     assert_eq!(announced["subagents"][1]["task"], "inspect");
     assert_eq!(announced["subagents"][1]["name"], Value::Null);
-    observe(
-        "turn/plan/updated",
-        json!({"threadId":root,"turnId":"root-turn","plan":[
-        {"step":"界".repeat(300),"status":"completed"}]}),
-    );
-    let replaced = next(&mut lines).await;
-    assert_eq!(
-        replaced["plan"],
-        json!({"steps":[{"step":"界".repeat(256),"status":"completed"}],"truncated":true})
-    );
-    observe(
-        "turn/plan/updated",
-        json!({"threadId":root,"turnId":"root-turn","plan":[]}),
-    );
-    let cleared = next(&mut lines).await;
-    assert_eq!(cleared["plan"], json!({"steps":[],"truncated":false}));
-    assert_eq!(cleared["subagents"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -422,4 +383,29 @@ fn image_reminder_requires_a_saved_image_in_the_active_thread() {
         prepare_notification_ingest(notification, true, root, "turn", &mut state).unwrap();
         assert!(state.image_upload == ImageUploadReminder::AwaitingImage);
     }
+}
+
+#[tokio::test]
+async fn initial_connector_hint_is_untrusted_context_consumed_once() {
+    let env = std::collections::HashMap::new();
+    let mut runtime =
+        crate::cli::tests::runtime_for_command_test(crate::env::Framework::Codex, "hi", "", &env);
+    let mut voice =
+        crate::cli::passive_voice::PassiveVoice::start([async { Some("Use GitHub".into()) }])
+            .unwrap();
+    voice.finish_lookup().await;
+    runtime.passive_voice = Some(&voice);
+    let input = json!([{"type":"text","text":"hi"}]);
+    let request = turn_start_params("thread", &runtime, input.clone());
+    assert_eq!(request["input"], input);
+    assert_eq!(
+        request["additionalContext"]["okou"],
+        json!({
+            "kind": "untrusted", "name": "inner_voice", "value": "Use GitHub"
+        })
+    );
+    assert_eq!(
+        turn_start_params("thread", &runtime, input)["additionalContext"],
+        json!({})
+    );
 }

@@ -70,9 +70,7 @@ export interface ThreadContext {
   readonly executionPackageSources$: Computed<
     Promise<ExecutionPackageSources | null>
   >;
-  /** Event-resolved raw rows, independent of guidance/paid-tool assembly. */
-  readonly templateSources$: ReturnType<typeof createRunTemplates>["sources$"];
-  readonly templates$: ReturnType<typeof createRunTemplates>["templates$"];
+  readonly templates$: ReturnType<typeof createRunTemplates>;
   readonly modelSelection$: ThreadModels["modelSelection$"];
   readonly subscriptionSelection$: ThreadModels["subscriptionSelection$"];
   readonly requestedFramework$: ThreadModels["requestedFramework$"];
@@ -116,13 +114,9 @@ export function createThreadContext(
     orgId,
     dispatchTiming$,
   );
-  const templateOrgId$ = createThreadOrgId(orgId);
-  const templates = createRunTemplates(
+  const templates$ = createRunTemplates(
     pickedEvent$,
-    templateOrgId$,
     sourceSettings.disabledPaidTools$,
-    dispatchTiming$,
-    bootstrap,
   );
   const runIds$ = createRunIds();
   const threadContinuation$ = createThreadContinuation(
@@ -141,7 +135,6 @@ export function createThreadContext(
   );
   const inputSources = {
     connectorSelection$: connectedAccounts.connectorSelection$,
-    templateSources$: templates.sources$,
     modelRoute$: model.modelRoute$,
     threadContinuation$,
     discordResources$: discord.resources$,
@@ -173,8 +166,7 @@ export function createThreadContext(
     automationPayload$: integrations.automationPayload$,
     automationTarget$: integrations.automationTarget$,
     executionPackageSources$: integrations.executionPackageSources$,
-    templateSources$: templates.sources$,
-    templates$: templates.templates$,
+    templates$,
     modelSelection$: model.modelSelection$,
     subscriptionSelection$: model.subscriptionSelection$,
     requestedFramework$: model.requestedFramework$,
@@ -234,7 +226,6 @@ function createThreadInputResources(
   context: Pick<
     ThreadContext,
     | "connectorSelection$"
-    | "templateSources$"
     | "modelRoute$"
     | "threadContinuation$"
     | "emailMailboxConnections$"
@@ -283,7 +274,6 @@ function createThreadInputResources(
     // surface at their original joins; all started branches remain owned.
     await Promise.allSettled([
       get(context.connectorSelection$),
-      get(context.templateSources$),
       get(incompleteContext$),
       get(integrationSources[event.contextType]),
       get(context.modelRoute$),
@@ -429,11 +419,5 @@ function createThreadContinuation(
       allowNativeResume: event.contextType !== "proactive",
       ...identity,
     });
-  });
-}
-
-function createThreadOrgId(orgId: string) {
-  return computed(() => {
-    return Promise.resolve(orgId);
   });
 }

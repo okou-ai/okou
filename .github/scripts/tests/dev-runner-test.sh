@@ -201,6 +201,14 @@ grep -q "service stop" "${TMPDIR}/arm64-success/service-stop.log" || fail "expec
 
 run_deploy x86-success x86_64 env >"${TMPDIR}/x86-success.out" 2>"${TMPDIR}/x86-success.err"
 grep -q -- "--target x86_64-unknown-linux-musl" "${TMPDIR}/x86-success/cargo.log" || fail "expected x86_64 cargo target"
+expected_guest_count=$(jq 'length' "$GUEST_INVENTORY")
+[ "$(wc -l < "${TMPDIR}/x86-success/cargo.log" | tr -d ' ')" -eq "$((expected_guest_count + 1))" ] || fail "expected one cargo call per guest package plus runner"
+while IFS= read -r cargo_line; do
+  [ "$(grep -oE '(^| )-p ' <<<"$cargo_line" | wc -l | tr -d ' ')" -eq 1 ] || fail "expected exactly one -p package per cargo call: ${cargo_line}"
+done < "${TMPDIR}/x86-success/cargo.log"
+while IFS= read -r guest_pkg; do
+  grep -Eq -- "(^| )-p ${guest_pkg}($| )" "${TMPDIR}/x86-success/cargo.log" || fail "expected dedicated cargo call for ${guest_pkg}"
+done < <(jq -r '.[].package' "$GUEST_INVENTORY")
 grep -q "service stop" "${TMPDIR}/x86-success/service-stop.log" || fail "expected x86_64 service stop"
 grep -q -- "--hostname dev-host" "${TMPDIR}/x86-success/cf-ssh.log" || fail "expected config hostname"
 gc_command=$(grep " gc --keep-latest 3$" "${TMPDIR}/x86-success/cf-ssh.log")

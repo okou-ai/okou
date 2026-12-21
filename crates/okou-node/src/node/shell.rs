@@ -32,12 +32,7 @@ impl ShellEnv {
         let program = user_shell();
         let vars = resolve_vars(&program).await;
         #[cfg(target_os = "macos")]
-        let vars = with_node_tools(
-            vars,
-            crate::doctor::mac::helpers()
-                .ok()
-                .or_else(|| std::env::var_os("OKOU_NODE_WORKER_HELPERS").map(PathBuf::from)),
-        );
+        let vars = with_node_tools(vars, crate::doctor::mac::helpers().ok());
         if vars.is_none() {
             tracing::warn!(
                 shell = %program.display(),
@@ -67,7 +62,6 @@ fn with_node_tools(
         return vars;
     }
     let mut vars = vars.unwrap_or_else(|| std::env::vars().collect());
-    vars.remove("OKOU_NODE_WORKER_HELPERS");
     let path = vars.entry("PATH".into()).or_default();
     if path.is_empty() {
         *path = dir;
@@ -177,7 +171,7 @@ mod tests {
     use super::{parse_env, resolve_vars, resolve_vars_with_timeout};
 
     #[test]
-    fn standalone_worker_keeps_bundled_tools_and_login_path_separate_from_desktop() {
+    fn standalone_keeps_bundled_tools_and_login_path_separate_from_desktop() {
         let path = "/Applications/Okou Node.app/Contents/Helpers";
         let vars = std::collections::HashMap::from([("PATH".into(), "/usr/bin".into())]);
         let standalone = super::with_node_tools(Some(vars.clone()), Some(path.into())).unwrap();

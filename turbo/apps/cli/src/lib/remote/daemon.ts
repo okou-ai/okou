@@ -141,12 +141,11 @@ function parseFirstLine(
   });
 }
 
-async function daemonKey(id: string, service?: DaemonService) {
-  if (!service) return id;
+export async function daemonKey(id: string, service: DaemonService) {
   const token = await getActiveToken();
   if (!token) throw new Error("Not authenticated");
   return createHash("sha256")
-    .update(JSON.stringify([await getBaseUrl(), token, id, service]))
+    .update(JSON.stringify([await getBaseUrl(), token, id, service, "v3"]))
     .digest("hex")
     .slice(0, 32);
 }
@@ -155,7 +154,6 @@ export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
   const response = await nodeTunnelFetch(tunnel.session, "svc:resources", {
     method: "GET",
     path: "/v1/resources",
-    ticket: tunnel.ticket(),
     reason,
     ...tunnel.thread,
     signal: AbortSignal.timeout(15000),
@@ -172,6 +170,7 @@ async function listenForForward(
   tunnel: CliTunnel,
   req: Extract<DaemonRequest, { type: "forward" }>,
   log: (message: string) => void,
+  draining: AbortSignal,
 ) {
   const lifetime = new AbortController();
   const stop = () => {
@@ -193,9 +192,21 @@ async function listenForForward(
     server.close();
     return;
   }
+  // Stop opening new streams, but keep accepted TCP connections until FIN.
+  const drain = () => {
+    server.close(() => {
+      socket.end();
+    });
+  };
+  if (draining.aborted) {
+    drain();
+    return;
+  }
+  draining.addEventListener("abort", drain, { once: true });
   lifetime.signal.addEventListener(
     "abort",
     () => {
+      draining.removeEventListener("abort", drain);
       server.close();
     },
     { once: true },
@@ -210,12 +221,12 @@ export interface RemoteDaemonHandle {
 
 /**
  * Serves local Unix-socket requests for one remote Desktop/Node connection
- * over a shared persistent Yamux session.
+ * over a persistent session scoped to its transport.
  */
 export async function serveRemoteDaemon(
   connectionId: string,
   tunnel: CliTunnel,
-  service?: DaemonService,
+  service: DaemonService,
 ): Promise<RemoteDaemonHandle> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
@@ -226,19 +237,38 @@ export async function serveRemoteDaemon(
   const sockPath = daemonSocketPath(key);
   rmSync(sockPath, { force: true });
 
+  const draining = new AbortController();
   const activeSockets = new Set<Socket>();
+  // A detached exec keeps writing its result after its local client leaves.
+  const requests = new Set<Promise<void>>();
+  const ticketRemaining = () => {
+    return tunnel.session.welcome.ticketExp * 1000 - Date.now();
+  };
   const server: Server = createServer({ allowHalfOpen: true }, (socket) => {
     activeSockets.add(socket);
     socket.once("close", () => {
       activeSockets.delete(socket);
     });
-    void parseFirstLine(socket)
+    const request = parseFirstLine(socket)
       .then(async ({ line, rest }) => {
         let req: DaemonRequest;
         try {
           req = JSON.parse(line) as DaemonRequest;
         } catch {
           writeLine(socket, { ok: false, error: "Malformed daemon request" });
+          socket.end();
+          return;
+        }
+        // A queued client can reach this point before the expiry timer fires.
+        if (draining.signal.aborted || ticketRemaining() <= 0) {
+          drain();
+          const message = "Tunnel ticket expired";
+          writeLine(
+            socket,
+            req.type === "exec"
+              ? { type: "error", message }
+              : { ok: false, error: message },
+          );
           socket.end();
           return;
         }
@@ -252,7 +282,7 @@ export async function serveRemoteDaemon(
             socket.destroy();
             return;
           }
-          await listenForForward(socket, tunnel, req, log);
+          await listenForForward(socket, tunnel, req, log, draining.signal);
           return;
         }
         if (req.type === "resources" && service === "control") {
@@ -274,21 +304,7 @@ export async function serveRemoteDaemon(
           return;
         }
         if (req.type === "rsync") {
-          // Keep the transfer independent of the command-only pipe. Revoking
-          // file access must not tear down unrelated commands on this host.
-          const transfer =
-            tunnel.managed && !service
-              ? await openCliTunnel({
-                  connectionId,
-                  services: ["svc:exec", "svc:fs"],
-                  log,
-                })
-              : tunnel;
-          try {
-            await handleTunnelRsyncRequest(transfer, req, socket, rest, log);
-          } finally {
-            if (transfer !== tunnel) transfer.close("Transfer ended");
-          }
+          await handleTunnelRsyncRequest(tunnel, req, socket, rest, log);
           return;
         }
         writeLine(socket, { ok: false, error: "Unknown daemon request" });
@@ -301,6 +317,11 @@ export async function serveRemoteDaemon(
         });
         socket.end();
       });
+    requests.add(request);
+    const finished = () => {
+      requests.delete(request);
+    };
+    void request.then(finished, finished);
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -316,21 +337,52 @@ export async function serveRemoteDaemon(
     });
   });
 
-  let closed = false;
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    for (const sock of activeSockets) {
-      sock.destroy();
-    }
-    activeSockets.clear();
-    await new Promise<void>((resolve) => {
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  let closing: Promise<void> | undefined;
+  function stopListening() {
+    if (closing) return closing;
+    clearTimeout(expiry);
+    // Node unlinks the Unix socket when close starts. A new daemon may
+    // already own the same path by the time the last old request finishes.
+    const idle = new Promise<void>((resolve) => {
       server.close(() => {
         resolve();
       });
     });
-    rmSync(sockPath, { force: true });
-    tunnel.close("Remote daemon stopped");
+    const finished = draining.signal.aborted
+      ? Promise.allSettled([idle, ...requests])
+      : idle;
+    closing = finished.then(() => {
+      tunnel.close("Remote daemon stopped");
+    });
+    return closing;
+  }
+  function drain() {
+    if (closing) return;
+    tunnel.stopRenewal?.();
+    draining.abort();
+    void stopListening().catch(() => {
+      log("Could not close expired V3 tunnel");
+    });
+  }
+  function watchExpiry() {
+    // Only a successful reauth updates the node-confirmed expiry.
+    const remaining = ticketRemaining();
+    if (remaining <= 0) {
+      drain();
+      return;
+    }
+    expiry = setTimeout(watchExpiry, remaining);
+    expiry.unref();
+  }
+  watchExpiry();
+
+  const close = () => {
+    for (const sock of activeSockets) {
+      sock.destroy();
+    }
+    activeSockets.clear();
+    return stopListening();
   };
 
   tunnel.session.closed
@@ -345,14 +397,13 @@ export async function serveRemoteDaemon(
 /** Runs the long-lived daemon process for `okou remote __daemon <connection-id>`. */
 export async function runRemoteDaemonProcess(
   connectionId: string,
-  service?: string,
+  service: string,
 ): Promise<void> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
 
   if (
-    service !== undefined &&
     service !== "control" &&
     service !== "shared-control" &&
     service !== "network"
@@ -360,16 +411,13 @@ export async function runRemoteDaemonProcess(
     throw new Error("Invalid daemon service");
   const tunnel = await openCliTunnel({
     connectionId,
-    service:
-      service === "network" ? "network" : service ? "control" : undefined,
+    service: service === "network" ? "network" : "control",
     services:
       service === "network"
         ? ["tcp"]
         : service === "control"
           ? ["svc:exec", "svc:fs", "svc:meta", "svc:resources"]
-          : service === "shared-control"
-            ? ["svc:exec", "svc:fs", "svc:meta"]
-            : ["svc:exec"],
+          : ["svc:exec", "svc:fs", "svc:meta"],
     log,
   });
   const handle = await serveRemoteDaemon(connectionId, tunnel, service);
@@ -421,19 +469,13 @@ export async function pingDaemon(sockPath: string): Promise<boolean> {
 
 function daemonEntryArgs(
   connectionId: string,
-  service?: DaemonService,
+  service: DaemonService,
 ): string[] {
   const entry = process.argv[1];
   if (!entry) {
     throw new Error("Cannot locate okou CLI entrypoint to spawn remote daemon");
   }
-  return [
-    entry,
-    "remote",
-    "__daemon",
-    connectionId,
-    ...(service ? [service] : []),
-  ];
+  return [entry, "remote", "__daemon", connectionId, service];
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -518,12 +560,12 @@ function formatDaemonStartupError(
 }
 
 /**
- * Ensures a detached sandbox relay daemon is running for `connectionId` and
+ * Ensures a detached V3 daemon is running for `connectionId` and
  * returns its Unix socket path. Safe to call concurrently from multiple commands.
  */
 export async function ensureRemoteDaemon(
   connectionId: string,
-  service?: DaemonService,
+  service: DaemonService,
 ): Promise<string> {
   const key = await daemonKey(connectionId, service);
   const sockPath = daemonSocketPath(key);

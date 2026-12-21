@@ -20,8 +20,6 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -47,18 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceMenuMotionTest {
-    private val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = scale.floatValue
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
-
+class WorkspaceMenuTransformOriginTest {
     @Test
     fun transformOriginMatchesAnchorPlacementAcrossBelowAboveOverlapAndZeroSize() {
         fun assertOrigin(anchor: IntRect, menu: IntRect, x: Float, y: Float) {
@@ -81,6 +68,19 @@ internal class WorkspaceMenuMotionTest {
             calculateMenuTransformOrigin(IntRect(10, 20, 50, 60), IntRect(10, 20, 10, 20)),
         )
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspaceMenuMotionTest {
+    private val scale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = scale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
     fun closingMenuKeepsWindowAliveWhileDroppingSemanticsTouchAndFocusUntilSettled() {
@@ -291,12 +291,7 @@ internal class WorkspaceMenuMotionTest {
         }
     }
 
-    private val keyboardMode =
-        object : InputModeManager {
-            override val inputMode = InputMode.Keyboard
-
-            override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
-        }
+    private val keyboardMode = keyboardInputModeManager()
 
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent {

@@ -496,7 +496,6 @@ const usagePackCatalogAuthed$ = command(
       body: {
         teamBasePriceUsd,
         usagePacks: [...usagePacks],
-        supportsFreeMembers: true,
       },
     };
   },

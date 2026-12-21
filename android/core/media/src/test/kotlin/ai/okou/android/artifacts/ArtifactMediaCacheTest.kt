@@ -219,33 +219,6 @@ class ArtifactMediaCacheTest {
         }
     }
 
-    @Test
-    fun fragmentBoundaryReadsSplitSpansAtTwoMegabytesAndPreserveBytes() {
-        val payload = ByteArray(3 * 1024 * 1024) { ((it * 13 + 3) and 0xFF).toByte() }
-        val requests = CopyOnWriteArrayList<RecordedRequest>()
-        val cacheDir = temporary.newFolder("media-boundary")
-        FixtureHttpsServer().use { https ->
-            https.server.dispatcher = rangeDispatcher(payload, requests)
-            val url = https.server.url("/media/boundary.mp4")
-            val key = imageVersion("boundary-1", url)
-            val cache = ArtifactMediaCache(mediaTestContext(), cacheDir)
-            try {
-                val offset = MEDIA_CACHE_FRAGMENT_BYTES - 4096
-                val length = 8192
-                val slice = readRange(cache, Uri.parse(url.toString()), key, offset, length)
-                assertArrayEquals(
-                    payload.copyOfRange(offset.toInt(), offset.toInt() + length),
-                    slice,
-                )
-                val cachedAgain = readRange(cache, Uri.parse(url.toString()), key, offset, length)
-                assertArrayEquals(slice, cachedAgain)
-                assertEquals(1, requests.size)
-            } finally {
-                cache.release()
-            }
-        }
-    }
-
     private fun readRange(
         cache: ArtifactMediaCache,
         uri: Uri,

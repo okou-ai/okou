@@ -9,6 +9,7 @@ enum ChatInvalidation: Hashable, Sendable {
   case realtimeGap
   case computerAccess
   case connectorAccounts
+  case draft(String)
   case mailDraft(id: String)
   case remoteDevices
   case runModels
@@ -39,7 +40,7 @@ enum ChatInvalidation: Hashable, Sendable {
   init?(notification: String) {
     switch notification {
     case "computerUseHostsChanged", "desktopShellAuthorizationChanged",
-      "browserSessionChanged", "browserUserActionChanged", "bankingAccessChanged", "wallet:changed",
+      "browserSessionChanged", "bankingAccessChanged", "wallet:changed",
       "connectorPermissionUpdated":
       self = .computerAccess
     case "connector:changed": self = .connectorAccounts
@@ -51,6 +52,13 @@ enum ChatInvalidation: Hashable, Sendable {
     case "chatIndicatorsChanged": self = .indicators
     case "chatThreadReadCursorUpdated": self = .readCursor
     default:
+      let draftPrefix = "draftChanged:"
+      if notification.hasPrefix(draftPrefix) {
+        let id = String(notification.dropFirst(draftPrefix.count))
+        guard id == "new" || UUID(uuidString: id) != nil else { return nil }
+        self = .draft(id.lowercased())
+        return
+      }
       let mailPrefix = "mailDraftChanged:"
       if notification.hasPrefix(mailPrefix) {
         let id = String(notification.dropFirst(mailPrefix.count))
@@ -61,7 +69,8 @@ enum ChatInvalidation: Hashable, Sendable {
       let prefixes = [
         "chatThreadMessageCreated:",
         "chatThreadDetailChanged:",
-        "chatThreadUsageChanged:"
+        "chatThreadUsageChanged:",
+        "browserUserActionChanged:"
       ]
       guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
       let id = String(notification.dropFirst(prefix.count))
@@ -69,7 +78,8 @@ enum ChatInvalidation: Hashable, Sendable {
       switch prefix {
       case prefixes[0]: self = .history(threadID: id)
       case prefixes[1]: self = .detail(threadID: id)
-      default: self = .usage(threadID: id)
+      case prefixes[2]: self = .usage(threadID: id)
+      default: self = .computerAccess
       }
     }
   }

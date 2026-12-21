@@ -160,7 +160,7 @@ private struct ConnectorActionCardContent: View {
     switch action.kind {
     case .memberApproval:
       return status.memberAccessAllowed
-        ? String(localized: "Continue") : String(localized: "Allow for 1h")
+        ? String(localized: "Continue") : String(localized: "Review permissions")
     case .reconnect: return String(localized: "Reconnect")
     default:
       return status.account == nil ? String(localized: "Connect") : String(localized: "Reconnect")
@@ -202,6 +202,11 @@ struct ConnectorAuthorizationSheet: View {
           } else {
             Text("Connect this account to make it available in your account settings.")
               .okouSectionNote()
+          }
+        }
+        if flow.action.isMemberApproval && !flow.memberAccessAllowed {
+          Section {
+            PermissionDurationPicker(selection: $flow.duration).disabled(flow.busy)
           }
         }
         if flow.needsConnection {
@@ -330,7 +335,7 @@ struct ConnectorAuthorizationSheet: View {
     }
     if flow.operatedID != nil { return "Retry continuation" }
     if flow.action.isMemberApproval {
-      return flow.memberAccessAllowed ? "Continue" : "Allow for 1h"
+      return flow.memberAccessAllowed ? "Continue" : "Allow"
     }
     if flow.isExternalCode { return "Submit code" }
     if flow.needsConnection { return flow.status.account == nil ? "Connect" : "Reconnect" }

@@ -32,9 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "artifacts": "Diperbarui selama proses ini",
-      "computers": "Komputer aktif",
-      "connectors": "Konektor yang digunakan",
+      "computers": "Perangkat",
+      "connectors": "Konektor",
+      "subagents": "Subagen",
       "tasks": "Tugas",
       "title": "Aktivitas saat ini"
     },
@@ -45,7 +45,6 @@
     "peak": "Puncak {{rate}}",
     "plan": {
       "inProgress": "Sedang berlangsung",
-      "partial": "Rencana sebagian",
       "pending": "Menunggu",
       "title": "Rencana"
     },
@@ -777,8 +776,8 @@
       "durationOptions": {
         "always": "Selalu",
         "oneHour": "1 jam",
-        "sevenDays": "7 hari",
-        "twentyFourHours": "24 jam"
+        "twentyFourHours": "24 jam",
+        "twoHours": "2 jam"
       },
       "errors": {
         "loadGrants": "Gagal memuat pemberian izin",
@@ -1510,8 +1509,6 @@
       "institutionFallback": "Institusi keuangan",
       "loadFailed": "Tidak dapat memuat akses perbankan",
       "noAccounts": "Tidak ada rekening aktif yang tersedia. Hubungkan kembali atau perbaiki institusi terlebih dahulu.",
-      "oneDay": "24 jam",
-      "oneHour": "1 jam",
       "popupBlocked": "Izinkan pop-up untuk {{assistantName}}, lalu coba lagi.",
       "readOnly": "Rekening, saldo, dan transaksi · hanya baca",
       "repair": "Perbaiki",
@@ -1519,8 +1516,6 @@
       "revoke": "Cabut",
       "revokeConfirm": "Cabut akses perbankan untuk ruang kerja ini?",
       "selectAccounts": "Pilih rekening",
-      "sevenDays": "7 hari",
-      "thirtyDays": "30 hari",
       "title": "Permintaan akses perbankan",
       "waiting": "Menunggu Mastercard Data Connect. Selesaikan proses di sana, lalu kembali ke Chat."
     },
@@ -1797,7 +1792,6 @@
       "accountFallback": "Akun konektor",
       "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
       "allowed": "Akses ke {{account}} diizinkan",
-      "allowForHour": "Izinkan selama 1 jam",
       "continuationSent": "Permintaan untuk melanjutkan dikirim",
       "continue": "Lanjutkan",
       "continuing": "Melanjutkan…",
@@ -1849,6 +1843,7 @@
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "nextQuestion": "Pertanyaan berikutnya",
+      "no": "Tidak",
       "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",
       "notifyRefusal": "Kirim penolakan tersimpan ke obrolan",
       "openConversation": "Buka percakapan",
@@ -1856,6 +1851,7 @@
       "selectPlaceholder": "Pilih opsi",
       "skip": "Lewati",
       "skipForm": "Lewati formulir ini",
+      "skipped": "Dilewati",
       "submit": "Kirim",
       "submitFailed": "Tidak dapat mengirim respons Anda. Silakan coba lagi.",
       "submitted": "Respons terkirim",
@@ -1877,7 +1873,8 @@
         "minNumber": "Minimal {{min}}",
         "required": "Kolom ini wajib diisi",
         "selectAtLeastOne": "Pilih setidaknya satu opsi"
-      }
+      },
+      "yes": "Ya"
     },
     "errors": {
       "genericTitle": "Proses ini tidak dapat diselesaikan",
@@ -2650,20 +2647,82 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "Perhotelan · Alder Fell",
+        "axiom": "Arsitektur · AXIOM",
+        "bytebloom": "Florist · bytebloom",
+        "cairn": "Penerbitan · cairn",
+        "coda": "Teater · Coda",
+        "deka": "Desain industri · Deka",
+        "fallow": "Anggur · Fallow",
+        "folio": "Perangkat lunak · Folio",
+        "iriel": "Perhiasan · IRIEL",
+        "kiln": "Keramik · Kiln",
+        "kumo": "Ritel · kumo",
+        "limone": "Kuliner · limone",
+        "mingle": "Perangkat lunak · mingle",
+        "noctelle": "Opera · NOCTELLE",
+        "onda": "Kaca · Onda",
+        "orika": "Florist · Orika",
+        "pace": "Perangkat lunak · PACE",
+        "parall": "Optik · Parall",
+        "phase": "Perangkat lunak · Phase",
+        "pomp": "Desain · POMP",
+        "puffin": "Rumah · Puffin",
+        "relai": "Sepeda · Relai",
+        "revia": "Tari · Revia",
+        "selo": "Tekstil · Selo",
+        "sovra": "Musik · SOVRA",
+        "tally": "Perangkat lunak · Tally",
+        "twice": "Pameran · TWICE",
+        "velin": "Parfum · Velin"
+      },
       "categories": {
+        "brandGuides": "Panduan merek",
         "illustration": "Ilustrasi",
         "poster": "Poster",
         "presentation": "Presentasi",
         "productMaterial": "Produk & Material",
+        "social": "Media sosial",
         "technical": "3D dan Teknis",
         "video": "Video",
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "noMatches": "Tidak ada template yang cocok",
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
       "removeWebsite": "Hapus template situs web {{title}}",
       "removeWorkflow": "Hapus template alur kerja {{title}}",
+      "search": "Cari template",
+      "searchCharts": "Cari bagan",
+      "socialFormats": {
+        "articleCover": "Sampul artikel",
+        "cover": "Sampul halaman",
+        "eventCover": "Sampul acara",
+        "hdThumbnail": "Thumbnail HD",
+        "header": "Header",
+        "landscapeCarousel": "Karosel horizontal",
+        "landscapePhoto": "Foto horizontal",
+        "landscapePost": "Postingan horizontal",
+        "linkPreview": "Pratinjau tautan",
+        "pin": "Pin standar",
+        "podcastCover": "Sampul podcast",
+        "portraitAd": "Iklan vertikal",
+        "portraitCarousel": "Karosel vertikal",
+        "portraitPhoto": "Foto vertikal",
+        "portraitPost": "Postingan vertikal",
+        "profileCover": "Sampul profil",
+        "singleAd": "Iklan satu gambar",
+        "squareAd": "Iklan persegi",
+        "squareCarousel": "Karosel persegi",
+        "squarePin": "Pin persegi",
+        "squarePost": "Postingan persegi",
+        "story": "Story",
+        "storyReel": "Story / sampul Reel",
+        "tallAd": "Iklan tinggi",
+        "thumbnail": "Thumbnail video"
+      },
       "use": "Gunakan",
       "useTemplate": "Gunakan template {{title}}"
     },
@@ -2878,7 +2937,6 @@
     "workspace": {
       "back": "Kembali",
       "browseFailed": "Gagal memuat folder.",
-      "browseTimeout": "Waktu membaca folder habis.",
       "chooseComputer": "Pilih komputer",
       "computerOffline": "Komputer sedang offline.",
       "enterPath": "Masukkan jalur",
@@ -2901,40 +2959,37 @@
     "buy": "Naikkan batas aktif · {{price}}/bulan",
     "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "cloud": "Komputer Okou",
-    "connect": "Hubungkan komputer",
-    "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di komputer yang Anda hubungkan.",
+    "connect": "Hubungkan perangkat",
+    "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di perangkat yang Anda hubungkan.",
     "empty": "Tidak ada obrolan aktif. Mulai obrolan untuk memberi Okou tugas.",
     "fullAdmin": "Minta admin ruang kerja untuk meningkatkan paket.",
-    "fullRemove": "Anda dapat menghubungkan hingga {{limit}} komputer. Hapus satu komputer sebelum menghubungkan yang baru.",
-    "fullTitle": "Batas komputer tercapai",
-    "fullUpgrade": "Batas Anda saat ini adalah {{limit}}. Tingkatkan ke {{plan}} agar setiap anggota dapat menghubungkan hingga {{next}} komputer.",
+    "fullRemove": "Anda dapat menghubungkan hingga {{limit}} perangkat. Hapus satu perangkat sebelum menghubungkan yang baru.",
+    "fullTitle": "Batas perangkat tercapai",
+    "fullUpgrade": "Batas Anda saat ini adalah {{limit}}. Tingkatkan ke {{plan}} agar setiap anggota dapat menghubungkan hingga {{next}} perangkat.",
     "increase": "Naikkan batas aktif",
     "limit": "Batas komputer Okou aktif",
     "manage": "Kelola batas aktif",
     "members": "Lihat penggunaan",
-    "mine": "Komputer saya",
-    "myHint": "Mulai obrolan di komputer terhubung untuk menggunakan aplikasi dan file lokal.",
-    "myTitle": "Komputer saya",
-    "noChats": "Tidak ada obrolan yang cocok",
-    "noneShared": "Belum ada komputer yang dibagikan kepada Anda",
+    "mine": "Perangkat saya",
+    "myHint": "Mulai obrolan di perangkat terhubung untuk menggunakan aplikasi dan file lokal.",
+    "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
+    "privacy": "Semua anggota organisasi Anda menggunakan Okou Cloud Computer bersama, tetapi data setiap pengguna sepenuhnya terpisah. Berbagi komputer cloud tidak memungkinkan anggota lain melihat data atau obrolan Anda.",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
     "quantity_other": "{{count}} Komputer Okou",
     "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
-    "reconnect": "Pastikan komputer aktif, terhubung ke internet, dan menjalankan Okou.",
+    "reconnect": "Pastikan perangkat aktif, terhubung ke internet, dan menjalankan Okou.",
     "registered": "{{used}} dari {{limit}} terdaftar",
     "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
-    "search": "Cari obrolan dan komputer",
-    "team": "Komputer tim",
-    "teamHint": "Gunakan komputer yang dibagikan kepada Anda sesuai izin pemiliknya.",
-    "teamTitle": "Komputer tim",
+    "team": "Dibagikan kepada saya",
+    "teamHint": "Gunakan perangkat yang dibagikan kepada Anda sesuai izin pemiliknya.",
     "title": "Komputer",
     "usage": "{{active}} / {{limit}} aktif di ruang kerja",
-    "view": "Lihat komputer",
+    "view": "Lihat komputer dan perangkat",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
     "waiting": "Menunggu komputer Okou",
     "working": "Bekerja untuk Anda"
@@ -2946,7 +3001,6 @@
     "memberSettingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di semua chat Anda.",
     "permissions": "Izin",
     "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda.",
-    "sidebarAccounts_other": "{{count}} akun",
     "totalAccounts": "{{value}} akun"
   },
   "connectors": {
@@ -3364,10 +3418,7 @@
         "mixed": "Campuran"
       },
       "allowDuration": {
-        "always": "Selalu izinkan",
-        "oneHour": "Izinkan 1 jam",
-        "sevenDays": "Izinkan 7 hari",
-        "twentyFourHours": "Izinkan 24 jam"
+        "always": "Selalu izinkan"
       },
       "allowOptions": "Opsi izinkan {{permission}}",
       "always": "Selalu",
@@ -5054,7 +5105,6 @@
     "description": "Kelompokkan percakapan yang berkaitan.",
     "empty": "No chats here yet",
     "expand": "Luaskan",
-    "folderAlreadyLinked": "Folder ini sudah ditautkan ke \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Sembunyikan jalur",
     "localFolder": "Folder lokal (opsional)",
@@ -5069,7 +5119,6 @@
     "new": "Proyek baru",
     "noMatches": "Tidak ada proyek yang ditemukan",
     "noProject": "Tanpa proyek",
-    "openExistingProject": "Buka proyek",
     "openHome": "Chat baru di {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5150,7 +5199,7 @@
   },
   "remoteDesktop": {
     "automatic": "Otomatis",
-    "buffer": "Buffer jitter",
+    "browserRelay": "Relai utama browser",
     "clipCopy": "Salin dari perangkat jarak jauh",
     "clipDisconnected": "Koneksi papan klip terputus",
     "clipFailed": "Transfer papan klip gagal",
@@ -5159,11 +5208,11 @@
     "clipTooLarge": "Item papan klip terlalu besar",
     "clipTransfer": "Mentransfer",
     "clipTryAgain": "Salin ulang konten dan coba transfer lagi.",
+    "computerRelay": "Relai utama komputer",
     "connecting": "Menghubungkan ke desktop…",
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
     "controlling": "Mengontrol",
-    "decode": "Dekode",
     "denied": "Izinkan akses di Perangkat jarak jauh, lalu coba lagi.",
     "disconnect": "Putuskan",
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
@@ -5177,9 +5226,9 @@
     "nativeUnavailable": "Layar tidak dapat dibagikan. Periksa sesi desktop dan izin kontrol layar di komputer.",
     "offline": "Pastikan perangkat online.",
     "options": "Opsi desktop",
+    "pathRelay": "Relai jalur aktif",
     "popout": "Buka di tab baru",
     "received": "Diterima",
-    "relay": "Relai",
     "release": "Lepas kontrol",
     "resolution": "Resolusi tangkapan",
     "resolutionFailed": "Tidak dapat terhubung dengan resolusi yang dipilih.",
@@ -5197,15 +5246,14 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
-    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessStillActive": "Akses masih aktif",
     "accessUntil": "hingga {{time}}",
     "addNode": "Tambahkan node",
     "agentAccess": "Izin agen",
     "allowDuration": "Izinkan {{duration}}",
-    "allowOneHour": "Izinkan selama 1 jam",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
     "approvalReason": "Alasan akses",
@@ -5213,6 +5261,8 @@
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
     "authorizedCount": "{{value}} diizinkan",
+    "batchDevices_other": "Perangkat: {{count}}",
+    "batchScope": "Berlaku untuk semua obrolan. Masa berlaku izin yang ada tidak berubah.",
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",
@@ -5234,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "mac": "Mac",
-    "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
@@ -5265,26 +5314,26 @@
       "resources": "Sumber daya"
     },
     "shared": "Dibagikan",
-    "shareDevice": "Bagikan komputer",
+    "shareDevice": "Bagikan perangkat",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
+    "sharingScope": "Dibagikan kepada",
     "specificMembers": "Anggota tertentu",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
     "stopNetworkAccess": "Hentikan akses jaringan",
-    "taskHint": "Apa yang perlu saya lakukan di komputer ini?",
+    "taskHint": "Apa yang perlu saya lakukan di perangkat ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "updateDesktopManually": "Di Mac ini, buka Okou dan pilih Okou → Check for Updates…",
-    "updateNodeManually": "Jalankan okou-node update di komputer ini. Jika perintah tidak tersedia, instal ulang versi terbaru.",
-    "updateOffline": "Tunggu hingga komputer ini online sebelum memperbarui.",
+    "updateNodeManually": "Jalankan okou-node update di perangkat ini. Jika perintah tidak tersedia, instal ulang versi terbaru.",
+    "updateOffline": "Tunggu hingga perangkat ini online sebelum memperbarui.",
     "updateTitle": "Perbarui {{name}}?",
-    "updateUnconfirmed": "Pembaruan belum dikonfirmasi. Periksa versi di komputer.",
+    "updateUnconfirmed": "Pembaruan belum dikonfirmasi. Periksa versi di perangkat.",
     "updateWarning": "Aplikasi akan dimulai ulang. Koneksi jarak jauh mungkin terputus sebentar.",
     "updating": "Memperbarui…",
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Akses internet komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "direct": "Langsung",
@@ -5295,9 +5344,18 @@
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
       "relay": "Relai",
-      "relayNode": "Simpul relai",
+      "relayRegions": {
+        "ap-cn2": "Asia Pasifik CN2",
+        "apac": "Asia Pasifik",
+        "cn-beijing": "Beijing",
+        "eeur": "Eropa Timur",
+        "enam": "Amerika Utara Timur",
+        "sam": "Amerika Selatan",
+        "us-cn2": "AS CN2",
+        "weur": "Eropa Barat",
+        "wnam": "Amerika Utara Barat"
+      },
       "unavailable": "Sumber daya tidak tersedia",
-      "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"
@@ -5343,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Pengaturan akun",
       "addAccount": "Tambah akun",
       "creditBalance_one": "{{value}} kredit",
       "creditBalance_other": "{{value}} kredit",
@@ -5667,7 +5726,6 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
-        "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
         "saveError": "Model gambar Anda tidak tersimpan."
       },
@@ -5676,8 +5734,6 @@
       "openSettings": "Buka pengaturan",
       "saveError": "Perubahan Anda tidak tersimpan.",
       "saving": "Menyimpan…",
-      "scope": "Pengaturan ini hanya berlaku untuk Anda di {{workspace}}.",
-      "timing": "Perubahan berlaku untuk proses berikutnya. Tugas yang sedang berjalan atau sudah disiapkan dapat tetap memakai pengaturan sebelumnya.",
       "title": "Alat bawaan",
       "tools": {
         "image-generation": {
@@ -5692,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Kelola",
-        "sectionTitle": "Akun & Keamanan"
+        "manage": "Kelola"
       },
       "appearance": {
         "colorTheme": {
@@ -5761,6 +5816,12 @@
           "title": "Preset OpenRouter",
           "unavailable": "Tidak tersedia"
         },
+        "runLogs": {
+          "deadline": "Batas waktu: {{time}}",
+          "description": "Unggah log debug untuk eksekusi yang dimulai selama periode yang dipilih. Setiap klik memulai ulang penghitung waktu.",
+          "title": "Log debug eksekusi",
+          "warning": "Khusus untuk tim pengembang internal Okou. Jika Anda bukan anggota tim Okou, jangan pernah mengaktifkan fitur ini. Dengan mengaktifkannya, Anda melepaskan jaminan Zero Data Retention (ZDR) hingga batas waktu. Okou mencatat isi setiap eksekusi yang dimulai selama periode tersebut dalam log."
+        },
         "welcomeThread": {
           "create": "Buat obrolan sambutan",
           "creating": "Membuat…",
@@ -5775,7 +5836,7 @@
         "sectionTitle": "Langganan email",
         "title": "Pembaruan email",
         "unavailable": "Email tidak tersedia",
-        "unavailableDescription": "Periksa email di Akun & keamanan, atau hubungi dukungan jika pengiriman diblokir."
+        "unavailableDescription": "Periksa email di Pengaturan akun, atau hubungi dukungan jika pengiriman diblokir."
       },
       "language": {
         "description": "Pilih bahasa pilihan Anda untuk antarmuka {{brandName}}",

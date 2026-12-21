@@ -14,7 +14,9 @@ BOUNDARIES = frozenset(
         Path("core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt"),
         Path("feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
+        Path("feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
+        Path("feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt"),
         Path("feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt"),
     }
 )
@@ -23,9 +25,12 @@ ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 RESTRICTED = re.compile(
     r"\bandroidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*saveable\b"
     r"|\bandroidx\s*\.\s*lifecycle\s*\.\s*(?:SavedStateHandle|createSavedStateHandle)\b"
+    r"|\bandroidx\s*\.\s*savedstate\s*\.\s*(?:compose|serialization)\b"
     r"|\bandroidx\s*\.\s*savedstate\s*\.\s*SavedStateRegistry(?:Owner|Controller)?\b"
     r"|\bimport\s+androidx\s*\.\s*(?:lifecycle|savedstate)\s*\.\s*\*"
-    r"|\b(?:registerSavedStateProvider|setSavedStateProvider)\b"
+    r"|\b(?:registerSavedStateProvider|setSavedStateProvider"
+    r"|rememberSerializable|LocalSavedStateRegistryOwner"
+    r"|encodeToSavedState|decodeFromSavedState)\b"
 )
 
 
@@ -52,7 +57,12 @@ def code_only(source: str) -> str:
                     i += 1
         elif source.startswith('"""', i):
             end = source.find('"""', i + 3)
-            i = len(source) if end < 0 else end + 3
+            if end < 0:
+                i = len(source)
+            else:
+                i = end + 3
+                while i < len(source) and source[i] == '"':
+                    i += 1
         elif source[i] in ('"', "'"):
             quote = source[i]
             i += 1

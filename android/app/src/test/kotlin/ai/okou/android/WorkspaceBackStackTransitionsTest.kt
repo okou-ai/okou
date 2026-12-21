@@ -13,7 +13,9 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
 import ai.okou.android.state.SettingsDestination
@@ -30,79 +32,86 @@ import org.junit.Test
 
 internal class WorkspaceBackStackTransitionsTest {
     private val mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main = { target ->
-        val composerKey = (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
-        WorkspaceDetailPage.Main(target, composerKey)
+        WorkspaceDetailPage.Main(
+            target,
+            (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" },
+        )
     }
 
     @Test
     fun navigationTargetAndResolveWorkspaceTargetFallbacks() {
-        val withArtifactSource =
+        val withSource =
             WorkspaceNavigation(
-                target = WorkspaceTarget.List,
+                WorkspaceTarget.List,
                 artifacts = ArtifactsDestination(sourceId = "chat-source"),
             )
-        assertEquals(WorkspaceTarget.Chat("chat-source"), navigationTarget(withArtifactSource))
+        assertEquals(WorkspaceTarget.Chat("chat-source"), navigationTarget(withSource))
         assertEquals(
             WorkspaceTarget.NewChat("proj-1"),
-            navigationTarget(WorkspaceNavigation(target = WorkspaceTarget.NewChat("proj-1"))),
+            navigationTarget(WorkspaceNavigation(WorkspaceTarget.NewChat("proj-1"))),
         )
 
-        assertEquals(
+        fun check(
+            expected: WorkspaceTarget,
+            requested: WorkspaceTarget,
+            hasListOwner: Boolean,
+            hasComposer: Boolean,
+            hasForYou: Boolean,
+        ) =
+            assertEquals(
+                expected,
+                resolveWorkspaceTarget(requested, hasListOwner, hasComposer, hasForYou),
+            )
+        check(
             WorkspaceTarget.List,
-            resolveWorkspaceTarget(
-                requested = WorkspaceTarget.Chat("chat-1"),
-                hasListOwner = false,
-                hasComposer = true,
-                hasForYou = true,
-            ),
+            WorkspaceTarget.Chat("chat-1"),
+            hasListOwner = false,
+            hasComposer = true,
+            hasForYou = true,
         )
-        assertEquals(
+        check(
             WorkspaceTarget.List,
-            resolveWorkspaceTarget(
-                requested = WorkspaceTarget.NewChat(null),
-                hasListOwner = true,
-                hasComposer = false,
-                hasForYou = true,
-            ),
+            WorkspaceTarget.NewChat(null),
+            hasListOwner = true,
+            hasComposer = false,
+            hasForYou = true,
         )
-        assertEquals(
+        check(
             WorkspaceTarget.List,
-            resolveWorkspaceTarget(
-                requested = WorkspaceTarget.ForYou,
-                hasListOwner = true,
-                hasComposer = true,
-                hasForYou = false,
-            ),
-        )
-        assertEquals(
             WorkspaceTarget.ForYou,
-            resolveWorkspaceTarget(
-                requested = WorkspaceTarget.ForYou,
-                hasListOwner = false,
-                hasComposer = false,
-                hasForYou = true,
-            ),
+            hasListOwner = true,
+            hasComposer = true,
+            hasForYou = false,
+        )
+        check(
+            WorkspaceTarget.ForYou,
+            WorkspaceTarget.ForYou,
+            hasListOwner = false,
+            hasComposer = false,
+            hasForYou = true,
         )
     }
 
     @Test
     fun resolveDraftTargetActiveComposerKeyAndProvisionalChatDestination() {
-        assertEquals(
+        fun draft(
+            expected: ComposerTarget?,
+            dest: WorkspaceTarget,
+            wide: Boolean,
+            hasComposer: Boolean,
+        ) = assertEquals(expected, resolveDraftTarget(dest, wide, hasComposer))
+        draft(
             ComposerTarget(projectId = "proj-1"),
-            resolveDraftTarget(WorkspaceTarget.NewChat("proj-1"), wide = false, hasComposer = true),
+            WorkspaceTarget.NewChat("proj-1"),
+            wide = false,
+            hasComposer = true,
         )
-        assertEquals(
-            ComposerTarget(),
-            resolveDraftTarget(WorkspaceTarget.List, wide = true, hasComposer = true),
-        )
-        assertNull(resolveDraftTarget(WorkspaceTarget.List, wide = true, hasComposer = false))
-        assertNull(resolveDraftTarget(WorkspaceTarget.List, wide = false, hasComposer = true))
-        assertNull(resolveDraftTarget(WorkspaceTarget.Chat("c1"), wide = true, hasComposer = true))
+        draft(ComposerTarget(), WorkspaceTarget.List, wide = true, hasComposer = true)
+        draft(null, WorkspaceTarget.List, wide = true, hasComposer = false)
+        draft(null, WorkspaceTarget.List, wide = false, hasComposer = true)
+        draft(null, WorkspaceTarget.Chat("c1"), wide = true, hasComposer = true)
 
-        assertEquals(
-            "thread:c1",
-            resolveActiveComposerKey(WorkspaceTarget.Chat("c1"), newTarget = null),
-        )
+        assertEquals("thread:c1", resolveActiveComposerKey(WorkspaceTarget.Chat("c1"), null))
         assertEquals(
             ComposerTarget(projectId = "p1").key,
             resolveActiveComposerKey(
@@ -111,125 +120,97 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
 
-        assertEquals(
-            WorkspaceTarget.NewChat("p-pending"),
-            resolveProvisionalChatDestination(
-                "t1",
-                "p-pending",
-                hasPendingNewChat = true,
-                "new:p2",
-            ),
-        )
-        assertEquals(
-            WorkspaceTarget.NewChat(null),
-            resolveProvisionalChatDestination("t1", null, hasPendingNewChat = false, "new:"),
-        )
-        assertEquals(
-            WorkspaceTarget.NewChat("p2"),
-            resolveProvisionalChatDestination("t1", null, hasPendingNewChat = false, "new:p2"),
-        )
-        assertEquals(
-            WorkspaceTarget.Chat("t1"),
-            resolveProvisionalChatDestination("t1", null, hasPendingNewChat = false, null),
-        )
+        fun prov(expected: WorkspaceTarget, pending: String?, hasPending: Boolean, key: String?) =
+            assertEquals(
+                expected,
+                resolveProvisionalChatDestination("t1", pending, hasPending, key),
+            )
+        prov(WorkspaceTarget.NewChat("p-pending"), "p-pending", true, "new:p2")
+        prov(WorkspaceTarget.NewChat(null), null, false, "new:")
+        prov(WorkspaceTarget.NewChat("p2"), null, false, "new:p2")
+        prov(WorkspaceTarget.Chat("t1"), null, false, null)
     }
 
     @Test
     fun resolveShowListAndResolveShowWorkspaceBack() {
-        val collapsedCode = codeVisit(expanded = false)
-        val expandedCode = codeVisit(expanded = true)
-        assertTrue(
-            resolveShowList(collapsedCode, false, wide = true, false, WorkspaceTarget.Chat("c1")),
-        )
-        assertFalse(
-            resolveShowList(expandedCode, false, wide = true, false, WorkspaceTarget.Chat("c1")),
-        )
-        assertFalse(resolveShowList(collapsedCode, false, wide = false, true, WorkspaceTarget.List))
-        assertFalse(
-            resolveShowList(null, phoneHubDetailVisible = true, false, true, WorkspaceTarget.List),
-        )
+        val collapsed = codeVisit(false)
+        val expanded = codeVisit(true)
+        val chat = WorkspaceTarget.Chat("c1")
         assertTrue(
             resolveShowList(
-                null,
-                false,
+                collapsed,
+                phoneHubDetailVisible = false,
+                wide = true,
+                workspaceSearchOpen = false,
+                target = chat,
+            ),
+        )
+        assertFalse(
+            resolveShowList(
+                expanded,
+                phoneHubDetailVisible = false,
+                wide = true,
+                workspaceSearchOpen = false,
+                target = chat,
+            ),
+        )
+        assertFalse(
+            resolveShowList(
+                collapsed,
+                phoneHubDetailVisible = false,
                 wide = false,
                 workspaceSearchOpen = true,
-                WorkspaceTarget.Chat("c1"),
+                target = WorkspaceTarget.List,
             ),
         )
         assertFalse(
             resolveShowList(
                 null,
-                false,
+                phoneHubDetailVisible = true,
+                wide = false,
+                workspaceSearchOpen = true,
+                target = WorkspaceTarget.List,
+            ),
+        )
+        assertTrue(
+            resolveShowList(
+                null,
+                phoneHubDetailVisible = false,
+                wide = false,
+                workspaceSearchOpen = true,
+                target = chat,
+            ),
+        )
+        assertFalse(
+            resolveShowList(
+                null,
+                phoneHubDetailVisible = false,
                 wide = false,
                 workspaceSearchOpen = false,
-                WorkspaceTarget.Chat("c1"),
+                target = chat,
             ),
         )
 
-        assertTrue(
-            resolveShowWorkspaceBack(
-                hasLinkedFrom = false,
-                hasRecoveryNewChatOrigin = true,
-                artifactSource = null,
-                chatFromWorkflows = false,
-                target = WorkspaceTarget.NewChat(null),
-                forYouReturnThread = null,
-                wide = true,
-                workspaceSearchOpen = false,
-            ),
-        )
-        assertFalse(
-            resolveShowWorkspaceBack(
-                hasLinkedFrom = false,
-                hasRecoveryNewChatOrigin = true,
-                artifactSource = null,
-                chatFromWorkflows = false,
-                target = WorkspaceTarget.Chat("c1"),
-                forYouReturnThread = "other",
-                wide = true,
-                workspaceSearchOpen = false,
-            ),
-        )
-        assertTrue(
-            resolveShowWorkspaceBack(
-                hasLinkedFrom = false,
-                hasRecoveryNewChatOrigin = false,
-                artifactSource = null,
-                chatFromWorkflows = false,
-                target = WorkspaceTarget.Chat("c1"),
-                forYouReturnThread = "c1",
-                wide = true,
-                workspaceSearchOpen = false,
-            ),
-        )
-        assertTrue(
-            resolveShowWorkspaceBack(
-                hasLinkedFrom = false,
-                hasRecoveryNewChatOrigin = false,
-                artifactSource = null,
-                chatFromWorkflows = false,
-                target = WorkspaceTarget.Chat("c1"),
-                forYouReturnThread = null,
-                wide = false,
-                workspaceSearchOpen = false,
-            ),
-        )
+        assertTrue(showBack(recovery = true, target = WorkspaceTarget.NewChat(null)))
+        assertFalse(showBack(recovery = true, forYou = "other"))
+        assertTrue(showBack(forYou = "c1"))
+        assertTrue(showBack(wide = false))
     }
 
     @Test
     fun resolveSelectedHubDetailActiveKindAndConnectorBrowseFilter() {
         assertEquals(
             HubDetailKind.Workflow,
-            resolveSelectedHubDetail("wf-1", "github", "art-1"),
+            resolveSelectedHubDetail("wf-1", ConnectorTarget.Builtin("github"), "art-1"),
         )
         assertEquals(
             HubDetailKind.Connector,
-            resolveSelectedHubDetail(null, "github", "art-1"),
+            resolveSelectedHubDetail(null, ConnectorTarget.Builtin("github"), "art-1"),
         )
+        assertEquals(HubDetailKind.Artifact, resolveSelectedHubDetail(null, null, "art-1"))
         assertEquals(
-            HubDetailKind.Artifact,
-            resolveSelectedHubDetail(null, null, "art-1"),
+            HubDetailKind.Connector,
+            resolveSelectedHubDetail(null, null, null, hubCreatingCustomConnector = true),
         )
         assertNull(resolveSelectedHubDetail(null, null, null))
 
@@ -260,241 +241,148 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
 
-        assertNull(
-            resolveConnectorBrowseFilter(
-                workspaceSearchOpen = false,
-                searchType = WorkspaceSearchType.Connectors,
-                keyword = "git",
-                connectedOnly = false,
-                category = "dev",
-            ),
-        )
+        assertNull(connectorFilter(open = false, type = WorkspaceSearchType.Connectors))
         assertEquals(
             ConnectorBrowseFilter.of("", "dev"),
-            resolveConnectorBrowseFilter(
-                workspaceSearchOpen = true,
-                searchType = WorkspaceSearchType.Connectors,
-                keyword = "git",
-                connectedOnly = true,
-                category = "dev",
-            ),
-        )
-        assertEquals(
-            ConnectorBrowseFilter.of("git", null),
-            resolveConnectorBrowseFilter(
-                workspaceSearchOpen = true,
-                searchType = WorkspaceSearchType.All,
-                keyword = "git",
-                connectedOnly = false,
-                category = "dev",
+            connectorFilter(
+                type = WorkspaceSearchType.Connectors,
+                scope = ConnectorDirectoryScope.Connected,
             ),
         )
         assertNull(
-            resolveConnectorBrowseFilter(
-                workspaceSearchOpen = true,
-                searchType = WorkspaceSearchType.All,
-                keyword = "",
-                connectedOnly = false,
-                category = "dev",
+            connectorFilter(
+                type = WorkspaceSearchType.Connectors,
+                scope = ConnectorDirectoryScope.Custom,
             ),
         )
+        assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
+        assertNull(connectorFilter(keyword = ""))
     }
 
     @Test
     fun resolveOuterScreenPriorityAndDepth() {
-        val directWorkflow = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
-        val fromWorkflow =
-            resolveOuterScreen(
-                workflowConnectorVisit = WorkflowConnectorVisit("github", "rule-1"),
-                showingDirectWorkflow = true,
-                workflowRoute = directWorkflow,
-                settings = SettingsDestination.Overview,
-                workflowDepth = 3,
-                workspaceDepth = 4,
-                searchOpen = false,
-            )
-        assertEquals(WorkspaceScreen.DirectConnector("github", depth = 4), fromWorkflow)
-        val fromSearchWorkflow =
-            resolveOuterScreen(
-                workflowConnectorVisit = WorkflowConnectorVisit("github", "rule-1"),
-                showingDirectWorkflow = false,
-                workflowRoute = directWorkflow,
-                settings = null,
-                workflowDepth = 3,
-                workspaceDepth = 4,
-                searchOpen = true,
-            )
-        assertEquals(WorkspaceScreen.DirectConnector("github", depth = 5), fromSearchWorkflow)
-
+        val wf = WorkflowsRoute(WorkflowsMode.Directory, "wf-1")
+        val visit = WorkflowConnectorVisit("github", "rule-1")
         assertEquals(
-            WorkspaceScreen.DirectWorkflow(directWorkflow, 3),
-            resolveOuterScreen(
-                workflowConnectorVisit = null,
-                showingDirectWorkflow = true,
-                workflowRoute = directWorkflow,
+            WorkspaceScreen.DirectConnector("github", 4),
+            outerScreen(
+                visit = visit,
+                directWf = true,
+                wf = wf,
+                settings = SettingsDestination.Overview,
+                wfDepth = 3,
+                wsDepth = 4,
+            ),
+        )
+        assertEquals(
+            WorkspaceScreen.DirectConnector("github", 5),
+            outerScreen(
+                visit = visit,
+                directWf = false,
+                wf = wf,
+                settings = null,
+                wfDepth = 3,
+                wsDepth = 4,
+                search = true,
+            ),
+        )
+        assertEquals(
+            WorkspaceScreen.DirectWorkflow(wf, 3),
+            outerScreen(
+                directWf = true,
+                wf = wf,
                 settings = SettingsDestination.Account,
-                workflowDepth = 3,
-                workspaceDepth = 0,
-                searchOpen = false,
+                wfDepth = 3,
             ),
         )
         assertEquals(
             WorkspaceScreen.Settings(SettingsDestination.Account, 2),
-            resolveOuterScreen(
-                workflowConnectorVisit = null,
-                showingDirectWorkflow = false,
-                workflowRoute = WorkflowsRoute(),
-                settings = SettingsDestination.Account,
-                workflowDepth = 1,
-                workspaceDepth = 2,
-                searchOpen = false,
-            ),
+            outerScreen(settings = SettingsDestination.Account, wsDepth = 2),
         )
     }
 
     @Test
     fun buildOuterBackStackForDirectToolsSettingsAndWorkflowChat() {
-        val directWorkflow = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
-        val directConnector = WorkspaceScreen.DirectConnector("github", depth = 2)
-        assertEquals(
-            listOf(
-                WorkspaceScreen.Workspace(0),
-                WorkspaceScreen.DirectWorkflow(directWorkflow, 1),
-                directConnector,
-            ),
-            buildOuterBackStack(
-                screen = directConnector,
-                workflowRoute = directWorkflow,
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = false,
-                wide = false,
-            ),
-        )
-        assertEquals(
-            listOf(WorkspaceScreen.Workspace(0), directConnector),
-            buildOuterBackStack(
-                screen = directConnector,
-                workflowRoute = directWorkflow,
-                workflowOriginSearchOpen = false,
-                searchOpen = true,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = false,
-                wide = false,
-            ),
-        )
+        val wf = WorkflowsRoute(WorkflowsMode.Directory, "wf-1")
+        val conn = WorkspaceScreen.DirectConnector("github", 2)
+        val root = WorkspaceScreen.Workspace(0)
+        val detail = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenseDetail, 0)
+        val licenses = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenses, 0)
+        val overview = WorkspaceScreen.Settings(SettingsDestination.Overview, 0)
+        val usage = WorkspaceScreen.Settings(SettingsDestination.CreditUsage, 0)
+        val balance = WorkspaceScreen.Settings(SettingsDestination.CreditBalance, 0)
+        val members = WorkspaceScreen.Settings(SettingsDestination.MemberCreditBalances, 0)
+        val wfChat = WorkspaceScreen.Workspace(2)
 
-        val licenseDetail = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenseDetail, 0)
         assertEquals(
-            listOf(
-                WorkspaceScreen.Workspace(0),
-                WorkspaceScreen.Settings(SettingsDestination.Overview, 0),
-                WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenses, 0),
-                licenseDetail,
-            ),
-            buildOuterBackStack(
-                screen = licenseDetail,
-                workflowRoute = WorkflowsRoute(),
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = false,
-                wide = false,
-            ),
+            listOf(root, WorkspaceScreen.DirectWorkflow(wf, 1), conn),
+            outerBackStack(conn, wf),
         )
+        assertEquals(listOf(root, conn), outerBackStack(conn, wf, search = true))
+        assertEquals(listOf(root, overview, licenses, detail), outerBackStack(detail))
+        assertEquals(listOf(root, licenses, detail), outerBackStack(detail, direct = true))
+        assertEquals(listOf(root, overview, usage), outerBackStack(usage))
+        assertEquals(listOf(root, overview, balance, members), outerBackStack(members))
+        assertEquals(listOf(root, balance, members), outerBackStack(members, direct = true))
         assertEquals(
-            listOf(
-                WorkspaceScreen.Workspace(0),
-                WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenses, 0),
-                licenseDetail,
-            ),
-            buildOuterBackStack(
-                screen = licenseDetail,
-                workflowRoute = WorkflowsRoute(),
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = true,
-                chatFromWorkflows = false,
-                wide = false,
-            ),
-        )
-
-        val workflowChat = WorkspaceScreen.Workspace(2)
-        val chatRoute = WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1")
-        assertEquals(
-            listOf(
-                WorkspaceScreen.DirectWorkflow(
-                    WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1"),
-                    1,
-                ),
-                workflowChat,
-            ),
-            buildOuterBackStack(
-                screen = workflowChat,
-                workflowRoute = chatRoute,
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 2,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = true,
-                wide = false,
+            listOf(WorkspaceScreen.DirectWorkflow(wf, 1), wfChat),
+            outerBackStack(
+                wfChat,
+                WorkflowsRoute(WorkflowsMode.Chat, "wf-1"),
+                wsDepth = 2,
+                fromWf = true,
             ),
         )
     }
 
     @Test
-    fun resolveContextualBackPageAndBuildDetailBackStack() {
-        val recoveryOrigin = WorkspaceNavigation(target = WorkspaceTarget.Chat("chat-origin"))
-        assertNull(
-            resolveContextualBackPage(
-                hasLinkedFrom = true,
-                recoveryNewChatOrigin = recoveryOrigin,
+    fun resolveContextualBackPagesAndBuildDetailBackStack() {
+        val origin = WorkspaceNavigation(WorkspaceTarget.Chat("chat-origin"))
+        assertEquals(
+            emptyList<WorkspaceDetailPage>(),
+            contextualBack(
+                linked = true,
+                recovery = origin,
                 target = WorkspaceTarget.NewChat(null),
-                returnsToForYou = true,
-                artifactSource = "chat-a",
-                mainPage = mainPage,
+                forYou = true,
+                artifact = "chat-a",
             ),
         )
         assertEquals(
-            mainPage(WorkspaceTarget.Chat("chat-origin")),
-            resolveContextualBackPage(
-                hasLinkedFrom = false,
-                recoveryNewChatOrigin = recoveryOrigin,
+            listOf(mainPage(WorkspaceTarget.Chat("chat-origin"))),
+            contextualBack(
+                linked = false,
+                recovery = origin,
                 target = WorkspaceTarget.NewChat(null),
-                returnsToForYou = true,
-                artifactSource = "chat-a",
-                mainPage = mainPage,
+                forYou = true,
+                artifact = "chat-a",
             ),
         )
         assertEquals(
-            WorkspaceDetailPage.Hub(HubDetailKind.Artifact),
-            resolveContextualBackPage(
-                hasLinkedFrom = false,
-                recoveryNewChatOrigin = null,
-                target = WorkspaceTarget.Chat("chat-a"),
-                returnsToForYou = false,
-                artifactSource = "chat-a",
-                mainPage = mainPage,
+            listOf(
+                mainPage(WorkspaceTarget.ForYou),
+                mainPage(WorkspaceTarget.Chat("chat-origin")),
             ),
+            contextualBack(
+                linked = false,
+                recovery = origin.copy(forYouReturnThread = "chat-origin"),
+                target = WorkspaceTarget.NewChat(null),
+                forYou = true,
+                artifact = "chat-a",
+            ),
+        )
+        assertEquals(
+            listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact)),
+            contextualBack(target = WorkspaceTarget.Chat("chat-a"), artifact = "chat-a"),
         )
 
         val ancestor = WorkspaceDetailRoute(mainPage(WorkspaceTarget.ForYou), 0, 0)
         val mainRoute = WorkspaceDetailRoute(mainPage(WorkspaceTarget.Chat("chat-a")), 0, 0)
-        val resourcesPage = WorkspaceDetailPage.Resources("chat-a")
-        val resourcesRoute = WorkspaceDetailRoute(resourcesPage, 0, 0)
+        val resPage = WorkspaceDetailPage.Resources("chat-a")
+        val resRoute = WorkspaceDetailRoute(resPage, 0, 0)
         assertEquals(
-            listOf(ancestor, mainRoute, resourcesRoute),
-            buildDetailBackStack(resourcesPage, resourcesRoute, mainRoute, listOf(ancestor)),
+            listOf(ancestor, mainRoute, resRoute),
+            buildDetailBackStack(resPage, resRoute, mainRoute, listOf(ancestor)),
         )
         val hubPage = WorkspaceDetailPage.Hub(HubDetailKind.Connector)
         val hubRoute = WorkspaceDetailRoute(hubPage, 0, 0)
@@ -506,56 +394,14 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun resolveLinkReturnPageHandlesUnavailableResourcesAndNormalChat() {
-        val plain =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(target = WorkspaceTarget.Chat("chat-a")),
-                threadId = "chat-a",
-                source = ConversationLinkSource("k1", null),
-            )
-        assertNull(
-            resolveLinkReturnPage(
-                entry = plain,
-                hasVisibleChat = { false },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            ),
-        )
-        assertNull(
-            resolveLinkReturnPage(
-                entry = plain,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = setOf("chat-a"),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            ),
-        )
-        assertEquals(
-            mainPage(WorkspaceTarget.Chat("chat-a")),
-            resolveLinkReturnPage(
-                entry = plain,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            ),
-        )
+        val plain = linkReturn()
+        assertNull(linkReturnPage(plain, visible = { false }))
+        assertNull(linkReturnPage(plain, unavailable = setOf("chat-a")))
+        assertEquals(mainPage(WorkspaceTarget.Chat("chat-a")), linkReturnPage(plain))
 
         val visit =
             ArtifactPreviewVisit("chat-a", listOf(ArtifactPreviewEntry("artifact://1", "a")), 0)
-        val resourcesEntry =
+        val resEntry =
             plain.copy(
                 navigation = WorkspaceNavigation(chatResourcesId = "chat-a"),
                 fromPreview = true,
@@ -563,157 +409,74 @@ internal class WorkspaceBackStackTransitionsTest {
             )
         assertEquals(
             WorkspaceDetailPage.Resources("chat-a", retainedPreviewVisit = visit),
-            resolveLinkReturnPage(
-                entry = resourcesEntry,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            ),
+            linkReturnPage(resEntry),
         )
-        assertNull(
-            resolveLinkReturnPage(
-                entry = resourcesEntry,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = false,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            ),
-        )
+        assertNull(linkReturnPage(resEntry, hasArtifacts = false))
     }
 
     @Test
     fun resolveLinkReturnPageHandlesInlineArtifactExternalImageAndMermaid() {
-        val externalEntry =
-            ConversationLinkReturn(
-                navigation =
-                    WorkspaceNavigation(
-                        target = WorkspaceTarget.Chat("chat-a"),
-                        chatArtifactLink = RetainedExternalImagePreview,
-                    ),
-                threadId = "chat-a",
-                source = ConversationLinkSource("k1", null),
-            )
-        assertNull(
-            resolveLinkReturnPage(
-                entry = externalEntry,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            ),
-        )
-        val resolvedExternal =
-            resolveLinkReturnPage(
-                entry = externalEntry,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { "https://img.example/1.png" },
-                activePreviewInitialLink = { null },
-                knownArtifactKind = { _, _ -> ArtifactKind.Image },
-                mainPage = mainPage,
+        val external = linkReturn(artifact = RetainedExternalImagePreview)
+        assertNull(linkReturnPage(external))
+        val resolvedExt =
+            linkReturnPage(
+                external,
+                externalId = { "https://img.example/1.png" },
+                kind = { _, _ -> ArtifactKind.Image },
             )
                 as WorkspaceDetailPage.InlineArtifact
-        assertEquals("https://img.example/1.png", resolvedExternal.link)
-        assertTrue(resolvedExternal.opensImage)
+        assertEquals("https://img.example/1.png", resolvedExt.link)
+        assertTrue(resolvedExt.opensImage)
 
-        val mermaidEntry =
-            externalEntry.copy(
-                navigation =
-                    WorkspaceNavigation(
-                        target = WorkspaceTarget.Chat("chat-a"),
-                        chatArtifactLink = MermaidChatImageSource,
-                    ),
-            )
+        val mermaid = linkReturn(artifact = MermaidChatImageSource)
         assertNull(
-            resolveLinkReturnPage(
-                entry = mermaidEntry,
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { MermaidChatImageSource },
-                knownArtifactKind = { _, _ -> ArtifactKind.Image },
-                mainPage = mainPage,
+            linkReturnPage(
+                mermaid,
+                activeLink = { MermaidChatImageSource },
+                kind = { _, _ -> ArtifactKind.Image },
             ),
         )
-        val mermaidVisit =
+        val visit =
             ArtifactPreviewVisit(
-                threadId = "chat-a",
-                entries = listOf(ArtifactPreviewEntry(MermaidChatImageSource, "diagram")),
-                start = 0,
+                "chat-a",
+                listOf(ArtifactPreviewEntry(MermaidChatImageSource, "diagram")),
+                0,
             )
         val resolvedMermaid =
-            resolveLinkReturnPage(
-                entry = mermaidEntry.copy(preview = mermaidVisit),
-                hasVisibleChat = { true },
-                unavailableHistoryThreads = emptySet(),
-                hasChatArtifacts = true,
-                hasChats = true,
-                retainedExternalImageId = { null },
-                activePreviewInitialLink = { MermaidChatImageSource },
-                knownArtifactKind = { _, _ -> null },
-                mainPage = mainPage,
-            )
+            linkReturnPage(mermaid.copy(preview = visit), activeLink = { MermaidChatImageSource })
                 as WorkspaceDetailPage.InlineArtifact
-        assertEquals(mermaidVisit, resolvedMermaid.visit)
+        assertEquals(visit, resolvedMermaid.visit)
     }
 
     @Test
     fun resolveUnderlayMainBackStateComputesBackAndPreviewLabel() {
-        val recoveryOrigin =
+        val recovery =
             WorkspaceNavigation(
-                target = WorkspaceTarget.Chat("chat-a"),
+                WorkspaceTarget.Chat("chat-a"),
                 artifacts = ArtifactsDestination(sourceId = "chat-a"),
             )
+        val expected = UnderlayMainBackState(showsBack = true, usePreviewBackLabel = true)
         assertEquals(
-            UnderlayMainBackState(showsBack = true, usePreviewBackLabel = true),
+            expected,
             resolveUnderlayMainBackState(
-                pageTarget = WorkspaceTarget.Chat("chat-a"),
-                currentTarget = WorkspaceTarget.NewChat(null),
+                WorkspaceTarget.Chat("chat-a"),
+                WorkspaceTarget.NewChat(null),
                 wide = true,
-                recoveryNewChatOrigin = recoveryOrigin,
-                linkReturns = emptyList(),
+                recovery,
+                emptyList(),
                 chatFromWorkflows = false,
             ),
         )
-
-        val rootFromPreview =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(target = WorkspaceTarget.Chat("chat-a")),
-                threadId = "chat-a",
-                source = ConversationLinkSource("k1", null),
-                fromPreview = true,
-            )
-        val secondHop =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(target = WorkspaceTarget.Chat("chat-b")),
-                threadId = "chat-b",
-                source = ConversationLinkSource("k2", null),
-            )
+        val hops =
+            listOf(linkReturn("chat-a", "k1", fromPreview = true), linkReturn("chat-b", "k2"))
         assertEquals(
-            UnderlayMainBackState(showsBack = true, usePreviewBackLabel = true),
+            expected,
             resolveUnderlayMainBackState(
-                pageTarget = WorkspaceTarget.Chat("chat-b"),
-                currentTarget = WorkspaceTarget.Chat("chat-c"),
+                WorkspaceTarget.Chat("chat-b"),
+                WorkspaceTarget.Chat("chat-c"),
                 wide = true,
-                recoveryNewChatOrigin = null,
-                linkReturns = listOf(rootFromPreview, secondHop),
+                null,
+                hops,
                 chatFromWorkflows = false,
             ),
         )
@@ -722,7 +485,7 @@ internal class WorkspaceBackStackTransitionsTest {
     @Test
     fun resolveWorkspaceDetailPageRespectsSubpagePrecedenceAndMissingConversation() {
         val main = mainPage(WorkspaceTarget.Chat("chat-1"))
-        val code = codeVisit(expanded = false)
+        val code = codeVisit(false)
         val draft =
             ChatDraftPreviewVisit(
                 draftKey = "draft-1",
@@ -731,233 +494,268 @@ internal class WorkspaceBackStackTransitionsTest {
             )
         val find =
             ConversationFindVisit(
-                transcript = null,
-                rows = emptyList(),
+                null,
+                emptyList(),
                 artifactCards = false,
                 restoreActionsFocus = false,
                 threadId = "chat-1",
             )
+        fun resolve(
+            hub: HubDetailKind? = null,
+            paneCode: ConversationCodeVisit? = null,
+            inline: Boolean = true,
+            missing: Boolean = false,
+            resId: String? = "chat-1",
+        ) =
+            resolveWorkspaceDetailPage(
+                hub,
+                paneCode,
+                if (inline) "key" else null,
+                if (inline) "artifact://1" else null,
+                if (inline) "chat-1" else null,
+                null,
+                false,
+                if (inline) draft else null,
+                missing,
+                resId,
+                find,
+                main,
+            )
 
         assertEquals(
             WorkspaceDetailPage.Hub(HubDetailKind.Workflow),
-            resolveWorkspaceDetailPage(
-                activeHubDetailKind = HubDetailKind.Workflow,
-                paneCodeVisit = code,
-                inlineArtifactStateKey = "key",
-                inlineArtifactLink = "artifact://1",
-                inlineArtifactThreadId = "chat-1",
-                inlineArtifactVisit = null,
-                openingInlineImage = false,
-                draftPreviewVisit = draft,
-                conversationMissing = false,
-                resourcesId = "chat-1",
-                activeFindVisit = find,
-                mainDetailPage = main,
-            ),
+            resolve(HubDetailKind.Workflow, code),
         )
-        assertEquals(
-            WorkspaceDetailPage.FullCode(code),
-            resolveWorkspaceDetailPage(
-                activeHubDetailKind = null,
-                paneCodeVisit = code,
-                inlineArtifactStateKey = "key",
-                inlineArtifactLink = "artifact://1",
-                inlineArtifactThreadId = "chat-1",
-                inlineArtifactVisit = null,
-                openingInlineImage = false,
-                draftPreviewVisit = draft,
-                conversationMissing = false,
-                resourcesId = "chat-1",
-                activeFindVisit = find,
-                mainDetailPage = main,
-            ),
-        )
-        assertEquals(
-            WorkspaceDetailPage.Resources("chat-1"),
-            resolveWorkspaceDetailPage(
-                activeHubDetailKind = null,
-                paneCodeVisit = null,
-                inlineArtifactStateKey = "key",
-                inlineArtifactLink = "artifact://1",
-                inlineArtifactThreadId = "chat-1",
-                inlineArtifactVisit = null,
-                openingInlineImage = false,
-                draftPreviewVisit = draft,
-                conversationMissing = true,
-                resourcesId = "chat-1",
-                activeFindVisit = find,
-                mainDetailPage = main,
-            ),
-        )
-        assertEquals(
-            WorkspaceDetailPage.Find(find),
-            resolveWorkspaceDetailPage(
-                activeHubDetailKind = null,
-                paneCodeVisit = null,
-                inlineArtifactStateKey = null,
-                inlineArtifactLink = null,
-                inlineArtifactThreadId = null,
-                inlineArtifactVisit = null,
-                openingInlineImage = false,
-                draftPreviewVisit = null,
-                conversationMissing = false,
-                resourcesId = null,
-                activeFindVisit = find,
-                mainDetailPage = main,
-            ),
-        )
+        assertEquals(WorkspaceDetailPage.FullCode(code), resolve(paneCode = code))
+        assertEquals(WorkspaceDetailPage.Resources("chat-1"), resolve(missing = true))
+        assertEquals(WorkspaceDetailPage.Find(find), resolve(inline = false, resId = null))
     }
 
     @Test
     fun predictiveAndFallbackBackPredicatesAndStepResolution() {
-        assertTrue(
-            isPhoneDetailReturnsToStart(
-                phonePage = true,
-                target = WorkspaceTarget.Chat("c1"),
-                searchActive = false,
-                hasActiveShare = false,
-                hasCodeVisit = false,
-                hasFindVisit = false,
-                hasResources = false,
-                hasInlineArtifact = false,
-                hasDraftPreview = false,
-                hasLinkReturns = false,
-                hasArtifactSource = false,
-                returnsToForYou = false,
-                hasRecoveryNewChatOrigin = false,
-                chatFromWorkflows = false,
-            ),
-        )
-        assertFalse(
-            isPhoneDetailReturnsToStart(
-                phonePage = true,
-                target = WorkspaceTarget.NewChat(null),
-                searchActive = false,
-                hasActiveShare = false,
-                hasCodeVisit = false,
-                hasFindVisit = false,
-                hasResources = false,
-                hasInlineArtifact = false,
-                hasDraftPreview = false,
-                hasLinkReturns = false,
-                hasArtifactSource = false,
-                returnsToForYou = false,
-                hasRecoveryNewChatOrigin = true,
-                chatFromWorkflows = false,
-            ),
-        )
+        assertTrue(phoneReturnsToStart(WorkspaceTarget.Chat("c1")))
+        assertFalse(phoneReturnsToStart(WorkspaceTarget.NewChat(null), recovery = true))
 
         assertTrue(
-            isSearchPredictiveBackEnabled(
-                searchOwnsFallbackBack = true,
-                selectedHubDetail = null,
-                showList = true,
-                hasActiveShare = false,
-                hasCodeVisit = false,
+            searchPredictiveBack(
                 wide = true,
-                hasFindVisit = true,
-                hasResources = false,
-                hasInlineArtifact = false,
-                hasDraftPreview = false,
-                workflowGuards =
-                    WorkspaceWorkflowGuards(editing = true, dirty = false, writing = false),
+                find = true,
+                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false),
             ),
         )
+        assertFalse(searchPredictiveBack(wide = false, find = true))
         assertFalse(
-            isSearchPredictiveBackEnabled(
-                searchOwnsFallbackBack = true,
-                selectedHubDetail = null,
-                showList = true,
-                hasActiveShare = false,
-                hasCodeVisit = false,
-                wide = false,
-                hasFindVisit = true,
-                hasResources = false,
-                hasInlineArtifact = false,
-                hasDraftPreview = false,
-                workflowGuards = null,
-            ),
-        )
-        assertFalse(
-            isSearchPredictiveBackEnabled(
-                searchOwnsFallbackBack = true,
-                selectedHubDetail = null,
-                showList = true,
-                hasActiveShare = false,
-                hasCodeVisit = false,
+            searchPredictiveBack(
                 wide = true,
-                hasFindVisit = false,
-                hasResources = false,
-                hasInlineArtifact = false,
-                hasDraftPreview = false,
-                workflowGuards =
-                    WorkspaceWorkflowGuards(editing = true, dirty = true, writing = false),
+                find = false,
+                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = true),
             ),
         )
 
-        assertTrue(
-            isFallbackBackEnabled(
-                directTool = false,
-                hasActiveShare = false,
-                hasOuterBackAction = false,
-                hasPanePredictiveBack = false,
-                hasDetailBackAction = false,
-                searchPredictiveBackEnabled = false,
-                connectorPermissionsOpen = false,
-                hubWorkflowHandlesBack = false,
-                codeVisible = false,
-                hasSettings = false,
-                showWorkspaceBack = true,
-                searchActive = false,
-                hasFindVisit = false,
-            ),
-        )
-        assertFalse(
-            isFallbackBackEnabled(
-                directTool = false,
-                hasActiveShare = false,
-                hasOuterBackAction = true,
-                hasPanePredictiveBack = false,
-                hasDetailBackAction = false,
-                searchPredictiveBackEnabled = false,
-                connectorPermissionsOpen = false,
-                hubWorkflowHandlesBack = false,
-                codeVisible = true,
-                hasSettings = false,
-                showWorkspaceBack = true,
-                searchActive = false,
-                hasFindVisit = false,
-            ),
-        )
+        assertTrue(fallbackBack())
+        assertFalse(fallbackBack(outer = true, code = true))
+        assertFalse(fallbackBack(search = true, connectorEditorOwnsBack = true))
 
-        assertEquals(
+        fun checkStep(
+            expected: WorkspaceFallbackBackStep,
+            code: Boolean,
+            search: Boolean,
+            hub: HubDetailKind?,
+            owns: Boolean,
+        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns))
+        checkStep(
             WorkspaceFallbackBackStep.CloseCodeReader,
-            resolveFallbackBackStep(true, true, HubDetailKind.Artifact, true),
+            code = true,
+            search = true,
+            hub = HubDetailKind.Artifact,
+            owns = true,
         )
-        assertEquals(
+        checkStep(
             WorkspaceFallbackBackStep.CloseHubArtifactDetail,
-            resolveFallbackBackStep(false, true, HubDetailKind.Artifact, true),
+            code = false,
+            search = true,
+            hub = HubDetailKind.Artifact,
+            owns = true,
         )
-        assertEquals(
+        checkStep(
             WorkspaceFallbackBackStep.CloseHubConnectorDetail,
-            resolveFallbackBackStep(false, true, HubDetailKind.Connector, true),
+            code = false,
+            search = true,
+            hub = HubDetailKind.Connector,
+            owns = true,
         )
-        assertEquals(
+        checkStep(
             WorkspaceFallbackBackStep.CloseSearch,
-            resolveFallbackBackStep(false, true, null, true),
+            code = false,
+            search = true,
+            hub = null,
+            owns = true,
         )
-        assertEquals(
+        checkStep(
             WorkspaceFallbackBackStep.Back,
-            resolveFallbackBackStep(false, false, null, false),
+            code = false,
+            search = false,
+            hub = null,
+            owns = false,
         )
     }
 
-    private fun codeVisit(expanded: Boolean): ConversationCodeVisit =
-        ConversationCodeVisit(
-            threadId = "chat-1",
-            target = ConversationCodeTarget("m1", 0, "0"),
-            anchor = null,
-            previewOffsetPx = 0,
-            expanded = expanded,
+    private fun showBack(
+        recovery: Boolean = false,
+        target: WorkspaceTarget = WorkspaceTarget.Chat("c1"),
+        forYou: String? = null,
+        wide: Boolean = true,
+    ) =
+        resolveShowWorkspaceBack(
+            hasLinkedFrom = false,
+            hasRecoveryNewChatOrigin = recovery,
+            artifactSource = null,
+            chatFromWorkflows = false,
+            target = target,
+            forYouReturnThread = forYou,
+            wide = wide,
+            workspaceSearchOpen = false,
         )
+
+    private fun connectorFilter(
+        open: Boolean = true,
+        type: WorkspaceSearchType = WorkspaceSearchType.All,
+        keyword: String = "git",
+        scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
+    ) = resolveConnectorBrowseFilter(open, type, keyword, scope, "dev")
+
+    private fun outerScreen(
+        visit: WorkflowConnectorVisit? = null,
+        directWf: Boolean = false,
+        wf: WorkflowsRoute = WorkflowsRoute(),
+        settings: SettingsDestination?,
+        wfDepth: Int = 1,
+        wsDepth: Int = 0,
+        search: Boolean = false,
+    ) = resolveOuterScreen(visit, directWf, wf, settings, wfDepth, wsDepth, search)
+
+    private fun outerBackStack(
+        screen: WorkspaceScreen,
+        wf: WorkflowsRoute = WorkflowsRoute(),
+        search: Boolean = false,
+        wsDepth: Int = 0,
+        direct: Boolean = false,
+        fromWf: Boolean = false,
+    ) =
+        buildOuterBackStack(
+            screen = screen,
+            workflowRoute = wf,
+            workflowOriginSearchOpen = false,
+            searchOpen = search,
+            workflowDepth = 1,
+            workspaceDepth = wsDepth,
+            settingsReturnDirectly = direct,
+            chatFromWorkflows = fromWf,
+            wide = false,
+        )
+
+    private fun contextualBack(
+        linked: Boolean = false,
+        recovery: WorkspaceNavigation? = null,
+        target: WorkspaceTarget,
+        forYou: Boolean = false,
+        artifact: String?,
+    ) = resolveContextualBackPages(linked, recovery, target, forYou, artifact, mainPage)
+
+    private fun linkReturn(
+        threadId: String = "chat-a",
+        sourceKey: String = "k1",
+        artifact: String? = null,
+        fromPreview: Boolean = false,
+    ) =
+        ConversationLinkReturn(
+            WorkspaceNavigation(WorkspaceTarget.Chat(threadId), chatArtifactLink = artifact),
+            threadId,
+            ConversationLinkSource(sourceKey, null),
+            fromPreview,
+        )
+
+    private fun linkReturnPage(
+        entry: ConversationLinkReturn,
+        visible: (String) -> Boolean = { true },
+        unavailable: Set<String> = emptySet(),
+        hasArtifacts: Boolean = true,
+        externalId: () -> String? = { null },
+        activeLink: () -> String? = { null },
+        kind: (String, String) -> ArtifactKind? = { _, _ -> null },
+    ) =
+        resolveLinkReturnPage(
+            entry,
+            visible,
+            unavailable,
+            hasArtifacts,
+            true,
+            externalId,
+            activeLink,
+            kind,
+            mainPage,
+        )
+
+    private fun phoneReturnsToStart(target: WorkspaceTarget, recovery: Boolean = false) =
+        isPhoneDetailReturnsToStart(
+            phonePage = true,
+            target = target,
+            searchActive = false,
+            hasActiveShare = false,
+            hasCodeVisit = false,
+            hasFindVisit = false,
+            hasResources = false,
+            hasInlineArtifact = false,
+            hasDraftPreview = false,
+            hasLinkReturns = false,
+            hasArtifactSource = false,
+            returnsToForYou = false,
+            hasRecoveryNewChatOrigin = recovery,
+            chatFromWorkflows = false,
+        )
+
+    private fun searchPredictiveBack(
+        wide: Boolean,
+        find: Boolean,
+        guards: WorkspaceWorkflowGuards? = null,
+    ) =
+        isSearchPredictiveBackEnabled(
+            searchOwnsFallbackBack = true,
+            selectedHubDetail = null,
+            showList = true,
+            hasActiveShare = false,
+            hasCodeVisit = false,
+            wide = wide,
+            hasFindVisit = find,
+            hasResources = false,
+            hasInlineArtifact = false,
+            hasDraftPreview = false,
+            workflowGuards = guards,
+        )
+
+    private fun fallbackBack(
+        outer: Boolean = false,
+        code: Boolean = false,
+        search: Boolean = false,
+        connectorEditorOwnsBack: Boolean = false,
+    ) =
+        isFallbackBackEnabled(
+            directTool = false,
+            hasActiveShare = false,
+            hasOuterBackAction = outer,
+            hasPanePredictiveBack = false,
+            hasDetailBackAction = false,
+            searchPredictiveBackEnabled = false,
+            connectorPermissionsOpen = false,
+            hubWorkflowHandlesBack = false,
+            codeVisible = code,
+            hasSettings = false,
+            showWorkspaceBack = true,
+            searchActive = search,
+            hasFindVisit = false,
+            connectorEditorOwnsBack = connectorEditorOwnsBack,
+        )
+
+    private fun codeVisit(expanded: Boolean) =
+        ConversationCodeVisit("chat-1", ConversationCodeTarget("m1", 0, "0"), null, 0, expanded)
 }

@@ -4,7 +4,6 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use api_contracts::generated::routes;
 use chrono::{DateTime, Utc};
 use guest_contracts::epoch_milliseconds::is_plausible_epoch_milliseconds;
 use serde::Serialize;
@@ -12,20 +11,18 @@ use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::duration::duration_ms;
-use crate::error::ApiFailureKind;
 use crate::resource_budget::ResourceBudget;
 use runner_host::home_observation::{
     HomeObservation, HomeObservationLocalDetails, HomeObservationOutcome,
 };
 use runner_lifecycle::home_image_cache::HomeImageSourceIdentity;
 use runner_network::proxy::{MitmRunUsage, RunUsageObservation};
-use runner_provider::http::HttpClient;
+pub use runner_remote::telemetry::HostSink;
 use runner_storage::ArchiveConnectionAttempt;
 use runner_types::ids::RunId;
 use runner_types::types::{HomeReuseResult, SandboxReuseResult};
 
 mod dns_readiness;
-mod rejection;
 mod storage_batch;
 
 pub(crate) use storage_batch::StorageBatchDimensions;
@@ -40,70 +37,8 @@ const HOST_PENDING_LIMIT: usize = 1024;
 const HOST_IN_FLIGHT_LIMIT: usize = 4;
 const HOST_FLUSH_DEADLINE: Duration = Duration::from_secs(15);
 
-/// Timeout for telemetry HTTP requests, including API cold starts.
+/// Upper bound for one Axiom operation batch.
 const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(10);
-#[cfg(test)]
-const RUNNER_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Why one bounded OOM evidence upload was not acknowledged.
-///
-/// Only fixed stage names and an HTTP status are reported. Evidence payloads
-/// and response bodies stay out of the log.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OomEvidenceUploadFailure {
-    Timeout,
-    Transport,
-    HttpStatus(u16),
-    BodyOversize,
-    InvalidBody,
-    MissingAck,
-}
-
-impl OomEvidenceUploadFailure {
-    fn from_request_error(error: &runner_provider::ProviderError) -> Self {
-        match error {
-            runner_provider::ProviderError::ApiTransport(error) => {
-                Self::from_api_failure_kind(error.failure_kind)
-            }
-            _ => Self::Transport,
-        }
-    }
-
-    fn from_api_failure_kind(failure_kind: ApiFailureKind) -> Self {
-        if failure_kind == ApiFailureKind::Timeout {
-            Self::Timeout
-        } else {
-            Self::Transport
-        }
-    }
-
-    fn from_response_body_error(error: &reqwest::Error) -> Self {
-        if error.is_timeout() {
-            Self::Timeout
-        } else {
-            Self::Transport
-        }
-    }
-
-    fn reason(self) -> &'static str {
-        match self {
-            Self::Timeout => "timeout",
-            Self::Transport => "transport",
-            Self::HttpStatus(_) => "http_status",
-            Self::BodyOversize => "body_oversize",
-            Self::InvalidBody => "invalid_body",
-            Self::MissingAck => "missing_ack",
-        }
-    }
-
-    fn http_status(self) -> Option<u16> {
-        match self {
-            Self::HttpStatus(status) => Some(status),
-            _ => None,
-        }
-    }
-}
-
 /// Actual startup resource after preparation settles.
 pub(crate) use runner_types::types::SandboxStartupPath as RunnerStartupPath;
 
@@ -255,9 +190,8 @@ impl RunnerPreSpawnAttribution {
 /// Owns its state — passed as `&mut` through the call chain, no `Mutex` needed.
 #[must_use = "JobTelemetry owns pending and in-flight ops until `flush()` is awaited; dropping it loses them"]
 pub struct JobTelemetry {
-    http: HttpClient,
     run_id: Option<RunId>,
-    sandbox_token: String,
+    direct: Option<HostSink>,
     runner_hostname: Option<String>,
     sandbox_startup_path: Option<RunnerStartupPath>,
     is_first_run: Option<bool>,
@@ -337,6 +271,10 @@ struct SandboxOp {
     image_generation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     home_reuse_result: Option<HomeReuseResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_backup_downloaded_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_backup_get_attempts: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sandbox_reuse_result: Option<SandboxReuseResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -497,30 +435,33 @@ struct StorageBatchTelemetryFields {
     guest: storage_batch::GuestEvidenceFields,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TelemetryPayload {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    run_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    runner_hostname: Option<String>,
-    runner_version: &'static str,
-    sandbox_operations: Vec<SandboxOp>,
-}
-
 impl JobTelemetry {
-    /// Create a per-job telemetry collector for the runner that owns the job.
-    ///
-    pub fn new(
-        http: HttpClient,
-        run_id: RunId,
-        sandbox_token: String,
-        runner_hostname: Option<String>,
+    pub fn for_context(
+        config: &crate::executor::ExecutorConfig,
+        context: &runner_types::types::ExecutionContext,
     ) -> Self {
+        let mut collector = Self::new(context.run_id, config.runner_hostname.clone());
+        collector.direct = Self::direct_sink(config, context);
+        collector
+    }
+
+    pub fn direct_sink(
+        config: &crate::executor::ExecutorConfig,
+        context: &runner_types::types::ExecutionContext,
+    ) -> Option<HostSink> {
+        config
+            .guest_rpc
+            .as_ref()?
+            .telemetry
+            .as_ref()?
+            .for_job(context, config.http.runner_version())
+    }
+
+    /// Create a local collector. Use `for_context` to attach the job's Axiom sink.
+    pub fn new(run_id: RunId, runner_hostname: Option<String>) -> Self {
         Self {
-            http,
             run_id: Some(run_id),
-            sandbox_token,
+            direct: None,
             runner_hostname,
             sandbox_startup_path: None,
             is_first_run: None,
@@ -561,15 +502,10 @@ impl JobTelemetry {
         self.home_non_reuse_reason = Some(reason);
     }
 
-    pub fn new_runner(
-        http: HttpClient,
-        token: String,
-        hostname: Option<String>,
-    ) -> SharedJobTelemetry {
+    pub fn new_runner(direct: HostSink, hostname: Option<String>) -> SharedJobTelemetry {
         let telemetry = Self {
-            http,
+            direct: Some(direct),
             run_id: None,
-            sandbox_token: token,
             runner_hostname: hostname,
             sandbox_startup_path: None,
             is_first_run: None,
@@ -597,6 +533,29 @@ impl JobTelemetry {
         self.push_operation(sandbox_op_from_record(record, self.run_id));
     }
 
+    pub(crate) fn record_session_restore(
+        &mut self,
+        duration: Duration,
+        outcome: &'static str,
+        downloaded_bytes: Option<u64>,
+    ) {
+        let mut op = sandbox_op(
+            "runner_session_restore",
+            duration,
+            outcome == "installed",
+            None,
+            Some(outcome),
+        );
+        op.session_backup_downloaded_bytes = downloaded_bytes;
+        // A lost Guest acknowledgement does not prove a GET was attempted.
+        op.session_backup_get_attempts = match outcome {
+            "no_grant" | "cancelled" => Some(0),
+            "installed" | "miss" => Some(1),
+            _ => None,
+        };
+        self.push_operation(op);
+    }
+
     /// Publish one actual-start fact promptly without changing the batching
     /// cadence of preparation/timing observations. The parent owns its send.
     pub(crate) fn record_sandbox_startup(
@@ -606,12 +565,14 @@ impl JobTelemetry {
         home_reuse_result: HomeReuseResult,
         reuse_key: Option<&str>,
     ) {
-        let mut phase = self.fork_concurrent_phase();
         let mut op = sandbox_op("runner_sandbox_startup", Duration::ZERO, true, None, None);
         op.runner_startup_path = Some(path);
         op.sandbox_reuse_result = Some(sandbox_reuse_result);
         op.home_reuse_result = Some(home_reuse_result);
-        if home_reuse_result != HomeReuseResult::Reused {
+        if !matches!(
+            home_reuse_result,
+            HomeReuseResult::Reused | HomeReuseResult::SessionRestored
+        ) {
             op.reason = Some(
                 self.home_non_reuse_reason
                     .unwrap_or(home_reuse_result.as_wire())
@@ -626,6 +587,13 @@ impl JobTelemetry {
             op.profile_name = Some(source.profile_name.clone());
             op.image_generation = Some(source.image_generation.clone());
         }
+        // Local collectors have no sink to send to. Keep the observation
+        // with the other local operations instead of spawning an empty send.
+        if self.direct.is_none() {
+            self.push_operation(op);
+            return;
+        }
+        let mut phase = self.fork_concurrent_phase();
         phase.push_operation(op);
         phase.start_auto_flush();
         self.merge_concurrent_phase(phase);
@@ -638,9 +606,8 @@ impl JobTelemetry {
     /// dropping it so no telemetry ownership is lost.
     pub(crate) fn fork_concurrent_phase(&self) -> Self {
         Self {
-            http: self.http.clone(),
             run_id: self.run_id,
-            sandbox_token: self.sandbox_token.clone(),
+            direct: self.direct.clone(),
             runner_hostname: self.runner_hostname.clone(),
             sandbox_startup_path: self.sandbox_startup_path,
             is_first_run: self.is_first_run,
@@ -850,9 +817,8 @@ impl JobTelemetry {
 
     pub(crate) fn reporter(&self) -> SandboxOpReporter {
         SandboxOpReporter {
-            http: self.http.clone(),
             run_id: self.run_id,
-            sandbox_token: self.sandbox_token.clone(),
+            direct: self.direct.clone(),
             runner_hostname: self.runner_hostname.clone(),
             sandbox_startup_path: self.sandbox_startup_path,
             is_first_run: self.is_first_run,
@@ -864,65 +830,20 @@ impl JobTelemetry {
         evidence: &guest_contracts::oom_evidence::OomEvidence,
         sandbox_id: &str,
     ) {
-        let payload = serde_json::json!({
-            "runId": self.run_id.map(|run| run.to_string()), "sandboxId": sandbox_id,
-            "oomEvidence": evidence,
-        });
-        let send = async {
-            let mut response = match self
-                .http
-                .request_route(routes::webhooks::run::telemetry::SEND, &self.sandbox_token)
-                .timeout(Duration::from_secs(2))
-                .json(&payload)
-                .send("oom-evidence")
-                .await
-            {
-                Ok(response) => response,
-                Err(error) => return Err(OomEvidenceUploadFailure::from_request_error(&error)),
-            };
-            let status = response.status();
-            if !status.is_success() {
-                return Err(OomEvidenceUploadFailure::HttpStatus(status.as_u16()));
-            }
-            let mut bytes = Vec::new();
-            loop {
-                match response.chunk().await {
-                    Ok(Some(chunk)) => {
-                        if bytes.len() + chunk.len() > 1024 {
-                            return Err(OomEvidenceUploadFailure::BodyOversize);
-                        }
-                        bytes.extend_from_slice(&chunk);
-                    }
-                    Ok(None) => break,
-                    Err(error) => {
-                        return Err(OomEvidenceUploadFailure::from_response_body_error(&error));
-                    }
-                }
-            }
-            let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-                return Err(OomEvidenceUploadFailure::InvalidBody);
-            };
-            if body
-                .get("oomEvidenceVersion")
-                .and_then(serde_json::Value::as_u64)
-                != Some(1)
-            {
-                return Err(OomEvidenceUploadFailure::MissingAck);
-            }
-            Ok(())
-        };
-        // Report which delivery stage failed. A bare warning cannot distinguish
-        // a rejected payload from an unconfigured receiver or a slow response.
-        let failure = match tokio::time::timeout(Duration::from_secs(2), send).await {
-            Ok(Ok(())) => return,
-            Ok(Err(failure)) => failure,
-            Err(_) => OomEvidenceUploadFailure::Timeout,
+        let Some(direct) = &self.direct else { return };
+        let reason = match tokio::time::timeout(
+            Duration::from_secs(2),
+            direct.evidence(evidence, sandbox_id),
+        )
+        .await
+        {
+            Ok(true) => return,
+            Ok(false) => "missing_ack",
+            Err(_) => "timeout",
         };
         warn!(
             run_id = self.run_id.as_ref().map(tracing::field::display),
-            reason = failure.reason(),
-            http_status = failure.http_status(),
-            "guest oom evidence upload unacknowledged; host evidence retained"
+            reason, "guest oom evidence upload unacknowledged; host evidence retained"
         );
     }
 
@@ -942,7 +863,7 @@ impl JobTelemetry {
             operation.is_first_run = self.is_first_run;
         }
         // Host collectors live for the Runner lifetime; keep their optional
-        // records bounded while outstanding API sends are slow.
+        // records bounded while outstanding Axiom sends are slow.
         if self.run_id.is_none() && self.pending.len() >= HOST_PENDING_LIMIT {
             // A completed send may have opened capacity since the last callback.
             // Try draining before dropping a new record from a full buffer.
@@ -1046,27 +967,24 @@ impl JobTelemetry {
                             break;
                         }
                         send_telemetry(
-                            &self.http,
                             run_id,
-                            &self.sandbox_token,
+                            self.direct.as_ref(),
                             runner_hostname.clone(),
                             batch,
                         )
                         .await;
                     }
                 } else {
-                    send_telemetry(
-                        &self.http,
-                        run_id,
-                        &self.sandbox_token,
-                        runner_hostname,
-                        ops,
-                    )
-                    .await;
+                    send_telemetry(run_id, self.direct.as_ref(), runner_hostname, ops).await;
                 }
             },
             drain_in_flight_flushes(run_id, in_flight_flushes),
         );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_rows(&self) -> serde_json::Value {
+        serde_json::to_value(self.pending.operations()).unwrap()
     }
 
     /// Snapshot of buffered ops for tests. Returns `(action_type, success, error)`
@@ -1193,13 +1111,12 @@ impl JobTelemetry {
             self.pending.take_all()
         };
 
-        let http = self.http.clone();
         let run_id = self.run_id;
-        let sandbox_token = self.sandbox_token.clone();
+        let direct = self.direct.clone();
         let runner_hostname = self.runner_hostname.clone();
 
         let handle = tokio::spawn(async move {
-            send_telemetry(&http, run_id, &sandbox_token, runner_hostname, ops).await;
+            send_telemetry(run_id, direct.as_ref(), runner_hostname, ops).await;
         });
         self.in_flight_flushes.push(handle);
     }
@@ -1207,9 +1124,8 @@ impl JobTelemetry {
 
 #[derive(Clone)]
 pub(crate) struct SandboxOpReporter {
-    http: HttpClient,
     run_id: Option<RunId>,
-    sandbox_token: String,
+    direct: Option<HostSink>,
     runner_hostname: Option<String>,
     sandbox_startup_path: Option<RunnerStartupPath>,
     is_first_run: Option<bool>,
@@ -1227,9 +1143,8 @@ impl SandboxOpReporter {
             })
             .collect();
         send_telemetry(
-            &self.http,
             self.run_id,
-            &self.sandbox_token,
+            self.direct.as_ref(),
             self.runner_hostname.clone(),
             ops,
         )
@@ -1384,6 +1299,8 @@ fn sandbox_op_at(
         profile_name: None,
         image_generation: None,
         home_reuse_result: None,
+        session_backup_downloaded_bytes: None,
+        session_backup_get_attempts: None,
         sandbox_reuse_result: None,
         runner_pre_spawn_concurrency_bucket: None,
         runner_resource_budget_vcpu_utilization_bucket: None,
@@ -1407,9 +1324,8 @@ async fn drain_in_flight_flushes(run_id: Option<RunId>, in_flight_flushes: Vec<J
 }
 
 async fn send_telemetry(
-    http: &HttpClient,
     run_id: Option<RunId>,
-    sandbox_token: &str,
+    direct: Option<&HostSink>,
     runner_hostname: Option<String>,
     ops: Vec<SandboxOp>,
 ) {
@@ -1417,58 +1333,16 @@ async fn send_telemetry(
         return;
     }
 
-    let payload = TelemetryPayload {
-        run_id: run_id.map(|run| run.to_string()),
-        runner_hostname,
-        runner_version: http.runner_version(),
-        sandbox_operations: ops,
-    };
-
-    let req = http
-        .request_route(routes::webhooks::run::telemetry::SEND, sandbox_token)
-        .timeout(TELEMETRY_TIMEOUT)
-        .json(&payload);
-
-    match req.send("telemetry").await {
-        Ok(resp) if !resp.status().is_success() => {
-            let status = resp.status();
-            let diagnostic = if status == reqwest::StatusCode::BAD_REQUEST {
-                rejection::read(resp, &payload).await
-            } else {
-                None
-            };
-            warn!(
-                run_id = run_id.as_ref().map(tracing::field::display),
-                status = %status,
-                runner_version = payload.runner_version,
-                operation_count = payload.sandbox_operations.len(),
-                rejection_field = diagnostic.as_ref().map(|value| value.schema_field.as_str()),
-                rejection_operation_index = diagnostic.as_ref().and_then(|value| value.operation_index),
-                rejection_operation = diagnostic.as_ref().and_then(|value| value.operation),
-                "telemetry flush rejected"
-            );
-        }
-        Err(error) => match &error {
-            runner_provider::ProviderError::ApiTransport(api_error) => warn!(
-                run_id = run_id.as_ref().map(tracing::field::display),
-                error = %error,
-                endpoint = api_error.request.endpoint_label,
-                method = %api_error.request.method,
-                host = %api_error.request.host,
-                path = %api_error.request.path,
-                client_request_id = %api_error.request.client_request_id,
-                client_session_id = %api_error.request.client_session_id,
-                client_version = %api_error.request.client_version,
-                failure_kind = api_error.failure_kind.as_str(),
-                failure_cause = api_error.failure_cause.as_str(),
-                error_summary = %api_error.summary,
-                "telemetry flush failed"
-            ),
-            _ => {
-                warn!(run_id = run_id.as_ref().map(tracing::field::display), error = %error, "telemetry flush failed")
-            }
-        },
-        _ => {}
+    let Some(direct) = direct else { return };
+    if !matches!(
+        tokio::time::timeout(
+            TELEMETRY_TIMEOUT,
+            direct.operations(&ops, runner_hostname.as_deref())
+        )
+        .await,
+        Ok(true)
+    ) {
+        warn!(run_id = ?run_id, operation_count = ops.len(), "Runner operations unconfirmed");
     }
 }
 
