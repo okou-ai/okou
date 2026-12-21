@@ -658,6 +658,20 @@ describe("POST /api/connectors/diagnostics/check", () => {
       );
       const runHeaders = { authorization: `Bearer ${okouToken}` };
 
+      const github = await accept(
+        client.check({
+          headers: runHeaders,
+          body: {
+            mode: "url",
+            method: "GET",
+            connectorSlug: "github",
+            url: "https://api.github.com/user",
+          },
+        }),
+        [200],
+      );
+      expect(github.body).toStrictEqual({ outcome: "no-match", scope: "run" });
+
       const live = await accept(
         client.check({
           headers: runHeaders,

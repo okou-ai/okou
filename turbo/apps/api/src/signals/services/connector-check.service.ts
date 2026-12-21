@@ -30,6 +30,7 @@ import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { variables } from "@okouai/db/schema/variable";
 import { command } from "ccstate";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -142,7 +143,9 @@ type ConnectorCheckTimeline =
   | {
       readonly kind: "run";
       readonly state: RunDiagnosticState;
-      readonly snapshot: DiagnosticConnectors | undefined;
+      readonly snapshot:
+        | Pick<ConnectorRuntimeSnapshot, "connectors" | "catalogIdentity">
+        | undefined;
     };
 
 interface ResolveConnectorCheckArgs {
@@ -1438,7 +1441,7 @@ interface UrlModeResolution {
 
 const isKnownLegacySelector$ = command(
   async (
-    { set },
+    { get, set },
     request: Extract<ConnectorCheckRequestBody, { readonly mode: "url" }>,
     timeline: ConnectorCheckTimeline,
     signal: AbortSignal,
@@ -1458,8 +1461,25 @@ const isKnownLegacySelector$ = command(
     ) {
       return false;
     }
-    // A legacy selector can name a known connector outside the Run. Only
-    // check existence here. Routing still uses the registered targets.
+    // A legacy selector may be outside the Run. Check only its existence
+    // against the same immutable release used for routing.
+    if (timeline.snapshot) {
+      const [entry] = await get(db$)
+        .select({ slug: connectorCatalogEntries.slug })
+        .from(connectorCatalogEntries)
+        .where(
+          and(
+            eq(
+              connectorCatalogEntries.hash,
+              timeline.snapshot.catalogIdentity.catalogDigest,
+            ),
+            eq(connectorCatalogEntries.slug, connectorSlug),
+          ),
+        );
+      signal.throwIfAborted();
+      return entry !== undefined;
+    }
+    // With no built-ins there is no captured release or built-in route.
     const selection = await set(
       readConnectorRuntimeAuthSelection$,
       { connectorSlugs: [connectorSlug] },

@@ -40,20 +40,18 @@ import {
 import {
   getConnectorRuntimeMethod,
   type ConnectorRuntimeLookup,
+  type ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogSlugJoin,
   connectorCatalogSlugRuntimeFromRows,
+  connectorRuntimeSlugSelectionReadPlan,
+  connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
-import {
-  currentCatalogSchema,
-  catalogIdentityColumns,
-  connectorCatalogRuntimeColumns,
-} from "./connector-catalog-columns";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
   buildCustomConnectorRuntimeContext,
   customConnectorRuntimeExecutionState,
@@ -608,26 +606,21 @@ const selectChatRuntimeAccounts$ = command(
 const loadBuiltinRuntimeCatalog$ = command(
   async ({ get }, builtinConnectorSlugs: readonly string[]) => {
     const db = get(db$);
-    const builtinCatalogSelection =
-      builtinConnectorSlugs.length > 0
-        ? connectorCatalogSlugRuntimeFromRows(
-            await db
-              .select({
-                current: catalogIdentityColumns,
-                entry: connectorCatalogRuntimeColumns,
-              })
-              .from(connectorCatalog)
-              .leftJoin(
-                connectorCatalogEntries,
-                connectorCatalogSlugJoin(builtinConnectorSlugs),
-              )
-              .where(currentCatalogSchema),
-            // A registered target without an entry becomes `absent` below.
-            {
-              runtimeConnectorSlugs: builtinConnectorSlugs,
-            },
-          )
-        : undefined;
+    let builtinCatalogSelection: ConnectorRuntimeSelection | undefined;
+    if (builtinConnectorSlugs.length > 0) {
+      const plan = connectorRuntimeSlugSelectionReadPlan({
+        connectorSlugs: builtinConnectorSlugs,
+      });
+      const rows = await db
+        .select(plan.columns)
+        .from(connectorCatalog)
+        .leftJoin(connectorCatalogEntries, plan.join)
+        .where(currentCatalogSchema);
+      builtinCatalogSelection = connectorRuntimeSlugSelectionFromRows(
+        plan.selection,
+        rows,
+      );
+    }
     const builtinCatalogConnectorSlugs = new Set(
       builtinCatalogSelection?.connectors.keys() ?? [],
     );
@@ -919,7 +912,7 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
     args: ConnectorRuntimeTargetResolutionInput,
   ): Promise<{
     readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
-    readonly builtinCatalogSelection: ConnectorRuntimeLookup | undefined;
+    readonly builtinCatalogSelection: ConnectorRuntimeSelection | undefined;
   }> => {
     if (args.targets.length === 0) {
       return { runtimes: [], builtinCatalogSelection: undefined };
