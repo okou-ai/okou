@@ -79,7 +79,7 @@ struct Screen {
 
 #[derive(Clone)]
 enum Event {
-    Output(Arc<[u8]>),
+    Output { bytes: Arc<[u8]>, alternate: bool },
     Size(u16, u16),
     Control(Uuid),
 }
@@ -301,7 +301,10 @@ async fn read_pty(master: Arc<AsyncFd<File>>, state: Arc<Mutex<Screen>>) -> io::
         }
         let data = buffer.get(..n).ok_or(io::ErrorKind::InvalidData)?;
         screen.parser.process(data);
-        let _ = screen.events.send(Event::Output(data.into()));
+        let _ = screen.events.send(Event::Output {
+            bytes: data.into(),
+            alternate: screen.parser.screen().alternate_screen(),
+        });
     }
 }
 
@@ -333,6 +336,9 @@ async fn write_pty(
 
 struct View {
     id: Uuid,
+    // A snapshot only contains the visible grid. A viewer joining inside a
+    // full-screen application has no primary grid to restore on exit.
+    needs_primary: bool,
     events: broadcast::Receiver<Event>,
     stop: CancellationToken,
 }
@@ -400,6 +406,7 @@ impl Hub {
         Ok((
             View {
                 id,
+                needs_primary: screen.parser.screen().alternate_screen(),
                 events: screen.events.subscribe(),
                 stop: session.stop.clone(),
             },
@@ -423,6 +430,25 @@ async fn output(out: &mut (impl AsyncWrite + Unpin), data: &[u8]) -> io::Result<
         write_json(out, &json!({"type":"output","data":STANDARD.encode(chunk)})).await?;
     }
     Ok(())
+}
+
+async fn send_snapshot(
+    out: &mut (impl AsyncWrite + Unpin),
+    hub: &Hub,
+    target: SessionTarget,
+    viewer: Uuid,
+) -> io::Result<Option<View>> {
+    let Ok((next, bytes, cols, rows, control)) = hub.attach(target, viewer) else {
+        return Ok(None);
+    };
+    write_json(
+        out,
+        &json!({"type":"snapshot","id":next.id,"cols":cols,"rows":rows}),
+    )
+    .await?;
+    output(out, &bytes).await?;
+    write_json(out, &json!({"type":"control","control":control})).await?;
+    Ok(Some(next))
 }
 
 async fn next_event(view: &mut Option<View>) -> Option<Event> {
@@ -453,7 +479,21 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
                     write_json(&mut out, &hub.list()).await?;
                 }
                 event=next_event(&mut view)=>match event{
-                    Some(Event::Output(bytes))=>output(&mut out,&bytes).await?,
+                    Some(Event::Output { bytes, alternate }) => {
+                        // Replace just this subscription at the snapshot boundary.
+                        // Already-buffered output up to that point is in the new grid.
+                        if !alternate
+                            && let Some(current) = &view
+                            && current.needs_primary
+                            && let Some(next) = send_snapshot(
+                                &mut out, hub, SessionTarget::Existing(current.id), viewer,
+                            ).await?
+                        {
+                            view = Some(next);
+                        } else {
+                            output(&mut out, &bytes).await?;
+                        }
+                    },
                     Some(Event::Size(cols,rows))=>write_json(&mut out,&json!({"type":"size","cols":cols,"rows":rows})).await?,
                     Some(Event::Control(owner))=>write_json(&mut out,&json!({"type":"control","control":owner==viewer})).await?,
                     None=>{view=None;write_json(&mut out,&json!({"type":"detached"})).await?;}
@@ -499,18 +539,11 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
             }
             _ => continue,
         };
-        let Ok((next, bytes, cols, rows, control)) = hub.attach(target, viewer) else {
+        if let Some(next) = send_snapshot(&mut out, hub, target, viewer).await? {
+            view = Some(next);
+        } else {
             write_json(&mut out, &json!({"type":"unavailable"})).await?;
-            continue;
-        };
-        write_json(
-            &mut out,
-            &json!({"type":"snapshot","id":next.id,"cols":cols,"rows":rows}),
-        )
-        .await?;
-        output(&mut out, &bytes).await?;
-        write_json(&mut out, &json!({"type":"control","control":control})).await?;
-        view = Some(next);
+        }
     }
 }
 
@@ -518,6 +551,77 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    // Reproduce what the viewer can display from its snapshot and the live stream.
+    async fn read_watching_screen(
+        client: &mut tokio::io::DuplexStream,
+        screen: &mut vt100::Parser,
+        id: Uuid,
+        marker: &str,
+    ) {
+        let mut replaying = false;
+        loop {
+            let message: Value = read_json(client).await.unwrap();
+            match message["type"].as_str() {
+                Some("snapshot") => {
+                    assert_eq!(message["id"], json!(id));
+                    *screen = vt100::Parser::default();
+                    replaying = true;
+                }
+                Some("output") => {
+                    screen.process(&STANDARD.decode(message["data"].as_str().unwrap()).unwrap());
+                }
+                Some("control") => {
+                    assert_eq!(message["control"], false);
+                    replaying = false;
+                }
+                _ => panic!("unexpected terminal event: {message}"),
+            }
+            if !replaying && screen.screen().contents().contains(marker) {
+                return;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn joining_a_full_screen_program_restores_the_shell_on_exit() {
+        let hub = Hub::default();
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            let owner = Uuid::new_v4();
+            let (mut original, ..) = hub.attach(SessionTarget::New(None), owner).unwrap();
+            let id = original.id;
+            // The literal markers never appear in the command echoed by the PTY.
+            let script = concat!(
+                "printf '\\033[2J\\033[Hshell-%s\\r\\n' before; ",
+                "printf '\\033[?1049h\\033[2J\\033[Heditor-%s' active; read -r line; ",
+                "printf '\\033[?1049lshell-%s\\r\\n' after; read -r line\n",
+            );
+            hub.input(id, owner, script.as_bytes().to_vec());
+            let mut first = vt100::Parser::default();
+            while !first.screen().contents().contains("editor-active") {
+                if let Event::Output { bytes, .. } = original.events.recv().await.unwrap() {
+                    first.process(&bytes);
+                }
+            }
+            write_json(&mut client, &json!({"type":"attach","id":id}))
+                .await
+                .unwrap();
+            let mut joined = vt100::Parser::default();
+            read_watching_screen(&mut client, &mut joined, id, "editor-active").await;
+            assert!(!joined.screen().contents().contains("shell-before"));
+
+            hub.input(id, owner, b"\n".to_vec());
+            read_watching_screen(&mut client, &mut joined, id, "shell-after").await;
+            let contents = joined.screen().contents();
+            assert!(contents.contains("shell-before"), "{contents:?}");
+            assert!(!contents.contains("editor-active"), "{contents:?}");
+        };
+        tokio::select! {
+            result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
+        }
+    }
 
     #[tokio::test]
     async fn reattached_snapshot_keeps_the_clamped_terminal_dimensions() {
