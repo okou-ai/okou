@@ -1296,7 +1296,7 @@ function BrowserRecoveryActions({
   const { pending, retryImage, reconnect, navigate } = recovery;
   return (
     <>
-      {controls.canReload && (
+      {controls.canReload ? (
         <Button
           type="button"
           variant="neutral"
@@ -1310,8 +1310,7 @@ function BrowserRecoveryActions({
             return $.browserViewer.reload;
           })}
         </Button>
-      )}
-      {controls.showImageRetry ? (
+      ) : controls.showImageRetry ? (
         <Button
           type="button"
           variant="outline"

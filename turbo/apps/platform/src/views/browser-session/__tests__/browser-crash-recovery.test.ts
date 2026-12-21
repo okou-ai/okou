@@ -1,6 +1,6 @@
 import { screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { click } from "../../../__tests__/page-helper.ts";
+import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   expectStreamingAt,
@@ -87,7 +87,8 @@ test("browser-page-crash-003 A crash on the separate image channel stays unavail
   ).toBe(next);
 });
 
-test("browser-page-crash-005 Reload keeps the recovered tab navigable after a late frame tree", async () => {
+test("browser-page-crash-005 A crash during startup offers only Reload and a late frame tree leaves the tab navigable", async () => {
+  const { reports } = context.mocks.sentry();
   const viewer = scopedViewer(context);
   const { cdp, first } = viewer;
   const oldFrame = cdp.holdNext("Page.getFrameTree", first);
@@ -100,6 +101,8 @@ test("browser-page-crash-005 Reload keeps the recovered tab navigable after a la
   cdp.event("Inspector.targetCrashed", {}, cdp.pageSession(first));
   await screen.findByText("Browser view unavailable");
   expect(input()).toBeDisabled();
+  const actions = queryAllByRoleFast("button", screen.getByRole("status"));
+  expect(actions).toMatchObject([{ textContent: "Reload" }]);
   click(reload());
   await expectStreamingAt(firstUrl);
   const recovered = "https://survey.example/resumed";
@@ -120,6 +123,16 @@ test("browser-page-crash-005 Reload keeps the recovered tab navigable after a la
   expect(onRead).toHaveBeenCalledWith();
   expect(screen.getByLabelText("Address")).toHaveValue(recovered);
   expect(input()).toBeEnabled();
+  expect(reports).toMatchObject([
+    {
+      context: {
+        contexts: {
+          browser_viewer: { kind: "target-crashed" },
+          browser_recovery: { phase: "acquisition", outcome: "terminal" },
+        },
+      },
+    },
+  ]);
   expect(
     [...cdp.requests].reverse().find((request) => {
       return (
