@@ -69,21 +69,13 @@ final class ShareChatTests: XCTestCase {
       })
   }
 
-  func testSharedNativeComposerKeepsNewlinesAndCommitsMarkedTextBeforeSending() async {
-    do {
-      try await verifySharedNativeComposer()
-    } catch {
-      XCTFail("Shared native composer integration failed: \(error)")
-    }
-  }
-
-  private func verifySharedNativeComposer() async throws {
+  func testSharedNativeComposerKeepsNewlinesAndCommitsMarkedTextBeforeSending() async throws {
     let fixture = ShareChatFixture()
     let draft = ShareChatStore(
       client: fixture.http.client, selection: try await selectFiles(["notes"]),
       allowsSharing: { true })
     defer { draft.close() }
-    let host = ShareChatTestHost(
+    let host = UIHostingController(
       rootView: StoreProvider(draft.graph) {
         ShareChatView(draft: draft, cancel: {}, finish: {})
           .transaction {
@@ -91,9 +83,7 @@ final class ShareChatTests: XCTestCase {
             $0.disablesAnimations = true
           }
       })
-    let window = try await mountNativeHost(host) { window in
-      host.appeared && mentionInputs(in: host.view).first?.window === window
-    }
+    let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
@@ -284,16 +274,5 @@ final class ShareChatTests: XCTestCase {
       return try XCTUnwrap(NSItemProvider(contentsOf: file))
     }
     return try await ShareAttachmentSelection.load(providers)
-  }
-}
-
-/// A NavigationStack can mount its editor before UIKit finishes its first appearance.
-@MainActor
-private final class ShareChatTestHost<Content: View>: UIHostingController<Content> {
-  var appeared = false
-
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    appeared = true
   }
 }
