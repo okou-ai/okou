@@ -8,6 +8,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.workflows.ChatWorkflow
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.WorkflowAccess
 import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
@@ -1228,35 +1229,17 @@ class WorkflowModel(
     internal fun save(editor: WorkflowEdit, replacing: WorkflowDetailFileContentsItem? = null) {
         val state = mutable.value
         val detail = state.detail ?: return
-        if (
-            state.editor != editor ||
-                !editor.canSave ||
-                state.issue?.failure == WorkflowWriteFailure.UncertainCreate
-        )
-            return
+        if (state.editor != editor) return
+        val status = WorkflowEditStatus(state, detail, editor)
+        if (!status.canSave) return
         when (editor) {
             is WorkflowEdit.File -> {
-                val files = detail.files ?: return
-                if (workflowPathError(editor.path, files) != null || !editor.fitsFileLimits(files))
-                    return
-                val existing = detail.fileContents?.find { it.path == editor.path }
-                if (editor.original == null && existing != replacing) return
+                if (status.replacement != replacing) return
                 changeFile(detail, editor.path, editor.original ?: replacing?.content, editor.text)
             }
             is WorkflowEdit.Instructions ->
-                mutate(contentWrite = true) { before ->
-                    val confirmed = operations.updateWorkflow(before.id, editor.updateRequest())
-                    if (confirmed.id != before.id) throw ApiFailure.IncompatibleResponse()
-                    publishDetail(
-                        confirmed.copy(
-                            fileContents =
-                                before.fileContents.takeIf { before.files == confirmed.files },
-                        ),
-                    )
-                }
-            is WorkflowEdit.Rule -> {
-                if (editor.blockingConnection(detail, state.connections) == null) saveRule(editor)
-            }
+                mutate(contentWrite = true) { updateContent(it.id, editor.updateRequest()) }
+            is WorkflowEdit.Rule -> saveRule(editor)
         }
     }
 
@@ -1322,17 +1305,17 @@ class WorkflowModel(
             val request =
                 withContext(Dispatchers.Default) { latest.fileUpdate(path, expected, replacement) }
             if (!authorized() || selected != detail.id) return@mutate
-            val updated = operations.updateWorkflow(detail.id, request)
-            if (updated.id != detail.id) throw ApiFailure.IncompatibleResponse()
-            publishDetail(
-                updated.copy(
-                    fileContents =
-                        request.files?.map { file ->
-                            WorkflowDetailFileContentsItem(file.path, file.content)
-                        },
-                ),
-            )
+            updateContent(detail.id, request)
         }
+    }
+
+    private suspend fun updateContent(id: String, request: UpdateWorkflowRequest) {
+        val confirmed = operations.updateWorkflow(id, request)
+        if (confirmed.id != id) throw ApiFailure.IncompatibleResponse()
+        publishDetail(confirmed)
+        // Paths and sizes cannot identify a version. Only a complete read supplies the text.
+        if (selected == id && !confirmed.files.isNullOrEmpty() && confirmed.completeFiles() == null)
+            readsAfterWrite.add(WorkflowReadScope.Detail)
     }
 
     private fun saveRule(editor: WorkflowEdit.Rule) {

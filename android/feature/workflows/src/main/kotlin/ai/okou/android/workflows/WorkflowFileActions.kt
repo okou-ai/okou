@@ -85,10 +85,11 @@ internal fun WorkflowFileRow(
     enabled: Boolean,
 ) {
     val content = detail.fileContents?.firstOrNull { it.path == path }?.content
+    val ready = enabled && content != null
     var deleting by remember(detail.id, path, content) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(
-            enabled = enabled && content != null,
+            enabled = ready,
             modifier = Modifier.weight(1f),
             onClick = {
                 if (content != null)
@@ -104,8 +105,8 @@ internal fun WorkflowFileRow(
         ) {
             Text(path, Modifier.fillMaxWidth())
         }
-        if (state.contentEditable && content != null) {
-            WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, path)) { dismiss ->
+        if (state.contentEditable) {
+            WorkflowOverflow(ready, stringResource(R.string.workflow_actions, path)) { dismiss ->
                 listOf(
                     WorkspaceMenuItem(
                         stringResource(UiR.string.okou_action_delete),
@@ -116,7 +117,7 @@ internal fun WorkflowFileRow(
                     },
                 )
             }
-            if (deleting)
+            if (deleting && content != null)
                 WorkflowChangeDialog(
                     state,
                     stringResource(R.string.workflow_delete_file),

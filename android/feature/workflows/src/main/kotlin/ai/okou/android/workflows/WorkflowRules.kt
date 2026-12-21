@@ -175,9 +175,35 @@ internal fun WorkflowDetail.canEdit(
         is WorkflowEdit.Rule -> editor.id?.let(::canManageAutomation) ?: canAddAutomation
     }
 
+// Both the editor and the write boundary evaluate the draft against the current detail.
+internal class WorkflowEditStatus(
+    state: WorkflowState,
+    detail: WorkflowDetail,
+    draft: WorkflowEdit,
+) {
+    private val file = draft as? WorkflowEdit.File
+    private val files = detail.files.orEmpty()
+    val available = !state.writing && detail.canEdit(draft, state.contentEditable)
+    val pathError = file?.let { workflowPathError(it.path, files) }
+    val fitsLimits = file == null || file.fitsFileLimits(files)
+    val replacement =
+        if (file != null && file.original == null)
+            detail.fileContents?.find { it.path == file.path }
+        else null
+    val connectionRequired =
+        (draft as? WorkflowEdit.Rule)?.blockingConnection(detail, state.connections)
+    val canSave =
+        available &&
+            state.issue?.failure != WorkflowWriteFailure.UncertainCreate &&
+            when (draft) {
+                is WorkflowEdit.File -> draft.changed && pathError == null && fitsLimits
+                is WorkflowEdit.Instructions -> draft.canSave
+                is WorkflowEdit.Rule -> draft.canSave && connectionRequired == null
+            }
+}
+
 internal sealed interface WorkflowEdit {
     val changed: Boolean
-    val canSave: Boolean
 
     data class File(
         val path: String,
@@ -189,9 +215,6 @@ internal sealed interface WorkflowEdit {
 
         override val changed
             get() = !readOnly && text != original
-
-        override val canSave
-            get() = changed && workflowPathError(path) == null && fitsFileLimits(emptyList())
 
         override fun toString() = "WorkflowFile(readOnly=$readOnly)"
     }
@@ -210,7 +233,7 @@ internal sealed interface WorkflowEdit {
         override val changed
             get() = original != submittedValue
 
-        override val canSave
+        val canSave
             get() = changed && value.valid
 
         fun updateRequest() = submittedValue.changesFrom(original)
@@ -245,7 +268,7 @@ internal sealed interface WorkflowEdit {
                     (value.trigger.source == RuleSource.Calendar &&
                         original.calendarId != value.calendarId)
 
-        override val canSave
+        val canSave
             get() = (id == null || changed) && value.valid
 
         fun blockingConnection(detail: WorkflowDetail, connected: Set<String>?): RuleSource? {

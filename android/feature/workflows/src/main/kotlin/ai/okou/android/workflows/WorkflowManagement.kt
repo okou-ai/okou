@@ -503,31 +503,19 @@ internal fun WorkflowEditor(
             val deadline = schedule.once.instant?.toKotlinInstant()
             deadline == null || deadline <= rememberExpiryClock(listOf(deadline), now)
         } else false
-    val available = !state.writing && detail.canEdit(editor, state.contentEditable)
+    val status = WorkflowEditStatus(state, detail, editor)
+    val available = status.available
     val file = editor as? WorkflowEdit.File
     val readOnly = file?.readOnly == true
-    val files = detail.files.orEmpty()
-    val pathError = file?.let { workflowPathError(it.path, files) }
-    val fitsLimits = file == null || file.fitsFileLimits(files)
-    val existing =
-        if (file != null && file.original == null)
-            detail.fileContents?.find { it.path == file.path }
-        else null
-    val connectionRequired = activeRule?.blockingConnection(detail, state.connections)
+    val existing = status.replacement
+    val connectionRequired = status.connectionRequired
     val connector = connectionRequired?.connector
     val showConnectionAction = connector != null && state.connections != null
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             activeRule?.value?.trigger?.source?.connector != null
         }
-    val saveEnabled =
-        available &&
-            !invalidOnce &&
-            editor.canSave &&
-            fitsLimits &&
-            pathError == null &&
-            connectionRequired == null &&
-            state.issue?.failure != WorkflowWriteFailure.UncertainCreate
+    val saveEnabled = status.canSave && !invalidOnce
     var confirmReplacement by remember(editing, existing, saveEnabled) { mutableStateOf(false) }
     if (confirmReplacement && existing != null && file != null) {
         OkouConfirmationDialog(
@@ -634,9 +622,11 @@ internal fun WorkflowEditor(
                                         stringResource(UiR.string.okou_field_required),
                                         invalidMessage =
                                             stringResource(
-                                                pathError ?: R.string.workflow_invalid_path,
+                                                status.pathError ?: R.string.workflow_invalid_path,
                                             ),
-                                        accepts = { workflowPathError(it, files) == null },
+                                        accepts = {
+                                            workflowPathError(it, detail.files.orEmpty()) == null
+                                        },
                                     ),
                             )
                         else Text(draft.path)
@@ -654,9 +644,12 @@ internal fun WorkflowEditor(
                             val limit = stringResource(R.string.workflow_file_limit)
                             Text(
                                 limit,
-                                modifier = Modifier.semantics { if (!fitsLimits) error(limit) },
+                                modifier =
+                                    Modifier.semantics { if (!status.fitsLimits) error(limit) },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (fitsLimits) colors.onSurfaceVariant else colors.error,
+                                color =
+                                    if (status.fitsLimits) colors.onSurfaceVariant
+                                    else colors.error,
                             )
                             if (detail.completeFiles() == null)
                                 WorkflowNotice(R.string.workflow_files_missing)

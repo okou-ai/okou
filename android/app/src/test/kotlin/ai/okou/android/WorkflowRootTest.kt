@@ -1340,21 +1340,40 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    fun editingOneAttachmentKeepsTheOthersAndPublishesTheConfirmedText() {
+    fun renamingAWorkflowShowsASameSizeAttachmentChangeFromAnotherEditor() {
+        val path = "notes.txt"
+        app.fixture.releaseFiles = mapOf(path to "old")
+        openEditInstructions()
+        desc("Display name").performTextReplacement("Renamed checklist")
+        app.fixture.releaseFiles = mapOf(path to "new")
+        tag("workflow_save").assertIsEnabled().performClick()
+        awaitTag("workflow_detail_title").assertTextContains("Renamed checklist")
+        awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
+        desc("File content").assertTextContains("new")
+    }
+
+    @Test
+    fun editingOneAttachmentKeepsSiblingsAndShowsALaterServerEdit() {
         val path = "docs/checks.md"
         app.fixture.releaseFiles = mapOf(path to "Review the notes", "template.txt" to "Summary")
         openWorkflowDetail()
         text(path).performScrollTo().performClick()
         val field = desc("File content")
         field.assertTextContains("Review the notes").performTextReplacement("Review the changes")
+        // Another client edits the same path between the PATCH and the detail refresh.
+        app.fixture.beforeReleaseDetailRead = {
+            val files = app.fixture.releaseFiles
+            if (files[path] == "Review the changes")
+                app.fixture.releaseFiles = files + (path to "Later server edit")
+        }
         tag("workflow_save").assertIsEnabled().performClick()
         waitForTag("workflow_detail_title")
+        awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
         assertEquals(
-            mapOf(path to "Review the changes", "template.txt" to "Summary"),
+            mapOf(path to "Later server edit", "template.txt" to "Summary"),
             app.fixture.releaseFiles,
         )
-        text(path).performScrollTo().performClick()
-        field.assertTextContains("Review the changes")
+        field.assertTextContains("Later server edit")
     }
 
     @Test

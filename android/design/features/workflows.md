@@ -70,6 +70,10 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   under the same discard and failure rules as instructions. If the file
   disappears while being edited, keep modified text as an unsaved addition.
   Saving an addition at an existing path always asks before replacing it.
+  After saving instructions or files, show the confirmed metadata immediately.
+  When a nonempty file list lacks bodies, refresh the open detail and keep
+  file actions disabled until the current text arrives. A failed refresh
+  leaves the confirmed save visible and uses the detail read error.
 
 ## Import skills
 

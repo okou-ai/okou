@@ -146,6 +146,78 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun titleSaveWaitsForFreshBodiesBeforeOfferingFileActions() = workflowTest {
+        val old = WorkflowDetailFileContentsItem("notes.txt", "old")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(old.path, 3.0)),
+                fileContents = listOf(old),
+            )
+        openWorkflow()
+        val reads = service.detailReads
+        val pending = service.holdDetail()
+        val metadata = service.detail.copy(displayName = "Renamed", fileContents = null)
+        service.updateInstructions = { _, request ->
+            assertNull(request.files)
+            metadata
+        }
+        val original = editableInstructions()
+        editAndSave(original.copy(value = original.value.copy(title = "Renamed")))
+
+        assertEquals(reads + 1, service.detailReads)
+        assertEquals("Renamed", ui.detail?.displayName)
+        assertFalse(ui.isEditing)
+        assertFalse(ui.writing)
+        assertNull(checkNotNull(ui.detail).completeFiles())
+        model.deleteFile(workflowId, old.path, old.content)
+        runCurrent()
+        assertEquals(1, service.workflowUpdates.size)
+        assertEquals(reads + 1, service.detailReads)
+        val latest = old.copy(content = "new")
+        completeAndRun(pending, metadata.copy(fileContents = listOf(latest)))
+        assertEquals(listOf(latest), ui.detail?.completeFiles())
+    }
+
+    @Test
+    fun failedFileRefreshKeepsTheSavedTitleAndReportsAReadFailure() = workflowTest {
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem("notes.txt", 3.0)),
+                fileContents = listOf(WorkflowDetailFileContentsItem("notes.txt", "old")),
+            )
+        openWorkflow()
+        service.updateInstructions = { _, _ ->
+            service.detail.copy(
+                displayName = "Renamed",
+                files = listOf(WorkflowDetailFilesItem("notes.txt", 6.0)),
+                fileContents = null,
+            )
+        }
+        service.detailRead = { throw networkError() }
+        val original = editableInstructions()
+        editAndSave(original.copy(value = original.value.copy(title = "Renamed")))
+        advance(6_000)
+        assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+        assertEquals("Renamed", ui.detail?.displayName)
+        assertNull(checkNotNull(ui.detail).completeFiles())
+        assertFalse(ui.isEditing)
+        assertNull(ui.issue)
+        assertEquals(1, service.workflowUpdates.size)
+    }
+
+    @Test
+    fun emptyAttachmentSetNeedsNoExtraRead() = workflowTest {
+        service.detail = service.detail.copy(files = emptyList(), fileContents = null)
+        openWorkflow()
+        val reads = service.detailReads
+        val original = editableInstructions()
+        editAndSave(original.copy(value = original.value.copy(instruction = "Updated")))
+        assertEquals("Updated", ui.detail?.instruction)
+        assertTrue(checkNotNull(ui.detail?.completeFiles()).isEmpty())
+        assertEquals(reads, service.detailReads)
+    }
+
+    @Test
     fun uploadCannotReplaceAnExistingFileWithoutConfirmingThatContent() = workflowTest {
         val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
         service.detail =
@@ -178,7 +250,8 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val deleted = missing.copy(files = emptyList(), fileContents = emptyList())
         assertTrue(session.receiveConfirmed(deleted))
         assertEquals(draft.copy(original = null), session.draft)
-        assertTrue(session.draft.canSave)
+        val state = WorkflowState().copy(detail = deleted)
+        assertTrue(WorkflowEditStatus(state, deleted, session.draft).canSave)
         assertFalse(session.receiveConfirmed(deleted, contentEditable = false))
     }
 
@@ -192,6 +265,9 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         openWorkflow()
         val initialReads = service.detailReads
         val draft = WorkflowEdit.File("notes/child", "two")
+        val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), draft)
+        assertEquals(R.string.workflow_file_path_conflict, status.pathError)
+        assertFalse(status.canSave)
         model.edit(draft)
         saveAndRun(draft)
         assertEquals(draft, ui.editor)
