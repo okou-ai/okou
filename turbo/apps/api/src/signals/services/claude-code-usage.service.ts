@@ -62,18 +62,40 @@ function liveWindow(
 }
 
 function modelKey(id: string | null | undefined, label: string): string {
+  // Claude can report the same family as a named field and a scoped limit.
+  const family = label.toLowerCase();
+  if (family === "opus" || family === "sonnet") {
+    return family;
+  }
   const source = (id?.trim() || label).toLowerCase();
   return source.replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "") || source;
 }
 
-function parseLimits(limits: readonly unknown[], nowMs: number) {
+function parseLimits(usage: zInfer<typeof usageSchema>, nowMs: number) {
   let fiveHour: SubscriptionUsageWindowMetadata | null = null;
   let weekly: SubscriptionUsageWindowMetadata | null = null;
   const models = new Map<string, SubscriptionModelUsageWindowMetadata>();
+  const nested = usage.rate_limits;
+
+  // A single exhausted model must never exhaust the shared weekly pool.
+  for (const [field, label] of [
+    ["seven_day_opus", "Opus"],
+    ["seven_day_sonnet", "Sonnet"],
+  ] as const) {
+    const window = liveWindow(
+      nested?.[field] ?? usage[field],
+      WEEK_SECONDS,
+      nowMs,
+    );
+    if (window) {
+      const key = label.toLowerCase();
+      models.set(key, { key, label, ...window });
+    }
+  }
 
   // Limits can mix account-wide rows with model or surface scopes. Even an
   // inactive model (e.g. Fable) can have a measured, unexpired weekly limit.
-  for (const raw of limits) {
+  for (const raw of nested?.limits ?? usage.limits ?? []) {
     const entry = limitSchema.safeParse(raw);
     if (!entry.success) {
       continue;
@@ -99,22 +121,6 @@ function parseLimits(limits: readonly unknown[], nowMs: number) {
   return { fiveHour, weekly, models };
 }
 
-// Older responses may only include the individual weekly meters.
-function legacyWeekly(usage: zInfer<typeof usageSchema>, nowMs: number) {
-  let weekly: SubscriptionUsageWindowMetadata | null = null;
-  for (const key of ["seven_day_opus", "seven_day_sonnet"] as const) {
-    const window = liveWindow(
-      usage.rate_limits?.[key] ?? usage[key],
-      WEEK_SECONDS,
-      nowMs,
-    );
-    if (window && (window.usedPercent ?? 0) > (weekly?.usedPercent ?? -1)) {
-      weekly = window;
-    }
-  }
-  return weekly;
-}
-
 /** Parse a successful /api/oauth/usage observation without trusting profile fields. */
 export function parseClaudeCodeUsageResponseJson(
   json: string,
@@ -126,7 +132,7 @@ export function parseClaudeCodeUsageResponseJson(
   }
   const usage = parsed.data;
   const nested = usage.rate_limits;
-  const limits = parseLimits(nested?.limits ?? usage.limits ?? [], nowMs);
+  const limits = parseLimits(usage, nowMs);
   const fiveHour =
     liveWindow(
       nested?.five_hour ?? usage.five_hour,
@@ -135,8 +141,7 @@ export function parseClaudeCodeUsageResponseJson(
     ) ?? limits.fiveHour;
   const weekly =
     liveWindow(nested?.seven_day ?? usage.seven_day, WEEK_SECONDS, nowMs) ??
-    limits.weekly ??
-    legacyWeekly(usage, nowMs);
+    limits.weekly;
   const { models } = limits;
 
   if (!fiveHour && !weekly && models.size === 0) {

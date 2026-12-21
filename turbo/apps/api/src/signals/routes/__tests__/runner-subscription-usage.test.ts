@@ -300,7 +300,16 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     });
     const execution = await runsApi.executionInput(runId);
     tokens.set(runId, execution.sandboxToken);
-    return { actor, accountId: providerId, execution };
+    const publish = (responseBody: string, httpStatus = 200) => {
+      return publishUsage(execution.firewallToken, {
+        accountId: providerId,
+        endpoint: "claude_code_usage",
+        observedAtMs: now(),
+        httpStatus,
+        responseBody,
+      });
+    };
+    return { actor, accountId: providerId, execution, publish };
   }
 
   it("reports only the running account's measured quotas and never queries Claude on refresh", async () => {
@@ -402,19 +411,63 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     expect(directReads).toBe(0);
   });
 
+  it("keeps Opus and Sonnet limits separate from the shared weekly quota", async () => {
+    const start = Date.UTC(2030, 6, 1, 10);
+    mockNow(start);
+    const { actor, accountId, publish } = await startClaudeRun();
+    const resetAt = new Date(start + WEEK * 1000).toISOString();
+    const body = {
+      five_hour: { utilization: 10 },
+      seven_day_opus: { utilization: 100, resets_at: resetAt },
+      seven_day_sonnet: { utilization: 20, resets_at: resetAt },
+    };
+    await expect(publish(JSON.stringify(body))).resolves.toStrictEqual({
+      status: "published",
+    });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionNextResetAt: null,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 90 },
+        weekly: null,
+        modelWindows: [
+          { key: "opus", label: "Opus", remainingPercent: 0, resetAt },
+          { key: "sonnet", label: "Sonnet", remainingPercent: 80, resetAt },
+        ],
+      },
+    });
+
+    mockNow(start + 1000);
+    await expect(
+      publish(
+        JSON.stringify({
+          ...body,
+          seven_day: { utilization: 30 },
+          limits: [
+            {
+              kind: "weekly_scoped",
+              scope: { model: { id: "claude-opus", display_name: "Opus" } },
+              percent: 100,
+              resets_at: resetAt,
+            },
+          ],
+        }),
+      ),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionUsage: {
+        weekly: { remainingPercent: 70 },
+        modelWindows: [
+          { key: "opus", remainingPercent: 0 },
+          { key: "sonnet", remainingPercent: 80 },
+        ],
+      },
+    });
+  });
+
   it("accepts nested limits and ignores failed, malformed or expired observations", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
     mockNow(start);
-    const { actor, accountId, execution } = await startClaudeRun();
-    const publish = (responseBody: string, httpStatus = 200) => {
-      return publishUsage(execution.firewallToken, {
-        accountId,
-        endpoint: "claude_code_usage",
-        observedAtMs: now(),
-        httpStatus,
-        responseBody,
-      });
-    };
+    const { actor, accountId, publish } = await startClaudeRun();
     const usage = JSON.stringify({
       rate_limits: {
         limits: [
