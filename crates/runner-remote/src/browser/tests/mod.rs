@@ -203,7 +203,12 @@ impl Harness {
         sandbox.bind_run_control(&run_id.to_string()).unwrap();
         let cancel = CancellationToken::new();
         let run = runtime
-            .install(&sandbox, &execution_context_for_test(run_id), &cancel)
+            .install(
+                &sandbox,
+                &execution_context_for_test(run_id),
+                &cancel,
+                &CancellationToken::new(),
+            )
             .unwrap();
         Self {
             api,
@@ -627,11 +632,14 @@ async fn changed_binding_replaces_proxy_and_run_cancellation_releases_peer_reser
     let mut peer = h.dial().await;
     send_version(&mut peer, 29).await;
     assert_eq!(h.endpoint.acceptor.reservations.load(Ordering::SeqCst), 1);
-    let endpoint = Arc::clone(&h.endpoint);
     h.cancel.cancel();
-    h.finish().await;
+    assert_eq!(
+        h.use_browser().await,
+        json!({"type":"error","code":"unavailable","delivery":"not_dispatched"})
+    );
     within(second.closed).await.unwrap();
-    assert_eq!(endpoint.disarms.load(Ordering::SeqCst), 1);
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 1);
+    h.finish().await;
     assert!(
         within(peer.next())
             .await
@@ -911,7 +919,12 @@ async fn unaffiliated_transport_is_rejected_without_an_api_request() {
     sandbox.bind_run_control(&id.to_string()).unwrap();
     let run = h
         .runtime
-        .install(&sandbox, &execution_context_for_test(id), &h.cancel)
+        .install(
+            &sandbox,
+            &execution_context_for_test(id),
+            &h.cancel,
+            &h.cancel,
+        )
         .unwrap();
     let mut stream = acceptor.connect(&output, SANDBOX).await;
     let request = serde_json::from_str(
