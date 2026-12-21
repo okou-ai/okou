@@ -611,7 +611,9 @@
     "current": {
       "empty": "暂无生效中的权限",
       "error": "无法加载权限",
-      "noActions": "所有操作均需批准或已被禁止"
+      "noActions": "所有操作均需批准或已被禁止",
+      "noResults": "没有匹配的连接器或设备",
+      "search": "搜索"
     },
     "dates": {
       "today": "今天，{{date}}",

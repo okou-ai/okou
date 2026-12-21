@@ -616,7 +616,9 @@
     "current": {
       "empty": "Aucune autorisation active",
       "error": "Impossible de charger les autorisations",
-      "noActions": "Aucune action autorisée sans approbation"
+      "noActions": "Aucune action autorisée sans approbation",
+      "noResults": "Aucun connecteur ni appareil correspondant",
+      "search": "Rechercher"
     },
     "dates": {
       "today": "Aujourd’hui, {{date}}",

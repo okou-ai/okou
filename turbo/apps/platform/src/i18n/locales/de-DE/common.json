@@ -612,7 +612,9 @@
     "current": {
       "empty": "Keine aktiven Berechtigungen",
       "error": "Berechtigungen konnten nicht geladen werden",
-      "noActions": "Keine Aktionen ohne Genehmigung erlaubt"
+      "noActions": "Keine Aktionen ohne Genehmigung erlaubt",
+      "noResults": "Keine passenden Konnektoren oder Geräte",
+      "search": "Suchen"
     },
     "dates": {
       "today": "Heute, {{date}}",

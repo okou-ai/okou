@@ -616,7 +616,9 @@
     "current": {
       "empty": "No hay permisos activos",
       "error": "No se pudieron cargar los permisos",
-      "noActions": "No se permiten acciones sin aprobación"
+      "noActions": "No se permiten acciones sin aprobación",
+      "noResults": "No hay conectores ni dispositivos que coincidan",
+      "search": "Buscar"
     },
     "dates": {
       "today": "Hoy, {{date}}",

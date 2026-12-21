@@ -616,7 +616,9 @@
     "current": {
       "empty": "Nessun permesso attivo",
       "error": "Impossibile caricare i permessi",
-      "noActions": "Nessuna azione consentita senza approvazione"
+      "noActions": "Nessuna azione consentita senza approvazione",
+      "noResults": "Nessun connettore o dispositivo corrispondente",
+      "search": "Cerca"
     },
     "dates": {
       "today": "Oggi, {{date}}",
