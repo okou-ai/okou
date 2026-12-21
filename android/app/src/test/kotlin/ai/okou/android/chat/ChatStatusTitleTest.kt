@@ -15,13 +15,24 @@ class ChatStatusTitleTest {
 
     @Test
     fun replacesOnlyTheFirstWholeEmojiAndPreservesOtherTitleContent() {
-        for (emoji in listOf("⚠️", "👩🏽‍💻", "👨‍👩‍👧‍👦", "🇨🇳", "1️⃣", "#\u20E3", "❤️")) {
+        val england = "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F"
+        val examples =
+            listOf("⚠️", "👩🏽‍💻", "👨‍👩‍👧‍👦", "🇨🇳", "1️⃣", "#\u20E3", "❤️", "❤️‍🔥", england)
+        for (emoji in examples) {
             val title = chatStatusTitle(" A  B$emoji  支付 🚀  ")
             assertEquals(emoji, title.emoji)
             assertTrue(title.hasAnotherEmoji)
             assertEquals("🔥 A  B 支付 🚀", title.withStatus("🔥"))
             assertEquals("A  B 支付 🚀", title.withStatus(null))
         }
+    }
+
+    @Test
+    fun keepsRatingStarsAndReplacesAJoinedStatusWithTwoSkinTones() {
+        val title = chatStatusTitle("★ 4.8 🫱🏽‍🫲🏿 reviews")
+        assertEquals("🫱🏽‍🫲🏿", title.emoji)
+        assertFalse(title.hasAnotherEmoji)
+        assertEquals("✅ ★ 4.8 reviews", title.withStatus("✅"))
     }
 
     @Test
