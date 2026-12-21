@@ -171,7 +171,7 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
-test("Worker authenticates Google Pub/Sub pushes with the configured audience", async (t) => {
+test("Worker verifies Google Pub/Sub audiences with gzipped signing certificates", async (t) => {
   const { outputFiles } = await bundleWorker(apiRoot, [workerSchemas]);
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
@@ -179,6 +179,8 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const email = "push@example.test";
   const gmail = "https://original.test/api/webhooks/gmail";
   const forms = "https://original.test/api/webhooks/google-forms";
+  const workspace =
+    "https://original.test/api/webhooks/google-workspace-events";
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       name: "worker-pubsub",
@@ -207,13 +209,17 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
         GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
         GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE: forms,
         GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
+        GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_AUDIENCE: workspace,
+        GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
       },
       outboundService(request) {
         assert.equal(request.method, "GET");
         assert.equal(request.url, "https://www.googleapis.com/oauth2/v1/certs");
-        return globalThis.Response.json({
-          test: publicKey.export({ type: "spki", format: "pem" }),
-        });
+        // Miniflare compresses the response body according to Content-Encoding.
+        return globalThis.Response.json(
+          { test: publicKey.export({ type: "spki", format: "pem" }) },
+          { headers: { "content-encoding": "gzip" } },
+        );
       },
     }),
   );
@@ -240,15 +246,18 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
     });
   }
 
-  for (const [path, audience] of [
-    ["gmail", gmail],
-    ["google-forms", forms],
+  for (const [path, audience, error] of [
+    ["gmail", gmail, "Invalid Pub/Sub push payload"],
+    ["google-forms", forms, "Invalid Pub/Sub push payload"],
+    [
+      "google-workspace-events",
+      workspace,
+      "Invalid Google Workspace Events Pub/Sub push payload",
+    ],
   ]) {
     const response = await push(path, audience);
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), {
-      error: "Invalid Pub/Sub push payload",
-    });
+    assert.equal(response.status, 400, path);
+    assert.deepEqual(await response.json(), { error });
   }
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
