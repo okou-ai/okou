@@ -64,8 +64,8 @@ struct ComputerSessionView: View {
           } else if mode == .terminal && sessionState.phase == "ready" {
             terminalTools
           }
-          if keyboard, sessionState.canType {
-            ComputerKeys(input: input, mode: mode, close: hideKeyboard)
+          if mode == .desktop, keyboard, sessionState.canType {
+            ComputerKeys(input: input, close: hideKeyboard)
           }
         }
       }
@@ -142,6 +142,7 @@ struct ComputerSessionView: View {
       pictureButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
+          input.send("list")
           sessions = true
         } label: {
           HStack(spacing: OkouSpace.xs) {
@@ -184,7 +185,6 @@ struct ComputerSessionView: View {
       if stream.session != nil, sessionState.failure == nil {
         ComputerSurface(stream: stream)
           .id(stream.id)
-          .allowsHitTesting(mode == .desktop || sessionState.canType)
       }
       if let error = sessionState.failure {
         VStack(spacing: OkouSpace.md) {
@@ -236,7 +236,7 @@ struct ComputerSessionView: View {
       Button(computerText("New terminal")) { input.send("create") }
       Spacer()
       if sessionState.canType {
-        Button(computerText("Keyboard")) { keyboard.toggle() }
+        Button(computerText("Keyboard")) { input.send("keyboard") }
       }
     }
     .font(.okou(.subheadline).weight(.medium))

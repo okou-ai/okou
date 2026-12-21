@@ -1,11 +1,11 @@
 import Foundation
 
-enum DesktopFailure: Error {
+enum ComputerConnectionFailure: Error {
   case denied, unsupported, disconnected, invalidVideo
 }
 
 /// The connection and the stream grant are issued separately for this viewer.
-struct DesktopOffer: Decodable, Sendable {
+struct ComputerOffer: Decodable, Sendable {
   struct Target: Decodable, Sendable {
     let nodeId: UUID
     let endpointId: String
@@ -22,7 +22,7 @@ struct DesktopOffer: Decodable, Sendable {
     let offer = try JSONDecoder().decode(Self.self, from: data)
     guard offer.service == "control", offer.target.nodeId == host, !offer.ticket.isEmpty,
       !offer.target.directAddrs.isEmpty || !offer.target.relayUrls.isEmpty
-    else { throw DesktopFailure.denied }
+    else { throw ComputerConnectionFailure.denied }
     return offer
   }
 }
@@ -35,7 +35,7 @@ struct DesktopFormat: Sendable {
 }
 
 /// A single ordered QUIC stream. The transport must return exactly the requested byte count.
-struct DesktopChannel: Sendable {
+struct ComputerChannel: Sendable {
   let read: @Sendable (Int) async throws -> Data
   let write: @Sendable (Data) async throws -> Void
 
@@ -50,7 +50,7 @@ struct DesktopChannel: Sendable {
     let screenFeatures: [String]?
   }
 
-  func hello(_ offer: DesktopOffer, version: String) async throws -> Welcome {
+  func hello(_ offer: ComputerOffer, version: String) async throws -> Welcome {
     struct Hello: Encodable {
       let type = "hello"
       let versions = [3, 3]
@@ -64,28 +64,33 @@ struct DesktopChannel: Sendable {
     guard welcome.nodeId == offer.target.nodeId, welcome.endpointId == offer.target.endpointId,
       welcome.kind == "desktop" || welcome.kind == "standalone",
       welcome.services == ["svc:control"]
-    else { throw DesktopFailure.denied }
+    else { throw ComputerConnectionFailure.denied }
     guard welcome.version == 3, welcome.streamGrants == true else {
-      throw DesktopFailure.unsupported
+      throw ComputerConnectionFailure.unsupported
     }
     return welcome
   }
 
-  func open(_ grant: Data) async throws {
+  enum Operation: String { case desktop, terminal }
+
+  func open(_ grant: Data, operation: Operation) async throws {
     struct Grant: Decodable {
       let id: UUID
       let ticket: String
     }
     struct Request: Encodable {
       let target = "svc:control"
-      let operation = "desktop"
+      let operation: String
       let authorization: [String: String]
     }
     let grant = try JSONDecoder().decode(Grant.self, from: grant)
-    guard !grant.ticket.isEmpty else { throw DesktopFailure.denied }
-    let request = Request(authorization: ["ticket": grant.ticket])
+    guard !grant.ticket.isEmpty else { throw ComputerConnectionFailure.denied }
+    let request = Request(operation: operation.rawValue, authorization: ["ticket": grant.ticket])
     _ = try await exchange(request, expecting: "opened")
-    guard try await read(4) == Data("OKS2".utf8) else { throw DesktopFailure.unsupported }
+    guard operation == .desktop else { return }
+    guard try await read(4) == Data("OKS2".utf8) else {
+      throw ComputerConnectionFailure.unsupported
+    }
     // H.264 and HEVC, embedded cursor, 1080p capture ceiling.
     try await write(Data([1 | 2 | 8]))
   }
@@ -95,23 +100,31 @@ struct DesktopChannel: Sendable {
     let code: String?
   }
 
-  private func exchange(_ request: some Encodable, expecting type: String) async throws -> Data {
+  static func packet(_ request: some Encodable) throws -> Data {
     let json = try JSONEncoder().encode(request)
-    guard (1...65_536).contains(json.count) else { throw DesktopFailure.unsupported }
+    guard (1...65_536).contains(json.count) else { throw ComputerConnectionFailure.unsupported }
     var packet = withUnsafeBytes(of: UInt32(json.count).bigEndian) { Data($0) }
     packet.append(json)
-    try Task.checkCancellation()
-    try await write(packet)
+    return packet
+  }
+
+  func message() async throws -> Data {
     let size = try await read(4).reduce(0) { $0 << 8 | Int($1) }
-    guard (1...65_536).contains(size) else { throw DesktopFailure.unsupported }
-    let data = try await read(size)
+    guard (1...65_536).contains(size) else { throw ComputerConnectionFailure.unsupported }
+    return try await read(size)
+  }
+
+  private func exchange(_ request: some Encodable, expecting type: String) async throws -> Data {
+    try Task.checkCancellation()
+    try await write(Self.packet(request))
+    let data = try await message()
     let reply = try JSONDecoder().decode(Response.self, from: data)
     guard reply.type == type else {
       switch reply.code {
       case "policy_denied", "unauthorized", "wrong_audience", "ticket_invalid":
-        throw DesktopFailure.denied
-      case "unsupported_version", "refused": throw DesktopFailure.unsupported
-      default: throw DesktopFailure.disconnected
+        throw ComputerConnectionFailure.denied
+      case "unsupported_version", "refused": throw ComputerConnectionFailure.unsupported
+      default: throw ComputerConnectionFailure.disconnected
       }
     }
     return data
@@ -119,12 +132,12 @@ struct DesktopChannel: Sendable {
 
   func negotiate(pixelScroll: Bool) async throws -> DesktopFormat {
     let header = try await read(6)
-    guard header.count == 6 else { throw DesktopFailure.invalidVideo }
+    guard header.count == 6 else { throw ComputerConnectionFailure.invalidVideo }
     let width = Int(header[0]) << 8 | Int(header[1])
     let height = Int(header[2]) << 8 | Int(header[3])
     let codec = Int(header[4])
     guard (1...3840).contains(width), (1...2160).contains(height), codec == 1 || codec == 2
-    else { throw DesktopFailure.invalidVideo }
+    else { throw ComputerConnectionFailure.invalidVideo }
     // A zero-length offer selects the reliable in-stream video channel.
     try await write(Data(repeating: 0, count: 4))
     return DesktopFormat(width: width, height: height, codec: codec, pixelScroll: pixelScroll)
@@ -140,7 +153,7 @@ struct DesktopChannel: Sendable {
     while true {
       try Task.checkCancellation()
       let header = try await read(5)
-      guard header.count == 5 else { throw DesktopFailure.invalidVideo }
+      guard header.count == 5 else { throw ComputerConnectionFailure.invalidVideo }
       let length = header.dropFirst().reduce(0) { $0 << 8 | Int($1) }
       switch header[0] {
       case 0 where length == 0:
@@ -150,7 +163,7 @@ struct DesktopChannel: Sendable {
       case 1, 2:
         let key = header[0] == 1
         guard !first || key, (1...16 * 1024 * 1024).contains(length) else {
-          throw DesktopFailure.invalidVideo
+          throw ComputerConnectionFailure.invalidVideo
         }
         let data = try await read(length)
         try Task.checkCancellation()
@@ -159,7 +172,7 @@ struct DesktopChannel: Sendable {
         try await acknowledge()
         return
       default:
-        throw DesktopFailure.invalidVideo
+        throw ComputerConnectionFailure.invalidVideo
       }
     }
   }

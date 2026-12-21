@@ -10,14 +10,14 @@ private actor DesktopPeer {
 
   init(_ input: Data = Data()) { self.input = input }
 
-  nonisolated var channel: DesktopChannel {
-    DesktopChannel(
+  nonisolated var channel: ComputerChannel {
+    ComputerChannel(
       read: { try await self.read($0) },
       write: { await self.receive($0) })
   }
 
   private func read(_ size: Int) throws -> Data {
-    guard input.count >= size else { throw DesktopFailure.disconnected }
+    guard input.count >= size else { throw ComputerConnectionFailure.disconnected }
     defer { input.removeFirst(size) }
     return Data(input.prefix(size))
   }
@@ -32,12 +32,12 @@ final class ComputerDesktopTests: XCTestCase {
   private let host = UUID()
   private let endpoint = String(repeating: "a", count: 64)
 
-  private func offer(for id: UUID) throws -> DesktopOffer {
+  private func offer(for id: UUID) throws -> ComputerOffer {
     let json = """
       {"service":"control","ticket":"control-ticket","target":{"nodeId":"\(host)",
         "endpointId":"\(endpoint)","relayUrls":["https://relay.invalid/"],"directAddrs":[]}}
       """
-    return try DesktopOffer.parse(Data(json.utf8), host: id)
+    return try ComputerOffer.parse(Data(json.utf8), host: id)
   }
 
   private func response(_ json: String) -> Data {
@@ -59,7 +59,7 @@ final class ComputerDesktopTests: XCTestCase {
         let welcome = try await channel.hello(connection, version: "1.0")
         XCTAssertEqual(peer, endpoint)
         XCTAssertEqual(welcome.sessionId, id)
-      } catch DesktopFailure.denied {
+      } catch ComputerConnectionFailure.denied {
         XCTAssertNotEqual(peer, endpoint)
       }
     }
@@ -75,14 +75,31 @@ final class ComputerDesktopTests: XCTestCase {
     do {
       _ = try await channel.hello(offer(for: host), version: "1.0")
       XCTFail("A host without stream grants must not open a desktop")
-    } catch DesktopFailure.unsupported {}
+    } catch ComputerConnectionFailure.unsupported {}
+  }
+
+  func testTerminalGrantOpensOnlyTheTerminalAndLeavesTheFirstMessageIntact() async throws {
+    let first = #"{"type":"list","ids":[]}"#
+    let peer = DesktopPeer(response(#"{"type":"opened"}"#) + response(first))
+    let channel = peer.channel
+    try await channel.open(
+      Data("{\"id\":\"\(UUID())\",\"ticket\":\"terminal-only\"}".utf8), operation: .terminal)
+    let message = try await channel.message()
+    XCTAssertEqual(message, Data(first.utf8))
+    let sent = await peer.received
+    let json = try JSONSerialization.jsonObject(with: sent.dropFirst(4))
+    let request = try XCTUnwrap(json as? [String: Any])
+    XCTAssertEqual(request["operation"] as? String, "terminal")
+    XCTAssertEqual(request["target"] as? String, "svc:control")
+    XCTAssertEqual(request["authorization"] as? [String: String], ["ticket": "terminal-only"])
   }
 
   func testOpensOnlyDesktopAndNegotiatesReliableHEVC() async throws {
     let opened = response(#"{"type":"opened"}"#)
     let peer = DesktopPeer(opened + Data("OKS2".utf8) + Data([7, 128, 4, 56, 2, 0]))
     let channel = peer.channel
-    try await channel.open(Data("{\"id\":\"\(UUID())\",\"ticket\":\"one-use\"}".utf8))
+    try await channel.open(
+      Data("{\"id\":\"\(UUID())\",\"ticket\":\"one-use\"}".utf8), operation: .desktop)
     let format = try await channel.negotiate(pixelScroll: true)
     XCTAssertEqual(format.width, 1920)
     XCTAssertEqual(format.height, 1080)
@@ -114,10 +131,10 @@ final class ComputerDesktopTests: XCTestCase {
     do {
       try await channel.receivePicture(
         first: false,
-        display: { _, _ in throw DesktopFailure.invalidVideo },
+        display: { _, _ in throw ComputerConnectionFailure.invalidVideo },
         acknowledge: { try await channel.write(Data([0])) })
       XCTFail("Decoding failure must terminate the stream")
-    } catch DesktopFailure.invalidVideo {}
+    } catch ComputerConnectionFailure.invalidVideo {}
     let received = await peer.received
     XCTAssertEqual(received, Data([0, 0]))
   }
@@ -131,7 +148,7 @@ final class ComputerDesktopTests: XCTestCase {
           display: { _, _ in XCTFail("Invalid packet reached the decoder") },
           acknowledge: { XCTFail("Invalid packet was acknowledged") })
         XCTFail("Invalid header must fail before reading the payload")
-      } catch DesktopFailure.invalidVideo {}
+      } catch ComputerConnectionFailure.invalidVideo {}
     }
   }
 

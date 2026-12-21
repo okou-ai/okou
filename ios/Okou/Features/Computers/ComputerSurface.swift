@@ -165,7 +165,7 @@ final class ComputerStream: Identifiable {
     case .terminal:
       let client = terminal ?? ComputerTerminal(stream: self, resume: resume)
       terminal = client
-      view = client.view
+      view = client
     }
     input.view = view
     view.frame = container.bounds
@@ -205,7 +205,7 @@ final class ComputerStream: Identifiable {
     // The first direct dial can present the iOS Local Network permission sheet.
     // A relay can connect while the sheet is up. Wait for the same scene to
     // become active before asking for the single-use stream ticket.
-    if mode == .desktop, case .stream = request, let scene = view.window?.windowScene,
+    if case .stream = request, let scene = view.window?.windowScene,
       scene.activationState == .foregroundInactive
     {
       let events = NotificationCenter.default.notifications(
@@ -220,38 +220,50 @@ final class ComputerStream: Identifiable {
     return data
   }
 
-  func startDesktop(_ view: ComputerViewport) {
-    guard mode == .desktop, opening == nil, !closed, let session else { return }
+  func start(_ view: UIView) {
+    guard view === input.view, opening == nil, !closed, let session else { return }
     opening = Task { [weak self, weak view] in
       guard let self, let view else { return }
       do {
         #if DEBUG || STAGING
           if ComputerPicturePreview.enabled {
-            try await preview()
+            if let terminal {
+              try await terminal.run(ComputerTerminalPreview(resume: resume).channel)
+            } else {
+              try await preview()
+            }
             return
           }
         #endif
         let data = try await authorize(in: view, request: .connect)
-        let tunnel = ComputerDesktopTunnel(
-          offer: try DesktopOffer.parse(data, host: session.connectionID),
+        let tunnel = ComputerTunnel(
+          offer: try ComputerOffer.parse(data, host: session.connectionID),
           version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
             as? String ?? "ios",
           authorize: { id in
             try await self.authorize(in: view, request: .stream(sessionID: id))
           },
-          display: { format, data, key in
-            try await self.display(format, data: data, key: key)
-          },
-          connected: { format, channel in
-            try await self.receive(format, channel: channel)
-          })
+          viewer: viewer())
         try await tunnel.run()
-        throw DesktopFailure.disconnected
+        throw ComputerConnectionFailure.disconnected
       } catch {
         guard !Task.isCancelled, !closed else { return }
         fail(error)
       }
     }
+  }
+
+  private func viewer() -> ComputerTunnel.Viewer {
+    if let terminal {
+      return .terminal { channel in try await terminal.run(channel) }
+    }
+    return .desktop(
+      display: { format, data, key in
+        try await self.display(format, data: data, key: key)
+      },
+      connected: { format, channel in
+        try await self.receive(format, channel: channel)
+      })
   }
 
   private func display(_ format: DesktopFormat, data: Data, key: Bool) async throws {
@@ -278,7 +290,7 @@ final class ComputerStream: Identifiable {
     return desktop
   }
 
-  private func receive(_ format: DesktopFormat, channel: DesktopChannel) async throws {
+  private func receive(_ format: DesktopFormat, channel: ComputerChannel) async throws {
     let desktop = try enable(format, write: channel.write)
     while !closed {
       try await channel.receivePicture(
@@ -294,7 +306,9 @@ final class ComputerStream: Identifiable {
       while !closed {
         for frame in ComputerPicturePreview.frames {
           try Task.checkCancellation()
-          guard let bytes = Data(base64Encoded: frame) else { throw DesktopFailure.invalidVideo }
+          guard let bytes = Data(base64Encoded: frame) else {
+            throw ComputerConnectionFailure.invalidVideo
+          }
           try await display(format, data: bytes, key: true)
           if desktop == nil { _ = try enable(format, write: { _ in }) }
           try await Task.sleep(for: .milliseconds(700))
@@ -338,7 +352,7 @@ final class ComputerStream: Identifiable {
     guard !closed else { return }
     let api = error as? APIClientError
     let phase: String
-    switch error as? DesktopFailure {
+    switch error as? ComputerConnectionFailure {
     case .denied: phase = "denied"
     case .unsupported: phase = "unsupported"
     case .invalidVideo: phase = "nativeUnavailable"
@@ -353,7 +367,7 @@ final class ComputerStream: Identifiable {
         } else if error is ComputerVideoDecoder.Failure {
           phase = "nativeUnavailable"
         } else {
-          phase = hasVideo ? "disconnected" : "connectionFailed"
+          phase = hasVideo || frame.phase == "ready" ? "disconnected" : "connectionFailed"
         }
       }
     }

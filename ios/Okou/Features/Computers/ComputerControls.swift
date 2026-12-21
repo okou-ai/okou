@@ -1,4 +1,3 @@
-import ChatData
 import SwiftUI
 import UIKit
 
@@ -47,31 +46,18 @@ struct ComputerTrackpad: View {
 
 struct ComputerKeys: View {
   let input: ComputerInput
-  let mode: ChatComputer.Mode
   let close: () -> Void
-  @State private var control = false
 
   var body: some View {
     HStack(spacing: OkouSpace.xs) {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: OkouSpace.xs) {
-          key("Esc", "Escape", "\u{1B}")
-          key("Tab", "Tab", "\t")
-          if mode == .terminal {
-            Button {
-              control.toggle()
-            } label: {
-              Text(verbatim: "Ctrl").padding(.horizontal, OkouSpace.sm)
-                .frame(minHeight: OkouControl.minimumTarget)
-                .background(
-                  control ? OkouColor.primary : OkouColor.nestedFill,
-                  in: RoundedRectangle(cornerRadius: OkouRadius.small))
-            }
-          }
-          key("←", "ArrowLeft", "\u{1B}[D")
-          key("↑", "ArrowUp", "\u{1B}[A")
-          key("↓", "ArrowDown", "\u{1B}[B")
-          key("→", "ArrowRight", "\u{1B}[C")
+          key("Esc", "Escape")
+          key("Tab", "Tab")
+          key("←", "ArrowLeft")
+          key("↑", "ArrowUp")
+          key("↓", "ArrowDown")
+          key("→", "ArrowRight")
         }
       }
       Button(action: close) {
@@ -88,21 +74,12 @@ struct ComputerKeys: View {
   }
 
   private func sendInput(_ text: String) {
-    if mode == .desktop {
-      if text == "\u{7F}" { input.send("key", "Backspace") } else { input.send("text", text) }
-    } else if control, text.utf8.count == 1, let ascii = text.uppercased().utf8.first,
-      (64...95).contains(ascii)
-    {
-      input.send("text", String(UnicodeScalar(ascii - 64)))
-      control = false
-    } else {
-      input.send("text", text == "\n" ? "\r" : text)
-    }
+    if text == "\u{7F}" { input.send("key", "Backspace") } else { input.send("text", text) }
   }
 
-  private func key(_ label: String, _ desktop: String, _ terminal: String) -> some View {
+  private func key(_ label: String, _ code: String) -> some View {
     Button {
-      if mode == .desktop { input.send("key", desktop) } else { input.send("text", terminal) }
+      input.send("key", code)
     } label: {
       Text(verbatim: label)
         .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
