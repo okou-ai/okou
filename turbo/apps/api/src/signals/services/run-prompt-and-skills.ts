@@ -4,9 +4,6 @@ import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bund
 export const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
   "Upload local images via okou web upload-file -f <path>.";
 
-export const WEB_QUESTION_GUIDANCE =
-  "When asking for preferences, offer 3–4 concise choices when useful. Users can type their own answer, so omit an Other option. Leave optional questions skippable.";
-
 type PromptSurface = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
 >;
@@ -23,7 +20,6 @@ interface SystemPromptVariables {
   readonly computerUseContext?: string;
   readonly connectors?: string;
   readonly codexImageUpload?: string;
-  readonly questionGuidance?: string;
   readonly builtInImageModel?: string;
   readonly antigravityRuntimeOverrides?: string;
   readonly restrictedExplicitContent?: string;
@@ -148,7 +144,6 @@ export function renderRunPrompts(
       surfaceInstructions(surface, variables.platform, mcpOnly),
       variables.computerUseContext,
       variables.connectors,
-      variables.questionGuidance,
       variables.codexImageUpload,
       variables.builtInImageModel,
       variables.antigravityRuntimeOverrides,

@@ -104,9 +104,10 @@ labels. Never request credentials or use forms to authorize protected actions.${
         name === "form"
           ? `
 
-Prefer 3–4 useful choices (enum) per question. Web chat adds a write-in field
-below choices, so omit an Other option. Only require essential fields. Use
-free text when choices would be unhelpful. Ask a lone open question in chat.`
+Ask single questions and simple confirmations directly in chat. Use a form
+for multiple questions and avoid repeating them in your reply. Only require
+essential fields. When choices help, offer 3–4 concise options (enum). Web
+chat adds a write-in field, so omit an Other option.`
           : ""
       }
 

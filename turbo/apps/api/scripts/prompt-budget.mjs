@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { encode } from "gpt-tokenizer/encoding/o200k_base";
 import {
   CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT,
-  WEB_QUESTION_GUIDANCE,
   renderRunPrompts,
   surfaceInstructions,
 } from "../src/signals/services/run-prompt-and-skills.ts";
@@ -65,8 +64,6 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
     ),
     computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
     connectors: onDemandConnectorSkills ? "" : MCP_INSTRUCTION,
-    questionGuidance:
-      channel === "web" || channel === "agent_run" ? WEB_QUESTION_GUIDANCE : "",
     codexImageUpload:
       (framework === "codex" || framework === "pi") &&
       (channel === "web" || channel === "agent_run")

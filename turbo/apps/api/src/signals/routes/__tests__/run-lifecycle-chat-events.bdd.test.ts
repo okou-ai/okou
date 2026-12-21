@@ -684,9 +684,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             switches.body.enabled.includes(FeatureSwitchKey.ChatForms),
           ).toBe(enabled);
 
-          expect(
-            execution.appendSystemPrompt?.includes("offer 3–4 concise choices"),
-          ).toBe(enabled);
           const text = "Audience?\n- Design\n- Engineering\n\nDeadline?";
           const item = {
             type: "agent_message",
@@ -702,6 +699,17 @@ describe("run-lifecycle-chat-events.bdd", () => {
             item,
             { ...item, id: "note", text: "Progress", questions: null },
             { ...item, id: "regular", text: "Regular message", delivery: null },
+            {
+              ...item,
+              id: "single-choice",
+              text: "Apply this change?\n- Apply\n- Investigate only",
+              questions: [
+                {
+                  title: "Apply this change?",
+                  options: ["Apply", "Investigate only"],
+                },
+              ],
+            },
             {
               ...item,
               id: "single-free-text",
@@ -723,7 +731,10 @@ describe("run-lifecycle-chat-events.bdd", () => {
               ...item,
               id: "invalid",
               text: "Original question",
-              questions: [{ title: "Pick one", options: ["A", "A"] }],
+              questions: [
+                { title: "Pick one", options: ["A", "A"] },
+                { title: "Deadline?" },
+              ],
             },
             {
               ...item,
@@ -736,6 +747,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
                     return String(i) + "x".repeat(230);
                   }),
                 },
+                { title: "Deadline?" },
               ],
             },
           ];
@@ -768,6 +780,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toStrictEqual([
             "Progress",
             "Regular message",
+            "Apply this change?\n- Apply\n- Investigate only",
             "Which port did you plug in?",
             "What device are you using?\nWhat do you see?",
             "Original question",
