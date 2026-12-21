@@ -455,4 +455,85 @@ class CoalescedReadTest {
         assertFalse(slot.running)
         assertEquals(0, attempts)
     }
+
+    @Test
+    fun reentrantRefreshInsideOnSessionFailureSuppressesStaleOnFailure() = runTest {
+        val second = CompletableDeferred<String>()
+        var attempts = 0
+        var finishes = 0
+        val failures = mutableListOf<Exception>()
+        val results = mutableListOf<String>()
+        lateinit var slot: CoalescedRead<String>
+        slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    if (++attempts == 1) {
+                        throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null)
+                    } else {
+                        second.await()
+                    }
+                },
+                onSuccess = { results += it },
+                onFailure = { error, _ -> failures += error },
+                onSessionFailure = { slot.refresh() },
+                onFinish = { finishes++ },
+            )
+
+        slot.refresh()
+        runCurrent()
+        assertEquals(2, attempts)
+        assertTrue(slot.running)
+        assertTrue(failures.isEmpty())
+        assertEquals(0, finishes)
+
+        second.complete("recovered")
+        runCurrent()
+        assertFalse(slot.running)
+        assertTrue(failures.isEmpty())
+        assertEquals(1, finishes)
+        assertEquals(listOf("recovered"), results)
+    }
+
+    @Test
+    fun scopeCancelledInOnStartOrOnSessionFailureSkipsReadAndOnFailure() = runTest {
+        val startScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        var startReads = 0
+        var startFinishes = 0
+        val startSlot =
+            CoalescedRead<String>(
+                scope = startScope,
+                canRead = { true },
+                onStart = { startScope.cancel() },
+                read = {
+                    startReads++
+                    "never"
+                },
+                onSuccess = {},
+                onFinish = { startFinishes++ },
+            )
+        startSlot.refresh()
+        assertFalse(startSlot.running)
+        assertEquals(0, startReads)
+        assertEquals(1, startFinishes)
+
+        val sessionScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        var sessionFailures = 0
+        var sessionFinishes = 0
+        val sessionSlot =
+            CoalescedRead<String>(
+                scope = sessionScope,
+                canRead = { true },
+                read = { throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null) },
+                onSuccess = {},
+                onFailure = { _, _ -> sessionFailures++ },
+                onSessionFailure = { sessionScope.cancel() },
+                onFinish = { sessionFinishes++ },
+            )
+        sessionSlot.refresh()
+        assertFalse(sessionSlot.running)
+        assertEquals(0, sessionFailures)
+        assertEquals(1, sessionFinishes)
+    }
 }

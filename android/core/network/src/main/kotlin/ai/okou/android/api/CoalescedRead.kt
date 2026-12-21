@@ -88,7 +88,7 @@ class CoalescedRead<T : Any>(
         val next =
             scope.launch(start = CoroutineStart.LAZY) {
                 val owner = coroutineContext[Job]
-                fun current() = job === owner && canRead()
+                fun current() = isActive && job === owner && canRead()
                 var retiredByOwner = false
                 var finished = false
 
@@ -117,12 +117,11 @@ class CoalescedRead<T : Any>(
                         retiredByOwner = true
                         job = null
                         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
-                        if (!canRead()) {
-                            if (generation == myGeneration) {
-                                pending = false
-                                finished = true
-                                onFinish()
-                            }
+                        if (generation != myGeneration) return@launch
+                        if (!isActive || !canRead()) {
+                            pending = false
+                            finished = true
+                            onFinish()
                             return@launch
                         }
                         onFailure(error, denied)
