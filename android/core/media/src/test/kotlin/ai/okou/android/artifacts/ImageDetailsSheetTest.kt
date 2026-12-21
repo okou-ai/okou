@@ -118,6 +118,35 @@ class ImageDetailsSheetTest {
     }
 
     @Test
+    fun detailsStayOpenWhenThePinnedOriginalReplacesTheStagedAttachment() {
+        val staged = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.animatedGif) }
+        val downloaded = staged.copyTo(temporary.root.resolve("downloaded"))
+        showViewer(
+            MediaImageSource(hasCatalog = true, localFileState = LocalFileState.Ready(staged)),
+        )
+        openDetails()
+        compose.waitUntilExactlyOneExists(hasText("Animated image"), 5_000)
+
+        compose.runOnIdle { source.value = source.value.copy(originalName = "sample.gif") }
+        compose.onNodeWithText("Animated image").assertExists()
+        compose.runOnIdle {
+            source.value =
+                source.value.copy(sourceFile = PinnedDiskFile(downloaded, "upload", { null }, {}))
+        }
+        compose.onNodeWithText("Animated image").assertExists()
+
+        // A different attachment can have the same display name.
+        compose.runOnIdle {
+            source.value =
+                source.value.copy(
+                    localFileState = null,
+                    sourceFile = PinnedDiskFile(downloaded, "replacement", { null }, {}),
+                )
+        }
+        compose.onNodeWithText("Image details").assertDoesNotExist()
+    }
+
+    @Test
     fun keyboardMenuFocusReturnsAfterDismissingDetails() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
         showViewer(

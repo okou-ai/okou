@@ -442,7 +442,9 @@ access revocation) and the
   [read-only detail cards](../shared/components.md#read-only-detail-cards).
   Allow inspection in preview-only mode without granting export. Dismiss back
   to the same image, zoom and position, restoring keyboard focus to the menu
-  trigger. Close details on page change or loss of access.
+  trigger. Keep details open when a sent attachment switches from its local
+  copy to the same uploaded original. Close details on page change, file
+  replacement or loss of access.
   - **Basic information:** Show original pixel dimensions in viewing
     orientation, pixel count, file format, file size, image type and known
     color space. Keep the exact byte count alongside rounded sizes. For

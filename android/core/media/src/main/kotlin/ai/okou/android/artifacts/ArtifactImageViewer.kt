@@ -325,9 +325,11 @@ fun ImageViewerPage(
             LocalPagerSettled.current &&
             LocalDestinationInteractive.current
     ) {
-        key(data, sourceFile?.cacheKey, source.originalName, source.svgPreview) {
+        val filename = source.originalName ?: description
+        // The staged file and the pinned download belong to the same immutable chat upload.
+        key(localReady ?: sourceFile?.cacheKey, filename) {
             ImageDetailsAction(
-                filename = source.originalName ?: description,
+                filename = filename,
                 file = data,
                 knownSize = source.originalSize,
                 svgPreview = source.svgPreview,
