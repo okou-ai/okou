@@ -3,6 +3,9 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.api.generated.workflows.WorkflowAccess
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
+import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
@@ -24,8 +27,12 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,6 +40,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.time.LocalDate
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -220,19 +230,9 @@ class WorkflowHostUiTest {
         assertNotSame(firstSnackbar, observedSnackbars.last())
     }
 
-    @Test
-    fun workflowTimePickerClosesWithoutReopeningWhenEditorBecomesDisabled() {
+    private fun withModel(test: (WorkflowModel) -> Unit) {
         val store = ViewModelStore()
         try {
-            val detail =
-                testWorkflowDetail(
-                    id = "33333333-3333-4333-8333-333333333333",
-                    name = "daily-check",
-                    displayName = "Daily check",
-                    ownerUserId = "user-a",
-                    createdAt = "2026-12-06T00:00:00.000Z",
-                    canPublish = true,
-                )
             val model =
                 ViewModelProvider(
                     store,
@@ -246,46 +246,141 @@ class WorkflowHostUiTest {
                         }
                     },
                 )[WorkflowModel::class.java]
-            val editing =
-                WorkflowEditSession.Rule(
-                    WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")),
-                )
-            val writing = mutableStateOf(false)
-            compose.setContent {
-                OkouTheme {
-                    WorkflowEditor(
-                        detail = detail,
-                        editing = editing,
-                        state = WorkflowState().copy(writing = writing.value),
-                        model = model,
-                        wide = false,
-                        feedback = {},
-                        discarding = false,
-                        onCancel = {},
-                        onViewConnection = null,
-                        restoreConnectionFocus = false,
-                        onConnectionFocusRestored = {},
-                    )
-                }
-            }
-
-            compose.onNodeWithText("09:00").performClick()
-            var dialog: TimePickerDialog? = null
-            compose.runOnIdle {
-                dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
-                assertTrue(checkNotNull(dialog).isShowing)
-            }
-
-            compose.runOnIdle { writing.value = true }
-            compose.runOnIdle { assertFalse(checkNotNull(dialog).isShowing) }
-
-            compose.runOnIdle { writing.value = false }
-            compose.runOnIdle {
-                assertSame(dialog, ShadowDialog.getLatestDialog())
-                assertFalse(checkNotNull(dialog).isShowing)
-            }
+            test(model)
         } finally {
             store.clear()
+        }
+    }
+
+    @Test
+    fun sharingPreservesLocalChoiceUntilConfirmedThenFollowsNewReads() = withModel { model ->
+        val privateDetail = testWorkflowDetail()
+        val shared = privateDetail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        val viewers =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.VIEWER,
+                true,
+                true,
+            )
+        val state = mutableStateOf(WorkflowState().copy(detail = privateDetail))
+        compose.setContent {
+            OkouTheme {
+                WorkflowOwnerActions(model, state.value, checkNotNull(state.value.detail), true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for Release Check").performClick()
+        compose.onNodeWithText("Sharing").performClick()
+        val save = compose.onNodeWithText("Save")
+        save.assertIsNotEnabled()
+        val editors = compose.onNodeWithText("Workspace members can edit")
+        editors.performClick()
+        compose.runOnIdle { state.value = state.value.copy(detail = shared, access = viewers) }
+        editors.assertIsSelected()
+        save.assertIsEnabled()
+        compose.runOnIdle {
+            state.value =
+                state.value.copy(
+                    access = viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
+                )
+        }
+        save.assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(detail = privateDetail) }
+        compose.onNodeWithText("Only me").assertIsSelected()
+        save.assertIsNotEnabled()
+    }
+
+    @Test
+    fun onceDisablesSaveAtTheDeadlineWithoutAnotherEdit() = withModel { model ->
+        val deadline = Instant.parse("2099-04-01T09:00:00Z")
+        var now = deadline - 2.seconds
+        val fields =
+            RuleFields(
+                timezone = "UTC",
+                frequency = RuleFrequency.Once,
+                date = LocalDate.of(2099, 4, 1),
+            )
+        val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, fields))
+        val detail = testWorkflowDetail()
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = WorkflowState(),
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                    now = { now },
+                )
+            }
+        }
+        val save = compose.onNodeWithTag("workflow_save")
+        save.assertIsEnabled()
+        now = deadline
+        compose.mainClock.advanceTimeBy(2_100L)
+        save.assertIsNotEnabled()
+        compose.onNodeWithText("Choose a valid future date and time.").assertExists()
+        compose.runOnIdle {
+            editing.editOptions { it.copy(value = fields.copy(time = "09:01")) }
+        }
+        save.assertIsEnabled()
+        compose.onNodeWithText("Choose a valid future date and time.").assertDoesNotExist()
+    }
+
+    @Test
+    fun workflowTimePickerClosesWithoutReopeningWhenEditorBecomesDisabled() = withModel { model ->
+        val detail =
+            testWorkflowDetail(
+                id = "33333333-3333-4333-8333-333333333333",
+                name = "daily-check",
+                displayName = "Daily check",
+                ownerUserId = "user-a",
+                createdAt = "2026-12-06T00:00:00.000Z",
+                canPublish = true,
+            )
+        val editing =
+            WorkflowEditSession.Rule(
+                WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")),
+            )
+        val writing = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                WorkflowEditor(
+                    detail = detail,
+                    editing = editing,
+                    state = WorkflowState().copy(writing = writing.value),
+                    model = model,
+                    wide = false,
+                    feedback = {},
+                    discarding = false,
+                    onCancel = {},
+                    onViewConnection = null,
+                    restoreConnectionFocus = false,
+                    onConnectionFocusRestored = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("09:00").performClick()
+        var dialog: TimePickerDialog? = null
+        compose.runOnIdle {
+            dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
+            assertTrue(checkNotNull(dialog).isShowing)
+        }
+
+        compose.runOnIdle { writing.value = true }
+        compose.runOnIdle { assertFalse(checkNotNull(dialog).isShowing) }
+
+        compose.runOnIdle { writing.value = false }
+        compose.runOnIdle {
+            assertSame(dialog, ShadowDialog.getLatestDialog())
+            assertFalse(checkNotNull(dialog).isShowing)
         }
     }
 }

@@ -208,14 +208,16 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         }
         imports.open(CreateSkillImportSessionRequestProvider.CODEX)
         assertEquals(0, created)
-        repeat(2) {
+        repeat(2) { index ->
             imports.copy { text ->
                 assertTrue(text.contains("temporary-1"))
                 assertTrue(text.contains("~/.codex/skills/"))
                 assertTrue(text.contains("https://example.org/upload"))
+                // An in-flight read can return while the second clipboard write suspends.
+                if (index == 1) imports.observe()
             }
         }
-        imports.observe()
+        assertFalse(checkNotNull(imports.progress.value).copying)
         assertEquals(1, changed)
         assertEquals(1, created)
         assertEquals(
@@ -223,12 +225,20 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             imports.progress.value?.imported?.get(service.summary.id),
         )
         assertFalse(imports.progress.value.toString().contains("temporary-1"))
-        now = now.plusSeconds(61)
-        imports.expire()
+        imports.copy {
+            now = now.plusSeconds(61)
+            imports.expire()
+        }
+        assertFalse(checkNotNull(imports.progress.value).copying)
         assertTrue(imports.progress.value?.expired == true)
         imports.copy { assertTrue(it.contains("temporary-2")) }
         assertEquals(2, created)
         assertTrue(imports.progress.value?.imported?.isEmpty() == true)
+        imports.copy {
+            imports.close()
+            imports.open()
+        }
+        assertEquals(ImportProgress(), imports.progress.value)
         imports.close()
         assertNull(imports.progress.value)
     }

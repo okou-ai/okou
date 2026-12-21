@@ -43,6 +43,7 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 - Use the detail overflow for owner-only `Sharing` and `Delete workflow`.
   Show the current audience and workspace role as one editable choice
   (`Only me`, workspace viewers or workspace editors). Confirm with Save.
+  Keep an unsaved choice across refreshes until it matches the confirmed role.
   Explain that members lose access when sharing ends. Editors can change
   content. Viewers can read it and use the workflow. Only offer member
   editing when the current permissions allow it.
@@ -68,7 +69,8 @@ From the directory, choose Claude Code or Codex. Explain that the copied
 instructions contain a temporary credential for the user's own desktop
 session. Copy on explicit request with the system sensitive flag. Show the
 private workflows actually created in this session, refresh the directory,
-and allow a fresh session after expiry. Keep credentials out of displayed
+and allow a fresh session after expiry. Keep incoming results and expiry
+visible when copying again. Keep credentials out of displayed
 text, saved state and logs.
 
 ## Workflow editor
@@ -136,7 +138,9 @@ Custom cron exposes the unmodified expression and time zone. The server
 validates the expression and supplies the next run. Interval accepts a
 positive whole duration measured after completion. The first run can start
 immediately. Once uses a Material date picker, time and zone for a future
-instant. Reject nonexistent local times and distinguish repeated times.
+instant. Disable Save and show the time error when the chosen instant passes,
+including on return to the app. Reject nonexistent local times and distinguish
+repeated times.
 Retain hidden frequency-specific edits while switching frequencies, comparing
 only canonical submitted values of the active frequency for `Save` eligibility.
 

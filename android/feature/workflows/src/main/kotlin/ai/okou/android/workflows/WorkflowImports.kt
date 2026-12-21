@@ -18,13 +18,16 @@ import kotlinx.coroutines.flow.onStart
 
 internal data class ImportProgress(
     val provider: Provider = Provider.CLAUDECODE,
-    val copying: Boolean = false,
+    val copyAttempt: Any? = null,
     val copied: Boolean = false,
     val copyFailed: Boolean = false,
     val resultsFailed: Boolean = false,
     val expired: Boolean = false,
     val imported: Map<String, String> = emptyMap(),
-)
+) {
+    val copying: Boolean
+        get() = copyAttempt != null
+}
 
 // Keep the scoped credential out of render state, saved state and diagnostics.
 internal class WorkflowImports(
@@ -53,31 +56,34 @@ internal class WorkflowImports(
     suspend fun copy(write: suspend (String) -> Unit) {
         val before = mutable.value ?: return
         if (!active() || before.copying) return
-        val pending = before.copy(copying = true, copyFailed = false)
-        mutable.value = pending
+        // Results and expiry can update the same dialog while a clipboard write suspends.
+        val attempt = Any()
+        fun pending() = mutable.value?.takeIf { it.copyAttempt === attempt }
+        mutable.value = before.copy(copyAttempt = attempt, copyFailed = false)
         try {
             val previous = session
             val current =
                 previous?.takeIf { Instant.parse(it.expiresAt) > now() }
                     ?: operations.createImport(CreateSkillImportSessionRequest(before.provider))
             currentCoroutineContext().ensureActive()
-            if (!active() || mutable.value !== pending) return
+            if (!active() || pending() == null) return
             check(Instant.parse(current.expiresAt) > now())
-            session = current
             write(current.importPrompt(before.provider))
-            if (mutable.value === pending)
-                mutable.value =
-                    if (current !== previous) ImportProgress(before.provider, copied = true)
-                    else before.copy(copyFailed = false, copied = true, expired = false)
+            currentCoroutineContext().ensureActive()
+            if (pending() != null && current !== previous) {
+                session = current
+                mutable.value = ImportProgress(before.provider, copied = true)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (active() && mutable.value === pending) {
-                mutable.value = before.copy(copyFailed = true)
+            val state = pending()
+            if (active() && state != null) {
+                mutable.value = state.copy(copyAttempt = null, copyFailed = true)
                 report(error)
             }
         } finally {
-            if (mutable.value === pending) mutable.value = before
+            pending()?.let { mutable.value = it.copy(copyAttempt = null) }
         }
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +119,7 @@ internal fun WorkflowOwnerActions(
             else -> Audience.Viewers
         }
     var sharing by remember(detail.id) { mutableStateOf(false) }
+    var draft by remember(detail.id, sharing) { mutableStateOf<Audience?>(null) }
     var deleting by remember(detail.id) { mutableStateOf(false) }
     WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, name)) { dismiss ->
         listOf(
@@ -138,7 +140,10 @@ internal fun WorkflowOwnerActions(
         )
     }
     if (sharing && current != null) {
-        var selected by remember(current) { mutableStateOf(current) }
+        val selected = draft ?: current
+        LaunchedEffect(current) {
+            if (draft == current) draft = null
+        }
         WorkflowChangeDialog(
             state,
             stringResource(R.string.workflow_sharing),
@@ -155,7 +160,7 @@ internal fun WorkflowOwnerActions(
                         selected = selected == option,
                         enabled = enabled,
                     ) {
-                        selected = option
+                        draft = option.takeUnless { it == current }
                     }
                 }
             }
