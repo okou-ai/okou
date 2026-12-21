@@ -2,52 +2,58 @@ package ai.okou.android.chat
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ChatStatusTitleTest {
     @Test
-    fun addsAStatusWithoutTreatingNumbersOrPunctuationAsEmoji() {
-        val title = chatStatusTitle("  Issue #42 * 3  ")
-        assertEquals(ChatStatusTitle(null, "Issue #42 * 3"), title)
-        assertEquals("✅ Issue #42 * 3", title.withStatus("✅"))
-    }
-
-    @Test
-    fun replacesOnlyTheFirstWholeEmojiAndPreservesOtherTitleContent() {
-        val england = "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F"
-        val examples =
-            listOf("⚠️", "👩🏽‍💻", "👨‍👩‍👧‍👦", "🇨🇳", "1️⃣", "#\u20E3", "❤️", "❤️‍🔥", england)
-        for (emoji in examples) {
-            val title = chatStatusTitle(" A  B$emoji  支付 🚀  ")
-            assertEquals(emoji, title.emoji)
-            assertTrue(title.hasAnotherEmoji)
-            assertEquals("🔥 A  B 支付 🚀", title.withStatus("🔥"))
-            assertEquals("A  B 支付 🚀", title.withStatus(null))
+    fun keepsBodyTextIntactWhenSettingReplacingAndClearing() {
+        for (body in
+            listOf(
+                "周五去 🇯🇵 出差",
+                "合同 © 2026",
+                "© 2026",
+                "🚀发布",
+                "✅🔥 Title",
+                "✅\tTitle",
+                "1 issue",
+                "★ 4.8 🫱🏽‍🫲🏿 reviews",
+                "#  A\uFEFFB",
+                "Issue #42 * 3",
+            )) {
+            val title = chatStatusTitle("  $body  ")
+            assertEquals(ChatStatusTitle(null, body), title)
+            assertNull(title.withStatus(null))
+            assertEquals("✅ $body", title.withStatus("✅"))
+            assertEquals("🔥 $body", chatStatusTitle("✅ $body").withStatus("🔥"))
+            assertEquals(body, chatStatusTitle("🔥 $body").withStatus(null))
         }
     }
 
     @Test
-    fun keepsRatingStarsAndReplacesAJoinedStatusWithTwoSkinTones() {
-        val title = chatStatusTitle("★ 4.8 🫱🏽‍🫲🏿 reviews")
-        assertEquals("🫱🏽‍🫲🏿", title.emoji)
-        assertFalse(title.hasAnotherEmoji)
-        assertEquals("✅ ★ 4.8 reviews", title.withStatus("✅"))
+    fun replacesOrRemovesExactlyOneLeadingEmoji() {
+        for (emoji in listOf("⚠️", "👩🏽‍💻", "👨‍👩‍👧‍👦", "🇨🇳", "1️⃣", "❤️‍🔥")) {
+            val title = chatStatusTitle("\uFEFF$emoji   $emoji\uFEFF")
+            assertEquals(ChatStatusTitle(emoji, emoji), title)
+            assertNull(title.withStatus(emoji))
+            assertEquals("🔥 $emoji", title.withStatus("🔥"))
+            assertEquals(emoji, title.withStatus(null))
+        }
     }
 
     @Test
-    fun trimsPastedByteOrderMarksOnlyAtTitleAndEmojiBoundaries() {
-        assertEquals(ChatStatusTitle("🚀", ""), chatStatusTitle("\uFEFF🚀 \uFEFF "))
-        assertEquals("Alpha Beta", chatStatusTitle("Alpha\uFEFF✅\uFEFFBeta").withStatus(null))
-        assertEquals("🔥 A\uFEFFB", chatStatusTitle(" \uFEFFA\uFEFFB\uFEFF").withStatus("🔥"))
-    }
-
-    @Test
-    fun aSingleEmojiCanBeReplacedWithoutAddingPlaceholderText() {
-        val title = chatStatusTitle("  🧭 ")
-        assertFalse(title.hasAnotherEmoji)
-        assertEquals("", title.text)
+    fun aSingleEmojiCanBeReplacedButNeverCleared() {
+        val title = chatStatusTitle(" \uFEFF🧭 \uFEFF ")
+        assertEquals(ChatStatusTitle("🧭", ""), title)
+        assertFalse(title.canClear)
+        assertNull(title.withStatus(null))
         assertEquals("❓", title.withStatus("❓"))
-        assertEquals(ChatStatusTitle(null, ""), chatStatusTitle("  "))
+        assertFalse(" \uFEFF ".canSetChatStatus())
+        assertFalse(null.canSetChatStatus())
     }
 }

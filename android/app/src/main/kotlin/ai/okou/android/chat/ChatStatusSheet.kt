@@ -2,30 +2,27 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
+import ai.okou.android.SettingsChoiceFeedback
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.keyboardReadingScroll
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,11 +56,56 @@ private fun ChatStatusTitle.choices() = buildList {
         add(StatusChoice(emoji, R.string.chat_status_current))
     }
     addAll(statusChoices)
-    if (emoji != null && text.isNotEmpty()) {
+    if (canClear) {
         val label =
-            if (hasAnotherEmoji) R.string.chat_status_remove_first else R.string.chat_status_clear
+            if (chatStatusTitle(text).emoji != null) R.string.chat_status_remove_first
+            else R.string.chat_status_clear
         add(StatusChoice(null, label))
     }
+}
+
+@Composable
+internal fun ChatStatusForm(
+    chats: ChatListModel,
+    list: ChatListUiState,
+    editor: ChatStatusEditor,
+    dismiss: () -> Unit,
+) {
+    val target = editor.target
+    val id = target.id
+    val thread = list.threads.firstOrNull { it.id == id && it.hidden != true }
+    if (thread == null) {
+        if (list.listPhase == ChatReadPhase.Ready) LaunchedEffect(Unit) { dismiss() }
+        return
+    }
+    val failure = list.rowActionFailures.lastOrNull { it.renameThreadId == id }
+    val close = {
+        if (failure != null) chats.dismissRowActionFailure(failure)
+        dismiss()
+    }
+    val submitted = editor.submitted
+    val pending = submitted?.takeIf { list.pendingRowActions[id] == ChatRowAction.Rename }
+    // Keep the selected row in place even if sync removes it during the request.
+    val title = pending?.titleAtSelection ?: thread.title.orEmpty()
+    if (
+        !title.canSetChatStatus() ||
+            (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
+    ) {
+        LaunchedEffect(editor) { close() }
+        return
+    }
+    ChatStatusSheet(
+        title = title,
+        enabled = ChatRowAction.Rename in list.rowActions(thread) && id !in list.pendingRowActions,
+        pending = pending,
+        failed = submitted != null && submitted.eventId == failure?.renameEventId,
+        dismiss = close,
+        select = { emoji ->
+            chats.setChatStatus(id, emoji, target.fromConversation)?.let {
+                editor.submitted = ChatStatusSubmission(it.eventId, emoji, title)
+            }
+        },
+    )
 }
 
 @Composable
@@ -82,7 +124,6 @@ internal fun ChatStatusSheet(
         rememberLazyListState(
             initialFirstVisibleItemIndex = options.indexOfFirst { it.key == initialKey },
         )
-    val saving = stringResource(UiR.string.settings_saving)
     SettingsChoicePanel(
         title = stringResource(R.string.chat_status),
         dismiss = dismiss,
@@ -105,50 +146,30 @@ internal fun ChatStatusSheet(
                         onClick = { if (selected) dismiss() else select(option.emoji) },
                         modifier = position(option.key),
                         leading = { StatusIcon(option) },
-                        // Only radio rows reserve a trailing slot by default.
+                        // Clear also needs a stable slot while its request is pending.
                         selectionIndicator =
                             if (savingChoice || option.emoji == null) {
-                                {
-                                    if (savingChoice) {
-                                        OkouCircularProgressIndicator(
-                                            Modifier.size(20.dp).semantics {
-                                                contentDescription = saving
-                                                liveRegion = LiveRegionMode.Polite
-                                            },
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                }
+                                { if (savingChoice) SavingIndicator() }
                             } else null,
                         selectable = option.emoji != null,
                     )
                 }
             }
-            StatusFeedback(failed)
+            SettingsChoiceFeedback(stringResource(R.string.chat_status_failed), failed)
         }
     }
 }
 
 @Composable
-private fun StatusFeedback(failed: Boolean) {
-    val message = stringResource(R.string.chat_status_failed)
-    val style = MaterialTheme.typography.bodyMedium
-    val inset = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    Box(Modifier.fillMaxWidth()) {
-        // Measure real lines at the current font scale without creating a hidden scroll target.
-        Text(message, inset.clearAndSetSemantics {}.alpha(0f), maxLines = 2, style = style)
-        if (failed) {
-            Text(
-                message,
-                Modifier.matchParentSize()
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .keyboardReadingScroll(rememberScrollState())
-                    .then(inset),
-                color = MaterialTheme.colorScheme.error,
-                style = style,
-            )
-        }
-    }
+private fun SavingIndicator() {
+    val saving = stringResource(UiR.string.settings_saving)
+    OkouCircularProgressIndicator(
+        Modifier.size(20.dp).semantics {
+            contentDescription = saving
+            liveRegion = LiveRegionMode.Polite
+        },
+        strokeWidth = 2.dp,
+    )
 }
 
 @Composable

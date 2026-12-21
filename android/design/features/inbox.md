@@ -145,11 +145,13 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   🔥 `Urgent`, ❌ `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Question`, ⏳ `Waiting`,
   👀 `Watching`, 🚀 `Shipped`. Show a different existing emoji first as
   `Current status`. Selecting the current status closes without writing.
-- The first whole emoji anywhere in the title is the status. A choice renames
-  the chat, placing the selected emoji before the remaining title. Trim the
-  fragments around the old emoji and join them with one space. Treat pasted
-  byte order marks (`U+FEFF`) as whitespace when checking for a blank title
-  and trimming fragment edges. Keep later emoji and all other title content.
+- A status is one emoji at the start of the trimmed title, followed by a
+  space or the end of the title. Use the device's Unicode emoji presentation
+  and grapheme rules. Recognition of newer emoji can vary by Android version.
+  Replace or clear only that first token. Keep the rest of the title intact,
+  including embedded emoji and internal spacing. For example, setting 🔥 on
+  `🚀Launch 🇯🇵` produces `🔥 🚀Launch 🇯🇵`. Treat pasted byte order marks
+  (`U+FEFF`) as whitespace at title and separator boundaries.
   Run, mute and unread indicators remain independent.
 - End with `Clear status` (`close`) when removal leaves a nonempty title.
   If another emoji would become the status, label the action

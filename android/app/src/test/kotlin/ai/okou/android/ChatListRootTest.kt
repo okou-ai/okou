@@ -315,16 +315,16 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         }
         startList()
         chooseRowAction("Chat status")
-        events += renamedChatEvent(24, "New 👩🏽‍💻 title ✅")
+        events += renamedChatEvent(24, "🇯🇵 ✅ New 👩🏽‍💻 title")
         refreshWorkspaceChats()
-        awaitConfirmedTitle("New 👩🏽‍💻 title ✅")
+        awaitConfirmedTitle("🇯🇵 ✅ New 👩🏽‍💻 title")
         val list = node(keyDefined(SemanticsProperties.SelectableGroup))
         list.performScrollToNode(hasText("Current status"))
         text("Current status").assertIsSelected()
         list.performScrollToNode(hasText("Remove first emoji"))
         text("Remove first emoji").assertIsDisplayed()
         text("Shipped").assertIsDisplayed().performClick()
-        waitOne(hasChatRow() and hasText("🚀 New title ✅"))
+        waitOne(hasChatRow() and hasText("🚀 ✅ New 👩🏽‍💻 title"))
         text("Shipped").assertDoesNotExist()
     }
 

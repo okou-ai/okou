@@ -7,8 +7,8 @@ import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
-import ai.okou.android.chat.ChatStatusSheet
-import ai.okou.android.chat.ChatStatusSubmission
+import ai.okou.android.chat.ChatStatusEditor
+import ai.okou.android.chat.ChatStatusForm
 import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
@@ -18,10 +18,10 @@ import ai.okou.android.chat.RenameStatus
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.WorkspaceRenameEditor
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
-import ai.okou.android.chat.canSetChatStatus
 import ai.okou.android.chat.hasUsableList
 import ai.okou.android.chat.label
 import ai.okou.android.chat.liveRunsIncluding
@@ -189,13 +189,17 @@ internal fun WorkspaceChatFeedback(
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
     confirmProjectDelete: (String) -> Unit,
-    renameEditor: ChatRenameEditor?,
-    dismissRename: (ChatRenameEditor) -> Unit,
+    renameEditor: WorkspaceRenameEditor?,
+    dismissRename: (WorkspaceRenameEditor) -> Unit,
 ) {
     val list = listState.value
     if (renameEditor != null)
         key(renameEditor) {
-            WorkspaceRenameForm(chats, list, renameEditor) { dismissRename(renameEditor) }
+            val dismiss = { dismissRename(renameEditor) }
+            when (renameEditor) {
+                is ChatRenameEditor -> WorkspaceRenameForm(chats, list, renameEditor, dismiss)
+                is ChatStatusEditor -> ChatStatusForm(chats, list, renameEditor, dismiss)
+            }
         }
     val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
     val deleteProject = list.projects.firstOrNull { it.id == confirmingProjectDelete }
@@ -472,48 +476,21 @@ private fun WorkspaceRenameForm(
                     failure != null -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
-            val title = (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty()
-            val enabled =
-                ChatRowAction.Rename in list.rowActions(thread) && id !in list.pendingRowActions
-            val close = {
-                if (failure != null) chats.dismissRowActionFailure(failure)
-                dismiss()
-            }
-            if (target.editStatus) {
-                val submitted = editor.submittedStatus
-                val pending = submitted?.takeIf { status == RenameStatus.Saving }
-                // Sync may remove the clear action while it still owns the progress indicator.
-                val titleForChoices = pending?.titleAtSelection ?: title
-                if (
-                    !titleForChoices.canSetChatStatus() ||
-                        (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
-                ) {
-                    LaunchedEffect(editor) { close() }
-                    return
-                }
-                ChatStatusSheet(
-                    title = titleForChoices,
-                    enabled = enabled,
-                    pending = pending,
-                    failed = submitted != null && submitted.eventId == failure?.renameEventId,
-                    dismiss = close,
-                    select = { emoji ->
-                        chats.setChatStatus(id, emoji, target.fromConversation)?.let {
-                            editor.submittedStatus = ChatStatusSubmission(it.eventId, emoji, title)
-                        }
-                    },
-                )
-                return
-            }
             RenameListItemSheet(
                 editor = editor,
-                confirmedName = title,
+                confirmedName =
+                    (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty(),
                 confirmedEventId = list.confirmedRenameIds[id],
                 titleRes = R.string.chat_rename,
                 labelRes = R.string.chat_title_field,
-                enabled = enabled,
+                enabled =
+                    ChatRowAction.Rename in list.rowActions(thread) &&
+                        id !in list.pendingRowActions,
                 status = status,
-                dismiss = close,
+                dismiss = {
+                    if (failure != null) chats.dismissRowActionFailure(failure)
+                    dismiss()
+                },
                 saved = dismiss,
                 save = { chats.renameThread(id, it, target.fromConversation) },
             )
