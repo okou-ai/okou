@@ -129,6 +129,53 @@ async fn pressure_keeps_the_high_watermark_across_backup_batches_and_stops_befor
 }
 
 #[tokio::test]
+async fn a_probe_arriving_during_routine_inventory_reuses_the_completed_scan() {
+    let fixture = Fixture::new().await;
+    let server = MockServer::start();
+    let grant = server.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let cold = format!("thread:{}", Uuid::new_v4());
+    promote_real_ext4_at(&fixture, &cold, "cold", 0).await;
+    promote_real_ext4_at(&fixture, THREAD, "previous", 1).await;
+    let cache = collector(&fixture.cache, server.base_url());
+    space(&cache, 65);
+    cache.reset_gc_root_scan_count();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Semaphore::new(0));
+    let routine = cache
+        .clone()
+        .with_gc_inventory_test_gate(2, entered.clone(), release.clone());
+    let worker = tokio::spawn(async move { routine.try_routine_gc(Duration::from_secs(60)).await });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
+    let mut probe = std::pin::pin!(cache.probe_home_cache_pressure());
+    assert!(futures_util::poll!(&mut probe).is_pending());
+    // A new publication after both observations is outside this sweep.
+    space(&cache, 150);
+    let replacement = promote_real_ext4_at(&fixture, THREAD, "new", 2).await;
+    space(&cache, 65);
+    release.add_permits(1);
+    probe.await.unwrap();
+    assert!(worker.await.unwrap().unwrap().unwrap() > 0);
+    grant.assert_calls(1);
+    let cold_key = cache.scoped_cache_key(PROFILE, &cold, EXT4_SIZE);
+    assert!(!cache.entry_paths(&cold_key).metadata().exists());
+    assert_eq!(
+        cache
+            .read_metadata_file(&entry(&cache).metadata())
+            .await
+            .unwrap()
+            .image_generation,
+        replacement.to_string()
+    );
+    assert_eq!(cache.gc_root_scan_count(), 1);
+    assert_eq!(fs::metadata(cache.routine_gc_lock_path()).unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_probe_joins_the_space_sweep_started_by_routine_maintenance() {
     let fixture = Fixture::new().await;
     promote_real_ext4(&fixture, THREAD, "cold").await;

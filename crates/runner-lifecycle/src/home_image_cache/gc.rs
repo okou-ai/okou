@@ -257,12 +257,12 @@ impl HomeImageCache {
         let low = pressure.reserve_feasible && stats.available_bytes < pressure.low_free_bytes;
         let over_limit = entry_count > MAX_HELD_HOME_STATES;
         if low {
-            // Share the probe's byte target and single ordered inventory. Leave
-            // any surplus count to a fresh routine inventory after recovery.
+            // Offer the completed scan before a queued probe can start discovery.
+            // Release both collector guards before waiting for the shared sweep.
+            let sweep =
+                self.start_routine_pressure(pressure.high_free_bytes, inventory, minimum_interval);
             drop(turn);
-            let outcome = self
-                .reclaim_routine_pressure(pressure.high_free_bytes, inventory, minimum_interval)
-                .await?;
+            let outcome = sweep.await?;
             if matches!(
                 outcome.status,
                 HomeCacheReclaimStatus::BackgroundStopped | HomeCacheReclaimStatus::Contended

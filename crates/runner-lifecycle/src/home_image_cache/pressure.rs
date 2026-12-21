@@ -32,17 +32,23 @@ struct PressureWork {
     completion: watch::Receiver<Option<ReclaimResult>>,
 }
 
-#[derive(Default)]
 struct PressureDemand {
     foreground: Option<u64>,
     background: Option<(u64, BackgroundGcActivity)>,
+    // Consumed once, when the worker owns its first local filesystem turn.
+    pending_source: Option<PressureSource>,
 }
 
 impl PressureDemand {
-    fn merge(&mut self, required: u64, background: Option<BackgroundGcActivity>) {
-        if let Some(activity) = background {
+    fn merge(&mut self, incoming: Self) {
+        if let Some((required, activity)) = incoming.background {
             if !activity.is_active() {
                 return;
+            }
+            // Only a queued probe can adopt a completed routine inventory.
+            // A sweep that has already started keeps its own ordering.
+            if matches!(self.pending_source, Some(PressureSource::Probe)) {
+                self.pending_source = incoming.pending_source;
             }
             let required = self
                 .background
@@ -51,7 +57,7 @@ impl PressureDemand {
                 .map_or(required, |(previous, _)| required.max(*previous));
             self.background = Some((required, activity));
         } else {
-            self.foreground = Some(self.foreground.map_or(required, |old| old.max(required)));
+            self.foreground = self.foreground.max(incoming.foreground);
         }
     }
 
@@ -291,17 +297,17 @@ impl HomeImageCache {
         Ok(())
     }
 
-    pub(super) async fn reclaim_routine_pressure(
+    pub(super) fn start_routine_pressure(
         &self,
         required: u64,
         inventory: GcInventory,
         minimum_interval: Duration,
-    ) -> LifecycleResult<HomeCacheReclaimOutcome> {
+    ) -> impl Future<Output = LifecycleResult<HomeCacheReclaimOutcome>> {
         let mut completion = self.accept_pressure(
             required,
             PressureSource::Routine(inventory, minimum_interval),
         );
-        Self::observe_pressure(&mut completion).await
+        async move { Self::observe_pressure(&mut completion).await }
     }
 
     fn accept_pressure(
@@ -310,11 +316,15 @@ impl HomeImageCache {
         source: PressureSource,
     ) -> watch::Receiver<Option<ReclaimResult>> {
         let owner = &self.inner.pressure_reclamation;
-        let background =
-            (!matches!(source, PressureSource::Foreground)).then(|| self.background_gc.clone());
+        let foreground = matches!(source, PressureSource::Foreground);
+        let demand = PressureDemand {
+            foreground: foreground.then_some(required),
+            background: (!foreground).then(|| (required, self.background_gc.clone())),
+            pending_source: Some(source),
+        };
         // Foreground disk admission cannot queue behind a network transfer.
         // Both workers still use the same try-only mutation lock and IO join.
-        let urgent = self.session_backup.is_some() && background.is_none();
+        let urgent = self.session_backup.is_some() && foreground;
         let slot = owner.slot(urgent);
         let mut accepted = slot
             .lock()
@@ -322,21 +332,15 @@ impl HomeImageCache {
         if let Some(work) = accepted.as_ref()
             && work.running()
             // A fresh Running generation must never revive a pre-drain inventory.
-            && (background.is_none() || work.required().is_some())
+            && (foreground || work.required().is_some())
         {
             work.demand
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .merge(required, background);
+                .merge(demand);
             return work.completion.clone();
         }
-        let mut routine = match source {
-            PressureSource::Routine(inventory, interval) => Some((inventory, interval)),
-            _ => None,
-        };
         let (sender, completion) = watch::channel(None);
-        let mut demand = PressureDemand::default();
-        demand.merge(required, background);
         let work = Arc::new(PressureWork {
             demand: Mutex::new(demand),
             completion: completion.clone(),
@@ -345,7 +349,7 @@ impl HomeImageCache {
         let cache = self.clone();
         owner.io.spawn(async move {
             loop {
-                let result = cache.run_pressure_reclamation(&work, urgent, routine.take()).await;
+                let result = cache.run_pressure_reclamation(&work, urgent).await;
                 #[cfg(test)]
                 if let Some(gate) = &cache.pressure_completion_test_gate {
                     gate.enter_and_wait().await;
@@ -395,10 +399,9 @@ impl HomeImageCache {
         &self,
         work: &PressureWork,
         urgent: bool,
-        seed: Option<(GcInventory, Duration)>,
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
-        let minimum_interval = seed.as_ref().map(|(_, interval)| *interval);
-        let mut continuation = seed.map(|(inventory, _)| GcContinuation::new(inventory, 0));
+        let mut minimum_interval = None;
+        let mut continuation = None;
         let mut batch = BackupBatch::default();
         let mut removed = 0_u64;
         let mut attempts = 0;
@@ -407,7 +410,14 @@ impl HomeImageCache {
             // A local probe must not make accepted foreground demand lose
             // the try-only collector race. Share only the filesystem turn.
             let turn = self.inner.pressure_reclamation.turn.lock().await;
-            let Some(required) = work.required() else {
+            let (required, source) = {
+                let mut demand = work
+                    .demand
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                (demand.required(), demand.pending_source.take())
+            };
+            let Some(required) = required else {
                 return Ok(HomeCacheReclaimOutcome {
                     status: HomeCacheReclaimStatus::BackgroundStopped,
                     available_before: initial_available,
@@ -416,6 +426,10 @@ impl HomeImageCache {
                     victim_attempts: attempts,
                 });
             };
+            if let Some(PressureSource::Routine(inventory, interval)) = source {
+                minimum_interval = Some(interval);
+                continuation = Some(GcContinuation::new(inventory, 0));
+            }
             // Every collector uses the same try-only routine owner.
             let Some(routine) = self.try_gc_lock(minimum_interval).await? else {
                 return Ok(HomeCacheReclaimOutcome::observed(
