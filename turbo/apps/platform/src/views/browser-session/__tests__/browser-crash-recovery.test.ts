@@ -189,6 +189,26 @@ test("browser-page-crash-006 Notifications for a sibling and an unrelated page l
   expect(screen.queryByText("Browser view unavailable")).toBeNull();
   expect(cdp.connections()).toBe(initial);
 });
+test("browser-page-crash-017 Returning to a crashed tab keeps one report and waits for an explicit Reload", async () => {
+  const { reports } = context.mocks.sentry();
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  expect(reports).toMatchObject([crashReport]);
+
+  visibility.changeTo("hidden");
+  await screen.findByText(/Viewing paused|Browser view paused/i);
+  visibility.changeTo("visible");
+  await screen.findByText("Browser view unavailable");
+  expect(reload()).toBeEnabled();
+  expect(cdp.requests).not.toContainEqual(
+    expect.objectContaining({ method: "Page.reload" }),
+  );
+  click(reload());
+  await expectStreamingAt(crashedTabUrl);
+  expect(reports).toMatchObject([crashReport]);
+});
 test("browser-page-crash-016 A second crash during Reload has its own report and the next Reload restores the tab", async () => {
   const { reports } = context.mocks.sentry();
   const cdp = await twoTabs();
@@ -274,6 +294,7 @@ test("browser-page-crash-015 Rejection of a pending Close keeps the crashed tab 
   expect(cdp.connections()).toBe(before);
 });
 test("browser-page-crash-013 Pausing a pending reload abandons its attachment and a fresh request recovers on the same connection", async () => {
+  const { reports } = context.mocks.sentry();
   const visibility = context.mocks.browser.visibilityState("visible");
   const cdp = await twoTabs();
   const opened = cdp.connections();
@@ -292,6 +313,7 @@ test("browser-page-crash-013 Pausing a pending reload abandons its attachment an
   await waitFor(() => {
     expect(cdp.detached).toContain(reply.result.sessionId);
   });
+  expect(reports).toMatchObject([crashReport]);
   expect(tabCrashAddressInput()).toBeDisabled();
   expect(
     cdp.requests.filter((item) => {

@@ -123,6 +123,7 @@ export interface RecoveryView {
   readonly nodes: object | null;
   readonly binding: BrowserConnection | null;
   readonly intent: RecoveryIntent;
+  readonly crashedSelection: object | null;
   readonly targetId: string | null;
   readonly authorized: boolean;
   readonly connected: boolean;
@@ -149,7 +150,10 @@ interface Failure {
   readonly error: ViewerError;
   readonly mode: RecoveryMode | null;
 }
-type RecoveryFence = Pick<RecoveryView, "nodes" | "intent" | "binding">;
+type RecoveryFence = Pick<
+  RecoveryView,
+  "nodes" | "intent" | "binding" | "crashedSelection"
+>;
 interface RecoveryOperation {
   readonly lifetime: object;
   readonly intent: RecoveryIntent;
@@ -272,9 +276,13 @@ function sameFailureOwner(
   left: RecoveryFence | null,
   right: RecoveryView,
 ): boolean {
+  // Resume renews retry intent, but only a fresh selection can reacquire a
+  // crashed page. Showing the retained crash again is still the same failure.
   return (
     left?.nodes === right.nodes &&
-    left.intent === right.intent &&
+    (left.intent === right.intent ||
+      (right.crashedSelection !== null &&
+        left.crashedSelection === right.crashedSelection)) &&
     compatibleBinding(left.binding, right.binding)
   );
 }
@@ -374,6 +382,7 @@ function createRecoveryRelease(ports: RecoveryPorts, graph: RecoveryState) {
           : {
               nodes: operation.nodes,
               intent: operation.intent,
+              crashedSelection: view.crashedSelection,
               binding: operation.binding ?? view.binding,
             },
       );
@@ -572,49 +581,43 @@ function createRecoveryObservation(
   graph: RecoveryState,
   start$: ReturnType<typeof createRecoveryStart>,
 ) {
-  return command(
-    ({ get, set }, paused: boolean, signal: AbortSignal): boolean => {
-      signal.throwIfAborted();
-      const view = get(ports.view$);
-      const active = get(graph.active$);
-      if (
-        active &&
-        (view.paused ||
-          active.intent !== view.intent ||
-          active.nodes !== view.nodes ||
-          !compatibleBinding(active.binding, view.binding))
-      ) {
-        set(ports.reset$);
+  return command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const view = get(ports.view$);
+    const active = get(graph.active$);
+    if (
+      active &&
+      (view.paused ||
+        active.intent !== view.intent ||
+        active.nodes !== view.nodes ||
+        !compatibleBinding(active.binding, view.binding))
+    ) {
+      set(ports.reset$);
+    }
+    const current = failure(view);
+    if (!active && view.usable && get(graph.stopped$)) {
+      set(graph.stopped$, null);
+      set(graph.result$, Promise.resolve({ status: "restored" }));
+    }
+    if (
+      !active &&
+      !view.paused &&
+      current &&
+      current.owner !== view.intent.retiredFailure &&
+      !sameFailureOwner(get(graph.stopped$), current.view)
+    ) {
+      if (current.mode) {
+        set(start$, current.mode, true, signal);
+      } else {
+        set(graph.stopped$, current.view);
+        set(
+          graph.result$,
+          Promise.resolve({ status: "terminal", error: current.error }),
+        );
+        reportFailure({ status: "terminal", error: current.error });
       }
-      if (paused && !view.paused) {
-        set(graph.stopped$, null);
-      }
-      const current = failure(view);
-      if (!active && view.usable && get(graph.stopped$)) {
-        set(graph.stopped$, null);
-        set(graph.result$, Promise.resolve({ status: "restored" }));
-      }
-      if (
-        !active &&
-        !view.paused &&
-        current &&
-        current.owner !== view.intent.retiredFailure &&
-        !sameFailureOwner(get(graph.stopped$), current.view)
-      ) {
-        if (current.mode) {
-          set(start$, current.mode, true, signal);
-        } else {
-          set(graph.stopped$, current.view);
-          set(
-            graph.result$,
-            Promise.resolve({ status: "terminal", error: current.error }),
-          );
-          reportFailure({ status: "terminal", error: current.error });
-        }
-      }
-      return view.paused;
-    },
-  );
+    }
+  });
 }
 
 function createRecoveryWatch(
@@ -638,7 +641,6 @@ function createRecoveryWatch(
       },
       { once: true },
     );
-    let paused = get(ports.view$).paused;
     while (!signal.aborted) {
       const notification = createDeferredPromise<void>(
         { rejection: "owner" },
@@ -650,7 +652,7 @@ function createRecoveryWatch(
         }
         // Publish the operation in the failure's own event, before React can
         // show a final error. The existing watch still owns cancellation.
-        paused = set(observe$, paused, signal);
+        set(observe$, signal);
         const progress = get(graph.progress$);
         if (progress && !progress.settled()) {
           progress.resolve();
@@ -669,7 +671,7 @@ function createRecoveryWatch(
           }
         },
       };
-      paused = set(observe$, paused, signal);
+      set(observe$, signal);
       await notification.promise;
       signal.throwIfAborted();
     }

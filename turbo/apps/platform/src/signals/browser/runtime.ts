@@ -1731,6 +1731,8 @@ function createRuntimeRecovery(
       nodes: get(graph.nodes$),
       binding: get(context.liveConnection$),
       intent: get(context.recoveryIntent$),
+      crashedSelection:
+        snapshot.error?.kind === "target-crashed" ? intent.selection : null,
       targetId: intent.targetId,
       authorized,
       connected: lease !== null && get(lease.controller.connected$),
