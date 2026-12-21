@@ -1960,7 +1960,7 @@ queue_rejection "Rollback target predates sandbox lease retirement" '^(curl|ssh)
   MOCK_SANDBOX_LEASE_API_VALID=0
 queue_rejection "Cannot resolve the Thread nodes Runner floor" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_FLOOR=invalid
-queue_rejection "predates Thread node support" '^curl .*releases/tags/|^ssh ' '' '' \
+queue_rejection "requires the retired Thread node selector" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_VALID=0
 
 queue_rejection "predates gzip direct dispatch" '^curl .*releases/tags/|^ssh ' '' '' \

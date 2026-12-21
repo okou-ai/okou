@@ -992,7 +992,7 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     runtime.passive_voice = voice.as_ref();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
     drop(voice);
-    if let Some(child) = node.as_mut() {
+    if let Some((child, _diagnostic)) = node.as_mut() {
         // Close the control pipe even when the CLI failed or was cancelled.
         drop(child.stdin.take());
         if tokio::time::timeout(Duration::from_secs(2), child.wait())

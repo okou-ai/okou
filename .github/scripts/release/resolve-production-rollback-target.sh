@@ -2042,14 +2042,14 @@ fi
 if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
-# Runner rolls back first. Its Guest and bundled CLI need Thread publication.
+# Runner rolls back first. Its Node must start without the retired dispatch selector.
 if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||
   [[ ! "$thread_nodes_runner_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$thread_nodes_runner_floor" origin/main; then
   fail "Cannot resolve the Thread nodes Runner floor on main."
 fi
 if ! git merge-base --is-ancestor "$thread_nodes_runner_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates Thread node support: ${thread_nodes_runner_floor}."
+  fail "Runner release ${runner_tag} requires the retired Thread node selector: ${thread_nodes_runner_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then
