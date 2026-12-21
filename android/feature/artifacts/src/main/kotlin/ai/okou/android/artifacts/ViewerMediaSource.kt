@@ -62,7 +62,7 @@ suspend fun shareArtifactOriginal(
     original: ArtifactSave,
 ): ArtifactSaveResult =
     shareOriginalFile(context, original.filename, original.contentType) { copy ->
-        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
+        model.previewStore.prepareOriginalHandoff(id, original, copy, PreviewHandoffKind.Share)
     }
 
 suspend fun openArtifactOriginal(
@@ -78,7 +78,7 @@ suspend fun openArtifactOriginal(
         contentType = original.contentType,
         allowPackageInstall = allowPackageInstall,
     ) { copy ->
-        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
+        model.previewStore.prepareOriginalHandoff(id, original, copy, PreviewHandoffKind.Open)
     }
 
 @Composable

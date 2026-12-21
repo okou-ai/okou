@@ -88,10 +88,7 @@ data class ArtifactPreviewState(
                 content is ArtifactContent.Image ||
                 content is ArtifactContent.OriginalImage ||
                 content is ArtifactContent.Pdf ||
-                content is ArtifactContent.Zip ||
-                content is ArtifactContent.LocalZip ||
-                content is ArtifactContent.Sqlite ||
-                content is ArtifactContent.LocalSqlite ||
+                content is ArtifactContent.ReadyFile ||
                 content is ArtifactContent.WebsiteCover
 }
 

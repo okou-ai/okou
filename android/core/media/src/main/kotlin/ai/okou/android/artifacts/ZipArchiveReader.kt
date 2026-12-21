@@ -348,6 +348,8 @@ object ZipArchiveReader {
         checkActive: () -> Unit = {},
         archiveFilename: String = file.name,
     ): ZipInspectResult {
+        if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
+        if (file.length() > MAX_ZIP_BYTES) return ZipInspectResult.Oversized
         when (format) {
             ArchiveFormat.Tar ->
                 return TarArchiveReader.inspect(
@@ -372,7 +374,6 @@ object ZipArchiveReader {
                 )
             ArchiveFormat.Zip -> Unit
         }
-        if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
         val scan =
             try {
                 scanCentralDirectory(file, maxEntries)
@@ -620,24 +621,14 @@ object ZipArchiveReader {
         if (!validPath) return ZipExtractResult.Unsafe
         if (entry.uncompressedSize > maxBytes) return ZipExtractResult.TooLarge
         if (!targetDir.exists() && !targetDir.mkdirs()) return ZipExtractResult.Failed
-        val safeExtension = safeDiskExtension(entry.filename)
-        val outFile = File(targetDir, "entry-${entry.index}$safeExtension")
-        val canonicalDir =
-            try {
-                targetDir.canonicalFile
-            } catch (_: IOException) {
-                return ZipExtractResult.Failed
-            }
-        val canonicalOut =
-            try {
-                outFile.canonicalFile
-            } catch (_: IOException) {
-                return ZipExtractResult.Failed
-            }
-        if (canonicalOut.parentFile != canonicalDir) return ZipExtractResult.Unsafe
+        // A cancelled inspection may still be releasing the same entry in this layer.
         val tempFile =
             try {
-                File.createTempFile("entry-${entry.index}-", ".tmp", canonicalDir)
+                File.createTempFile(
+                    "entry-",
+                    safeDiskExtension(entry.filename),
+                    targetDir.canonicalFile,
+                )
             } catch (_: IOException) {
                 return ZipExtractResult.Failed
             }
@@ -657,31 +648,13 @@ object ZipArchiveReader {
                 tempFile.delete()
                 throw error
             }
+        if (result !is ZipStreamResult.Ready) tempFile.delete()
         return when (result) {
-            is ZipStreamResult.Ready -> {
-                if (tempFile.renameTo(outFile)) {
-                    ZipExtractResult.Ready(outFile)
-                } else {
-                    tempFile.delete()
-                    ZipExtractResult.Failed
-                }
-            }
-            ZipStreamResult.TooLarge -> {
-                tempFile.delete()
-                ZipExtractResult.TooLarge
-            }
-            ZipStreamResult.Unsafe -> {
-                tempFile.delete()
-                ZipExtractResult.Unsafe
-            }
-            ZipStreamResult.Encrypted -> {
-                tempFile.delete()
-                ZipExtractResult.Encrypted
-            }
-            ZipStreamResult.Failed -> {
-                tempFile.delete()
-                ZipExtractResult.Failed
-            }
+            is ZipStreamResult.Ready -> ZipExtractResult.Ready(tempFile)
+            ZipStreamResult.TooLarge -> ZipExtractResult.TooLarge
+            ZipStreamResult.Unsafe -> ZipExtractResult.Unsafe
+            ZipStreamResult.Encrypted -> ZipExtractResult.Encrypted
+            ZipStreamResult.Failed -> ZipExtractResult.Failed
         }
     }
 

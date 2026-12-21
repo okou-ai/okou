@@ -307,17 +307,25 @@ entries stream on demand without caching an intermediate decoded file on disk.
   by alphabetically sorted subdirectories (`folder` icon + relative path
   heading + segmented file group; omit headings for root-only archives). Clear
   status states for oversized, empty, corrupt, unsafe, or all-encrypted
-  archives while preserving permitted original export (omitting `Open with` on
-  unsafe payloads).
+  archives while preserving permitted original export. Keep `Open with` hidden
+  while inspecting an archive and when its contents are unsafe. A live remote
+  reference can change after preview. Check the downloaded archive before
+  handing it to an external viewer.
 - **Recursive entry browsing:** Every listed entry opens a nested continuous
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers only
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
   never parent link/source actions). Nested archive entries (`.zip` and
   ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
-  child archive layers across formats on demand, extracting only the active settled entry and cleaning temporary files
-  immediately when swiping away, popping Back, closing, or losing
-  access—restoring scroll position and row focus on Back.
+  child archive layers across formats on demand. Only the top viewer can
+  switch entries. Wait for paging to settle before accepting a directory
+  or table tap. While a child is open, keep the parent’s settled entry,
+  file, inspection and Find state together. On Back, restore scroll position
+  and row focus. Show the unchanged local or nested listing and filter, or
+  the extracted database overview, on the first frame.
+  Extract only the active settled entry. Release its temporary files on
+  entry change, Back, close or loss of access. A cancelled or superseded
+  extraction must discard only its own output.
 
 ### SQLite databases
 
