@@ -5132,6 +5132,13 @@
       "when": 1797770264350,
       "tag": "1811_active_run_iroh_transport",
       "breakpoints": true
+    },
+    {
+      "idx": 1812,
+      "version": "7",
+      "when": 1797842562103,
+      "tag": "1812_drop_sandbox_lease_tables",
+      "breakpoints": true
     }
   ]
 }
