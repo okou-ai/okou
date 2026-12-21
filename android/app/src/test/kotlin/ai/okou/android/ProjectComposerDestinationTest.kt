@@ -53,6 +53,7 @@ class ProjectComposerRootApplication : ComposerRootApplication() {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = ProjectComposerRootApplication::class,
 )
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private val app
         get() = compose.activity.application as ProjectComposerRootApplication
@@ -193,7 +194,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun projectEntryPointsRelabelTheSharedDraftWithoutChangingTheLayout() {
         startComposer()
         val draft = "Shared workspace draft"
