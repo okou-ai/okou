@@ -32,6 +32,7 @@ import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.toComposerEntryKind
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
@@ -40,6 +41,7 @@ import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.workflows.WorkflowDraftOutcome
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -498,23 +500,12 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
             connectors?.enterDirectoryTab(connectorDirectory.scope)
         }
     }
-    ComputersVisibilityLifecycle(computers, hub.computersHubOpen)
-    LaunchedEffect(
+    WorkspaceComputersLifecycle(
         computers,
         hub.computersHubOpen,
         hub.computersDirectoryVisible,
-    ) {
-        computers?.setOpen(
-            open = hub.computersHubOpen,
-            catalogOpen = hub.computersDirectoryVisible,
-        )
-    }
-    if (hub.computersHubOpen) {
-        DisposableEffect(computers) { onDispose { computers?.setOpen(false) } }
-    }
-    LaunchedEffect(computers, hub.computersHubOpen, hub.hubSelectedComputerId) {
-        if (hub.computersHubOpen) computers?.select(hub.hubSelectedComputerId)
-    }
+        hub.hubSelectedComputerId,
+    )
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
         hub.searchKeyword,
@@ -1498,5 +1489,30 @@ internal fun ResetHubDirectoriesOnKeywordChange(
             connectorPosition.requestScrollToItem(0)
             computersPosition.requestScrollToItem(0)
         }
+    }
+}
+
+@Composable
+internal fun WorkspaceComputersLifecycle(
+    computers: RemoteDeviceDirectoryModel?,
+    open: Boolean,
+    catalogOpen: Boolean,
+    selectedId: String?,
+) {
+    ComputersVisibilityLifecycle(computers, open)
+    LaunchedEffect(computers, open, catalogOpen) {
+        computers?.setOpen(open, catalogOpen)
+    }
+    if (open) {
+        val activity = LocalActivity.current
+        DisposableEffect(computers, activity) {
+            onDispose {
+                // The retained directory owns the setup visit across window changes.
+                if (activity?.isChangingConfigurations != true) computers?.setOpen(false)
+            }
+        }
+    }
+    LaunchedEffect(computers, open, selectedId) {
+        if (open) computers?.select(selectedId)
     }
 }

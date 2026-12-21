@@ -146,6 +146,7 @@ private fun hydrateEditableDraftParts(
                 val file = files.getOrNull(fileIndex++) ?: return null
                 if (part != file.draftPart()) return null
             }
+            JsonPrimitive("remote_device"),
             JsonPrimitive("chat_thread"),
             JsonPrimitive("project") -> {
                 val target = part.mentionTarget() ?: return null
@@ -201,7 +202,27 @@ internal fun ComposerDraft.messageParts(): List<JsonObject>? {
     val message = document as? JsonObject ?: return null
     if (message.keys != setOf("version", "parts") || message["version"] != JsonPrimitive(1))
         return null
-    return (message["parts"] as? JsonArray)?.map { it as? JsonObject ?: return null }
+    return (message["parts"] as? JsonArray)?.map {
+        val part = it as? JsonObject ?: return null
+        if (part.stringField("type") == "feedback" && part["note"] is JsonArray) {
+            val note =
+                (part.getValue("note") as JsonArray).map { item ->
+                    (item as? JsonObject)?.restoreComputerMention() ?: return null
+                }
+            JsonObject(part + ("note" to JsonArray(note)))
+        } else part.restoreComputerMention() ?: return null
+    }
+}
+
+// Only the draft read API projects a computer onto a text span. Draft writes and sends
+// both use the original structured message, including mentions inside quoted notes.
+private fun JsonObject.restoreComputerMention(): JsonObject? {
+    if (stringField("type") != "text" || "remoteDeviceId" !in this) return this
+    if (keys != setOf("type", "text", "remoteDeviceId")) return null
+    val text = stringField("text")?.takeIf { it.startsWith('@') } ?: return null
+    val target =
+        ComposerMentionTarget.Computer(stringField("remoteDeviceId") ?: return null, text.drop(1))
+    return target.takeIf(ComposerMentionTarget::isValidMention)?.messagePart()
 }
 
 internal fun ComposerDraft.structuredContent(): EditableDraftContent? {

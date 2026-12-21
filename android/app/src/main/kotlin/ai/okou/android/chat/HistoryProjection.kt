@@ -701,6 +701,7 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
         "artifact" -> fields.artifactReference()
         "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
+        "remote_device",
         "project" -> fields.inlineReference("nameSnapshot")
         "template" -> fields.inlineReference("titleSnapshot")
         "workspace_file",
