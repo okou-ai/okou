@@ -385,8 +385,10 @@ and do not replay them on return.
 - `Good response` saves immediately. Selecting the checked rating again
   removes it. Switching to good clears the previous reasons and comment.
   For changes made directly from the toolbar, show progress in the action slot
-  and announce `Saving…` on that toggle. Keep the last confirmed selection and show
-  `Couldn’t save feedback.` in a Snackbar if the action fails.
+  and announce `Saving…` on that toggle. Keep the checked circle visible on
+  every confirmed rating while the controls are disabled, including on other
+  replies. If the action fails, keep the last confirmed selection and show
+  `Couldn’t save feedback.` in a Snackbar.
 - `Bad response` opens the [shared mixed form](../shared/components.md#mixed-form-sheets)
   titled `What could be better?`. Wrap multi-select chips under `Reasons (optional)`
   in this order: `Inaccurate result`, `Didn’t follow instructions`, `Incomplete content`,

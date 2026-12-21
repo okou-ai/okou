@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -72,6 +73,7 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
     Row {
         for (rating in Rating.entries) {
             val up = rating == Rating.UP
+            val checked = state.ratings[runId] == rating
             val label =
                 stringResource(
                     if (up) R.string.response_feedback_good else R.string.response_feedback_bad,
@@ -82,7 +84,7 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
                 else null
             val iconSize = Modifier.size(IconButtonDefaults.extraSmallIconSize)
             IconToggleButton(
-                checked = state.ratings[runId] == rating,
+                checked = checked,
                 onCheckedChange = { model.rate(runId, rating) },
                 enabled = active && state.canRate(runId),
                 modifier =
@@ -98,6 +100,8 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
                 colors =
                     IconButtonDefaults.iconToggleButtonColors(
                         contentColor = colors.onSurfaceVariant,
+                        disabledContainerColor =
+                            if (checked) colors.secondaryContainer else Color.Unspecified,
                         checkedContainerColor = colors.secondaryContainer,
                         checkedContentColor = colors.onSecondaryContainer,
                     ),

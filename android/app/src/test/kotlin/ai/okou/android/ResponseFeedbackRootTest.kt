@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -73,13 +76,20 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         val saving = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Saving…")
         val polite =
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-        fun change(before: SemanticsMatcher, after: SemanticsMatcher) {
+        val selected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).secondaryContainer
+        fun change(removing: Boolean) {
+            val before = if (removing) isOn() else isOff()
+            val after = if (removing) isOff() else isOn()
             val release = CountDownLatch(1)
             holdPath(target, release)
             releaseLatches(release) {
                 compose.onNode(good and before and isEnabled()).performClick()
                 compose.waitUntilExactlyOneExists(good and saving and polite, 10_000)
-                compose.onNode(good and before).assertIsNotEnabled()
+                val toggle = compose.onNode(good and before).assertIsNotEnabled()
+                // Sample inside the checked circle, above the progress indicator.
+                val pixels = toggle.captureToImage().toPixelMap()
+                val fill = pixels[pixels.width / 2, pixels.height / 8]
+                assertEquals(removing, fill.toArgb() == selected.toArgb())
                 compose.onNode(bad and saving).assertDoesNotExist()
             }
             compose.waitUntilExactlyOneExists(good and after and isEnabled(), 10_000)
@@ -87,8 +97,8 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
-        change(isOff(), isOn())
-        change(isOn(), isOff())
+        change(removing = false)
+        change(removing = true)
     }
 
     @Test
