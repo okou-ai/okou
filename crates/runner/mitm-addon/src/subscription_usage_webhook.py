@@ -236,6 +236,11 @@ def _match_target(flow: http.HTTPFlow, firewall_name: str) -> _TargetSpec | None
     return None
 
 
+def is_usage_request(flow: http.HTTPFlow, firewall_name: str) -> bool:
+    """Identify quota requests independently of account binding and response status."""
+    return _match_target(flow, firewall_name) is not None
+
+
 def _is_blocked_or_errored(flow: http.HTTPFlow) -> bool:
     return (
         bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
