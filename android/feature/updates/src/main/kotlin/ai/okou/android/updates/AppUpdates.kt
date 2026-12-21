@@ -216,6 +216,7 @@ class AppUpdates(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutable = MutableStateFlow(UpdateUiState(version, sdk = sdk))
     val state = mutable.asStateFlow()
+    val installation by lazy { UpdateInstallation(this, scope) }
     val required = state.map { it.required }.stateIn(scope, SharingStarted.Eagerly, false)
     private val initialized = CompletableDeferred<Unit>()
     private val persistence = Mutex()

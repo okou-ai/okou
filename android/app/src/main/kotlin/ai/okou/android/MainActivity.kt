@@ -7,7 +7,6 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.entry.clearAppEntryExtras
 import ai.okou.android.entry.extractAppEntryRequest
-import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.preferences.toUiColorPalette
@@ -21,9 +20,8 @@ import ai.okou.android.settings.PushDiagnosticsSettings
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.state.rememberUpdateDetailsOpen
 import ai.okou.android.updates.AppUpdateSettings
-import ai.okou.android.updates.AppUpdates
+import ai.okou.android.updates.InstallAttempt
 import ai.okou.android.updates.UpdateHost
-import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateToolbarAction
 import android.Manifest
 import android.app.Activity
@@ -41,7 +39,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.ChecksSdkIntAtLeast
-import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -50,26 +47,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import java.io.File
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -98,17 +89,12 @@ class MainActivity : AppCompatActivity() {
             pushRegistrar.onPermissionResult()
         }
 
-    private val updateInstall by
-        viewModels<UpdateInstallModel> {
-            viewModelFactory { initializer { UpdateInstallModel(updates) } }
-        }
+    private val updateInstall
+        get() = updates.installation
+
     private val sourceSettings =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             updateInstall.authorizationReturned(canInstallPackages())
-        }
-    private val packageInstaller =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            updateInstall.installerReturned(result.resultCode == Activity.RESULT_FIRST_USER)
         }
     private val session: SessionModel by viewModels {
         viewModelFactory {
@@ -231,23 +217,18 @@ class MainActivity : AppCompatActivity() {
                 }
                 val updateDetails = rememberUpdateDetailsOpen()
                 val attempt = updateInstall.attempt
-                val pending = updateInstall.automaticRelease
                 val installProgress = updateInstall.progressLabel(updateState)
                 LaunchedEffect(
                     attempt,
-                    pending,
                     updateState.selectedRelease,
                     updateState.canInstall,
                     lifecycleState,
                 ) {
-                    if (lifecycle.currentState != Lifecycle.State.RESUMED) return@LaunchedEffect
-                    when (attempt) {
-                        UpdateInstallAttempt.Idle -> {
-                            if (updateState.canInstall)
-                                updateInstall.automaticRelease?.let(::installUpdate)
+                    if (attempt != null && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        val installer = (application as OkouApplication).updateInstaller
+                        updateInstall.resume(attempt, installer, ::canInstallPackages)?.let {
+                            confirmInstallation(attempt.release, it)
                         }
-                        is UpdateInstallAttempt.Verified -> launchInstaller(attempt)
-                        else -> Unit
                     }
                 }
                 ProvideSystemTimeFormatRevision {
@@ -255,7 +236,7 @@ class MainActivity : AppCompatActivity() {
                         updateState.copy(required = updateRequired),
                         { updates.check() },
                         { updateInstall.download(it, advanceRetry = true) },
-                        ::installUpdate,
+                        updateInstall::install,
                         installProgress,
                         detailsOpen = updateDetails,
                     ) { openUpdates ->
@@ -309,7 +290,7 @@ class MainActivity : AppCompatActivity() {
                                 updateToolbarAction(
                                         updateState,
                                         { updateInstall.download(it) },
-                                        ::installUpdate,
+                                        updateInstall::install,
                                         installProgress,
                                         openUpdates,
                                     )
@@ -335,7 +316,7 @@ class MainActivity : AppCompatActivity() {
                                 authentication::dismissNotificationSwitchFailure,
                             dismissHostOverlays = {
                                 updateDetails.value = false
-                                if (attempt is UpdateInstallAttempt.Explain) {
+                                if (attempt is InstallAttempt.Explain) {
                                     updateInstall.dismissExplanation(attempt)
                                 }
                             },
@@ -343,7 +324,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 if (
-                    attempt is UpdateInstallAttempt.Explain &&
+                    attempt is InstallAttempt.Explain &&
                         updateState.canInstall &&
                         updateState.selectedRelease == attempt.release
                 ) {
@@ -532,7 +513,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun canInstallPackages() = packageManager.canRequestPackageInstalls()
 
-    private fun authorizeUpdate(explanation: UpdateInstallAttempt.Explain) {
+    private fun authorizeUpdate(explanation: InstallAttempt.Explain) {
         if (!updateInstall.beginAuthorization(explanation, canInstallPackages())) return
         try {
             sourceSettings.launch(
@@ -545,165 +526,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun installUpdate(release: AndroidUpdatesRelease) {
-        updateInstall.install(release, canInstallPackages())
-    }
-
-    private fun launchInstaller(verified: UpdateInstallAttempt.Verified) {
-        val file = updateInstall.takeVerifiedFile(verified, canInstallPackages()) ?: return
+    private fun confirmInstallation(release: AndroidUpdatesRelease, intent: Intent) {
         try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
-            packageInstaller.launch(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .putExtra(Intent.EXTRA_RETURN_RESULT, true)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-            )
+            startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            updateInstall.launchFailed(verified.release)
+            updateInstall.launchFailed(release)
         } catch (_: SecurityException) {
-            updateInstall.launchFailed(verified.release)
+            updateInstall.launchFailed(release)
         }
     }
-}
-
-private class UpdateInstallModel(private val updates: AppUpdates) : ViewModel() {
-    var attempt by mutableStateOf<UpdateInstallAttempt>(UpdateInstallAttempt.Idle)
-        private set
-
-    var automaticRelease by mutableStateOf<AndroidUpdatesRelease?>(null)
-        private set
-
-    init {
-        viewModelScope.launch {
-            updates.state.collect { state ->
-                if (automaticRelease != state.selectedRelease) automaticRelease = null
-                val localAttempt = attempt as? UpdateInstallAttempt.PreHandoff ?: return@collect
-                if (!state.canInstall || state.selectedRelease != localAttempt.release) {
-                    attempt = UpdateInstallAttempt.Idle
-                    if (localAttempt is UpdateInstallAttempt.Verifying) localAttempt.work.cancel()
-                }
-            }
-        }
-    }
-
-    @StringRes
-    fun progressLabel(state: UpdateUiState): Int? {
-        if (!state.canInstall) return null
-        val current = attempt
-        if (current is UpdateInstallAttempt.Installer && current.release == state.selectedRelease)
-            return UpdatesR.string.updates_installing
-        return UpdatesR.string.updates_waiting_to_install.takeIf {
-            current != UpdateInstallAttempt.Idle || automaticRelease == state.selectedRelease
-        }
-    }
-
-    fun download(release: AndroidUpdatesRelease, advanceRetry: Boolean = false) {
-        if (updates.download(release, advanceRetry)) automaticRelease = release
-    }
-
-    fun install(release: AndroidUpdatesRelease, authorized: Boolean) {
-        if (attempt != UpdateInstallAttempt.Idle || !canInstall(release)) return
-        automaticRelease = null
-        updates.clearInstallFailure(release)
-        if (authorized) verify(release) else attempt = UpdateInstallAttempt.Explain(release)
-    }
-
-    fun dismissExplanation(explanation: UpdateInstallAttempt.Explain) {
-        if (attempt == explanation) attempt = UpdateInstallAttempt.Idle
-    }
-
-    fun beginAuthorization(
-        explanation: UpdateInstallAttempt.Explain,
-        authorized: Boolean,
-    ): Boolean {
-        if (attempt != explanation) return false
-        val release = explanation.release
-        if (!canInstall(release)) {
-            dismissExplanation(explanation)
-            return false
-        }
-        if (authorized) {
-            verify(release)
-            return false
-        }
-        attempt = UpdateInstallAttempt.Authorizing(release)
-        return true
-    }
-
-    fun authorizationReturned(authorized: Boolean) {
-        val pending = attempt as? UpdateInstallAttempt.Authorizing ?: return
-        attempt = UpdateInstallAttempt.Idle
-        if (authorized) install(pending.release, authorized = true)
-    }
-
-    private fun verify(release: AndroidUpdatesRelease) {
-        val verification = UpdateInstallAttempt.Verifying(release)
-        verification.work =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    val file = updates.installationFile(release) ?: return@launch
-                    if (attempt === verification) {
-                        attempt = UpdateInstallAttempt.Verified(release, file)
-                    }
-                } finally {
-                    if (attempt === verification) attempt = UpdateInstallAttempt.Idle
-                }
-            }
-        attempt = verification
-        verification.work.start()
-    }
-
-    fun takeVerifiedFile(verified: UpdateInstallAttempt.Verified, authorized: Boolean): File? {
-        if (attempt != verified) return null
-        val release = verified.release
-        if (!canInstall(release)) {
-            attempt = UpdateInstallAttempt.Idle
-            return null
-        }
-        if (!authorized) {
-            attempt = UpdateInstallAttempt.Explain(release)
-            return null
-        }
-        attempt = UpdateInstallAttempt.Installer(release)
-        return verified.file
-    }
-
-    fun installerReturned(failed: Boolean) {
-        val installer = attempt as? UpdateInstallAttempt.Installer ?: return
-        if (failed) updates.installFailed(installer.release)
-        attempt = UpdateInstallAttempt.Idle
-    }
-
-    fun launchFailed(release: AndroidUpdatesRelease) {
-        attempt = UpdateInstallAttempt.Idle
-        updates.installFailed(release)
-    }
-
-    private fun canInstall(release: AndroidUpdatesRelease): Boolean {
-        val current = updates.state.value
-        return current.canInstall && current.selectedRelease == release
-    }
-}
-
-private sealed interface UpdateInstallAttempt {
-    data object Idle : UpdateInstallAttempt
-
-    sealed interface PreHandoff : UpdateInstallAttempt {
-        val release: AndroidUpdatesRelease
-    }
-
-    data class Explain(override val release: AndroidUpdatesRelease) : PreHandoff
-
-    data class Authorizing(val release: AndroidUpdatesRelease) : UpdateInstallAttempt
-
-    class Verifying(override val release: AndroidUpdatesRelease) : PreHandoff {
-        lateinit var work: Job
-    }
-
-    data class Verified(override val release: AndroidUpdatesRelease, val file: File) : PreHandoff
-
-    data class Installer(val release: AndroidUpdatesRelease) : UpdateInstallAttempt
 }
 
 private fun Activity.isDuplicateLauncherLaunch(): Boolean {

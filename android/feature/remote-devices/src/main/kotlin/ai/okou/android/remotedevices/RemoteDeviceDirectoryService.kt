@@ -230,6 +230,7 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         batchAccess = batchAccess == true,
         serviceSessions = serviceSessions == true,
         supportsTunnelV3 = supportsTunnelV3 == true,
+        supportsResources = supportsResources == true,
         services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
         software = software?.toDomain(),
         resourcePolicy = resourcePolicy?.toDomain(),

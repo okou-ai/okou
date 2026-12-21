@@ -132,7 +132,7 @@ Back, and returns.
   entry; on creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
-  supported draft parts (text, inline Project/Chat mentions, editable quotes,
+  supported draft parts (text, inline Project/Chat/Computer mentions, editable quotes,
   files, voice clips) silently with bounded retry; leave server drafts
   containing unsupported parts untouched and pause sync for that draft while
   uneditable on Android.
@@ -234,6 +234,14 @@ or reopen; retiring immediately on access loss).
   cleanly. Suppress reading jump while open; Snackbars take precedence.
 
 ## At-sign mention suggestions
+
+[New chat from a computer](computers.md#new-chat-and-system-usage) inserts
+`@Computer name` with a trailing space at the start of the new-chat draft.
+Keep its device ID and name snapshot through editing, saved drafts, sends and
+failed-send recovery. Reuse inline mention styling and deletion. Preserve
+existing text, references, quotes, files and project selection. Opening the
+composer neither sends a message nor grants access. Computer references enter
+from device detail and do not expand the suggestion list.
 
 Mutually exclusive with `/`; triggers on a single caret in an ASCII `@` token
 at start or after whitespace (ignoring emails and full-width `＠`). Searches

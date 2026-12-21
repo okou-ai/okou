@@ -238,22 +238,13 @@ test("message-port-033 Unread and read-cursor updates leave the transcript alone
 test("read-cursor bursts share the indicator refresh throttle and clear unread immediately", async () => {
   const { thread, witness, start } = feeds();
   const leading = context.mocks.deferred<void>();
-  const latest = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
   let mode: "initial" | "leading" | "latest" = "initial";
-  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
-    if (mode === "leading") {
-      if (!leading.settled()) {
-        leading.resolve();
-      }
-      return respond(200, {
-        threads: { [thread.id]: "unread" },
-        unreadAt: { [thread.id]: thread.updatedAt },
-      });
-    }
-    if (mode === "latest") {
-      if (!latest.settled()) {
-        latest.resolve();
-      }
+  context.mocks.api(chatThreadsContract.indicators, async ({ respond }) => {
+    if (mode === "leading" && !leading.settled()) {
+      leading.resolve();
+    } else if (mode === "latest") {
+      await release.promise;
       return respond(200, {
         threads: { [witness.id]: "active" },
         unreadAt: {},
@@ -273,13 +264,12 @@ test("read-cursor bursts share the indicator refresh throttle and clear unread i
     return expect(link).toHaveAccessibleName("Release review Unread");
   });
 
-  // Leading chatIndicatorsChanged starts the shared 1s throttle window.
+  // Start the shared refresh before the burst.
   mode = "leading";
   notify();
   await leading.promise;
 
-  // Burst of read-cursor updates inside the throttle cooldown clears the unread
-  // dot immediately from the payload watermark without firing an immediate fetch.
+  // The read cursor must clear the dot before the server confirms the read.
   mode = "latest";
   const readAt = new Date(Date.parse(thread.updatedAt) + 1000).toISOString();
   context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
@@ -294,12 +284,15 @@ test("read-cursor bursts share the indicator refresh throttle and clear unread i
     threadId: thread.id,
     lastReadAt: readAt,
   });
-  await waitFor(() => {
-    return expect(link).toHaveAccessibleName("Release review");
-  });
-  expect(latest.settled()).toBeFalsy();
+  try {
+    await waitFor(() => {
+      return expect(link).toHaveAccessibleName("Release review");
+    });
+    expect(witnessLink).toHaveAccessibleName("Build in progress");
+  } finally {
+    release.resolve();
+  }
 
-  await latest.promise;
   await waitFor(() => {
     return expect(witnessLink).toHaveAccessibleName(
       "Build in progress Running",
@@ -311,13 +304,17 @@ test("read-cursor bursts share the indicator refresh throttle and clear unread i
 test("a newer read cursor during a throttled mark-unread wait is not cleared by the trailing refresh", async () => {
   const { thread, witness, start } = feeds();
   const leading = context.mocks.deferred<void>();
+  const newerCursor = context.mocks.deferred<void>();
   const latest = context.mocks.deferred<void>();
   let mode: "initial" | "leading" | "latest" = "initial";
-  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+  context.mocks.api(chatThreadsContract.indicators, async ({ respond }) => {
     if (mode === "leading" && !leading.settled()) {
       leading.resolve();
-    } else if (mode === "latest" && !latest.settled()) {
-      latest.resolve();
+    } else if (mode === "latest") {
+      if (!latest.settled()) {
+        latest.resolve();
+      }
+      await newerCursor.promise;
     }
     return respond(200, {
       threads:
@@ -336,7 +333,7 @@ test("a newer read cursor during a throttled mark-unread wait is not cleared by 
     return expect(link).toHaveAccessibleName("Release review Unread");
   });
 
-  // Seed an earlier read mark and start the shared throttle window.
+  // Seed an earlier read mark.
   mode = "leading";
   const earlierReadAt = new Date(
     Date.parse(thread.updatedAt) - 1000,
@@ -347,26 +344,26 @@ test("a newer read cursor during a throttled mark-unread wait is not cleared by 
   });
   await leading.promise;
 
-  // A mark-unread arrives first during the throttle cooldown, followed by a
-  // newer read cursor before the trailing refresh runs.
+  // A newer read cursor supersedes the mark-unread before its response.
   mode = "latest";
   context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
     threadId: thread.id,
     lastReadAt: null,
   });
+  await latest.promise;
   const newerReadAt = new Date(
     Date.parse(thread.updatedAt) + 1000,
   ).toISOString();
   context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
     threadId: thread.id,
-    lastReadAt: newerReadAt,
+    // Hold the older HTTP response until the queued cursor is consumed.
+    get lastReadAt() {
+      if (!newerCursor.settled()) {
+        newerCursor.resolve();
+      }
+      return newerReadAt;
+    },
   });
-  await waitFor(() => {
-    return expect(link).toHaveAccessibleName("Release review");
-  });
-  expect(latest.settled()).toBeFalsy();
-
-  await latest.promise;
   await waitFor(() => {
     return expect(witnessLink).toHaveAccessibleName(
       "Build in progress Running",

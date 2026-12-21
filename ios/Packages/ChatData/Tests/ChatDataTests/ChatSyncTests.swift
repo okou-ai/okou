@@ -299,6 +299,150 @@ final class ChatSyncTests: XCTestCase {
       [0, 2, 2])
   }
 
+  func testWarmingSendsOneOrderedBatchFromResidentAndCompatibleDiskHistory() async throws {
+    let directory = CacheTestDirectory(owner: self)
+    let ids = (1...102).map { String(format: "62000000-0000-4000-8000-%012d", $0) }
+    let old = ids[0]
+    let lastStored = ids[100]
+    let all = [syncThreadID] + ids
+    let fixture = ChatHTTPFixture.api { request in
+      switch request.url?.path {
+      case syncPath + "/event-snapshot": return syncMissingSnapshot()
+      case syncPath + "/event-rows":
+        return try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: [syncRow(1, text: "Resident"), syncRow(2)])
+      case "/api/chat/events/catch-up":
+        let expected: [[Any]] =
+          [[syncThreadID, 2]]
+          + ids.enumerated().map { index, id in
+            [id, (1...100).contains(index) ? index + 10 : 0]
+          }
+        guard matchesChatRequest(request, method: "POST", path: "/api/chat/events/catch-up"),
+          let batch = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSArray,
+          batch.isEqual(to: expected)
+        else { throw URLError(.unsupportedURL) }
+        let events = all.map { id in
+          let row: String
+          switch id {
+          case old: row = syncRow(3, text: "Rebuilt", threadID: id)
+          case lastStored:
+            row = syncRow(111, text: "New tail", runID: syncSecondRunID, threadID: id)
+          default: row = ""
+          }
+          return "\"\(id)\":[\(row)]"
+        }
+        return ChatHTTPResponse(
+          body: """
+            {"events":{\(events.joined(separator: ","))},"notFoundThreads":[]}
+            """)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let scope = syncScope(fixture)
+    let cache = directory.cache(scope: scope)
+    let service = ChatSync(client: fixture.client, cache: cache)
+    _ = try await service.eventHistory(threadID: syncThreadID)
+    // The resident cursor must still win after its durable copy disappears.
+    try await cache.deleteHistory(threadID: syncThreadID)
+    for (index, id) in ids.dropLast().enumerated() {
+      let sequence = index + 10
+      let row = syncRow(sequence, text: "Stored", threadID: id)
+      let cursor = ChatCacheCursor(eventID: syncEventID(sequence), seqID: sequence)
+      try await cache.replaceHistory(
+        threadID: id,
+        rows: [ChatCacheEvent(id: syncEventID(sequence), seqID: sequence, data: Data(row.utf8))],
+        cursor: cursor, schemaVersion: id == old ? 8 : 9)
+    }
+    try await service.warmHistories(threadIDs: [lastStored] + all.reversed() + [syncThreadID])
+
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let rebuilt = await reopened.cachedHistory(threadID: old)
+    let updated = await reopened.cachedHistory(threadID: lastStored)
+    XCTAssertEqual(rebuilt?.messages.map(\.text), ["Rebuilt"])
+    XCTAssertEqual(updated?.messages.map(\.text), ["Stored", "New tail"])
+  }
+
+  func testForegroundCanOvertakeWarmingWhileAnotherChatRebuildsFromSnapshot() async throws {
+    let directory = CacheTestDirectory(owner: self)
+    let other = "62000000-0000-4000-8000-000000000001"
+    let otherPath = "/api/chat-threads/" + other
+    let started = expectation(description: "Background catch-up is in flight")
+    let release = HTTPResponseGate()
+    defer { release.open() }
+    let initial = [syncRow(1, text: "First"), syncRow(2)]
+    let fixture = ChatHTTPFixture.api { request in
+      switch request.url?.path {
+      case "/api/chat/events/catch-up":
+        guard matchesChatRequest(request, method: "POST", path: "/api/chat/events/catch-up"),
+          let batch = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSArray
+        else { throw URLError(.unsupportedURL) }
+        if batch.isEqual(to: [[syncThreadID, 4], [other, 5]]) {
+          return ChatHTTPResponse(
+            body: """
+              {"events":{"\(syncThreadID)":[],"\(other)":[]},"notFoundThreads":[]}
+              """)
+        }
+        guard batch.isEqual(to: [[syncThreadID, 0], [other, 0]]) else {
+          throw URLError(.unsupportedURL)
+        }
+        started.fulfill()
+        await release.wait()
+        return ChatHTTPResponse(
+          body: """
+            {"events":{"\(syncThreadID)":[\(initial.joined(separator: ","))]},"notFoundThreads":["\(other)"]}
+            """)
+      case syncPath + "/event-snapshot": return syncMissingSnapshot()
+      case syncPath + "/event-rows":
+        return try chatEventRowsResponse(
+          request, threadID: syncThreadID, rows: initial + syncSecondAnswer("Latest"))
+      case otherPath + "/event-snapshot":
+        let host = try XCTUnwrap(request.url?.host)
+        return ChatHTTPResponse(
+          body: """
+            {"url":"https://\(host)/snapshot","expiresInSeconds":60,"lastEventId":"\(syncEventID(5))","lastSeqId":5}
+            """)
+      case "/snapshot" where matchesChatRequest(request, method: "GET", path: "/snapshot"):
+        return ChatHTTPResponse(body: syncRow(5, text: "Snapshot", threadID: other) + "\n")
+      case otherPath + "/event-rows":
+        return try chatEventRowsResponse(
+          request, threadID: other, rows: [], snapshot: (5, syncEventID(5)))
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let scope = syncScope(fixture)
+    let service = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let ids = [syncThreadID, other]
+    let warming = Task { try await service.warmHistories(threadIDs: ids) }
+    addTeardownBlock {
+      warming.cancel()
+      release.open()
+      _ = await warming.result
+    }
+    await fulfillment(of: [started], timeout: 2)
+    let opened = expectation(description: "Foreground completes before warming")
+    let foreground = Task {
+      defer { opened.fulfill() }
+      return try await service.eventHistory(threadID: syncThreadID)
+    }
+    addTeardownBlock {
+      foreground.cancel()
+      release.open()
+      _ = await foreground.result
+    }
+    await fulfillment(of: [opened], timeout: 2)
+    release.open()
+    let latest = try await foreground.value
+    XCTAssertEqual(latest.messages.map(\.text), ["First", "Latest"])
+    try await warming.value
+    try await service.warmHistories(threadIDs: ids)
+
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let retained = await reopened.cachedHistory(threadID: syncThreadID)
+    let rebuilt = await reopened.cachedHistory(threadID: other)
+    XCTAssertEqual(retained, latest)
+    XCTAssertEqual(rebuilt?.messages.map(\.text), ["Snapshot"])
+  }
+
   func testWarmingRejectsAnIncompleteBatchWithoutPublishingHistory() async throws {
     let directory = CacheTestDirectory(owner: self)
     let fixture = ChatHTTPFixture.api { request in
@@ -332,11 +476,13 @@ private func syncEventID(_ sequence: Int) -> String {
   String(format: "61000000-0000-4000-8000-%012d", sequence)
 }
 
-private func syncRow(_ sequence: Int, text: String? = nil, runID: String = syncRunID) -> String {
+private func syncRow(
+  _ sequence: Int, text: String? = nil, runID: String = syncRunID, threadID: String = syncThreadID
+) -> String {
   let eventType = text == nil ? "run.completed" : "output.message"
   let payload = text.map { "{\"content\":\"\($0)\"}" } ?? "null"
   return """
-    {"id":"\(syncEventID(sequence))","chatThreadId":"\(syncThreadID)","runId":"\(runID)","revokesEventId":null,"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"2026-10-03T00:00:00.000Z","eventType":"\(eventType)","payload":\(payload)}
+    {"id":"\(syncEventID(sequence))","chatThreadId":"\(threadID)","runId":"\(runID)","revokesEventId":null,"contextType":null,"contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":\(sequence),"createdAt":"2026-10-03T00:00:00.000Z","eventType":"\(eventType)","payload":\(payload)}
     """
 }
 

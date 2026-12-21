@@ -172,7 +172,7 @@ class IncomingShareTest {
     fun rejectsFileSchemeOwnPackagePrefixUserPrefixedAndSelfUidProviders() {
         val external = Uri.parse("content://com.external.unlisted/item/42")
         val ownPrefix = Uri.parse("content://${app.packageName}.chat-attachments/secret")
-        val userPrefixedOwn = Uri.parse("content://10@${app.packageName}.updates/apk")
+        val userPrefixedOwn = Uri.parse("content://10@${app.packageName}.artifact-shares/private")
         val fileUri = Uri.parse("file:///data/data/${app.packageName}/files/private.json")
 
         val customSelfAuthority = "com.custom.sdk.internal"

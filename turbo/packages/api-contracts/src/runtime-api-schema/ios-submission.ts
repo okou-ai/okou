@@ -12,8 +12,8 @@ import {
   type RuntimeApiSchemaDocument,
 } from "./schema";
 
-// The release snapshot includes routes kept for older installations. Only the
-// audited build can use this projection. Production still compares every route.
+// A route unused by this build can still serve older or newer clients.
+// The production check compares the full inventory independently.
 function submissionContracts(
   build: ReturnType<typeof iosBuildIdentitySchema.parse>,
   snapshot: RuntimeApiSchemaDocument,
@@ -27,10 +27,10 @@ function submissionContracts(
   }
 
   const routes = snapshot.routes.filter(({ method, path }) => {
-    return !usage325.legacyOnly.includes(`${method} ${path}`);
+    return !usage325.unusedRoutes.includes(`${method} ${path}`);
   });
   const removed = snapshot.routes.length - routes.length;
-  if (!routes.length || removed !== usage325.legacyOnly.length) {
+  if (!routes.length || removed !== usage325.unusedRoutes.length) {
     throw new Error("Build 325 usage does not match the frozen iOS snapshot.");
   }
   return { ...snapshot, routes };

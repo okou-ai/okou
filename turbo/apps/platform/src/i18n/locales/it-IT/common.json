@@ -616,7 +616,9 @@
     "current": {
       "empty": "Nessun permesso attivo",
       "error": "Impossibile caricare i permessi",
-      "noActions": "Nessuna azione consentita senza approvazione"
+      "noActions": "Nessuna azione consentita senza approvazione",
+      "noResults": "Nessun connettore o dispositivo corrispondente",
+      "search": "Cerca"
     },
     "dates": {
       "today": "Oggi, {{date}}",
@@ -1865,8 +1867,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "addAnswer": "Aggiungi un’altra risposta",
       "allowAndContinue": "Consenti e continua",
       "cancelRequest": "Annulla richiesta",
+      "clear": "Cancella risposta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Rifiuta",
       "declineAnswer": "Rifiuta di rispondere",
@@ -1882,17 +1886,20 @@
       "grantTitle": "Consentire a {{slug}} di usare {{toolName}}?",
       "loadFailed": "Impossibile caricare questa richiesta.",
       "loading": "Caricamento della richiesta…",
-      "nextQuestion": "Domanda successiva",
+      "more": "Altre opzioni",
+      "multi": "Puoi scegliere più risposte",
+      "nextQuestion": "Avanti",
       "no": "No",
       "notifyApproval": "Invia l’approvazione salvata alla chat",
       "notifyRefusal": "Invia il rifiuto salvato alla chat",
       "openConversation": "Apri conversazione",
-      "previous": "Domanda precedente",
+      "previous": "Indietro",
       "selectPlaceholder": "Seleziona un'opzione",
-      "skip": "Salta",
-      "skipForm": "Salta questo modulo",
+      "skip": "Salta domanda",
+      "skipForm": "Salta tutto",
       "skipped": "Saltata",
       "submit": "Invia",
+      "submitAnswers": "Invia risposte",
       "submitFailed": "Impossibile inviare la risposta. Riprova.",
       "submitted": "Risposta inviata",
       "submitting": "Invio…",
@@ -1914,6 +1921,7 @@
         "required": "Questo campo è obbligatorio",
         "selectAtLeastOne": "Seleziona almeno un'opzione"
       },
+      "writeIn": "Oppure scrivi la tua risposta",
       "yes": "Sì"
     },
     "errors": {

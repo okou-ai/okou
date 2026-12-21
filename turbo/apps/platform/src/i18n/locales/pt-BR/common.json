@@ -616,7 +616,9 @@
     "current": {
       "empty": "Nenhuma permissão ativa",
       "error": "Não foi possível carregar as permissões",
-      "noActions": "Nenhuma ação permitida sem aprovação"
+      "noActions": "Nenhuma ação permitida sem aprovação",
+      "noResults": "Nenhum conector ou dispositivo correspondente",
+      "search": "Pesquisar"
     },
     "dates": {
       "today": "Hoje, {{date}}",
@@ -1865,8 +1867,10 @@
     },
     "documentTitle": "Conversa",
     "elicitation": {
+      "addAnswer": "Adicionar outra resposta",
       "allowAndContinue": "Permitir e continuar",
       "cancelRequest": "Cancelar solicitação",
+      "clear": "Limpar resposta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
@@ -1882,17 +1886,20 @@
       "grantTitle": "Permitir que {{slug}} use {{toolName}}?",
       "loadFailed": "Não foi possível carregar esta solicitação.",
       "loading": "Carregando solicitação…",
-      "nextQuestion": "Próxima pergunta",
+      "more": "Mais opções",
+      "multi": "Selecione quantas quiser",
+      "nextQuestion": "Avançar",
       "no": "Não",
       "notifyApproval": "Enviar a aprovação salva ao chat",
       "notifyRefusal": "Enviar a recusa salva ao chat",
       "openConversation": "Abrir conversa",
-      "previous": "Pergunta anterior",
+      "previous": "Voltar",
       "selectPlaceholder": "Selecione uma opção",
-      "skip": "Pular",
-      "skipForm": "Pular este formulário",
+      "skip": "Pular pergunta",
+      "skipForm": "Pular tudo",
       "skipped": "Ignorada",
       "submit": "Enviar",
+      "submitAnswers": "Enviar respostas",
       "submitFailed": "Não foi possível enviar sua resposta. Tente novamente.",
       "submitted": "Resposta enviada",
       "submitting": "Enviando…",
@@ -1914,6 +1921,7 @@
         "required": "Este campo é obrigatório",
         "selectAtLeastOne": "Selecione pelo menos uma opção"
       },
+      "writeIn": "Ou digite sua resposta",
       "yes": "Sim"
     },
     "errors": {

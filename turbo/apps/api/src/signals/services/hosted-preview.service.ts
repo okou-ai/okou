@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { files } from "@okouai/db/schema/file";
 import { v5 as uuidv5 } from "uuid";
 import {
@@ -13,13 +13,14 @@ import {
   downloadS3BufferWithMaxBytes,
   generatePresignedPutUrl,
   putImmutableS3Object,
-  s3ObjectExists,
+  isS3NotFoundError,
   S3ObjectSizeLimitError,
 } from "../external/s3";
 import { writeDb$ } from "../external/db";
-import { settle } from "../utils";
+import { joinAll, settle } from "../utils";
 import {
-  allocatePrivateArtifact$,
+  allocatePrivateArtifactUrl$,
+  reservePrivateArtifact$,
   privateArtifactRecords$,
   type PrivateArtifactRecord,
   resolvePrivateArtifactUrl$,
@@ -168,6 +169,7 @@ const markHostedPreviewReady$ = command(
       .where(
         and(
           eq(files.id, args.id),
+          isNull(files.deletedAt),
           eq(files.ownerUserId, args.userId),
           eq(files.orgId, args.orgId),
           eq(files.storageKey, args.storageKey),
@@ -204,31 +206,26 @@ export const completeHostedPreview$ = command(
       signal,
     );
     if (existing) {
-      await get(
-        deleteS3Objects(
-          existing.bucket,
-          [uploadKey(args.deploymentId, args.preview)],
+      const [url] = await joinAll([
+        set(
+          resolvePrivateArtifactUrl$,
+          { id: existing.id, filename: existing.filename },
           signal,
         ),
-      );
+        get(
+          deleteS3Objects(
+            existing.bucket,
+            [uploadKey(args.deploymentId, args.preview)],
+            signal,
+          ),
+        ),
+      ]);
       signal.throwIfAborted();
-      const url = await set(
-        resolvePrivateArtifactUrl$,
-        { id: existing.id, filename: existing.filename },
-        signal,
-      );
       return { status: "ok", url };
     }
 
     const bucket = privateArtifactsBucket();
     const key = uploadKey(args.deploymentId, args.preview);
-    if (!(await get(s3ObjectExists(bucket, key)))) {
-      signal.throwIfAborted();
-      return {
-        status: "bad_request",
-        message: "Hosted preview was not uploaded",
-      };
-    }
     // Storage/provider failures remain errors; upload integrity failures are 400s.
     const downloaded = await settle(
       get(
@@ -242,6 +239,12 @@ export const completeHostedPreview$ = command(
       signal,
     );
     if (!downloaded.ok) {
+      if (isS3NotFoundError(downloaded.error)) {
+        return {
+          status: "bad_request",
+          message: "Hosted preview was not uploaded",
+        };
+      }
       if (downloaded.error instanceof S3ObjectSizeLimitError) {
         return {
           status: "bad_request",
@@ -261,31 +264,33 @@ export const completeHostedPreview$ = command(
           "Hosted preview bytes do not match the prepared size and SHA-256",
       };
     }
+    const filename = `preview-${args.preview.sha256}.${args.preview.contentType === "image/png" ? "png" : "jpg"}`;
     const artifact = await set(
-      allocatePrivateArtifact$,
+      reservePrivateArtifact$,
       {
         id,
         userId: args.userId,
         orgId: args.orgId,
-        filename: `preview-${args.preview.sha256}.${args.preview.contentType === "image/png" ? "png" : "jpg"}`,
+        filename,
         contentType: args.preview.contentType,
         purpose: "hosted-preview",
       },
       signal,
     );
-    // Upload credentials only address the staging key, never this final object.
-    await get(
-      putImmutableS3Object(
-        bucket,
-        artifact.key,
-        bytes,
-        args.preview.contentType,
-        {
-          signal,
-          metadata: artifact.metadata,
-        },
+    // Only the staging key has an upload grant. Both immutable writes must
+    // finish before the cover can become visible.
+    const [url] = await joinAll([
+      set(allocatePrivateArtifactUrl$, { id, filename }, signal),
+      get(
+        putImmutableS3Object(
+          bucket,
+          artifact.key,
+          bytes,
+          args.preview.contentType,
+          { signal, metadata: artifact.metadata },
+        ),
       ),
-    );
+    ]);
     signal.throwIfAborted();
     await set(
       markHostedPreviewReady$,
@@ -301,6 +306,6 @@ export const completeHostedPreview$ = command(
     );
     await get(deleteS3Objects(bucket, [key], signal));
     signal.throwIfAborted();
-    return { status: "ok", url: artifact.url };
+    return { status: "ok", url };
   },
 );

@@ -616,7 +616,9 @@
     "current": {
       "empty": "No hay permisos activos",
       "error": "No se pudieron cargar los permisos",
-      "noActions": "No se permiten acciones sin aprobación"
+      "noActions": "No se permiten acciones sin aprobación",
+      "noResults": "No hay conectores ni dispositivos que coincidan",
+      "search": "Buscar"
     },
     "dates": {
       "today": "Hoy, {{date}}",
@@ -1865,8 +1867,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "addAnswer": "Añade otra respuesta",
       "allowAndContinue": "Permitir y continuar",
       "cancelRequest": "Cancelar solicitud",
+      "clear": "Borrar respuesta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Rechazar",
       "declineAnswer": "Rechazar responder",
@@ -1882,17 +1886,20 @@
       "grantTitle": "¿Permitir que {{slug}} use {{toolName}}?",
       "loadFailed": "No se pudo cargar esta solicitud.",
       "loading": "Cargando solicitud…",
-      "nextQuestion": "Siguiente pregunta",
+      "more": "Más opciones",
+      "multi": "Puedes elegir varias",
+      "nextQuestion": "Siguiente",
       "no": "No",
       "notifyApproval": "Enviar la aprobación guardada al chat",
       "notifyRefusal": "Enviar el rechazo guardado al chat",
       "openConversation": "Abrir conversación",
-      "previous": "Pregunta anterior",
+      "previous": "Atrás",
       "selectPlaceholder": "Selecciona una opción",
-      "skip": "Omitir",
-      "skipForm": "Omitir este formulario",
+      "skip": "Omitir pregunta",
+      "skipForm": "Omitir todo",
       "skipped": "Omitida",
       "submit": "Enviar",
+      "submitAnswers": "Enviar respuestas",
       "submitFailed": "No se pudo enviar tu respuesta. Inténtalo de nuevo.",
       "submitted": "Respuesta enviada",
       "submitting": "Enviando…",
@@ -1914,6 +1921,7 @@
         "required": "Este campo es obligatorio",
         "selectAtLeastOne": "Selecciona al menos una opción"
       },
+      "writeIn": "O escribe tu respuesta",
       "yes": "Sí"
     },
     "errors": {

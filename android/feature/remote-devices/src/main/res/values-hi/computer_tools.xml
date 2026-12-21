@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">नई चैट</string>
+    <string name="computer_chat_failed">नई चैट नहीं खुल सकी। फिर कोशिश करें।</string>
+    <string name="computer_usage">सिस्टम का इस्तेमाल</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">इस्तेमाल की गई मेमोरी</string>
+    <string name="computer_disk">होम डिस्क पर इस्तेमाल की गई जगह</string>
+    <string name="computer_download">डाउनलोड</string>
+    <string name="computer_upload">अपलोड</string>
+    <string name="computer_rate">%1$s/सेकंड</string>
+    <string name="computer_resolution">रिज़ॉल्यूशन</string>
+    <string name="computer_resolution_hint">कैप्चर सीमा बदलने पर डेस्कटॉप फिर से कनेक्ट होगा। कंप्यूटर का डिस्प्ले वैसा ही रहेगा।</string>
+    <string name="computer_auto">अपने आप</string>
+    <string name="computer_retry_hd">1080p पर फिर से कनेक्ट करें</string>
+    <string name="computer_stats">कनेक्शन के आँकड़े</string>
+    <string name="computer_fps">फ़्रेम प्रति सेकंड</string>
+    <string name="computer_path">कनेक्शन</string>
+    <string name="computer_direct">सीधा</string>
+    <string name="computer_relay">रिले</string>
+    <string name="computer_rtt">आने-जाने का समय</string>
+    <string name="computer_ms">%1$d मि॰से॰</string>
+    <string name="computer_clipboard">क्लिपबोर्ड</string>
+    <string name="computer_clip_hint">एक बार में एक कॉपी किया गया आइटम भेजें। टेक्स्ट 1 MiB तक, PNG 16 MiB तक या फ़ाइल 64 MiB तक हो सकती है। फिर कंप्यूटर पर पेस्ट करें।</string>
+    <string name="computer_clip_send">कंप्यूटर पर भेजें</string>
+    <string name="computer_clip_receive">फ़ोन पर कॉपी करें</string>
+    <string name="computer_clip_text">टेक्स्ट</string>
+    <string name="computer_clip_waiting">क्लिपबोर्ड की प्रतीक्षा है। जारी रखने के लिए कंप्यूटर अनलॉक करें।</string>
+    <string name="computer_clip_empty">यहाँ पाने के लिए कंप्यूटर पर कुछ नया कॉपी करें।</string>
+    <string name="computer_clip_sent">कंप्यूटर पर कॉपी हो गया।</string>
+    <string name="computer_clip_failed">आइटम ट्रांसफ़र नहीं हो सका। क्लिपबोर्ड जाँचें और फिर कोशिश करें।</string>
+</resources>

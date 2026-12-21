@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { testContext } from "../../../__tests__/test-context";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 
 const context = testContext();
@@ -39,6 +40,7 @@ async function publish(owner: ApiTestUser, site: string, content: string) {
     owner,
     deployment(site, content),
   );
+  await uploadHostedTextFiles(prepared, { "/index.html": content });
   const completed = await host.completeHostedSite(owner, prepared.deploymentId);
   return { prepared, completed };
 }
