@@ -408,6 +408,9 @@ class WorkflowServiceTest {
                 time = "02:15",
             )
         assertNull(gap.onceInstant)
+        val shanghai = gap.copy(timezone = "asia/shanghai")
+        assertEquals(Instant.parse("2030-03-09T18:15:00Z"), shanghai.onceInstant)
+        assertNull(shanghai.copy(timezone = "Unknown/Region").onceInstant)
         for (at in listOf("2030-11-03T05:30:25.123Z", "2030-11-03T06:30:25.123Z")) {
             val schedule =
                 WorkflowAutomationVariant1ScheduleVariant3(

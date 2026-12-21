@@ -24,6 +24,15 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatterBuilder
+import java.util.Locale
+
+// Server-side Intl accepts case-insensitive IANA identifiers. Never infer an offset
+// from a zone that this device's time zone database does not recognize.
+private val scheduleZoneParser =
+    DateTimeFormatterBuilder().parseCaseInsensitive().appendZoneId().toFormatter(Locale.ROOT)
+
+internal fun scheduleZone(id: String): ZoneId = scheduleZoneParser.parse(id, ZoneId::from)
 
 internal enum class IntervalUnit(val seconds: Long) {
     Seconds(1),
@@ -45,7 +54,11 @@ private val RuleFields.localDateTime: LocalDateTime?
 internal val RuleFields.offsets: List<ZoneOffset>
     get() {
         val local = localDateTime ?: return emptyList()
-        return ZoneId.of(timezone).rules.getValidOffsets(local)
+        return try {
+            scheduleZone(timezone).rules.getValidOffsets(local)
+        } catch (_: DateTimeException) {
+            emptyList()
+        }
     }
 
 internal val RuleFields.onceInstant: Instant?
@@ -75,7 +88,7 @@ internal fun WorkflowAutomationVariant1Schedule.scheduleFields(defaultZone: Stri
         }
         is WorkflowAutomationVariant1ScheduleVariant3 ->
             try {
-                val local = Instant.parse(atTime).atZone(ZoneId.of(timezone))
+                val local = Instant.parse(atTime).atZone(scheduleZone(timezone))
                 RuleFields(
                     timezone = timezone,
                     frequency = RuleFrequency.Once,

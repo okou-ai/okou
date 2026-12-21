@@ -84,7 +84,10 @@ internal class WorkflowImports(
     suspend fun expire() {
         val current = session ?: return
         delay(Instant.parse(current.expiresAt).toEpochMilli() - now().toEpochMilli())
-        if (session === current) mutable.value = mutable.value?.copy(expired = true)
+        if (session === current) {
+            session = null
+            mutable.value = mutable.value?.copy(expired = true)
+        }
     }
 
     suspend fun observe() {

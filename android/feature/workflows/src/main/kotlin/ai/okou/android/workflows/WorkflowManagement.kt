@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -448,8 +449,11 @@ private fun workflowTimestamp(time: String, timezone: String): String {
                 context,
                 locale,
                 parseApiTimestampMillis(time),
-                TimeZone.getTimeZone(timezone),
+                TimeZone.getTimeZone(scheduleZone(timezone)),
             )
+        } catch (_: DateTimeException) {
+            // Keep the offset in the source timestamp when the device lacks this zone.
+            time
         } catch (_: ApiFailure.IncompatibleResponse) {
             time
         }

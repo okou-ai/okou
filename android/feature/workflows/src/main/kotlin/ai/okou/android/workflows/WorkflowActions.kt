@@ -2,6 +2,7 @@ package ai.okou.android.workflows
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFieldRadio
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
@@ -14,26 +15,18 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun WorkflowOverflow(
@@ -157,23 +150,12 @@ internal fun WorkflowOwnerActions(
             Text(name)
             Column(Modifier.selectableGroup()) {
                 for (option in Audience.entries) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected == option,
-                                enabled = enabled,
-                                role = Role.RadioButton,
-                                onClick = { selected = option },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
+                    OkouFieldRadio(
+                        label = stringResource(option.label),
+                        selected = selected == option,
+                        enabled = enabled,
                     ) {
-                        RadioButton(
-                            selected = selected == option,
-                            onClick = null,
-                            enabled = enabled,
-                        )
-                        Text(stringResource(option.label))
+                        selected = option
                     }
                 }
             }
