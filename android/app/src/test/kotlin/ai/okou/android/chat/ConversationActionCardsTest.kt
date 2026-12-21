@@ -13,6 +13,7 @@ import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.drainScopeJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
@@ -1051,10 +1052,14 @@ class ConversationActionCardsTest {
         }
 
         suspend fun close() {
-            extraScopes.forEach { it.cancel() }
-            store.clear()
-            scope.runCurrent()
-            withContext(NonCancellable) { jobs.joinAll() }
+            val allJobs = jobs + extraScopes.mapNotNull { it.coroutineContext[Job] }
+            try {
+                extraScopes.forEach { it.cancel() }
+                store.clear()
+                scope.runCurrent()
+            } finally {
+                scope.drainScopeJobs(allJobs)
+            }
         }
     }
 
