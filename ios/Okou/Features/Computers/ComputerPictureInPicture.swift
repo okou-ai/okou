@@ -152,10 +152,10 @@ final class ComputerPictureInPicture: NSObject {
   }
 
   func close() {
-    guard phase != .closed else { return }
-    phase = .closed
     activation?.cancel()
     activation = nil
+    guard phase != .closed else { return }
+    phase = .closed
     completeRestoration(false)
     controller?.delegate = nil
     controller?.stopPictureInPicture()
@@ -177,7 +177,7 @@ final class ComputerPictureInPicture: NSObject {
   }
 }
 
-extension ComputerPictureInPicture: AVPictureInPictureControllerDelegate {
+extension ComputerPictureInPicture: @MainActor AVPictureInPictureControllerDelegate {
   func pictureInPictureControllerDidStartPictureInPicture(
     _ pictureInPictureController: AVPictureInPictureController
   ) {
@@ -229,7 +229,7 @@ extension ComputerPictureInPicture: AVPictureInPictureControllerDelegate {
   }
 }
 
-extension ComputerPictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
+extension ComputerPictureInPicture: @MainActor AVPictureInPictureSampleBufferPlaybackDelegate {
   func pictureInPictureController(
     _ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool
   ) {

@@ -249,7 +249,7 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
   func update(_ value: ComputerFrame) {
     guard !closed else { return }
     frame = value
-    if value.failure != nil { disconnect() }
+    if value.failure != nil { close() }
   }
 
   private static let document = """
@@ -458,20 +458,19 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
   }
 
   func close() {
+    opening?.cancel()
+    streamAuthorization?.cancel()
+    guard !closed else { return }
+    closed = true
     pip.close()
-    disconnect()
+    viewport?.clear()
+    if let view = input.view { disconnect(view) }
     viewport = nil
     if frame.failure == nil { frame = ComputerFrame(phase: "disconnected") }
     if resources?.viewer.current === self { resources?.viewer.current = nil }
   }
 
-  private func disconnect() {
-    guard !closed else { return }
-    closed = true
-    viewport?.clear()
-    guard let view = input.view else { return }
-    opening?.cancel()
-    streamAuthorization?.cancel()
+  private func disconnect(_ view: WKWebView) {
     input.orientation?.release(view)
     input.orientation = nil
     input.view = nil

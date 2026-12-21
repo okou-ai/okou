@@ -125,10 +125,13 @@
         return
       }
       let body: String
-      switch url.path {
-      case "/api/feature-switches/enabled": body = #"{"enabled":["computers"]}"#
-      case "/api/org": body = #"{"computerLimit":1}"#
-      case "/api/remote-devices/directory":
+      let path = url.path
+      let method = request.httpMethod
+      if method == "GET", path == "/api/feature-switches/enabled" {
+        body = #"{"enabled":["computers"]}"#
+      } else if method == "GET", path == "/api/org" {
+        body = #"{"computerLimit":1}"#
+      } else if method == "GET", path == "/api/remote-devices/directory" {
         body = """
           {"devices":[{"id":"19300000-0000-4000-8000-000000000001","displayName":"Preview Mac",
           "sharedWithMe":true,"supportsTunnelV3":true,"serviceSessions":true,
@@ -136,8 +139,11 @@
           "displayName":"Preview Mac","supportsRemoteDesktop":true}],
           "services":[{"service":"exec","action":"ask"},{"service":"forward","action":"allow"}]}]}
           """
-      case "/api/node-tunnel/v3/connect", "/api/node-tunnel/v3/authorize-stream": body = "{}"
-      default:
+      } else if method == "POST",
+        path == "/api/node-tunnel/v3/connect" || path == "/api/node-tunnel/v3/authorize-stream"
+      {
+        body = "{}"
+      } else {
         client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
         return
       }

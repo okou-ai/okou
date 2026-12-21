@@ -22,7 +22,7 @@ final class ComputerVideoDecoderTests: XCTestCase {
         XCTAssertEqual(CVPixelBufferGetWidth(image), 64)
         XCTAssertEqual(CVPixelBufferGetHeight(image), 64)
         XCTAssertTrue(sample.isValid)
-        XCTAssertTrue(sample.sampleAttachments[0].displayImmediately)
+        XCTAssertEqual(sample.sampleAttachments[0][.displayImmediately] as? Bool, true)
       }
     }
   }

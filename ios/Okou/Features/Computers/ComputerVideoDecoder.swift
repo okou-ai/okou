@@ -20,7 +20,7 @@ actor ComputerVideoDecoder {
       let sample = try CMSampleBuffer(
         imageBuffer: image, formatDescription: CMVideoFormatDescription(imageBuffer: image),
         sampleTiming: timing)
-      sample.sampleAttachments[0].displayImmediately = true
+      sample.sampleAttachments[0][.displayImmediately] = true
       return sample
     }
   }
