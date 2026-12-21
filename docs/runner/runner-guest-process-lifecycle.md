@@ -224,6 +224,11 @@ workload counters or an ordinary numeric exit 137 alone do not establish this
 cause. Existing selected causes, initiated termination and heartbeat failures
 retain precedence, and a successful run with a contained tool OOM stays successful.
 
+When a failed control heartbeat wins termination, Guest reports
+`heartbeat_failed` in its first completion and in the diagnostic used by
+Runner fallback. Attempt details stay in the diagnostic. A recovered probe or
+a heartbeat failure that loses to a terminal CLI result leaves that result intact.
+
 The task protocol is a separate bounded version-one endpoint derived from the
 existing canonical tool endpoint. Each task request/reply frame uses one overall
 read deadline; partial input cannot renew the budget or hold the task broker
