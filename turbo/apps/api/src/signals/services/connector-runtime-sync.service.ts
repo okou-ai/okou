@@ -3,6 +3,8 @@ import { isGmailConnector } from "./connector-tool-policy";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import { resolveBuiltinRuntimeConfiguration } from "./builtin-connector-runtime-configuration";
+import type { ConnectorCheckChatAccount } from "@okouai/api-contracts/contracts/connector-check";
+import { builtinAccountStatus } from "./connector-account-setup";
 import { builtinRuntimeValueColumns } from "./builtin-connector-runtime-values";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -30,7 +32,10 @@ import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
-import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
+import {
+  resolveBuiltinConnectorCredentialAccess,
+  resolveStoredBuiltinConnectorRuntimeMethod,
+} from "./builtin-connector-credential-access.service";
 import {
   connectorAccountTargetKey,
   connectorAccountResolutionsFromRows,
@@ -567,8 +572,13 @@ interface ConnectorRuntimeTargetResolutionInput {
   readonly targets: readonly ConnectorRuntimeTargetRegistration[];
 }
 
+type AllowedChatAccount = (
+  slug: string,
+) => ConnectorCheckChatAccount | undefined;
+
 interface DiagnosticRuntimeContext {
   readonly workspaceMcpOnly: boolean;
+  readonly includeRunAccount: boolean;
   readonly builtinCatalogSelection?: ConnectorRuntimeSelection;
 }
 
@@ -673,6 +683,7 @@ const resolveBuiltinRuntimeRouting$ = command(
       readonly targets: readonly ConnectorRuntimeTargetRegistration[];
       readonly snapshot: ConnectorRuntimeLookup;
       readonly unavailableTargets: ReadonlySet<string>;
+      readonly includeRunAccount: boolean;
     },
   ) => {
     // These are exact IDs from live Chat selection. Resolve identity and
@@ -690,6 +701,17 @@ const resolveBuiltinRuntimeRouting$ = command(
           .select({
             ...plan.columns,
             ...builtinRuntimeValueColumns(args.scope),
+            ...(args.includeRunAccount
+              ? {
+                  inspection: {
+                    displayName: connectors.displayName,
+                    externalId: connectors.externalId,
+                    externalUsername: connectors.externalUsername,
+                    externalEmail: connectors.externalEmail,
+                    reconnectReason: connectors.reconnectReason,
+                  },
+                }
+              : {}),
           })
           .from(connectors)
           .where(plan.exactWhere)
@@ -735,7 +757,51 @@ const resolveBuiltinRuntimeRouting$ = command(
       }
       return { ...registration, baseUrlVars: configuration.baseUrlVars ?? {} };
     });
-    return { targets, invalidTargets, resolutions };
+    // Project just the winning account after the firewall has selected an owner.
+    function allowedChatAccount(
+      connectorSlug: string,
+    ): ConnectorCheckChatAccount | undefined {
+      const target = { kind: "builtin" as const, connectorSlug };
+      const resolution = resolutions.get(connectorAccountTargetKey(target));
+      if (resolution?.kind !== "resolved") {
+        return undefined;
+      }
+      const row = accounts.get(resolution.account.connectorId);
+      if (!row?.inspection) {
+        return undefined;
+      }
+      const { reconnectReason, ...identity } = row.inspection;
+      const method = resolveStoredBuiltinConnectorRuntimeMethod({
+        snapshot: args.snapshot,
+        stored: {
+          connectorSlug,
+          connectorId: row.connectorId,
+          authMethodId: row.authMethod,
+        },
+      });
+      const fields = new Set([
+        ...row.secretNames.map((name) => {
+          return `secret:${name}`;
+        }),
+        ...Object.keys(row.variableValues).map((name) => {
+          return `variable:${name}`;
+        }),
+      ]);
+      return {
+        kind: "available",
+        target,
+        connectionId: row.connectorId,
+        authMethod: row.authMethod,
+        ...identity,
+        ...builtinAccountStatus(
+          { ...row, reconnectReason },
+          method,
+          nowDate(),
+          fields,
+        ),
+      };
+    }
+    return { targets, invalidTargets, resolutions, allowedChatAccount };
   },
 );
 
@@ -780,12 +846,17 @@ const resolveConnectorRuntimeTargetStates$ = command(
     let builtinAccountResolutions: ReturnType<
       typeof connectorAccountResolutionsFromRows
     > = new Map();
+    let allowedChatAccount: AllowedChatAccount | undefined;
     if (builtinCatalogSelection) {
       const routing = await set(resolveBuiltinRuntimeRouting$, {
+        includeRunAccount: diagnostic?.includeRunAccount === true,
         ...args,
         snapshot: builtinCatalogSelection,
         unavailableTargets,
       });
+      if (diagnostic?.includeRunAccount) {
+        allowedChatAccount = routing.allowedChatAccount;
+      }
       builtinAccountResolutions = routing.resolutions;
       args = { ...args, targets: routing.targets };
       for (const key of routing.invalidTargets) {
@@ -862,7 +933,7 @@ const resolveConnectorRuntimeTargetStates$ = command(
       );
     }
     logResolvedConnectorRuntimeTargets(args.targets, resolvedTargets);
-    return { resolvedTargets, builtinCatalogSelection };
+    return { resolvedTargets, builtinCatalogSelection, allowedChatAccount };
   },
 );
 function logResolvedConnectorRuntimeTargets(
@@ -926,15 +997,13 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
   ): Promise<{
     readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
     readonly builtinCatalogSelection: ConnectorRuntimeSelection | undefined;
+    readonly allowedChatAccount?: AllowedChatAccount;
   }> => {
     if (args.targets.length === 0) {
       return { runtimes: [], builtinCatalogSelection: undefined };
     }
-    const { resolvedTargets, builtinCatalogSelection } = await set(
-      resolveConnectorRuntimeTargetStates$,
-      args,
-      diagnostic,
-    );
+    const { resolvedTargets, builtinCatalogSelection, allowedChatAccount } =
+      await set(resolveConnectorRuntimeTargetStates$, args, diagnostic);
     const runtimes = resolvedTargets.map((resolved) => {
       if (resolved.kind === "builtin") {
         const { result } = resolved;
@@ -981,6 +1050,6 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         networkPolicy: result.networkPolicy,
       };
     });
-    return { runtimes, builtinCatalogSelection };
+    return { runtimes, builtinCatalogSelection, allowedChatAccount };
   },
 );

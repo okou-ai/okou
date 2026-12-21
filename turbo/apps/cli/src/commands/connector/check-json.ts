@@ -1,13 +1,8 @@
-import type { ConnectorCheckDiagnosticResult } from "@okouai/api-contracts/contracts/connector-check";
-import {
-  connectorAccountTargetKey,
-  type ConnectorAccountTarget,
-} from "@okouai/api-contracts/contracts/connector-accounts";
-import {
-  handleUnavailableRunChatAccess,
-  listRunConnectorAccounts,
-  getAllowedChatConnectorTargetKeys,
-} from "../../lib/api/domains/run-connector-accounts";
+import type {
+  ConnectorCheckChatAccount,
+  ConnectorCheckDiagnosticResult,
+} from "@okouai/api-contracts/contracts/connector-check";
+import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   customConnectorManagedStatusSchema,
   isIntegrationManagedCustomConnector,
@@ -35,6 +30,7 @@ import {
 import { connectorInspectionType } from "./inspection";
 import {
   isRunBoundConnectorContext,
+  runCheckAccount,
   resolveRunConnectorActionLookups,
 } from "./run-account-context";
 import {
@@ -166,25 +162,15 @@ async function loadCheckEvidence(
   target: ConnectorAccountTarget,
   runBound: boolean,
   outcome: "resolved" | "target-unavailable",
+  selected?: ConnectorCheckChatAccount,
 ) {
-  const inventory = runBound ? listRunConnectorAccounts() : undefined;
-  const chatAccess = inventory
-    ? getAllowedChatConnectorTargetKeys(inventory)
-    : null;
-  const [definition, accounts, allowedTargets, origin] = await Promise.all([
+  const [definition, run, origin] = await Promise.all([
     target.kind === "custom"
       ? getCustomConnector(target.customConnectorId)
       : null,
-    inventory ? resolveRunConnectorActionLookups([target], inventory) : null,
-    outcome === "target-unavailable"
-      ? chatAccess?.catch(handleUnavailableRunChatAccess)
-      : chatAccess,
+    runBound ? runCheckAccount(target, outcome, selected) : null,
     getPlatformOrigin(),
   ]);
-  const account = accounts === null ? null : accounts[0];
-  if (account === undefined) {
-    throw new Error("Missing run account lookup for connector");
-  }
   const memberFacts =
     !runBound &&
     !(definition && isIntegrationManagedCustomConnector(definition))
@@ -192,9 +178,8 @@ async function loadCheckEvidence(
       : null;
   return {
     definition,
-    account,
-    allowedInChat:
-      allowedTargets?.has(connectorAccountTargetKey(target)) ?? null,
+    account: run?.account ?? null,
+    allowedInChat: run?.allowedInChat ?? null,
     origin,
     accountSummary: memberFacts?.accountSummary ?? null,
     memberStatus: memberFacts?.memberStatus ?? null,
@@ -320,6 +305,7 @@ export async function printConnectorCheckJson(
   request: ConnectorDiagnosticRequest,
   diagnostic: ConnectorCheckDiagnosticResult,
   awsContextIncomplete: boolean,
+  selected?: ConnectorCheckChatAccount,
 ): Promise<void> {
   const runBound = isRunBoundConnectorContext();
   const context = runBound ? "run" : "current";
@@ -362,6 +348,7 @@ export async function printConnectorCheckJson(
     target,
     runBound,
     diagnostic.outcome,
+    selected,
   );
   const { definition, account, allowedInChat, origin } = evidence;
   const label =

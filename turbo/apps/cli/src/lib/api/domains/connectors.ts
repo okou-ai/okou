@@ -31,6 +31,7 @@ import {
   CONNECTOR_CHECK_AWS_CONTEXT_HEADER,
   CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
   connectorCheckContract,
+  type ConnectorCheckChatAccount,
   type ConnectorCheckDiagnosticResult,
   type ConnectorCheckRequestBody,
   type ConnectorCheckTargetAwareUrlRequest,
@@ -216,6 +217,7 @@ export async function getConnectorCatalogDetail(
 }
 
 export interface ConnectorCheckWithContext {
+  readonly allowedChatAccount?: ConnectorCheckChatAccount;
   readonly diagnostic: ConnectorCheckDiagnosticResult;
   readonly awsContextIncomplete: boolean;
 }
@@ -226,6 +228,7 @@ export type ConnectorDiagnosticRequest =
 
 export async function diagnoseConnectorCheckWithContext(
   request: ConnectorDiagnosticRequest,
+  includeRunAccount = false,
 ): Promise<ConnectorCheckWithContext> {
   const config = await getClientConfig();
   const client = initClient(connectorCheckContract, {
@@ -233,15 +236,20 @@ export async function diagnoseConnectorCheckWithContext(
     validateResponse: true,
   });
 
-  const result = await client.check({ body: request });
+  const result = await client.check({
+    query: includeRunAccount ? { includeRunAccount: "true" } : {},
+    body: request,
+  });
 
   if (result.status === 200) {
-    return {
-      diagnostic: result.body,
-      awsContextIncomplete:
-        result.headers.get(CONNECTOR_CHECK_AWS_CONTEXT_HEADER) ===
-        CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
-    };
+    const awsContextIncomplete =
+      result.headers.get(CONNECTOR_CHECK_AWS_CONTEXT_HEADER) ===
+      CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT;
+    if (result.body.outcome === "resolved") {
+      const { allowedChatAccount, ...diagnostic } = result.body;
+      return { diagnostic, allowedChatAccount, awsContextIncomplete };
+    }
+    return { diagnostic: result.body, awsContextIncomplete };
   }
 
   handleError(result, "Failed to diagnose connector");

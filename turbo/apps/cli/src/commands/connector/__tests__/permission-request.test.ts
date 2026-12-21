@@ -18,7 +18,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
 import {
   catalogItem,
+  catalogStatusItem,
   stubConnectorCatalog,
+  stubConnectorCatalogDetail,
 } from "../../__tests__/helpers/connector-catalog";
 import {
   customConnector,
@@ -97,14 +99,23 @@ function stubDiagnostic(
 ): void {
   if (result.outcome === "unknown-connector") {
     server.use(
-      stubConnectorCatalog(
-        [catalogItem({ connectorSlug: "unknown-service" })],
+      stubConnectorCatalogDetail(
+        [catalogStatusItem({ connectorSlug: "unknown-service" })],
         baseUrl,
       ),
     );
   }
   if ("connector" in result && result.connector.target.kind === "builtin") {
     server.use(
+      stubConnectorCatalogDetail(
+        [
+          catalogStatusItem({
+            connectorSlug: result.connector.target.connectorSlug,
+            label: result.connector.label,
+          }),
+        ],
+        baseUrl,
+      ),
       stubConnectorCatalog(
         [
           catalogItem({

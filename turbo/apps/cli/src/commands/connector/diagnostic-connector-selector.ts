@@ -1,6 +1,9 @@
 import { uuid } from "zod";
 
+import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
+  getConnectorCatalogDetail,
   listConnectorCatalog,
   listCustomConnectors,
 } from "../../lib/api/domains/connectors";
@@ -18,6 +21,20 @@ export async function resolveDiagnosticConnectorSelector(
   if (kind === "custom") {
     return `custom:${await resolveCustomConnectorId(selector)}`;
   }
+  // A UUID can name both a custom connector and a built-in slug. Static
+  // catalog routes also take precedence over the dynamic detail path.
+  const slug = value.toLowerCase();
+  const couldBeCustomId = kind !== "builtin" && uuid().safeParse(value).success;
+  if (
+    !couldBeCustomId &&
+    connectorSlugSchema.safeParse(slug).success &&
+    !Object.values(connectorCatalogContract).some((route) => {
+      return route.path === `${connectorCatalogContract.list.path}/${slug}`;
+    })
+  ) {
+    const detail = await getConnectorCatalogDetail(slug);
+    if (detail) return detail.slug;
+  }
   const catalog = await listConnectorCatalog();
   const identities: ConnectorSelectorIdentity[] = catalog.connectors.map(
     (connector) => {
@@ -27,10 +44,7 @@ export async function resolveDiagnosticConnectorSelector(
   const hasBuiltinSlug = identities.some((identity) => {
     return identity.slug.toLowerCase() === value.toLowerCase();
   });
-  if (
-    kind !== "builtin" &&
-    (uuid().safeParse(value).success || !hasBuiltinSlug)
-  ) {
+  if (kind !== "builtin" && (couldBeCustomId || !hasBuiltinSlug)) {
     const customConnectors = await listCustomConnectors();
     identities.push(
       ...customConnectors.map((connector): ConnectorSelectorIdentity => {
