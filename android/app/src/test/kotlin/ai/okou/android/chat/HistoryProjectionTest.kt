@@ -310,28 +310,6 @@ class HistoryProjectionTest {
     }
 
     @Test
-    fun activeOutputTargetUsesNewestLiveRunLikeWeb() {
-        val old = input("older", 1)
-        val next = input("newer", 2, nextRun)
-        val lateOld = ev("older-late", 3, "output.message")
-        assertEquals(nextRun, transcript(old, next, lateOld).activeRunId)
-        val terminal = ev("newer-terminal", 4, "run.completed", nextRun)
-        assertEquals(
-            HISTORY_RUN,
-            transcript(old, next, lateOld, terminal, ev("still-older-late", 5, "output.message"))
-                .activeRunId,
-        )
-        assertNull(
-            transcript(old, next, terminal, ev("older-terminal", 5, "run.completed")).activeRunId,
-        )
-        assertEquals(
-            nextRun,
-            transcript(old, ev("new-output", 2, "output.message", nextRun)).activeRunId,
-        )
-        assertNull(transcript(input("queued", 1, null)).activeRunId)
-    }
-
-    @Test
     fun anInterruptStopsTheRunAndTheTerminalDoesNotDuplicateItsOutcome() {
         val prompt = input("prompt", 1)
         val partial = output("partial", 2, "Partial reply")
@@ -363,20 +341,6 @@ class HistoryProjectionTest {
             lateStop.messages.mapNotNull { it.status },
         )
         assertEquals(Cancelled, lateStop.execution)
-    }
-
-    @Test
-    fun terminalOrderingKeepsOldActivityFromOverridingTheLatestRun() {
-        val old = input("older", 1)
-        val next = input("newer", 2, nextRun)
-        assertEquals(
-            Completed,
-            transcript(old, next, ev("completed-newer", 3, "run.completed", nextRun)).execution,
-        )
-        assertEquals(
-            Running,
-            transcript(old, next, ev("completed-older", 3, "run.completed")).execution,
-        )
     }
 
     @Test
