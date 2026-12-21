@@ -340,6 +340,12 @@ table links inline):
   the confirmed option label (or `Selection submitted` / `Follow-up rejected` /
   `Follow-up revoked`), while failed writes show an `Error` live-region note
   and keep the chosen option ready for retry.
+- **Confirmation message:** Show the original title above the selected label
+  using the question-and-answer bubble. Keep the callback in hidden context.
+  Copy, Find and Share use the visible title and answer. When a chat reopens,
+  restore the confirmed preview from Web or Android receipts, including older
+  text-only receipts. Preserve the original text of older messages and any
+  visible text that does not match its adjacent receipt.
 
 ## Gmail attachment picker
 
