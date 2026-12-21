@@ -45,7 +45,6 @@ interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
   readonly diagnostics?: LiveRunDiagnostics;
-  readonly hasAgent?: (runId: string) => boolean;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
     disconnect: () => void,
@@ -75,7 +74,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     return ticketExp !== undefined && ticketExp * 1000 > now();
   }
 
-  const agentTarget = options.threadRun ? "svc:agent:context" : "svc:agent";
+  const agentTarget = "svc:agent:context";
   if (options.threadRun) {
     const threadRun = options.threadRun;
     context.mocks.api(
@@ -123,30 +122,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           ticketExp,
           service: query.service,
           target,
-        });
-      },
-    );
-  }
-
-  if (options.diagnostics) {
-    context.mocks.api(
-      nodeTunnelContract.openAgentContext,
-      ({ body, respond }) => {
-        if (options.hasAgent && !options.hasAgent(body.runId)) {
-          return respond(404, {
-            error: { code: "NOT_FOUND", message: "No published service" },
-          });
-        }
-        const ticket = "agent-" + tickets.size;
-        const ticketExp = Math.floor(now() / 1000) + 300;
-        tickets.set(ticket, ticketExp);
-        return respond(200, {
-          authorization: {
-            ticket,
-            ticketExp,
-            nodeId: options.nodeId,
-          },
-          v3: { target },
         });
       },
     );

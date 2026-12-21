@@ -1,16 +1,11 @@
+import { HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import {
-  threadNodeContract,
-  nodeTunnelContract,
-} from "@okouai/api-contracts/contracts/node-tunnel";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -31,21 +26,7 @@ describe("Thread node admission", () => {
   const api = setupApp({ context, routes: nodeTunnelRoutes })(
     threadNodeContract,
   );
-  const flags = setupApp({ context, routes: featureSwitchesRoutes })(
-    featureSwitchesContract,
-  );
   const session = { authorization: "Bearer clerk-session" };
-
-  function setThreadNodes(actor: ApiTestUser, enabled: boolean) {
-    mocks.clerk.session(actor.userId, actor.orgId);
-    return accept(
-      flags.update({
-        headers: session,
-        body: { switches: { [FeatureSwitchKey.ThreadNodes]: enabled } },
-      }),
-      [200],
-    );
-  }
 
   async function workspace() {
     const actor = bdd.user();
@@ -115,60 +96,88 @@ describe("Thread node admission", () => {
     };
   }
 
-  it("identifies an outgoing Context publisher to the browser during activation", async () => {
-    const actor = await workspace();
-    await setThreadNodes(actor, false);
-    const node = await start(actor);
-    expect(node.mode).toBeUndefined();
-    await accept(node.register(), [404]);
-    const legacy = setupApp({ context, routes: nodeTunnelRoutes })(
-      nodeTunnelContract,
-    );
-    const nodeId = randomUUID();
-    const irohTransport = makeIrohTransport(
-      `sandbox:${node.runId}:${nodeId}`,
-    ).transport;
-    await accept(
-      legacy.offerSandbox({
-        headers: node.headers,
-        body: { nodeId, irohTransport, targets: ["svc:agent:context"] },
-      }),
-      [200],
-    );
-    await setThreadNodes(actor, true);
-    const response = await accept(node.dial(), [409]);
-    expect(response.body.error.code).toBe("LEGACY_CONTEXT");
-    await accept(
-      legacy.openAgentContext({
-        headers: session,
-        body: { runId: node.runId },
-      }),
-      [200],
-    );
-    await accept(node.dial(), [404]);
-  });
-
-  it("refreshes a stale browser only for its own enabled Thread publication", async () => {
-    const actor = await workspace();
-    const node = await start(actor);
-    const legacy = setupApp({ context, routes: nodeTunnelRoutes })(
-      nodeTunnelContract,
-    );
-    function claim() {
-      return legacy.openAgentContext({
-        headers: session,
-        body: { runId: node.runId },
+  it("rejects a displaced Runner's registration and withdrawal for the same Run", async () => {
+    const member = bdd.user();
+    bdd.acceptStorageWrites();
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    chat.chatCallbacks.disableVapid();
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-sandbox-v3-key");
+    setupOkouRelayEnv();
+    const group = await runs.configureRunnerGroup({ registerRunner: false });
+    const tokens: string[] = [];
+    const assignments: string[] = [];
+    for (const heartbeatGeneration of [2, 3]) {
+      await runs.registerDirectRunner(group, {
+        runnerIdentity: { runnerId: randomUUID(), heartbeatGeneration },
+        reply: ({ runnerId, executionContext }) => {
+          const token = executionContext.platformEnvironment.OKOU_TOKEN;
+          if (!token) {
+            throw new Error("Expected OKOU_TOKEN");
+          }
+          tokens.push(token);
+          assignments.push(`${runnerId}:${heartbeatGeneration}`);
+          return HttpResponse.json({
+            runnerId,
+            heartbeatGeneration,
+            runId: executionContext.runId,
+            disposition: tokens.length === 1 ? "rejected" : "accepted",
+          });
+        },
       });
     }
-    await accept(claim(), [404]);
-    await accept(node.register(), [200]);
-    const upgrade = await accept(claim(), [426]);
-    expect(upgrade.body.error.code).toBe("CLIENT_UPGRADE_REQUIRED");
-    const other = bdd.user({ orgId: actor.orgId });
-    mocks.clerk.session(other.userId, other.orgId);
-    await accept(claim(), [404]);
-    await setThreadNodes(actor, false);
-    await accept(claim(), [404]);
+    await runs.grantProEntitlement(member);
+    mocks.clerk.session(member.userId, member.orgId);
+    const { threadId } = await chat.sendChatRun(member, {
+      prompt: "Assign another Runner",
+      model: null,
+      computerUseHostId: null,
+    });
+    const execution = await runs.nextReceivedExecution(group);
+    const { runId } = execution;
+    onTestFinished(async () => {
+      await runs.requestCancelRun(member, runId, [200]);
+      await webhooks.requestAgentComplete(
+        { runId, exitCode: 1, error: "Run cancelled" },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+    });
+    expect(tokens).toHaveLength(2);
+    const stale = { authorization: `Bearer ${tokens[0]}` };
+    const current = { authorization: `Bearer ${tokens[1]}` };
+    const { runnerId, heartbeatGeneration } = runs.dispatchedRun(runId);
+    const { transport: irohTransport, endpointId } = makeIrohTransport(
+      `thread:${threadId}:${runId}:${runnerId}:${heartbeatGeneration}`,
+    );
+    const body = { irohTransport };
+    const staleProof = makeIrohTransport(
+      `thread:${threadId}:${runId}:${assignments[0]}`,
+    );
+    await accept(
+      api.register({
+        headers: stale,
+        body: { irohTransport: staleProof.transport },
+      }),
+      [404],
+    );
+    await accept(api.register({ headers: current, body }), [200]);
+    await accept(
+      api.unregister({ headers: stale, body: { endpointId } }),
+      [200],
+    );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: member.userId, data: { epoch } }],
+    });
+    const dial = await accept(
+      api.connectV3({
+        headers: session,
+        query: { service: "sandbox" },
+        body: { threadId, target: "svc:agent:context" },
+      }),
+      [200],
+    );
+    expect(dial.body.target.endpointId).toBe(endpointId);
   });
 
   it("matches proof, presence, browser rights and assignment before issuing a ticket", async () => {
@@ -241,9 +250,9 @@ describe("Thread node admission", () => {
     );
     const again = await accept(node.dial(), [200]);
     expect(again.body.ticket).not.toBe(grant.body.ticket);
-    await setThreadNodes(bdd.user({ orgId: actor.orgId }), true);
+    mocks.clerk.session(bdd.user().userId, actor.orgId);
     await accept(node.dial(), [404]);
-    await setThreadNodes(bdd.user({ userId: actor.userId }), true);
+    mocks.clerk.session(actor.userId, bdd.user().orgId);
     await accept(node.dial(), [404]);
   });
 

@@ -63,7 +63,6 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
     [FeatureSwitchKey.SessionOutputRpc, "released"],
-    [FeatureSwitchKey.ThreadNodes, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],

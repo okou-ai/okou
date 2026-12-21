@@ -113,7 +113,7 @@ impl Services {
         }
         Some((
             Publication {
-                run_id: Some(self.dispatch.run_id),
+                run_id: self.dispatch.run_id,
                 subject: self.subject.clone(),
                 targets: vec![target.clone()],
                 agent_port: local.agent_port,

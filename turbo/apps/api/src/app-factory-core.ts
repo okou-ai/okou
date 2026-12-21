@@ -461,8 +461,11 @@ async function clientCompatibilityMiddleware(
   const clientVersion = requestHeader(context, CLIENT_VERSION_HEADER);
   if (
     clientType === CLIENT_TYPE_APP &&
-    clientVersion &&
-    !isSupportedWebClientVersion(clientVersion)
+    ((clientVersion && !isSupportedWebClientVersion(clientVersion)) ||
+      // A supported tab can have cached the disabled Thread switch. Reload
+      // to fetch the enabled key. Retire when the Web floor is Thread-only.
+      (context.req.method === "POST" &&
+        context.req.path === "/api/node-tunnel/sandbox/context"))
   ) {
     return context.json(
       { error: "Client update required" },

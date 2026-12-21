@@ -141,12 +141,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.ThreadNodes]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Allow eligible Runs to register and connect to temporary nodes by Thread.",
-    enabled: true,
-  },
   [FeatureSwitchKey.RemoteBatchApproval]: {
     maintainer: "ethan@okou.ai",
     description:
