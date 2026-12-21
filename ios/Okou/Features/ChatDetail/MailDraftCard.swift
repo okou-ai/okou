@@ -157,7 +157,7 @@ private struct MailDraftCardContent: View {
         summary
       }
     }
-    .sheet(isPresented: $showsDetails, onDismiss: { store.dismissGmailReview() }) {
+    .sheet(isPresented: $showsDetails, onDismiss: dismissReview) {
       OkouApprovalSheet(title: String(localized: "Email")) {
         detailSections
       } footer: {
@@ -304,6 +304,10 @@ private struct MailDraftCardContent: View {
         OkouLoadingRow("Loading email draft…")
       }
     }
+  }
+
+  private func dismissReview() {
+    store.dismissGmailReview()
   }
 
   @ViewBuilder private var footerActions: some View {

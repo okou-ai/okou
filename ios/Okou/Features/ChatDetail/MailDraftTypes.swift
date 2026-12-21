@@ -180,12 +180,13 @@ struct MailDraftMutationFailure {
   let sendWasRejected: Bool
   let shouldReconcileRead: Bool
 
-  init(error: Error, sending: Bool) {
+  init(error: Error, sending: Bool, reviewedGmail: Bool = false) {
     let apiError = error as? APIClientError
     let status = apiError?.statusCode
     let code = apiError?.serverCode
     let rateLimited =
-      sending && code == MailDraftCardStore.rateLimitedCode && (status == 400 || status == 429)
+      sending && code == MailDraftCardStore.rateLimitedCode
+      && (status == 400 || status == 429 || (reviewedGmail && status == 409))
     isRateLimited = rateLimited
     if rateLimited {
       message = ChatRequestFailure.message(for: error)

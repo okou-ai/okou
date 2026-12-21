@@ -421,7 +421,8 @@ final class MailDraftBatchStore {
       dismissReview()
       reviewState = .idle
       setWorking(false)
-      didEndOperation()
+      // closeAll already releases the registry's retained interactions.
+      if !closed { didEndOperation() }
     }
     active = false
     reviewStreamID = nil
@@ -528,7 +529,8 @@ extension MailDraftBatchStore {
       await card.send(
         reviewed: target, batchID: action.batchID,
         onFailure: { error in
-          let failure = MailDraftMutationFailure(error: error, sending: true)
+          let failure = MailDraftMutationFailure(
+            error: error, sending: true, reviewedGmail: target.summary.provider == "gmail")
           rateLimited = failure.isRateLimited
           let status = (error as? APIClientError)?.statusCode
           stop = rateLimited || [401, 403, 426].contains(status ?? 0)

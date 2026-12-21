@@ -381,7 +381,8 @@ final class ApprovalCardRegistry {
     active = false
     deviceApprovals.forEachLive { $0.deactivate() }
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
-    mailDraftBatches.forEachLive { $0.deactivate() }
+    // A dismissed Gmail prompt can synchronously release its batch from interactions.
+    for batch in mailDraftBatches.liveCards() { batch.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }

@@ -345,8 +345,9 @@ extension MailDraftBatchTests {
     return scope
   }
 
-  private func prompt(_ card: MailDraftCardStore, requestID: String) async throws -> GmailSendReview
-  {
+  private func prompt(
+    _ card: MailDraftCardStore, requestID: String
+  ) async throws -> GmailSendReview {
     try await waitForBusinessResult(watching: card.review, in: card.stateStore) {
       (try? card.stateStore.get(card.review).attempt.gmailReview?.approval.requestID) == requestID
     }
@@ -464,6 +465,48 @@ extension MailDraftBatchTests {
     XCTAssertTrue(card.requiresReadback)
     XCTAssertEqual(fixture.postedIDs, [id])
     XCTAssertEqual(fixture.state.withLock { $0.reviewed.first?.messageId }, "new-version")
+  }
+
+  func testLeavingTheConversationRetiresBatchPromptAndReleasesOperation() async throws {
+    for closes in [false, true] {
+      let fixture = Fixture()
+      let id = Fixture.ids[0]
+      fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[0]] }
+      let scope = try reviewedScope(fixture)
+      await scope.batch.load()
+      let send = Task { await scope.batch.send(ids: Fixture.ids) }
+      cleanUp(send, in: scope, gates: [])
+      let card = scope.batch.cards[0]
+      let challenge = try await prompt(card, requestID: Fixture.extraIDs[0])
+      if closes { scope.registry.close() } else { scope.registry.deactivate() }
+      await send.value
+      card.choose(challenge.approval.allow, for: challenge)
+      XCTAssertFalse(scope.registry.isBusy)
+      XCTAssertFalse(scope.batch.isWorking)
+      XCTAssertFalse(card.requiresReadback)
+      XCTAssertEqual(fixture.postedIDs, [id])
+      if !closes {
+        scope.registry.activate()
+        await scope.batch.load()
+        XCTAssertEqual(scope.batch.readyIDs, Fixture.ids)
+      }
+    }
+  }
+
+  func testReviewedRateLimitStopsTheQueueWithoutReadingEveryDraftAgain() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.sendErrorOnce = 409
+      $0.drafts[id]?.sendErrorCodeOnce = "MAIL_RATE_LIMITED"
+    }
+    let scope = try reviewedScope(fixture)
+    await scope.batch.load()
+    await scope.batch.send(ids: Fixture.ids)
+    XCTAssertEqual(scope.batch.lastResult?.notStarted, Fixture.ids.count)
+    XCTAssertEqual(fixture.readCount(id), 1)
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertEqual(scope.batch.readyIDs, Fixture.ids)
   }
 
   func testOutlookOnlySelectionKeepsServerBatchWhenGmailReviewIsEnabled() async throws {
