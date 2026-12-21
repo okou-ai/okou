@@ -1014,7 +1014,6 @@ interface EventBodyIdentity {
   readonly chatFormsEnabled: boolean;
   readonly gmailAttachmentEnabled: boolean;
   readonly mailDraftBatchEnabled: boolean;
-  readonly footnotesEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1041,7 +1040,6 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.chatFormsEnabled === body.chatFormsEnabled &&
     entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
-    entry.footnotesEnabled === body.footnotesEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1074,7 +1072,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
-        footnotes: plan.body.footnotesEnabled,
         htmlPreview: plan.body.htmlPreview,
         cards,
         tableExportThreadId: chatActionContext.threadId,
@@ -1149,7 +1146,6 @@ function needsTreeFeatures(event: ChatEvent): boolean {
       hasChatFormContent(event, content) ||
       content.includes("#gmail-attachment") ||
       content.includes("/mail/drafts/batch") ||
-      content.includes("[^") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
     )
   ) {
@@ -1228,9 +1224,6 @@ function planEventTreeUpdates(
         event.eventType === "output.message" &&
         content.includes("html-preview") &&
         (streaming ? "streaming" : "chat"),
-      footnotesEnabled:
-        features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
-        content.includes("[^"),
     };
     if (sameEventBody(current.get(eventId), body)) {
       continue;

@@ -81,6 +81,20 @@ test("shared-thread-actions-002 An unavailable conversation explains access and 
     expect.stringContaining("/sign-in"),
   );
 });
+
+test("Signed-out readers can follow footnotes in shared replies", async () => {
+  const reply = sharedBody(
+    "Receipts[^date].\n\n[^date]: Received on December 8.",
+  );
+  await publicConversation(context, [], [reply]);
+  click(await findFastControl("link", "1"));
+  await waitFor(() => {
+    expect(document.getElementById(location.hash.slice(1))).toHaveTextContent(
+      "Received on December 8.",
+    );
+  });
+});
+
 test("shared-thread-actions-005 A visitor copies the question and the entire formatted answer in order", async () => {
   const clip = context.mocks.browser.clipboardWriteText();
   await visit();
