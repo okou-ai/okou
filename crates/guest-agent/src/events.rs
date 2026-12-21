@@ -331,6 +331,9 @@ fn codex_other_failure_reason(error: &Value) -> Option<FailureReason> {
             return Some(FailureReason::ProviderStreamTimeout);
         }
         "request timed out" => return Some(FailureReason::ProviderRequestTimeout),
+        "workspace routing discovery unauthorized (401)" => {
+            return Some(FailureReason::InvalidCredentials);
+        }
         "Incomplete response returned, reason: content_filter"
         | "stream disconnected before completion: Incomplete response returned, reason: content_filter"
         | "This content was flagged for possible biological risk." => {
