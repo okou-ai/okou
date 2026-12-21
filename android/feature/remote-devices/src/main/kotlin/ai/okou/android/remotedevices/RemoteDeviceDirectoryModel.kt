@@ -371,7 +371,7 @@ class RemoteDeviceDirectoryModel(
             return
         mutableState.update { it.copy(setup = ComputerSetupState()) }
         // A cached directory can predate registration on another client.
-        if (!mutableState.value.directoryRefreshing) directoryRead.refresh()
+        directoryRead.join()
     }
 
     fun selectSetupSystem(linux: Boolean) {
@@ -381,12 +381,17 @@ class RemoteDeviceDirectoryModel(
     fun checkComputerConnection() {
         val state = mutableState.value
         val setup = state.setup ?: return
-        if (!canLoad() || sessionSwitches.value["computers"] != true || state.directoryRefreshing)
+        if (
+            !canLoad() ||
+                sessionSwitches.value["computers"] != true ||
+                state.directoryRefreshing ||
+                directoryRead.running
+        )
             return
         if (setup.initialHostIds != null) {
             mutableState.update { it.copy(setup = setup.copy(checked = true)) }
         }
-        directoryRead.refresh()
+        directoryRead.join()
     }
 
     fun dismissComputerSetup() {

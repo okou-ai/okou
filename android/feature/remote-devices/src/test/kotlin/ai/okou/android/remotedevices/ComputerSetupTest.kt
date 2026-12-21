@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,5 +143,35 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
         assertNull(h.model.uiState.value.setup)
         assertTrue(h.model.uiState.value.newComputers.isEmpty())
         assertEquals(listOf(ownedDevice()), h.model.uiState.value.devices)
+    }
+
+    @Test
+    fun setupAndConnectionCheckJoinQueuedDirectoryReadsWithoutDuplicateRefresh() = runHarness { h ->
+        h.model.refreshSessionSwitches()
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+
+        // openComputerSetup() immediately after setOpen(true) joins the queued read instead of
+        // queueing a duplicate trailing refresh.
+        h.model.setOpen(true)
+        h.model.openComputerSetup()
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertNotNull(h.model.uiState.value.setup?.initialHostIds)
+
+        // Two checkComputerConnection() calls in the same turn (before onStart dispatches) only
+        // issue a single directory read.
+        h.model.checkComputerConnection()
+        h.model.checkComputerConnection()
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+        assertTrue(h.model.uiState.value.setup?.checked == true)
+
+        // A queued foreground refresh blocks checkComputerConnection() before onStart dispatches.
+        h.model.foregroundChanged(false)
+        h.model.foregroundChanged(true)
+        h.model.checkComputerConnection()
+        runCurrent()
+        assertEquals(3, h.service.listCalls)
     }
 }
