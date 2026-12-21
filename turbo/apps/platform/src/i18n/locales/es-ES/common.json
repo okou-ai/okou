@@ -2367,8 +2367,9 @@
       "commentLabel": "Comentario adicional (opcional)",
       "commentPlaceholder": "Cuéntanos qué esperabas (opcional)",
       "description": "Puedes elegir un motivo, añadir un comentario o enviar sin completar nada.",
-      "goodResponse": "Buena respuesta",
       "label": "Valorar respuesta",
+      "like": "Me gusta",
+      "liked": "Te gusta",
       "reasons": {
         "formatting": "Formato deficiente",
         "inaccurate": "Resultado incorrecto",
@@ -2380,7 +2381,6 @@
       "reasonsLabel": "Motivos (opcionales)",
       "submit": "Enviar comentarios",
       "submitFailed": "No se pudieron enviar tus comentarios. Inténtalo de nuevo.",
-      "thanks": "Gracias por tus comentarios",
       "title": "¿Qué se podría mejorar?"
     },
     "run": {

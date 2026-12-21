@@ -9,12 +9,17 @@ import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { pageVersion$ } from "../page-signal.ts";
-import { resetSignal } from "../utils.ts";
+import { resetSignal, throttleCommand } from "../utils.ts";
 
 interface FeedbackDraft {
   readonly runId: string;
   readonly reasons: readonly ChatResponseFeedbackReason[];
   readonly comment: string;
+}
+
+interface FeedbackMutation {
+  readonly request: Promise<void>;
+  readonly like?: { readonly runId: string; readonly liked: boolean };
 }
 
 function createFeedbackStorage(threadId: string) {
@@ -50,7 +55,6 @@ function createFeedbackStorage(threadId: string) {
     }
     return feedback;
   });
-  const mutation$ = state<Promise<void> | undefined>(undefined);
 
   const write$ = command(
     async (
@@ -84,31 +88,37 @@ function createFeedbackStorage(threadId: string) {
         );
       }
       set(confirmed$, new Map(get(confirmed$)).set(runId, feedback));
-      set(mutation$, undefined);
     },
   );
-  const save$ = command(
-    (
-      { set },
-      runId: string,
-      body: ChatResponseFeedbackRequest | null,
-      signal: AbortSignal,
-    ) => {
-      const mutation = set(write$, runId, body, signal);
-      set(mutation$, mutation);
-      return mutation;
-    },
-  );
-
-  return { feedback$, localFeedback$, mutation$, save$ };
+  // A second tap can undo a like before the first write finishes. Serialize
+  // writes per reply and keep only the latest choice behind the active write.
+  const writeLike$ = throttleCommand(write$, 0, (runId) => {
+    return runId;
+  });
+  return { feedback$, localFeedback$, write$, writeLike$ };
 }
 
 export function createChatResponseFeedbackSignals(
   threadId: string,
   newResponseRunIds$: Computed<ReadonlySet<string>>,
 ) {
-  const { feedback$, localFeedback$, mutation$, save$ } =
+  const { feedback$, localFeedback$, write$, writeLike$ } =
     createFeedbackStorage(threadId);
+  const change$ = state<FeedbackMutation | undefined>(undefined);
+  const mutation$ = computed((get) => {
+    return get(change$)?.request;
+  });
+  const trackMutation$ = command(
+    async ({ get, set }, change: FeedbackMutation, signal: AbortSignal) => {
+      set(change$, change);
+      await change.request;
+      signal.throwIfAborted();
+      // An earlier receipt must not clear a newer optimistic choice.
+      if (get(change$) === change) {
+        set(change$, undefined);
+      }
+    },
+  );
   const draft$ = state<FeedbackDraft | null>(null);
   const openRunId$ = computed((get) => {
     return get(draft$)?.runId ?? null;
@@ -132,35 +142,36 @@ export function createChatResponseFeedbackSignals(
     openRunId$,
     mutation$,
     celebratingRunId$,
-    like$: command(async ({ get, set }, runId: string, signal: AbortSignal) => {
-      const feedback = get(newResponseRunIds$).has(runId)
-        ? get(localFeedback$)
-        : await get(feedback$);
-      signal.throwIfAborted();
-      const remove = feedback.get(runId)?.rating === "up";
-      const celebrationSignal = set(resetCelebration$, signal);
-      const pageVersion = get(pageVersion$);
-      set(celebration$, null);
-      await set(
-        save$,
-        runId,
-        remove ? null : { rating: "up", reasons: [], comment: "" },
-        signal,
-      );
-      if (!remove) {
-        set(celebration$, { runId, pageVersion });
-        // The thanks avatar's animation spans this window.
-        timeout(
-          () => {
-            set(celebration$, null);
-          },
-          3000,
-          { signal: celebrationSignal },
-        );
-      }
+    likeChoice$: computed((get) => {
+      return get(change$)?.like;
     }),
+    like$: command(
+      ({ get, set }, runId: string, liked: boolean, signal: AbortSignal) => {
+        signal.throwIfAborted();
+        const celebrationSignal = set(resetCelebration$, signal);
+        if (liked) {
+          set(celebration$, { runId, pageVersion: get(pageVersion$) });
+          timeout(
+            () => {
+              set(celebration$, null);
+            },
+            520,
+            { signal: celebrationSignal },
+          );
+        } else {
+          set(celebration$, null);
+        }
+        const request = set(
+          writeLike$,
+          runId,
+          liked ? { rating: "up", reasons: [], comment: "" } : null,
+          signal,
+        );
+        return set(trackMutation$, { request, like: { runId, liked } }, signal);
+      },
+    ),
     open$: command(({ set }, runId: string) => {
-      set(mutation$, undefined);
+      set(change$, undefined);
       set(draft$, { runId, reasons: [], comment: "" });
     }),
     close$: command(({ set }) => {
@@ -192,18 +203,20 @@ export function createChatResponseFeedbackSignals(
       if (!draft) {
         return;
       }
-      await set(
-        save$,
+      const request = set(
+        write$,
         draft.runId,
         { rating: "down", reasons: [...draft.reasons], comment: draft.comment },
         signal,
       );
+      await set(trackMutation$, { request }, signal);
       if (get(draft$)?.runId === draft.runId) {
         set(draft$, null);
       }
     }),
     remove$: command(({ set }, runId: string, signal: AbortSignal) => {
-      return set(save$, runId, null, signal);
+      const request = set(write$, runId, null, signal);
+      return set(trackMutation$, { request }, signal);
     }),
   };
 }
