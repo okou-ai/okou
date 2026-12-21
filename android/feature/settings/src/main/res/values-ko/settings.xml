@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">연결된 모델 계정 없음</string>
     <string name="settings_accounts_empty_help">구독을 연결하면 할당량을 확인하고 계정을 선택할 수 있습니다.</string>
     <string name="settings_account_connect">계정 연결</string>
-    <string name="settings_account_add">계정 추가</string>
+    <string name="settings_account_limit_reached">연결할 수 있는 계정 수가 한도인 %1$d개에 도달했습니다.</string>
     <string name="settings_account_more">%1$s 계정 %2$s의 추가 작업</string>
     <string name="settings_account_disconnect">연결 해제</string>
     <string name="settings_account_disconnect_title">%1$s 계정 연결을 해제할까요?</string>

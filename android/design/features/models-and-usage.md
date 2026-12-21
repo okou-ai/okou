@@ -82,9 +82,14 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   the app, until a successful refresh updates it. A newer account change still
   triggers a refresh if an earlier read fails. Never infer the default from
   the list of available models.
-  In the illustrated empty state, offer `Connect account` with a provider picker.
-  In a populated list, show a provider action below its accounts (`Connect account`
-  when empty, `Add account` otherwise) when adding is allowed.
+- **Connect account:** In the illustrated empty state, `Connect account` opens
+  the provider picker. In a populated list, end each eligible provider card
+  with a full-width `Connect account` row, even before its first account.
+  Use a leading `add` icon, no chevron and one tap target for the entire row.
+  Include the provider in the accessible name. At ten accounts for that
+  provider, keep the row disabled and show `You’ve reached the 10-account limit.`
+  as supporting text. Announce the reason with the row. Clear it and restore
+  the action when the count drops below ten.
 - **Authorization:** Open one adaptive panel titled by action and provider.
   Explain that signing in with a different account replaces the selected
   connection. Open the sign-in URL using [External links](../shared/layout-and-navigation.md#external-links).
@@ -269,7 +274,10 @@ to Settings Overview.
 - Verify Model accounts switching spinner, hidden-identity TalkBack labels,
   overall vs. model-scoped weekly quota propagation, `< 24h` reset expiry
   `Error` highlight, and idempotent reset confirmation.
-- Verify empty and populated add paths, gated Google AI, repair, browser
+- Tap the trailing space on a `Connect account` row and verify the provider.
+  Check the disabled row and its explanation at ten, another provider still
+  available, and recovery after disconnecting one account.
+- Verify the empty picker, gated Google AI, repair, browser
   return, cancellation, expiry, code rejection, and removing a standby,
   active or last account. Check independent menu and radio targets at
   `320dp` with large text and both themes.
