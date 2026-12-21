@@ -1846,7 +1846,6 @@
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
         "readEmail": "阅读邮件",
-        "requestDetails": "请求详情",
         "reviewRequest": "确认这次 Gmail 请求",
         "searchEmails": "搜索邮件"
       },

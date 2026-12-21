@@ -59,10 +59,7 @@ import {
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
-import {
-  GmailApprovalDetails,
-  GmailApprovalSummary,
-} from "./gmail-approval-summary.tsx";
+import { GmailApprovalSummary } from "./gmail-approval-summary.tsx";
 
 export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
@@ -987,11 +984,6 @@ function ElicitationCardContent({
           onRespond={handleResponse}
         />
       </form>
-      <GmailApprovalDetails
-        context={workspaceContext}
-        payload={payload}
-        prompt={approvalPrompt}
-      />
     </div>
   );
 }

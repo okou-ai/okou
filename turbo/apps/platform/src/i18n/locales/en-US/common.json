@@ -1854,7 +1854,6 @@
         "policyReason": "Your organization requires approval before Okou can read these emails.",
         "readConversation": "Read an email conversation",
         "readEmail": "Read an email",
-        "requestDetails": "Request details",
         "reviewRequest": "Review this Gmail request",
         "searchEmails": "Search your emails"
       },

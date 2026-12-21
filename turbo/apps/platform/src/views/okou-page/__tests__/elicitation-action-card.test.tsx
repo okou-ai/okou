@@ -950,15 +950,6 @@ test("a Gmail confirmation retries a failed form read and submits a visible choi
       "Your organization requires approval before Okou can read these emails.",
     ),
   ).toBeInTheDocument();
-  click(view.getByText("Request details"));
-  expect(
-    view.getByText("Allow okou-cli to use search_threads?"),
-  ).toBeInTheDocument();
-  expect(
-    view.getByText(
-      "google-gmail-mcp · search_threads · primary · user@example.com",
-    ),
-  ).toBeInTheDocument();
   expect(answers).toHaveLength(0);
   click(allow);
   await expect(sent.promise).resolves.toMatchObject({

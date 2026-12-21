@@ -1,5 +1,3 @@
-import type { McpElicitationPayload } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   ConnectorIcon,
@@ -51,8 +49,7 @@ export function GmailApprovalSummary({
     t(($) => {
       return $.chat.elicitation.gmail.reviewRequest;
     });
-  // Keep specific provider requests intact. The original policy wording is
-  // also available in request details when its generic explanation is shortened.
+  // Keep specific provider requests intact while simplifying the generic policy explanation.
   const explanation =
     message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE
       ? t(($) => {
@@ -89,43 +86,5 @@ export function GmailApprovalSummary({
         </p>
       </div>
     </div>
-  );
-}
-
-export function GmailApprovalDetails({
-  context,
-  payload,
-  prompt,
-}: {
-  readonly context?: string;
-  readonly payload: McpElicitationPayload;
-  readonly prompt?: string;
-}) {
-  const { t } = useTranslation();
-  const { source, message, title } = payload;
-  if (source !== "google-gmail-mcp" || !context) {
-    return null;
-  }
-  return (
-    <details className="group min-w-0 text-xs leading-5 text-muted-foreground">
-      <summary className="flex w-fit cursor-default list-none items-center gap-1 rounded-md py-1 pr-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3.5 shrink-0 motion-safe:transition-transform group-open:rotate-90"
-        />
-        {t(($) => {
-          return $.chat.elicitation.gmail.requestDetails;
-        })}
-      </summary>
-      <div className="mt-2 grid gap-3 rounded-xl bg-gray-50 p-3">
-        <p className="whitespace-pre-wrap wrap-anywhere font-mono">{context}</p>
-        {(prompt || title) && (
-          <p className="whitespace-pre-wrap wrap-anywhere font-medium text-foreground">
-            {prompt ?? title}
-          </p>
-        )}
-        <p className="whitespace-pre-wrap wrap-anywhere">{message}</p>
-      </div>
-    </details>
   );
 }

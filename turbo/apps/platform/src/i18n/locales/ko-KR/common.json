@@ -1846,7 +1846,6 @@
         "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
         "readConversation": "이메일 대화 읽기",
         "readEmail": "이메일 읽기",
-        "requestDetails": "요청 세부정보",
         "reviewRequest": "Gmail 요청 확인",
         "searchEmails": "이메일 검색"
       },
