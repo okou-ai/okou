@@ -41,60 +41,54 @@ internal fun ElicitationActionCard(
             null -> request.payload
             is MemberConfirmationState.Pending -> memberState.payload
             is MemberConfirmationState.Answered -> memberState.payload
-            else -> {
-                if (memberState == MemberConfirmationState.Unavailable && !entry.isReceipt) {
-                    ConversationUnavailableActionCard(modifier)
-                } else {
-                    MemberConfirmationStatus(request, model, state, modifier)
-                }
-                return
-            }
+            else -> null
         }
-    val focus =
-        rememberCardOverlayFocus(
-            cards,
-            request,
-            busy = entry == FollowupState.Sending || state.editor != null,
-            enabled = state.editor == null && entry.canSend && !state.isCheckingStatus,
-        )
-
-    val grant = payload.grant
-    val schema = payload.schema
-    val form = schema.fields.isNotEmpty()
-    val choice = schema.inlineChoice
-    val opensSheet = form && choice == null
-    val answer = state.inlineDraft
+    val grant = request.payload.grant
     val sending = entry == FollowupState.Sending
     val savedDecision =
         (memberState as? MemberConfirmationState.Answered)?.takeUnless {
             sending && state.pendingAction != ElicitationPendingAction.Notify
         }
     val showSavedDecision = savedDecision != null
+    val showInput = !entry.isReceipt && !state.isCheckingStatus && !showSavedDecision
     ConversationActionCard(
         null,
         modifier,
         testTag = "elicitation-action-card",
-        titleText = grant?.let { grantTitle(it) } ?: payload.title,
+        titleText = grant?.let { grantTitle(it) } ?: payload?.title,
     ) {
-        if (grant == null) {
+        val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
+        if (grant != null) {
+            ConversationActionText(stringResource(R.string.elicitation_grant_scope))
+            if (showInput) GrantDuration(request, model, state, actionsEnabled)
+        } else if (payload != null) {
             payload.source?.let { ConversationActionText(it) }
             payload.toolContext?.let { ConversationActionText(it) }
             ConversationActionText(payload.message)
-        } else {
-            ConversationActionText(stringResource(R.string.elicitation_grant_scope))
         }
-        val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
+        if (payload == null) {
+            MemberConfirmationStatus(request, model, state)
+            return@ConversationActionCard
+        }
+        val focus =
+            rememberCardOverlayFocus(
+                cards,
+                request,
+                busy = sending || state.editor != null,
+                enabled = actionsEnabled,
+            )
+        val schema = payload.schema
+        val form = schema.fields.isNotEmpty()
+        val choice = schema.inlineChoice
+        val opensSheet = form && choice == null
+        val answer = state.inlineDraft
         val questionLabels =
             ChatQuestionAnswerLabels(
                 yes = stringResource(R.string.elicitation_yes),
                 no = stringResource(R.string.elicitation_no),
                 skipped = stringResource(R.string.elicitation_skipped),
             )
-        if (grant != null && !entry.isReceipt && !showSavedDecision) {
-            GrantDuration(request, model, state, actionsEnabled)
-        } else if (
-            !entry.isReceipt && !state.isCheckingStatus && !showSavedDecision && choice != null
-        ) {
+        if (grant == null && showInput && choice != null) {
             ElicitationActionField(
                 key = choice.key,
                 field = choice.value,
@@ -235,37 +229,22 @@ private fun MemberConfirmationStatus(
     request: ElicitationActionRequest,
     model: ElicitationActionModel,
     state: ElicitationCardState,
-    modifier: Modifier,
 ) {
-    val grant = request.payload.grant
-    ConversationActionCard(
-        null,
-        modifier,
-        testTag = "elicitation-action-card",
-        titleText = grant?.let { grantTitle(it) },
-    ) {
-        if (state.entry.isReceipt) {
-            ElicitationStatus(state.entry)
-        } else {
-            if (grant != null) {
-                ConversationActionText(stringResource(R.string.elicitation_grant_scope))
-                GrantDuration(request, model, state, enabled = true)
-            }
-            if (state.memberConfirmation == MemberConfirmationState.LoadFailed) {
-                ConversationActionNote(ActionStatusNote(R.string.elicitation_load_failed))
-                ConversationActionButtons {
-                    OkouActionButton(
-                        label = stringResource(UiR.string.okou_retry),
-                        onClick = { model.loadMemberConfirmation(request) },
-                    )
-                }
-            } else {
-                ConversationActionSkeleton(
-                    readScope = request.receiptKey,
-                    testTag = "elicitation-action-loading",
-                )
-            }
+    if (state.entry.isReceipt) {
+        ElicitationStatus(state.entry)
+    } else if (state.memberConfirmation == MemberConfirmationState.LoadFailed) {
+        ConversationActionNote(ActionStatusNote(R.string.elicitation_load_failed))
+        ConversationActionButtons {
+            OkouActionButton(
+                label = stringResource(UiR.string.okou_retry),
+                onClick = { model.loadMemberConfirmation(request) },
+            )
         }
+    } else {
+        ConversationActionSkeleton(
+            readScope = request.receiptKey,
+            testTag = "elicitation-action-loading",
+        )
     }
 }
 

@@ -274,13 +274,22 @@ class MemberConfirmationElicitationCardTest {
     }
 
     @Test
-    fun reverificationCancelKeepsSelectionAndAllowsRetryWithoutError() {
-        backend.onRead = { _, _ -> memberGrantForm() }
+    fun grantMenuStaysOpenAcrossLoadingAndSelectionSurvivesCancelledVerification() {
+        val gate = CompletableDeferred<Unit>()
+        backend.onRead = { _, _ ->
+            gate.await()
+            memberGrantForm()
+        }
         backend.onReverify = { throw CancellationException("cancelled") }
         val grant = memberGrantRequest()
         render { ElicitationActionCard(grant) }
+        try {
+            compose.onNodeWithText("1 hour").performClick()
+            compose.onNodeWithText("24 hours").assertIsDisplayed()
+        } finally {
+            gate.complete(Unit)
+        }
         await("Allow and continue")
-        compose.onNodeWithText("1 hour").performClick()
         compose.onNodeWithText("24 hours").performClick()
         compose.onNodeWithText("Allow and continue").performClick()
 

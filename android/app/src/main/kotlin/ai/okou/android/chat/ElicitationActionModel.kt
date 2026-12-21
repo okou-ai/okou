@@ -161,7 +161,10 @@ internal data class ElicitationCardState(
     val readStatus: ElicitationReadStatus? = null,
 ) {
     val isUnavailable: Boolean
-        get() = !entry.isReceipt && readStatus == ElicitationReadStatus.Unavailable
+        get() =
+            !entry.isReceipt &&
+                (readStatus == ElicitationReadStatus.Unavailable ||
+                    memberConfirmation == MemberConfirmationState.Unavailable)
 
     val isCheckingStatus: Boolean
         get() = !entry.isReceipt && readStatus == ElicitationReadStatus.Loading

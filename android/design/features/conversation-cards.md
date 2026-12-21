@@ -268,7 +268,8 @@ skeleton during loading, `Try again` for a failed read and `Action unavailable`
 for expired or mismatched requests.
 
 - **Tool grants** show the connector and tool name, workspace scope and
-  duration selector immediately. Never display arguments or account IDs.
+  duration selector immediately. Keep the menu open and preserve the selection
+  when the matching form loads. Never display arguments or account IDs.
   Enable `Allow and continue` and `Decline` only after the saved target matches.
   Only an explicit grant runs native reverification.
 - **Service confirmations** take their question, context and choices from
@@ -287,10 +288,10 @@ Ordinary and provider forms use these controls.
   [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
   (`Cancel` / `Submit`) supporting strings, numbers, choices, checkboxes, and
   native date/date-time pickers (applying device time-zone offsets).
-- Every pending card also offers `Cancel request` (`Decline` / `Decline to
-  answer` refuses; `Cancel request` dismisses without answering; neither sends
-  field values). Show `Response submitted`, `Follow-up rejected`, or
-  `Follow-up revoked` on settlement; failed writes preserve drafts for retry.
+- `Decline` or `Decline to answer` refuses the request. `Cancel request`
+  dismisses it without answering. Neither sends field values. Show
+  `Response submitted`, `Follow-up rejected`, or `Follow-up revoked` on
+  settlement. Preserve drafts for retry when a write fails.
 - **Non-member input-status reconciliation & structured Q&A receipts:**
   Unanswered non-member cards query
   `GET /api/chat-threads/{threadId}/inputs/{eventId}/status` on activation and
