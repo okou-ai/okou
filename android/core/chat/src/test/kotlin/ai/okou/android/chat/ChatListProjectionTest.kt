@@ -230,6 +230,7 @@ class ChatListProjectionTest {
                 serviceTierEventId = id(1002),
             )
         projection.beginModelWrite(initial.id, request).use { assertTrue(it.acknowledge()) }
+        assertFalse(projection.hasPendingMutations)
         val afterWrite = projection.acknowledgedEventIds(includeRenames = true)
         assertEquals(setOf(id(1002)), afterWrite)
 
@@ -260,13 +261,20 @@ class ChatListProjectionTest {
                 serviceTierEventId = id(102),
             )
         projection.beginModelWrite(initial.id, reset).use { write ->
+            assertTrue(projection.hasPendingMutations)
             val events =
                 ChatReplayFixture.decodeEvents(
                     ChatReplayFixture.event(101, "model_selection_updated", initial.id),
                     ChatReplayFixture.event(102, "service_tier_updated", initial.id),
                 )
             val baseline = snapshot(listOf(initial))
+            projection.read(
+                baseline.copy(events = events.take(1), cursor = events.first().cursor()),
+            )
+            assertTrue(projection.hasPendingMutations)
+
             projection.read(baseline.copy(events = events, cursor = events.last().cursor()))
+            assertFalse(projection.hasPendingMutations)
             assertNull(projection.rows().threads.single().selectedModel)
 
             val newer = initial.copy(selectedModel = "newer")

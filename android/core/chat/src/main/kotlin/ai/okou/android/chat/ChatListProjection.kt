@@ -80,8 +80,12 @@ class ChatListProjection {
     var acceptedNewChats = emptyList<ProvisionalChat>()
         private set
 
+    /** An advancing snapshot could skip the events needed to settle these writes. */
     val hasPendingMutations: Boolean
-        get() = rowEdits.isNotEmpty() || outgoingActivity.isNotEmpty()
+        get() =
+            rowEdits.isNotEmpty() ||
+                outgoingActivity.isNotEmpty() ||
+                unobservedModelEvents.isNotEmpty()
 
     fun restore(checkpoint: ChatCheckpoint, rows: ReplayedChats) {
         recordMembershipChanges(rows)
@@ -386,12 +390,7 @@ class ChatListProjection {
         val editsBefore = rowEdits
         val activityCount = outgoingActivity.size
         val observed =
-            if (
-                !hasPendingMutations &&
-                    acknowledgedModels.isEmpty() &&
-                    unobservedModelEvents.isEmpty()
-            )
-                emptySet()
+            if (!hasPendingMutations && acknowledgedModels.isEmpty()) emptySet()
             else
                 buildSet {
                     read.checkpoint.snapshotCursor.eventId?.let(::add)
