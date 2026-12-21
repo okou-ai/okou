@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.183.0](https://github.com/okou-ai/okou/compare/android-v0.182.1...android-v0.183.0) (2026-12-21)
+
+
+### Features
+
+* **android:** sync official template previews from core ([#58028](https://github.com/okou-ai/okou/issues/58028)) ([bcae9a9](https://github.com/okou-ai/okou/commit/bcae9a96c1bc62c8371aebd1d702905a84ded644))
+
+
+### CI
+
+* **android:** retry an unreadable release emulator image once ([#58025](https://github.com/okou-ai/okou/issues/58025)) ([c334c86](https://github.com/okou-ai/okou/commit/c334c862edfc9054b94c8288042dc8c66bbce621))
+
+
+### Refactoring
+
+* **android:** defer settings exit reset until transition completes ([#58029](https://github.com/okou-ai/okou/issues/58029)) ([4ec4339](https://github.com/okou-ai/okou/commit/4ec43398ef158a4c52ee32d06026105caabb05dc))
+
 ## [0.182.1](https://github.com/okou-ai/okou/compare/android-v0.182.0...android-v0.182.1) (2026-12-21)
 
 
