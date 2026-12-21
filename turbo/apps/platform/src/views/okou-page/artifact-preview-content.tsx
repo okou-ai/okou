@@ -695,7 +695,7 @@ function HtmlBody({
         },
         { filename },
       )}
-      sandbox="allow-same-origin allow-scripts"
+      sandbox="allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox"
       referrerPolicy={dialog ? hostedArtifactReferrerPolicy(src) : undefined}
       tabIndex={presentation ? -1 : undefined}
       scrolling={dialog ? "yes" : undefined}

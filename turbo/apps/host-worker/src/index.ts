@@ -1511,7 +1511,7 @@ interface PrivatePreviewGrant {
 
 function privateResponse(
   response: Response,
-  immutableContent = false,
+  sitePreview?: { readonly immutableContent: boolean },
 ): Response {
   const headers = new Headers(response.headers);
   // HTML documents follow their site's newest publication under one address,
@@ -1522,18 +1522,24 @@ function privateResponse(
     .startsWith("text/html");
   headers.set(
     "Cache-Control",
-    immutableContent && response.ok && !html
+    sitePreview?.immutableContent && response.ok && !html
       ? PRIVATE_ARTIFACT_CACHE_CONTROL
       : PRIVATE_NO_STORE_CACHE_CONTROL,
   );
   // Let this isolated origin identify its own CSS/JS/image requests to the
   // hosted-site WAF. Cross-origin requests must not disclose preview tokens.
   headers.set("Referrer-Policy", "same-origin");
+  // The iframe and CSP must both let new tabs leave the preview sandbox,
+  // otherwise forms on the destination site silently fail to submit.
+  const popups =
+    sitePreview && response.ok && html
+      ? "allow-popups allow-popups-to-escape-sandbox"
+      : "allow-popups";
   // Generated code receives only its own short-lived origin, never app cookies.
   // Prevent service workers from bypassing the network authorization expiry.
   headers.set(
     "Content-Security-Policy",
-    "sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-downloads; worker-src 'none'",
+    `sandbox allow-scripts allow-same-origin allow-forms ${popups} allow-downloads; worker-src 'none'`,
   );
   return new Response(response.body, { status: response.status, headers });
 }
@@ -1599,7 +1605,9 @@ async function servePreviewCapability(
     manifest,
   );
   if (expiresAt <= Date.now()) return privateResponse(notFoundResponse());
-  return privateResponse(response, preview.immutableContent === true);
+  return privateResponse(response, {
+    immutableContent: preview.immutableContent === true,
+  });
 }
 
 async function servePrivatePreview(
@@ -1704,7 +1712,9 @@ async function servePrivatePreview(
     if (expiresAt <= Date.now()) {
       return privateResponse(notFoundResponse());
     }
-    return privateResponse(response, shared || grant.immutableContent === true);
+    return privateResponse(response, {
+      immutableContent: shared || grant.immutableContent === true,
+    });
   });
 }
 

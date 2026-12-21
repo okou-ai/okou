@@ -174,6 +174,24 @@ async function closePreview() {
   });
 }
 
+test("Only the opened website can launch external tabs from a chat", async () => {
+  await setupPublication("site");
+  const thumbnail = await screen.findByTestId(
+    "attachment-preview-html-viewport",
+  );
+  expect(thumbnail.querySelector("iframe")).toHaveAttribute(
+    "sandbox",
+    "allow-same-origin allow-scripts",
+  );
+
+  await openPreview("message");
+  const frame = await screen.findByTestId("artifact-sidebar-body-html");
+  expect(frame).toHaveAttribute(
+    "sandbox",
+    "allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox",
+  );
+});
+
 test.each([
   { entry: "message", source: "site", delivery: "catalog" },
   { entry: "catalog", source: "site", delivery: "catalog" },

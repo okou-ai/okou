@@ -99,6 +99,10 @@ test.each([
     const frame = await screen.findByTitle("Field guide.html preview");
     const destination = url + "#west";
     expect(frame).toHaveAttribute("src", destination);
+    expect(frame).toHaveAttribute(
+      "sandbox",
+      "allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox",
+    );
     click(getNamedButton("Enter fullscreen", banner));
     const exit = await screen.findByLabelText("Exit fullscreen");
     expect(exit).toBeEnabled();

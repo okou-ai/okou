@@ -194,6 +194,9 @@ describe("private HTML preview gateway", () => {
       }),
       env,
     );
+    expect(navigation.headers.get("Content-Security-Policy")).toContain(
+      "allow-popups allow-popups-to-escape-sandbox",
+    );
     expect(await navigation.text()).toBe(files["/index.html"][0]);
     const missingAsset = await fetchWorker(
       new Request(`${origin}/assets/missing.js`, {
@@ -469,6 +472,11 @@ describe("Site preview resource capabilities", () => {
       );
       expect(response.status).toBe(200);
       expect(response.headers.get("Set-Cookie")).toBeNull();
+      if (path === "/") {
+        expect(response.headers.get("Content-Security-Policy")).toBe(
+          "sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads; worker-src 'none'",
+        );
+      }
       expect(response.headers.get("Cache-Control")).toBe(
         path === "/"
           ? "private, no-store"
