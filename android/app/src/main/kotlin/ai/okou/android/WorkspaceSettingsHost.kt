@@ -362,7 +362,9 @@ internal fun WorkspaceOverlayHost(
     if (composer != null) {
         ConversationForkHost(
             composer,
-            session.forkSource?.takeIf { it.id == visibleConversationId },
+            session.actionableThread?.takeIf {
+                session.forkReady && session.activeShare == null && it.id == visibleConversationId
+            },
             models.projectsState.value,
             models.defaultModel,
             state.attachmentPicker,

@@ -190,6 +190,7 @@ internal fun ConversationReplyActions(
     actions: ResolvedTurnActions,
     artifacts: ChatArtifactActions? = null,
     onCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
+    canInvoke: () -> Boolean = { true },
     onShare: (String) -> Boolean = { false },
     shareOpened: Boolean = false,
     onFork: (HistoryMessage) -> Boolean = { false },
@@ -271,6 +272,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     UiR.drawable.okou_ic_monitoring,
                     R.string.conversation_view_run_logs,
+                    canInvoke,
                 ) {
                     if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
                         currentBrowserUnavailable?.invoke()
@@ -287,6 +289,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     UiR.drawable.okou_ic_content_copy,
                     R.string.conversation_copy_reply,
+                    canInvoke,
                 ) {
                     copyJob.launch(scope) {
                         val text = copy.copyText(imageLabel, artifacts, timeFormat)
@@ -304,6 +307,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     UiR.drawable.okou_ic_share,
                     R.string.conversation_share_reply,
+                    canInvoke,
                     Modifier.focusRequester(shareFocus).onFocusChanged {
                         if (it.isFocused) focused = ReplyPanel.Share
                         else if (focused == ReplyPanel.Share) focused = null
@@ -318,6 +322,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     R.drawable.ic_fork_right,
                     R.string.conversation_fork_here,
+                    canInvoke,
                     Modifier.focusRequester(forkFocus).onFocusChanged {
                         if (it.isFocused) focused = ReplyPanel.Fork
                         else if (focused == ReplyPanel.Fork) focused = null
@@ -328,7 +333,7 @@ internal fun ConversationReplyActions(
                     if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
                 }
             }
-            actions.feedback?.let { ReplyFeedbackButtons(it, active) }
+            actions.feedback?.let { ReplyFeedbackButtons(it, active, canInvoke) }
             val usageTextStyle =
                 MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
@@ -336,6 +341,7 @@ internal fun ConversationReplyActions(
                 val total = formatRunCredits(credits)
                 TextButton(
                     onClick = {
+                        if (!canInvoke()) return@TextButton
                         if (
                             focused == ReplyPanel.Usage && inputMode.inputMode == InputMode.Keyboard
                         ) {
@@ -399,11 +405,12 @@ internal fun ConversationReplyActions(
 private fun ReplyIconButton(
     @DrawableRes icon: Int,
     @StringRes label: Int,
+    canInvoke: () -> Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     IconButton(
-        onClick = onClick,
+        onClick = { if (canInvoke()) onClick() },
         modifier = modifier.size(IconButtonDefaults.extraSmallContainerSize()),
         colors =
             IconButtonDefaults.iconButtonColors(

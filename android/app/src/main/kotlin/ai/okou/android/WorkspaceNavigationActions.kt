@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
@@ -18,6 +19,7 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.SearchComputerHit
@@ -1478,6 +1480,18 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                     awaitingSnapshot = transcript == null,
                 )
         }
+    }
+
+    fun openFork(
+        threadId: String,
+        reply: HistoryMessage,
+        selection: ComposerFeedbackSelection?,
+    ): Boolean {
+        val thread = state.liveActiveThread() ?: return false
+        if (thread.id != threadId || !state.workspaceReady) return false
+        if (models.composer?.startFork(thread, reply, selection) != true) return false
+        platform.cancelNotificationRouting()
+        return true
     }
 
     fun openShare(threadId: String, restoreFocus: Boolean) {

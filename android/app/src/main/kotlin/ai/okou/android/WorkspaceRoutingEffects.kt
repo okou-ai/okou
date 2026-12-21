@@ -93,8 +93,7 @@ internal data class WorkspaceConversationSession(
     val modelVisible: Boolean,
     val firstSendFeedbackTarget: String?,
     val conversationSnackbar: SnackbarHostState,
-    val draftsLoaded: Boolean,
-    val forkSource: ConfirmedChat?,
+    val forkReady: Boolean,
     val firstSendFailure: FeedbackReceipt<Int>?,
     val findHistory: State<HistoryConversationUiState>?,
     val conversationReadVisit: State<ConversationReadSession?>?,
@@ -266,10 +265,6 @@ internal fun rememberWorkspaceConversationSession(
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
         }
-    // A Back preview draws the reply actions, but only the visible chat can host the sheet.
-    val forkSource = actionableThread?.takeIf {
-        workspaceReady && draftsLoaded && activeShare == null
-    }
     val firstSendFailure =
         if (composer != null && firstSendFeedbackTarget != null) {
             key(composer, firstSendFeedbackTarget) {
@@ -354,8 +349,7 @@ internal fun rememberWorkspaceConversationSession(
         modelVisible = modelVisible,
         firstSendFeedbackTarget = firstSendFeedbackTarget,
         conversationSnackbar = conversationSnackbar,
-        draftsLoaded = draftsLoaded,
-        forkSource = forkSource,
+        forkReady = workspaceReady && draftsLoaded,
         firstSendFailure = firstSendFailure,
         findHistory = findHistory,
         conversationReadVisit = conversationReadVisit,

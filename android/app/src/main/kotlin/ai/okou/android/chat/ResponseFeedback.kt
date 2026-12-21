@@ -57,7 +57,11 @@ internal data class ReplyFeedback(
 )
 
 @Composable
-internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
+internal fun ReplyFeedbackButtons(
+    feedback: ReplyFeedback,
+    active: Boolean,
+    canInvoke: () -> Boolean,
+) {
     val (runId, state, model) = feedback
     val editing = state.draft?.runId == runId
     val inputMode = LocalInputModeManager.current
@@ -86,7 +90,7 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
             val iconSize = Modifier.size(IconButtonDefaults.extraSmallIconSize)
             IconToggleButton(
                 checked = checked,
-                onCheckedChange = { model.rate(runId, rating) },
+                onCheckedChange = { if (canInvoke()) model.rate(runId, rating) },
                 enabled = active && state.canRate,
                 modifier =
                     Modifier.size(IconButtonDefaults.extraSmallContainerSize())
