@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.1...runner-supervisor-v0.36.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
 ## [0.36.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.0...runner-supervisor-v0.36.1) (2026-12-21)
 
 ## [0.36.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.12...runner-supervisor-v0.36.0) (2026-12-20)

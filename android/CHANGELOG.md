@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.188.0](https://github.com/okou-ai/okou/compare/android-v0.187.1...android-v0.188.0) (2026-12-21)
+
+
+### Features
+
+* **android:** review gmail draft sends and resume google approvals ([#58101](https://github.com/okou-ai/okou/issues/58101)) ([81b36bc](https://github.com/okou-ai/okou/commit/81b36bc5f96cadc4c0f73d396e4f4a3d192d032c))
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
 ## [0.187.1](https://github.com/okou-ai/okou/compare/android-v0.187.0...android-v0.187.1) (2026-12-21)
 
 
