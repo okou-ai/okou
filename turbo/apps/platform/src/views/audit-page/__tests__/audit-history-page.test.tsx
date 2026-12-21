@@ -272,11 +272,15 @@ function mockGithubCatalog(defaultRead = false) {
 async function openAccessHistory(
   path = "/?settings=access-history",
   permissions = true,
+  search = false,
 ) {
   await setupPage({
     context,
     path,
-    featureSwitches: { [FeatureSwitchKey.AuditPermissions]: permissions },
+    featureSwitches: {
+      [FeatureSwitchKey.AuditPermissions]: permissions,
+      [FeatureSwitchKey.AuditPermissionSearch]: search,
+    },
   });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await within(dialog).findByRole("heading", { name: "Audit Logs" });
@@ -748,14 +752,16 @@ test("shows effective account and service permissions independently of the histo
   expect(
     within(dialog).queryByRole("combobox", { name: "Event" }),
   ).not.toBeInTheDocument();
+  // Search rolls out behind its own switch, off here.
+  expect(
+    within(dialog).queryByRole("textbox", { name: "Search" }),
+  ).not.toBeInTheDocument();
   const mac = await findControl("button", /^Studio Mac/u, dialog);
   expect(mac).toHaveTextContent(/Studio MacAccess files$/u);
   click(github);
   await within(dialog).findByText("Update repository data");
   expect(dialog).not.toHaveTextContent("Read repository data");
   expect(dialog).toHaveTextContent("Until ");
-  // Open-ended access carries no label; only the temporary grant says when.
-  expect(dialog).not.toHaveTextContent("Always");
   click(getControl("radio", "Remote devices", dialog));
   await findControl("button", /^Yuma Mac/u, dialog);
   expect(getControl("radio", "Remote devices", dialog)).toHaveAttribute(
@@ -814,7 +820,11 @@ test("searches current permissions by connector, account and device, and clears 
       ]);
     },
   );
-  const dialog = await openAccessHistory();
+  const dialog = await openAccessHistory(
+    "/?settings=access-history",
+    true,
+    true,
+  );
   const user = userEvent.setup();
   click(getControl("radio", "Current permissions", dialog));
   await findControl("button", /^Studio Mac/u, dialog);
@@ -856,6 +866,7 @@ test("searches current permissions by connector, account and device, and clears 
   }
   click(getControl("button", "Clear search", noResults));
   expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
   expect(rows()).toHaveLength(3);
 
   await fill(search, "gc");

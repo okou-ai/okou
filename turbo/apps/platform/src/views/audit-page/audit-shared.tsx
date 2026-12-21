@@ -51,6 +51,10 @@ async function awaitVoid(promise: Promise<unknown>): Promise<void> {
 export const AUDIT_ROW_CLASS =
   "rounded-xl transition-colors not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50 max-sm:not-first:before:mx-2.5 data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
 
+// The Current permissions search field, which the tab's no-results state
+// focuses once it clears the query and unmounts its own button.
+export const AUDIT_PERMISSION_SEARCH_ID = "audit-permission-search";
+
 export const AUDIT_ROW_TRIGGER_CLASS =
   "group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors not-data-panel-open:hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:gap-2.5 max-sm:px-2.5";
 

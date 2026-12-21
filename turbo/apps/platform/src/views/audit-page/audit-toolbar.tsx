@@ -10,7 +10,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -38,10 +39,14 @@ import {
   selectAuditTab$,
   showAuditPermissions$,
 } from "../../signals/audit-page/audit-page-signals.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SearchField } from "../okou-page/search-field.tsx";
 import { auditFilterActionLabel, auditTimeRangeText } from "./audit-labels.ts";
-import { runAuditCommand } from "./audit-shared.tsx";
+import {
+  AUDIT_PERMISSION_SEARCH_ID,
+  runAuditCommand,
+} from "./audit-shared.tsx";
 
 // Every filter shows its value, so the row says what is filtered without a
 // count or a second row to open.
@@ -263,13 +268,22 @@ function ScopedFilterChip({
 }
 
 // Current permissions has no activity filters, so its search takes their place
-// at the end of the row, and a line of its own once the row runs short.
+// at the end of the row, and a line of its own once the row runs short. It
+// rolls out behind its own switch; without the field the query stays empty.
 function PermissionSearch() {
   const { t } = useTranslation();
+  const enabled =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.AuditPermissionSearch
+    ] === true;
   const query = useGet(auditPermissionQuery$);
   const setQuery = useSet(setAuditPermissionQuery$);
+  if (!enabled) {
+    return null;
+  }
   return (
     <SearchField
+      id={AUDIT_PERMISSION_SEARCH_ID}
       label={t(($) => {
         return $.auditHistory.current.search;
       })}

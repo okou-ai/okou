@@ -43,6 +43,7 @@ import {
 } from "./audit-event-detail.tsx";
 import { permissionName } from "./audit-event-row.tsx";
 import {
+  AUDIT_PERMISSION_SEARCH_ID,
   AUDIT_ROW_CLASS,
   AUDIT_ROW_TRIGGER_CLASS,
   AuditRowsSkeleton,
@@ -539,7 +540,12 @@ export function AuditPermissions({
             variant="neutral"
             size="sm"
             className="mt-4"
-            onClick={() => {
+            onClick={(event) => {
+              // This button unmounts with the state it sits in, so hand focus
+              // to the field the next query is typed into.
+              event.currentTarget.ownerDocument
+                .getElementById(AUDIT_PERMISSION_SEARCH_ID)
+                ?.focus();
               setQuery("");
             }}
           >
