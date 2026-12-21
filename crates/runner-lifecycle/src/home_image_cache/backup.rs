@@ -1,5 +1,5 @@
-//! Protect only GC-selected Thread Homes. Selection and deletion are separate
-//! locked turns. Neither the offline reader nor HTTP owns a GC or entry lock.
+//! Protect only GC-selected Thread Homes. Selection is advisory and deletion
+//! requires a locked recheck. Neither the offline reader nor HTTP owns a GC or entry lock.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -97,7 +97,7 @@ struct Transfer {
 }
 
 impl BackupJob {
-    /// Called under the entry lock after the existing physical GC check.
+    /// Decode the optional hint from the same observation as the physical GC check.
     pub(super) fn select(
         cache: &HomeImageCache,
         candidate: &GcCandidate,

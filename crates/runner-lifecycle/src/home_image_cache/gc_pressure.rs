@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use runner_host::home_observation::HomeObservationOutcome;
+use runner_host::lock::{TryLock, try_acquire_or_busy, try_acquire_or_busy_blocking};
 use runner_types::types::MAX_HELD_HOME_STATES;
 
-use super::backup::{BackupJob, BackupResult};
+use super::backup::{BackupJob, BackupPolicy, BackupResult};
 use super::gc::GcCandidate;
 use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
@@ -142,6 +143,28 @@ impl GcContinuation {
         self.pending.is_some()
     }
 
+    fn schedule_backup(
+        &mut self,
+        policy: &BackupPolicy,
+        candidate: GcCandidate,
+        job: BackupJob,
+    ) -> HomeCacheReclaimStatus {
+        if self.backup_attempts >= MAX_BACKUP_ATTEMPTS {
+            if self.backup_failures == MAX_BACKUP_ATTEMPTS {
+                *policy
+                    .resume_at
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(candidate.image_generation);
+            }
+            return HomeCacheReclaimStatus::NoEligibleProgress;
+        }
+        self.backup_attempts += 1;
+        self.pending = Some(job);
+        self.candidates.push_front(candidate);
+        HomeCacheReclaimStatus::BudgetExhausted
+    }
+
     /// Called only after releasing both GC locks. The next turn rechecks
     /// pressure and entry ownership even for a successful upload.
     pub(super) async fn finish_backup(&mut self, cache: &HomeImageCache) {
@@ -178,6 +201,20 @@ impl GcContinuation {
 }
 
 impl HomeImageCache {
+    // Skip busy Homes without charging a backup attempt. Drop the probe on
+    // the blocking worker so checkout never waits for the async task to resume.
+    async fn backup_entry_available(&self, candidate: &GcCandidate) -> bool {
+        let path = self.entry_lock_path(&candidate.cache_key);
+        tokio::task::spawn_blocking(move || {
+            matches!(
+                try_acquire_or_busy_blocking(&path),
+                Ok(TryLock::Acquired(_))
+            )
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     /// Caller holds the collector singleton.
     /// No entry acquisition waits, and no
     /// accepted physical operation is cancelled to enforce the soft turn.
@@ -210,7 +247,10 @@ impl HomeImageCache {
             let available = available_after
                 .saturating_add(continuation.prospective_released_bytes)
                 .min(stats.total_bytes);
-            if let Some(status) = continuation.stop_status(target(), available, stats.total_bytes) {
+            let turn_target = target();
+            if let Some(status) =
+                continuation.stop_status(turn_target, available, stats.total_bytes)
+            {
                 outcome.status = status;
                 return Ok(outcome);
             }
@@ -239,59 +279,63 @@ impl HomeImageCache {
                     continue;
                 }
             };
-            let Ok(runner_host::lock::TryLock::Acquired(_entry)) =
-                runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&candidate.cache_key))
-                    .await
-            else {
-                continue;
-            };
-            let Some((current, metadata)) = self.gc_candidate(candidate.cache_key.clone()).await
-            else {
-                authority_changed = true;
-                continue;
-            };
-            if !current.same_current_image(&candidate) {
-                authority_changed = true;
-                continue;
-            }
-            if !dry_run && let Some(policy) = &self.session_backup {
-                if let Some((job, _)) = completed {
-                    if !job.matches_commit(self, &current.cache_key, &metadata) {
-                        authority_changed = true;
-                        continue;
-                    }
-                } else if let Some(job) = BackupJob::select(self, &current, &metadata) {
-                    if matches!(target(), GcTarget::Urgent(_)) {
-                        unprotected = true;
-                    } else if let Some(result) = policy.recent_failure(job.producer) {
+            let policy = self.session_backup.as_deref().filter(|_| !dry_run);
+            let urgent = matches!(turn_target, GcTarget::Urgent(_));
+            let preview = if let Some(policy) = policy
+                && completed.is_none()
+                && !urgent
+            {
+                let Some(metadata) = self.gc_candidate_metadata(&candidate).await else {
+                    authority_changed = true;
+                    continue;
+                };
+                if let Some(job) = BackupJob::select(self, &candidate, &metadata) {
+                    if let Some(result) = policy.recent_failure(job.producer) {
                         if result == BackupResult::Conflict || available >= reserve {
                             continue;
                         }
                         unprotected = true;
                     } else {
-                        // Bound slow work per maintenance pass independently of the
-                        // short mutation budget. Retain the original victim order.
-                        if continuation.backup_attempts >= MAX_BACKUP_ATTEMPTS {
-                            if continuation.backup_failures == MAX_BACKUP_ATTEMPTS {
-                                *policy
-                                    .resume_at
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                                    Some(candidate.image_generation);
-                            }
-                            outcome.status = HomeCacheReclaimStatus::NoEligibleProgress;
-                            return Ok(outcome);
+                        if !self.backup_entry_available(&candidate).await {
+                            continue;
                         }
-                        continuation.backup_attempts += 1;
-                        continuation.pending = Some(job);
-                        continuation.candidates.push_front(candidate);
+                        outcome.status = continuation.schedule_backup(policy, candidate, job);
                         return Ok(outcome);
                     }
                 }
+                Some(metadata)
+            } else {
+                None
+            };
+
+            let Ok(TryLock::Acquired(entry)) =
+                try_acquire_or_busy(self.entry_lock_path(&candidate.cache_key)).await
+            else {
+                continue;
+            };
+            let Some(metadata) = self.gc_candidate_metadata(&candidate).await else {
+                authority_changed = true;
+                continue;
+            };
+            // An advisory read can never authorize deletion. Even a previously
+            // ineligible Home may have gained a Session hint before this lock.
+            if preview.is_some_and(|bytes| bytes != metadata)
+                || completed.is_some_and(|(job, _)| {
+                    !job.matches_commit(self, &candidate.cache_key, &metadata)
+                })
+            {
+                authority_changed = true;
+                continue;
+            }
+            if urgent
+                && policy.is_some()
+                && BackupJob::select(self, &candidate, &metadata).is_some()
+            {
+                unprotected = true;
             }
             // Measure the full entry only after revalidation under its guard.
             let Ok(allocated_bytes) = super::fs::measured_entry_bytes(
-                &self.home_image_cache_entry_dir(&current.cache_key),
+                &self.home_image_cache_entry_dir(&candidate.cache_key),
             )
             .await
             else {
@@ -331,14 +375,16 @@ impl HomeImageCache {
                     .prospective_released_bytes
                     .saturating_add(victim_bytes);
             } else {
-                if let Err(error) =
-                    tokio::fs::remove_dir_all(self.home_image_cache_entry_dir(&current.cache_key))
-                        .await
-                {
-                    tracing::warn!(cache_key = current.cache_key, %error, "home cache victim removal failed");
+                let removal = tokio::fs::remove_dir_all(
+                    self.home_image_cache_entry_dir(&candidate.cache_key),
+                )
+                .await;
+                drop(entry);
+                if let Err(error) = removal {
+                    tracing::warn!(cache_key = candidate.cache_key, %error, "home cache victim removal failed");
                     self.observe_removal(
-                        &current.cache_key,
-                        Some(&current.image_generation),
+                        &candidate.cache_key,
+                        Some(&candidate.image_generation),
                         allocated_bytes,
                         HomeObservationOutcome::Failed,
                         reason,
@@ -347,7 +393,7 @@ impl HomeImageCache {
                 }
                 if unprotected {
                     tracing::error!(
-                        cache_key = current.cache_key,
+                        cache_key = candidate.cache_key,
                         reason,
                         available_bytes = final_available,
                         reserve_bytes = reserve,
@@ -355,8 +401,8 @@ impl HomeImageCache {
                     );
                 }
                 self.observe_removal(
-                    &current.cache_key,
-                    Some(&current.image_generation),
+                    &candidate.cache_key,
+                    Some(&candidate.image_generation),
                     allocated_bytes,
                     HomeObservationOutcome::Deleted,
                     reason,

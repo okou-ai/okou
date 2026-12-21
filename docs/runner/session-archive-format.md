@@ -173,11 +173,19 @@ never export. A collector carries one victim between turns and attempts
 at most four backups per pass. If all four fail or conflict, the process
 remembers the first deferred generation. The next background pass resumes
 there if it still appears in the freshly ranked inventory. Foreground demand
-always starts at the top of the ranking. One try-only writer lock per shared cache
-limits extraction and transfer across overlapping processes. GC releases
-the collector and entry locks after selecting the victim. Opening the image
-read-only, extraction, compression, grant and PUT checks, and transfer use
-neither lock. A pinned image descriptor anchors the read, and a changed
+always starts at the top of the ranking.
+
+Routine GC inventories clean Homes without taking their entry locks. It
+locks and rescans an entry before cleaning up staging files, orphan images
+or an unusable commit. To select a background backup, GC reads the candidate
+metadata without the entry lock. A nonblocking probe skips busy Homes before
+they consume a backup attempt. The worker releases the probe immediately.
+
+One try-only writer lock per shared cache limits extraction and transfer
+across overlapping processes. GC releases the collector lock before starting
+the backup. Opening the image read-only, extraction, compression, grant and
+PUT checks, and transfer hold neither the collector nor the entry lock.
+A pinned image descriptor anchors the read, and a changed
 inode or path invalidates the private copy. Checkout revokes the metadata
 before moving the image. GC reacquires both locks to check the exact commit
 and live pressure before deletion. The pin is released before transfer.
@@ -202,9 +210,10 @@ budget is 45 seconds including extraction. Accepted blocking filesystem work
 is joined even if it exhausts that budget. An ordinary failure retains the
 Home and backs off for 60 seconds with up to 128 recent producers per process.
 
-Before deleting, reacquire the collector and entry locks and verify live
-demand, lifecycle, metadata, generation, inode and last use. Measure free
-space after removal. A failed backup below the reserve or an urgent
+Before deleting, hold the collector and entry locks and verify live
+demand, lifecycle, metadata, generation, inode and last use. Release the
+entry lock as soon as removal finishes, before reporting the outcome and
+measuring free space. A failed backup below the reserve or an urgent
 foreground allocation that cannot wait for network I/O permits only the
 deletions needed to preserve the reserve and the immediate allocation.
 Each such unprotected eviction emits an error. See

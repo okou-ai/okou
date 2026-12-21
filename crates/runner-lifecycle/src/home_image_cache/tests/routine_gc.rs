@@ -147,6 +147,36 @@ async fn routine_completion_marker_rejects_a_symlink_without_touching_its_target
 }
 
 #[tokio::test]
+async fn routine_inventory_leaves_clean_entries_unlocked_and_defers_busy_cleanup() {
+    let f = Fixture::new().await;
+    let metadata = f.commit("home", b"current", "2026-10-09T09:00:00Z").await;
+    let key = f.key("home");
+    let lock = f.cache.entry_lock_path(&key);
+    // Start with an unlocked, committed Home and no lock file. Taking an
+    // entry lock during the read-only pass would recreate it.
+    std::fs::remove_file(&lock).unwrap();
+    assert_eq!(
+        f.cache.try_routine_gc(Duration::ZERO).await.unwrap(),
+        Some(0)
+    );
+    assert!(!lock.exists());
+
+    let lease = f.lease("home").await;
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+    let staging = f.cache.entry_paths(&key).tmp_image(RunId::new_v4());
+    write_image(&staging, b"staging", SIZE);
+    assert_eq!(
+        f.cache.try_routine_gc(Duration::ZERO).await.unwrap(),
+        Some(0)
+    );
+    assert!(staging.exists());
+    drop(lease);
+    f.cache.try_routine_gc(Duration::ZERO).await.unwrap();
+    assert!(!staging.exists());
+    assert!(f.image("home", &metadata).exists());
+}
+
+#[tokio::test]
 async fn publication_progresses_while_unrelated_routine_cleanup_is_retained() {
     let f = Fixture::new().await;
     let committed = f

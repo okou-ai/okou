@@ -23,13 +23,12 @@ impl GcMetadata {
     }
 }
 
-pub(super) async fn read_gc_metadata_file(path: &Path) -> LifecycleResult<(GcMetadata, Vec<u8>)> {
-    let bytes = runner_host::state_file::read_to_bytes_required(
+pub(super) fn read_gc_metadata_file(path: &Path) -> LifecycleResult<(GcMetadata, Vec<u8>)> {
+    let bytes = runner_host::state_file::read_to_bytes_required_blocking(
         path,
         runner_host::state_file::HOME_METADATA_MAX_BYTES,
         runner_host::state_file::OwnerCheck::None,
-    )
-    .await?;
+    )?;
     let metadata: GcMetadata = serde_json::from_slice(&bytes)
         .map_err(|error| LifecycleError::Internal(format!("parse {}: {error}", path.display())))?;
     if !valid_generation(&metadata.image_generation) || metadata.current_image.len == 0 {

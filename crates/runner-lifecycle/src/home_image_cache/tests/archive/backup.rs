@@ -509,6 +509,33 @@ async fn routine_collection_reaches_later_homes_after_a_full_batch_of_failures()
 }
 
 #[tokio::test]
+async fn busy_homes_do_not_consume_the_backup_budget() {
+    let fixture = Fixture::new().await;
+    let server = MockServer::start();
+    let cache = collector(&fixture.cache, server.base_url());
+    let grants = server.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let mut held = Vec::new();
+    for second in 0..4 {
+        let reuse = format!("thread:{}", Uuid::new_v4());
+        promote_real_ext4_at(&fixture, &reuse, "busy", second).await;
+        let key = cache.scoped_cache_key(PROFILE, &reuse, EXT4_SIZE);
+        let lock = runner_host::lock::acquire(cache.entry_lock_path(&key))
+            .await
+            .unwrap();
+        held.push((lock, cache.entry_paths(&key).metadata()));
+    }
+    promote_real_ext4_at(&fixture, THREAD, "available", 4).await;
+    space(&cache, 65);
+    cache.probe_home_cache_pressure().await.unwrap();
+    assert!(held.iter().all(|(_, path)| path.exists()));
+    assert!(!entry(&cache).metadata().exists());
+    grants.assert_calls(1);
+}
+
+#[tokio::test]
 async fn burst_limits_backup_attempts_in_victim_order_and_continues_past_failures() {
     let fixture = Fixture::new().await;
     let server = MockServer::start();

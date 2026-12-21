@@ -35,9 +35,58 @@ pub(super) struct GcCandidate {
     pub(super) last_completed_at: String,
 }
 
+#[derive(Clone)]
 struct GcCacheEntry {
     cache_key: String,
     paths: CacheEntryPaths,
+}
+
+fn cleanup_reason(name: &str, committed_generation: Option<&str>) -> Option<&'static str> {
+    if is_home_tmp_path_name(name) {
+        return Some("temporary_path");
+    }
+    // Without a known generation, retain all image files.
+    (super::entry::image_generation(name)? != committed_generation?).then_some("orphan_generation")
+}
+
+impl GcCacheEntry {
+    /// Keep the directory check, bounded read and image stat on one worker,
+    /// including when a deletion guard is already held.
+    async fn observe(self) -> Option<(GcCandidate, Vec<u8>)> {
+        tokio::task::spawn_blocking(move || {
+            if !std::fs::symlink_metadata(self.paths.entry_dir())
+                .ok()?
+                .is_dir()
+            {
+                return None;
+            }
+            let (metadata, bytes) = read_gc_metadata_file(&self.paths.metadata()).ok()?;
+            let image = self.paths.image(&metadata.image_generation)?;
+            let file_metadata = std::fs::symlink_metadata(image).ok()?;
+            metadata.validate_current_image(&file_metadata).ok()?;
+            let candidate = GcCandidate::from_observation(
+                self.cache_key,
+                file_metadata,
+                metadata.last_completed_at,
+                metadata.image_generation,
+            );
+            Some((candidate, bytes))
+        })
+        .await
+        .ok()?
+    }
+
+    async fn is_clean(&self, generation: &str) -> std::io::Result<bool> {
+        let mut files = fs::read_dir(self.paths.entry_dir()).await?;
+        while let Some(file) = files.next_entry().await? {
+            if let Some(name) = file.file_name().to_str()
+                && cleanup_reason(name, Some(generation)).is_some()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 #[derive(Default)]
@@ -97,7 +146,7 @@ impl GcCandidate {
         }
     }
 
-    pub(super) fn same_current_image(&self, other: &Self) -> bool {
+    fn same_current_image(&self, other: &Self) -> bool {
         self.file_dev == other.file_dev
             && self.file_ino == other.file_ino
             && self.image_generation == other.image_generation
@@ -410,19 +459,29 @@ impl HomeImageCache {
             if !active() {
                 break;
             }
-            let entry_inventory = match self.try_lock_gc_cache_entry(&entry).await? {
-                Some(lock) => {
-                    if !active() {
-                        break;
-                    }
-                    let result = self.gc_locked_cache_entry(&entry, dry_run).await;
-                    drop(lock);
-                    result?
+            // Only a confirmed clean directory can skip the lock. On a
+            // potential mutation or read error, rescan under the entry guard.
+            let candidate = entry.clone().observe().await.map(|(current, _)| current);
+            let clean = match &candidate {
+                Some(current) => entry
+                    .is_clean(&current.image_generation)
+                    .await
+                    .unwrap_or(false),
+                None => false,
+            };
+            let entry_inventory = if !clean
+                && active()
+                && let Some(_lock) = self.try_lock_gc_cache_entry(&entry).await?
+            {
+                if !active() {
+                    break;
                 }
-                None => GcEntryInventory {
-                    candidate: self.gc_candidate_for_entry(&entry).await,
+                self.gc_locked_cache_entry(&entry, dry_run).await?
+            } else {
+                GcEntryInventory {
+                    candidate,
                     ..GcEntryInventory::default()
-                },
+                }
             };
             inventory.pre_cleanup_freed_bytes = inventory
                 .pre_cleanup_freed_bytes
@@ -447,7 +506,11 @@ impl HomeImageCache {
         entry: &GcCacheEntry,
         dry_run: bool,
     ) -> LifecycleResult<GcEntryInventory> {
-        let metadata = match read_gc_metadata_file(&entry.paths.metadata()).await {
+        let path = entry.paths.metadata();
+        let read = tokio::task::spawn_blocking(move || read_gc_metadata_file(&path))
+            .await
+            .map_err(|error| LifecycleError::Internal(format!("read Home GC metadata: {error}")))?;
+        let metadata = match read {
             Ok((metadata, _)) => metadata,
             Err(LifecycleError::Internal(error)) => {
                 return self
@@ -595,7 +658,7 @@ impl HomeImageCache {
         }
 
         let pre_cleanup_freed_bytes = self.gc_temporary_paths(entry, false, None).await?;
-        let candidate = self.gc_candidate_for_entry(entry).await;
+        let candidate = entry.clone().observe().await.map(|(current, _)| current);
         Ok(GcEntryInventory {
             pre_cleanup_freed_bytes,
             candidate,
@@ -690,14 +753,9 @@ impl HomeImageCache {
             let Some(file_name) = file_name.to_str() else {
                 continue;
             };
-            // The caller read this commit once under the entry lock. Without
-            // a known generation, clean staging paths and retain image files.
-            let orphan = committed_generation.is_some_and(|committed| {
-                super::entry::image_generation(file_name).is_some_and(|g| g != committed)
-            });
-            if !is_home_tmp_path_name(file_name) && !orphan {
+            let Some(reason) = cleanup_reason(file_name, committed_generation) else {
                 continue;
-            }
+            };
             let path = file.path();
             let allocated = super::fs::measured_entry_bytes(&path).await?;
             if dry_run {
@@ -716,11 +774,7 @@ impl HomeImageCache {
                                 super::entry::image_generation(file_name),
                                 allocated,
                                 HomeObservationOutcome::Deleted,
-                                if orphan {
-                                    "orphan_generation"
-                                } else {
-                                    "temporary_path"
-                                },
+                                reason,
                             ),
                             HomeObservationLocalDetails {
                                 detail: None,
@@ -741,11 +795,7 @@ impl HomeImageCache {
                             super::entry::image_generation(file_name),
                             allocated,
                             HomeObservationOutcome::Failed,
-                            if orphan {
-                                "orphan_generation"
-                            } else {
-                                "temporary_path"
-                            },
+                            reason,
                         );
                         continue;
                     }
@@ -779,7 +829,7 @@ impl HomeImageCache {
                 }
                 return Ok(None);
             }
-            if let Some(candidate) = self.gc_candidate_for_entry(&entry).await {
+            if let Some((candidate, _)) = entry.observe().await {
                 candidates.push(candidate);
             }
             #[cfg(test)]
@@ -791,38 +841,12 @@ impl HomeImageCache {
         Ok(Some(candidates))
     }
 
-    async fn gc_candidate_for_entry(&self, entry: &GcCacheEntry) -> Option<GcCandidate> {
-        self.observe_gc_candidate(entry)
-            .await
-            .map(|(candidate, _)| candidate)
-    }
-
-    async fn observe_gc_candidate(&self, entry: &GcCacheEntry) -> Option<(GcCandidate, Vec<u8>)> {
-        if !cache_entry_dir_is_dir(entry.paths.entry_dir()).await.ok()? {
-            return None;
-        }
-        let (metadata, bytes) = read_gc_metadata_file(&entry.paths.metadata()).await.ok()?;
-        let image = entry.paths.image(&metadata.image_generation)?;
-        let file_metadata = fs::symlink_metadata(&image).await.ok()?;
-        if metadata.validate_current_image(&file_metadata).is_err() {
-            return None;
-        }
-        Some((
-            GcCandidate::from_observation(
-                entry.cache_key.clone(),
-                file_metadata,
-                metadata.last_completed_at,
-                metadata.image_generation,
-            ),
-            bytes,
-        ))
-    }
-
-    pub(super) async fn gc_candidate(&self, cache_key: String) -> Option<(GcCandidate, Vec<u8>)> {
+    pub(super) async fn gc_candidate_metadata(&self, candidate: &GcCandidate) -> Option<Vec<u8>> {
         let entry = GcCacheEntry {
-            paths: self.entry_paths(&cache_key),
-            cache_key,
+            paths: self.entry_paths(&candidate.cache_key),
+            cache_key: candidate.cache_key.clone(),
         };
-        self.observe_gc_candidate(&entry).await
+        let (current, bytes) = entry.observe().await?;
+        current.same_current_image(candidate).then_some(bytes)
     }
 }
