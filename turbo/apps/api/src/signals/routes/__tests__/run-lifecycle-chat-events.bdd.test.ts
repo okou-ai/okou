@@ -674,14 +674,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             model: "gpt-6-astra",
           });
           const execution = await owner.executionInput(runId);
-          expect(
-            execution.appendSystemPrompt?.includes("okou chat form --help"),
-          ).toBe(enabled);
-          expect(
-            execution.appendSystemPrompt?.includes(
-              "Ask a single free-text question directly in chat",
-            ),
-          ).toBe(enabled);
           const headers = { authorization: `Bearer ${execution.sandboxToken}` };
           const features = setupAppWithRoutes({
             context,
