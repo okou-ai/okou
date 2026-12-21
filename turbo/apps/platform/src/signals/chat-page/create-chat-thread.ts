@@ -1012,7 +1012,6 @@ interface EventBodyIdentity {
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
   readonly gmailAttachmentEnabled: boolean;
-  readonly mailDraftBatchEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1038,7 +1037,6 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
     entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
-    entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1121,13 +1119,10 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       );
       set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
         registry: mailDraftBatch,
-        enabled: plan.body.mailDraftBatchEnabled,
-        sourceLinks: plan.body.mailDraftBatchEnabled
-          ? markdownMailDraftBatchLinks(
-              plan.treeSource,
-              plan.body.streaming && !/\s$/u.test(plan.body.content),
-            )
-          : [],
+        sourceLinks: markdownMailDraftBatchLinks(
+          plan.treeSource,
+          plan.body.streaming && !/\s$/u.test(plan.body.content),
+        ),
       });
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
@@ -1144,7 +1139,6 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !(
       hasChatFormContent(event, content) ||
       content.includes("#gmail-attachment") ||
-      content.includes("/mail/drafts/batch") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
     )
   ) {
@@ -1215,9 +1209,6 @@ function planEventTreeUpdates(
         features?.[FeatureSwitchKey.ChatForms] === true &&
         hasChatFormContent(event, content),
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
-      mailDraftBatchEnabled:
-        features?.[FeatureSwitchKey.MailBatchSend] === true &&
-        content.includes("/mail/drafts/batch"),
       htmlPreview:
         features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
         event.eventType === "output.message" &&
@@ -3071,18 +3062,14 @@ function createChatPanelMailSignals(
     mailDraftCardSignals,
     latestRunFinishCreatedAt$,
   );
-  const prepareLocation$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
-      signal.throwIfAborted();
-      await set(mail.prepareLocation$, signal);
-      signal.throwIfAborted();
-      detach(
-        set(sidebar.prepareMailBatchLocation$, signal),
-        Reason.Daemon,
-        "Restore mail batch panel",
-      );
-    },
-  );
+  const prepareLocation$ = command(({ set }, signal: AbortSignal) => {
+    set(mail.prepareLocation$, signal);
+    detach(
+      set(sidebar.prepareMailBatchLocation$, signal),
+      Reason.Daemon,
+      "Restore mail batch panel",
+    );
+  });
   return { ...mail, prepareLocation$ };
 }
 

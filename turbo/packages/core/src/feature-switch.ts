@@ -107,16 +107,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.MailBatchSend]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Review and send multiple email drafts in one card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.MailBounceStatus]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Check emails sent through Gmail for bounced recipients.",
-    enabled: true,
-  },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
     description:

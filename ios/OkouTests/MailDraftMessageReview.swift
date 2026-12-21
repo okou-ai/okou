@@ -19,13 +19,11 @@ final class MailDraftMessageReview {
     let sync = ChatSync(client: client)
     let commands = ChatCommands(client: client, sync: sync)
     let graph = makeTestWorkspaceGraph()
-    let features = SidebarFeatureSwitches(enabled: ["mailBatchSend"])
-    let switches = WorkspaceFeatureSwitches.Confirmed(switches: features, revision: 1)
     approvals = ApprovalCardRegistry(
       thread: ChatThread(
         id: MailDraftBatchHTTPFixture.threadID, title: "Review drafts",
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      commands: commands, sync: sync, graph: graph, featureSwitches: Computed { _ in switches },
+      commands: commands, sync: sync, graph: graph,
       didFail: { XCTFail("\($0)") }, didContinue: {})
     markdown = MessageMarkdownCache(baseURL: fixture.http.baseURL)
     approvals.activate()

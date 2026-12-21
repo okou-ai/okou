@@ -10,8 +10,6 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
-  MailBatchSend = "mailBatchSend",
-  MailBounceStatus = "mailBounceStatus",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",

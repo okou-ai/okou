@@ -45,11 +45,7 @@ class ConversationActionCardsTest {
     @Test
     fun chatChangesRoutesTargetedFlagsToMatchingVisibleStoresOnly() = runCardsTest { harness ->
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
-        var featureSwitchReads = 0
-        val switches = harness.switches {
-            featureSwitchReads++
-            setOf("mailBatchSend")
-        }
+        val switches = harness.switches()
         var remoteReads = 0
         var codexReads = 0
         var browserAuthReads = 0
@@ -138,8 +134,6 @@ class ConversationActionCardsTest {
             )
         val mail = checkNotNull(cards.mailDrafts)
         mail.activate(listOf(firstMailId))
-        mail.mountSwitches()
-        mail.observeSwitches()
         runCurrent()
 
         fun readCounts() =
@@ -149,7 +143,6 @@ class ConversationActionCardsTest {
                 browserAuthReads,
                 handoffReads,
                 mailReads,
-                featureSwitchReads,
             )
         suspend fun expectChange(change: ChatChanges, vararg expected: Int) {
             changes.emit(change)
@@ -157,14 +150,14 @@ class ConversationActionCardsTest {
             assertEquals(expected.toList(), readCounts())
         }
 
-        assertEquals(listOf(1, 1, 1, 1, 1, 1), readCounts())
+        assertEquals(listOf(1, 1, 1, 1, 1), readCounts())
         // Targeted invalidations refresh only matching visible stores.
-        expectChange(ChatChanges(remoteDevices = true), 2, 1, 1, 1, 1, 1)
-        expectChange(ChatChanges(runModels = true), 2, 2, 1, 1, 1, 1)
-        expectChange(ChatChanges(wallet = true), 2, 2, 1, 2, 1, 1)
-        expectChange(ChatChanges(mailDraftIds = setOf(firstMailId)), 2, 2, 1, 2, 2, 1)
+        expectChange(ChatChanges(remoteDevices = true), 2, 1, 1, 1, 1)
+        expectChange(ChatChanges(runModels = true), 2, 2, 1, 1, 1)
+        expectChange(ChatChanges(wallet = true), 2, 2, 1, 2, 1)
+        expectChange(ChatChanges(mailDraftIds = setOf(firstMailId)), 2, 2, 1, 2, 2)
         // Resync fans out to all visible card stores, including browser authorizations.
-        expectChange(ChatChanges(resync = true), 3, 3, 2, 3, 3, 2)
+        expectChange(ChatChanges(resync = true), 3, 3, 2, 3, 3)
     }
 
     @Test
@@ -481,58 +474,50 @@ class ConversationActionCardsTest {
         }
 
     @Test
-    fun mailReviewOverlayTracksBatchSwitchPendingAndClearsBatchReviewOnClose() =
-        runCardsTest { harness ->
-            val overlays = ConversationCardOverlaySlot()
-            val switches = harness.switches()
-            val drafts =
-                mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
-            val mailService =
-                testMailDraftService(
-                    get = drafts::getValue,
-                    getBatch = { mailBatch(drafts) },
-                    reviewBatch = {
-                        flow {
-                            for ((id, draft) in drafts) {
-                                emit(MailReviewItem(id, draft.toReviewDraft()))
-                            }
+    fun mailReviewOverlayClearsBatchReviewOnClose() = runCardsTest { harness ->
+        val overlays = ConversationCardOverlaySlot()
+        val switches = harness.switches()
+        val drafts = mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
+        val mailService =
+            testMailDraftService(
+                get = drafts::getValue,
+                getBatch = { mailBatch(drafts) },
+                reviewBatch = {
+                    flow {
+                        for ((id, draft) in drafts) {
+                            emit(MailReviewItem(id, draft.toReviewDraft()))
                         }
-                    },
-                )
-            val cards =
-                harness.cards(overlays = overlays) { scope ->
-                    ConversationActionCardStores(
-                        mailDrafts = mailDraftModel(mailService, switches, scope),
-                    )
-                }
-
-            val mailDrafts = checkNotNull(cards.mailDrafts)
-            val batchReview =
-                ConversationCardOverlay.MailReview(
-                    MailReviewLink.Batch(mailBatchId),
-                    awaitBatchSwitch = true,
-                )
-            assertTrue(cards.showMailReview(batchReview))
-            assertTrue(cards.overlayState.value.mailBatchSwitchPending)
-            assertTrue(cards.overlayState.value.activeMailReview === batchReview)
-
-            cards.clearMailBatchSwitchPending(batchReview)
-            assertFalse(cards.overlayState.value.mailBatchSwitchPending)
-            assertTrue(cards.overlayState.value.activeMailReview === batchReview)
-
-            mailDrafts.activateBatch(mailBatchId, reviewing = true)
-            runCurrent()
-            mailDrafts.setBatchFilter(mailBatchId, MailBatchFilter.Drafts)
-            mailDrafts.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-            assertEquals(
-                setOf(firstMailId),
-                mailDrafts.batchReviews.value[mailBatchId]?.selectedIds,
+                    }
+                },
             )
+        val cards =
+            harness.cards(overlays = overlays) { scope ->
+                ConversationActionCardStores(
+                    mailDrafts = mailDraftModel(mailService, switches, scope),
+                )
+            }
 
-            assertTrue(cards.closeMailReview(batchReview))
-            assertNull(cards.overlayState.value.activeMailReview)
-            assertNull(mailDrafts.batchReviews.value[mailBatchId])
-        }
+        val mailDrafts = checkNotNull(cards.mailDrafts)
+        val batchReview =
+            ConversationCardOverlay.MailReview(
+                MailReviewLink.Batch(mailBatchId),
+            )
+        assertTrue(cards.showMailReview(batchReview))
+        assertTrue(cards.overlayState.value.activeMailReview === batchReview)
+
+        mailDrafts.activateBatch(mailBatchId, reviewing = true)
+        runCurrent()
+        mailDrafts.setBatchFilter(mailBatchId, MailBatchFilter.Drafts)
+        mailDrafts.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+        assertEquals(
+            setOf(firstMailId),
+            mailDrafts.batchReviews.value[mailBatchId]?.selectedIds,
+        )
+
+        assertTrue(cards.closeMailReview(batchReview))
+        assertNull(cards.overlayState.value.activeMailReview)
+        assertNull(mailDrafts.batchReviews.value[mailBatchId])
+    }
 
     @Test
     fun hiddenNonDismissibleConnectorAuthBlocksMailReconnectUntilReleased() =
@@ -974,8 +959,7 @@ class ConversationActionCardsTest {
             return model
         }
 
-        fun switches(onRead: () -> Set<String> = { setOf("mailBatchSend") }) =
-            own("switches", WorkspaceFeatureSwitches(onRead), trackJob = false)
+        fun switches() = own("switches", WorkspaceFeatureSwitches({ emptySet() }), trackJob = false)
 
         fun connectorModel(key: String, fixture: ConnectorApiFixture): ConnectorModel =
             own(
@@ -1016,7 +1000,7 @@ class ConversationActionCardsTest {
             draft: MailDraft,
             overlay: ConversationConnectorAuthorization,
         ): MailDraftModel {
-            val switches = switches { emptySet() }
+            val switches = switches()
             return checkNotNull(
                 cards(key = "mail", overlays = overlay.overlays) { scope ->
                         ConversationActionCardStores(

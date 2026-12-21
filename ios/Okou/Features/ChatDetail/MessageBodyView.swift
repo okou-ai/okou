@@ -201,13 +201,16 @@ private struct MessageRenderUnitView: View {
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(
-          store: approvals.mailDraft(id), bounceEnabled: approvals.mailBounceEnabled,
+          store: approvals.mailDraft(id),
           loadsState: message.loadsActions)
       }
     case .mailDraftBatch(let action):
       if let approvals = message.approvals {
         MailDraftBatchEntry(
-          action: action, approvals: approvals, loadsState: message.loadsActions)
+          action: action, approvals: approvals, loadsState: message.loadsActions
+        )
+        .id(action.batchID)
+        .id(ObjectIdentifier(approvals))
       } else {
         MailDraftBatchWebLink(action: action)
       }

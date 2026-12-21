@@ -70,7 +70,6 @@ internal sealed interface ConversationCardOverlay {
         val link: ConversationLink? = null,
         val source: ConversationLinkSource? = null,
         val threadId: String? = null,
-        val awaitBatchSwitch: Boolean = false,
     ) : ConversationCardOverlay
 }
 
@@ -78,7 +77,6 @@ internal data class ConversationOverlayState(
     val active: ConversationCardOverlay? = null,
     val focusReturnTarget: ConversationCardOverlay? = null,
     val suspendedMailReview: ConversationCardOverlay.MailReview? = null,
-    val mailBatchSwitchPending: Boolean = false,
 ) {
     val activeMailReview: ConversationCardOverlay.MailReview?
         get() = (active as? ConversationCardOverlay.MailReview) ?: suspendedMailReview
@@ -104,33 +102,16 @@ internal class ConversationCardOverlaySlot {
                     current.active == null ->
                         ConversationOverlayState(
                             active = target,
-                            mailBatchSwitchPending =
-                                (target as? ConversationCardOverlay.MailReview)?.awaitBatchSwitch ==
-                                    true,
                         )
                     current.active is ConversationCardOverlay.MailReview &&
                         target === ConversationAuthorizationOwner.MailDraft ->
                         ConversationOverlayState(
                             active = target,
                             suspendedMailReview = current.active,
-                            mailBatchSwitchPending = current.mailBatchSwitchPending,
                         )
                     else -> return false
                 }
             if (mutable.compareAndSet(current, next)) return true
-        }
-    }
-
-    fun clearMailBatchSwitchPending(target: ConversationCardOverlay.MailReview) {
-        mutable.update { current ->
-            if (
-                current.mailBatchSwitchPending &&
-                    (current.active === target || current.suspendedMailReview === target)
-            ) {
-                current.copy(mailBatchSwitchPending = false)
-            } else {
-                current
-            }
         }
     }
 
@@ -149,12 +130,10 @@ internal class ConversationCardOverlaySlot {
                         ConversationOverlayState(
                             active = restored,
                             focusReturnTarget = if (returnFocus) target else null,
-                            mailBatchSwitchPending =
-                                if (restored != null) current.mailBatchSwitchPending else false,
                         )
                     }
                     current.suspendedMailReview === target ->
-                        current.copy(suspendedMailReview = null, mailBatchSwitchPending = false)
+                        current.copy(suspendedMailReview = null)
                     else -> return false
                 }
             if (mutable.compareAndSet(current, next)) return true
@@ -489,10 +468,6 @@ private constructor(
 
     internal fun showMailReview(target: ConversationCardOverlay.MailReview): Boolean =
         overlays.show(target)
-
-    internal fun clearMailBatchSwitchPending(target: ConversationCardOverlay.MailReview) {
-        overlays.clearMailBatchSwitchPending(target)
-    }
 
     internal fun closeMailReview(
         target: ConversationCardOverlay.MailReview,

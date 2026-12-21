@@ -35,21 +35,21 @@ class WorkspaceFeatureSwitchesUnitTest {
                 when (reads.incrementAndGet()) {
                     1 -> {
                         gate.await()
-                        setOf("_debug", "mailBatchSend")
+                        setOf("_debug", "markdownHtmlPreview")
                     }
                     else -> setOf("futureFeature")
                 }
             },
-        ) { _, switches ->
+        ) { switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
             runCurrent()
             assertEquals(1, reads.get())
             gate.complete(Unit)
 
-            assertEquals(setOf("_debug", "mailBatchSend"), first.await())
-            assertEquals(setOf("_debug", "mailBatchSend"), second.await())
-            assertEquals(setOf("_debug", "mailBatchSend"), switches.snapshot.value.full)
+            assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
+            assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
+            assertEquals(setOf("_debug", "markdownHtmlPreview"), switches.snapshot.value.full)
 
             assertEquals(setOf("futureFeature"), switches.read())
             assertEquals(2, reads.get())
@@ -84,7 +84,7 @@ class WorkspaceFeatureSwitchesUnitTest {
                     }
                 }
             },
-        ) { _, switches ->
+        ) { switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
             firstStarted.await()
@@ -114,37 +114,37 @@ class WorkspaceFeatureSwitchesUnitTest {
                     1 -> {
                         entered.complete(Unit)
                         release.await()
-                        setOf("mailBatchSend", "usageSubscriptionTokens", "futureFeature")
+                        setOf("markdownHtmlPreview", "usageSubscriptionTokens", "futureFeature")
                     }
-                    2 -> setOf("mailBatchSend")
+                    2 -> setOf("markdownHtmlPreview")
                     else -> {
                         thirdEntered.complete(Unit)
                         thirdRelease.await()
-                        setOf("mailBatchSend")
+                        setOf("markdownHtmlPreview")
                     }
                 }
             },
-        ) { _, switches ->
+        ) { switches ->
             switches.applyEffective(mapOf("_debug" to true))
             assertEquals(true, switches.snapshot.value["_debug"])
-            assertNull(switches.snapshot.value["mailBatchSend"])
+            assertNull(switches.snapshot.value["markdownHtmlPreview"])
 
             val stale = async { switches.read() }
             entered.await()
-            switches.applyEffective(mapOf("mailBatchSend" to false))
+            switches.applyEffective(mapOf("markdownHtmlPreview" to false))
             switches.markDisabled("usageSubscriptionTokens")
             release.complete(Unit)
 
             val resolved = stale.await()
-            assertFalse("mailBatchSend" in resolved)
+            assertFalse("markdownHtmlPreview" in resolved)
             assertFalse("usageSubscriptionTokens" in resolved)
             assertTrue("futureFeature" in resolved)
-            assertEquals(false, switches.snapshot.value["mailBatchSend"])
+            assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
             assertEquals(false, switches.snapshot.value["usageSubscriptionTokens"])
             assertEquals(true, switches.snapshot.value["futureFeature"])
 
-            assertEquals(setOf("mailBatchSend"), switches.read())
-            assertEquals(true, switches.snapshot.value["mailBatchSend"])
+            assertEquals(setOf("markdownHtmlPreview"), switches.read())
+            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
             assertEquals(false, switches.snapshot.value["futureFeature"])
             assertEquals(false, switches.snapshot.value["_debug"])
 
@@ -154,11 +154,11 @@ class WorkspaceFeatureSwitchesUnitTest {
             assertEquals(true, switches.snapshot.value["_debug"])
             val later = async { switches.read() }
             thirdEntered.await()
-            switches.markDisabled("mailBatchSend")
+            switches.markDisabled("markdownHtmlPreview")
             thirdRelease.complete(Unit)
             assertEquals(emptySet<String>(), later.await())
             assertEquals(false, switches.snapshot.value["_debug"])
-            assertEquals(false, switches.snapshot.value["mailBatchSend"])
+            assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
         }
     }
 
@@ -176,16 +176,16 @@ class WorkspaceFeatureSwitchesUnitTest {
                         withContext(NonCancellable) {
                             firstEntered.complete(Unit)
                             firstRelease.await()
-                            setOf("_debug", "mailBatchSend")
+                            setOf("_debug", "markdownHtmlPreview")
                         }
                     else -> {
                         secondEntered.complete(Unit)
                         secondRelease.await()
-                        setOf("mailBatchSend", "futureFeature")
+                        setOf("markdownHtmlPreview", "futureFeature")
                     }
                 }
             },
-        ) { _, switches ->
+        ) { switches ->
             try {
                 val cancelledCaller = launch { switches.read() }
                 firstEntered.await()
@@ -194,12 +194,12 @@ class WorkspaceFeatureSwitchesUnitTest {
 
                 val replacement = async { switches.read() }
                 secondEntered.await()
-                switches.markDisabled("mailBatchSend")
+                switches.markDisabled("markdownHtmlPreview")
                 firstRelease.complete(Unit)
                 runCurrent()
 
                 assertNull(switches.snapshot.value.full)
-                assertEquals(false, switches.snapshot.value["mailBatchSend"])
+                assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
 
                 secondRelease.complete(Unit)
                 assertEquals(setOf("futureFeature"), replacement.await())
@@ -213,16 +213,16 @@ class WorkspaceFeatureSwitchesUnitTest {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun withSwitchStore(
+private fun withSwitchStore(
     readEnabled: suspend () -> Set<String>,
-    block: suspend TestScope.(ViewModelStore, WorkspaceFeatureSwitches) -> Unit,
+    block: suspend TestScope.(WorkspaceFeatureSwitches) -> Unit,
 ) = runTest {
     Dispatchers.setMain(StandardTestDispatcher(testScheduler))
     val store = ViewModelStore()
     try {
         val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
         store.put("switches", switches)
-        block(store, switches)
+        block(switches)
     } finally {
         try {
             withContext(NonCancellable) { store.clearAndJoin() }

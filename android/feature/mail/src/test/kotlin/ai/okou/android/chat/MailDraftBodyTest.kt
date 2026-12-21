@@ -196,7 +196,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                     """
                             .trimIndent(),
                 )
-        withMailFixture(batchEnabled = false, draft = draft) {
+        withMailFixture(standalone = true, draft = draft) {
             waitText(draft.subject)
             openDraft()
             val expected = "Stage | Owner\nLaunch | Morgan\n1. Email the team\n2. Call the team"
@@ -235,8 +235,12 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                 canOpen = { it.host == "app.okou.ai" },
                 open = { target, title -> openedInApp += target to title },
             )
-        withMailFixture(batchEnabled = false, draft = draft, mount = false) { fixture ->
-            content(fixture, extraProviders = listOf(LocalAuthenticatedWebOpener provides opener))
+        withMailFixture(draft = draft, mount = false) { fixture ->
+            content(
+                fixture,
+                standalone = true,
+                extraProviders = listOf(LocalAuthenticatedWebOpener provides opener),
+            )
             waitText(draft.subject)
             openDraft()
             val expected = "Open Okou and Read docs"
@@ -267,7 +271,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                     inlineImages = listOf(MailDraftImage("diagram", "figure", "Mail diagram")),
                 )
         withMailFixture(
-            batchEnabled = false,
+            standalone = true,
             draft = draft,
             configure = { it.readPart = { mailDiagramPng() } },
         ) { fixture ->
@@ -309,7 +313,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
         val loadingLabel = compose.activity.getString(MediaR.string.artifact_image_loading)
         val unavailableLabel = compose.activity.getString(MediaR.string.artifact_image_unavailable)
         withMailFixture(
-            batchEnabled = false,
+            standalone = true,
             draft = initialDraft,
             configure = {
                 it.readPart = {

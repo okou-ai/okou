@@ -938,13 +938,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 },
             )
         withViewModels { viewModels ->
-            val (cards, mailModel) =
-                viewModels.mailCards(service, setOf("mailBatchSend", "mailBounceStatus"))
-            // A previous visit confirmed batches. Bounce visibility requires a fresh check.
-            mailModel.mountSwitches()
-            mailModel.observeSwitches()
+            val (cards, mailModel) = viewModels.mailCards(service)
             renderNav(LocalConversationActionCards provides cards) {
-                ObserveMailSwitches(mailModel)
                 MailReviewCard(
                     review = MailReviewLink.Batch(batchId),
                     model = mailModel,
@@ -956,27 +951,19 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     unavailable = {},
                 )
             }
-            compose.waitUntil(5_000) { mailModel.switches.value.batchEnabled == true }
-            compose.runOnIdle {
-                mailModel.stopObservingSwitches()
-                mailModel.unmountSwitches()
-            }
             dragCancelThenCommit(
                 onInactive = {
-                    assertFalse(mailModel.switches.value.bounceEnabled)
                     assertTrue("Underlay must not fetch mail batch", reads.isEmpty())
                 },
                 afterCommit = {
                     waitForText("Launch batch")
                     compose.runOnIdle {
-                        assertTrue(mailModel.switches.value.bounceEnabled)
                         assertEquals(listOf(batchId), reads)
                     }
                 },
             )
             pushDetailAndVerifyDispose(
                 midTransition = {
-                    assertTrue(mailModel.switches.value.bounceEnabled)
                     assertNotNull(
                         "Exiting batch card should keep cached batch until disposed",
                         mailModel.batches.value[batchId]?.batch,
@@ -984,7 +971,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 },
                 afterDispose = {
                     assertNull(mailModel.batches.value[batchId])
-                    assertFalse(mailModel.switches.value.bounceEnabled)
                 },
             )
         }
@@ -1053,9 +1039,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
 
     private fun ViewModelStore.mailCards(
         service: MailDraftService,
-        enabledSwitches: Set<String> = emptySet(),
     ): Pair<ConversationActionCards, MailDraftModel> {
-        val switches = own("switches", WorkspaceFeatureSwitches({ enabledSwitches }))
+        val switches = own("switches", WorkspaceFeatureSwitches({ emptySet() }))
         val cards =
             own(
                 "cards",
