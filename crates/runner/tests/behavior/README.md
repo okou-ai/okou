@@ -48,6 +48,14 @@ budget per stage. Missing readiness still fails without injecting OOM. Nested
 readiness/exit failures include the private bounded diagnostic tail in the JSONL
 failure result so structured-result precedence cannot hide worker progress.
 
+For `@parallel-shell-tool-oom`, the mock CLI and one helper thread each touch
+64 MiB in the same process. The CLI joins the helper before measuring workload
+usage and adding 192 MiB of headroom. Both allocations remain live while the
+kernel selects a victim. If the offender fails to exit, the structured error
+reports the remaining budget at the start of the wait and time spent waiting.
+It captures current usage, peak, limit and memory events for the workload and
+offending tool before cleanup.
+
 The single-tool `@guest-wide-tool-oom-injected` case prepares its complete
 384 MiB offender payload with four private 96 MiB allocations in one Bash-tool
 cgroup. All four workers report residency through an owned pipe before the

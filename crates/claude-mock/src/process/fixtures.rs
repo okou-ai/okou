@@ -19,6 +19,9 @@ use super::bash_tool_command;
 
 mod oom_fixture;
 
+#[cfg(test)]
+mod tests;
+
 const REAPABLE_HANG_DURATION: Duration = Duration::from_secs(3600);
 const TERMINATION_READY_EVENT: &str = "claude_mock_termination_ready";
 const POST_RESULT_READY_EVENT: &str = "claude_mock_post_result_ready";
@@ -690,6 +693,24 @@ pub(super) fn run_parallel_shell_tool_oom_scenario(
     }
 }
 
+fn allocate_runtime_memory(mode: ToolOomMode, bytes: usize) -> Result<[Vec<u8>; 2], String> {
+    if mode != ToolOomMode::WorkloadLimit {
+        return Ok([vec![1; bytes], Vec::new()]);
+    }
+
+    // Use both Guest vCPUs without splitting the competing runtime across
+    // processes. Both halves must be resident before sampling memory.current.
+    let half = bytes / 2;
+    let worker = std::thread::Builder::new()
+        .spawn(move || vec![1_u8; half])
+        .map_err(|error| format!("start runtime allocation worker: {error}"))?;
+    let main_buffer = vec![1; bytes - half];
+    let worker_buffer = worker
+        .join()
+        .map_err(|_| "runtime allocation worker panicked".to_string())?;
+    Ok([main_buffer, worker_buffer])
+}
+
 fn verify_parallel_shell_tool_oom(mode: ToolOomMode) -> Result<String, String> {
     // Readiness is an observable prerequisite, not a separate allocation-speed
     // requirement. Preparation and OOM recovery share one bounded operation.
@@ -730,7 +751,7 @@ fn verify_parallel_shell_tool_oom(mode: ToolOomMode) -> Result<String, String> {
     } else {
         TOOL_OOM_RUNTIME_BYTES
     };
-    let runtime_memory = vec![1_u8; runtime_bytes];
+    let runtime_memory = allocate_runtime_memory(mode, runtime_bytes)?;
     std::hint::black_box(&runtime_memory);
     let workload_current = read_trimmed(&workload_path.join("memory.current"))?
         .parse::<u64>()
@@ -954,29 +975,21 @@ fn verify_parallel_shell_tool_oom(mode: ToolOomMode) -> Result<String, String> {
     } else if mode.guest_pressure() {
         eprintln!(
             "real Guest-wide OOM pressure started: {}",
-            guest_pressure_diagnostics(workload_path, &offender_path)
+            pressure_diagnostics(workload_path, &offender_path)
         );
     }
 
-    let offender_status = wait_for_child_exit(
+    let offender_status = wait_for_offender_exit(
+        mode,
         fixture
             .offender
             .as_mut()
             .ok_or_else(|| "offender process is missing".to_string())?,
         deadline,
-        "offender Bash tool",
+        workload_path,
+        &offender_path,
     )
-    .map_err(|error| {
-        let error = if mode.guest_pressure() {
-            format!(
-                "{error}; {}",
-                guest_pressure_diagnostics(workload_path, &offender_path)
-            )
-        } else {
-            error
-        };
-        fixture.with_child_diagnostics(error)
-    })?;
+    .map_err(|error| fixture.with_child_diagnostics(error))?;
     fixture.offender = None;
     if !(if mode.managed_tasks() {
         offender_status.success()
@@ -1226,6 +1239,30 @@ fn wait_for_tool_marker(
     }
 }
 
+fn wait_for_offender_exit(
+    mode: ToolOomMode,
+    child: &mut Child,
+    deadline: Instant,
+    workload: &Path,
+    offender: &Path,
+) -> Result<std::process::ExitStatus, String> {
+    let wait_started = Instant::now();
+    wait_for_child_exit(child, deadline, "offender Bash tool").map_err(|error| {
+        if mode == ToolOomMode::WorkloadLimit || mode.guest_pressure() {
+            // Snapshot the live limits and charges before the guard kills the
+            // children and restores memory.max.
+            format!(
+                "{error}; wait_budget_ms={} wait_ms={} {}",
+                deadline.saturating_duration_since(wait_started).as_millis(),
+                wait_started.elapsed().as_millis(),
+                pressure_diagnostics(workload, offender),
+            )
+        } else {
+            error
+        }
+    })
+}
+
 fn wait_for_child_exit(
     child: &mut Child,
     deadline: Instant,
@@ -1325,16 +1362,25 @@ fn read_cgroup_events(path: &Path) -> Result<BTreeMap<String, u64>, String> {
         .collect()
 }
 
-fn guest_pressure_diagnostics(workload: &Path, offender: &Path) -> String {
-    let read = |path: &Path| read_trimmed(path).unwrap_or_else(|error| format!("<{error}>"));
-    let events = read_cgroup_events(&workload.join("memory.events"))
-        .map(|events| format!("{events:?}"))
-        .unwrap_or_else(|error| format!("<{error}>"));
+fn pressure_diagnostics(workload: &Path, offender: &Path) -> String {
+    let snapshot = |name: &str, path: &Path| {
+        let read = |file: &str| {
+            read_trimmed(&path.join(file)).unwrap_or_else(|error| format!("<{error}>"))
+        };
+        let events = read_cgroup_events(&path.join("memory.events"))
+            .map(|events| format!("{events:?}"))
+            .unwrap_or_else(|error| format!("<{error}>"));
+        format!(
+            "{name}_current={} {name}_peak={} {name}_max={} {name}_events={events}",
+            read("memory.current"),
+            read("memory.peak"),
+            read("memory.max"),
+        )
+    };
     format!(
-        "workload_current={} workload_peak={} offender_current={} workload_events={events}",
-        read(&workload.join("memory.current")),
-        read(&workload.join("memory.peak")),
-        read(&offender.join("memory.current")),
+        "{} {}",
+        snapshot("workload", workload),
+        snapshot("offender", offender),
     )
 }
 
