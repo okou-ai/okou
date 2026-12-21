@@ -54,7 +54,6 @@
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
-    "@sentry/cloudflare": "^10.76.2",
     "@sentry/node": "^11.18.0",
     "@slack/web-api": "^7.13.0",
     "@stripe/link-sdk": "^0.13.2",
