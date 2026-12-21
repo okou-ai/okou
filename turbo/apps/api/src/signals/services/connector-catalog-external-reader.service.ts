@@ -2,6 +2,7 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorScorer, type SearchableConnector } from "./connector-search";
 import {
   CONNECTOR_SEARCH_LIMIT,
@@ -978,6 +979,7 @@ export function publicConnectorCatalogPermissionDetailsFromSource(
     const detail = permissionDetail(
       entry,
       args.toolsBySlug.get(entry.connector.slug) ?? [],
+      args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
     );
     return detail ? [detail] : [];
   });
@@ -986,6 +988,7 @@ export function publicConnectorCatalogPermissionDetailsFromSource(
 function permissionDetail(
   entry: EffectiveConnector<CatalogPermissionConnector>,
   grantsByName: readonly { name: string }[],
+  remediation: boolean,
 ): PublicConnectorCatalogPermissionDetail | null {
   if (
     onlyServiceRoutes(entry.connector.mcp) &&
@@ -1008,6 +1011,7 @@ function permissionDetail(
       firewall,
       grantsByName,
       !onlyServiceRoutes(entry.connector.mcp),
+      remediation,
     );
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(

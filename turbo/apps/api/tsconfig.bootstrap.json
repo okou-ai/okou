@@ -12,7 +12,6 @@
     "tsBuildInfoFile": "./.typecheck/bootstrap.tsbuildinfo"
   },
   "include": [
-    "src/index.ts",
     "src/production-bootstrap.ts",
     "src/server.ts",
     "src/signals/route.ts"

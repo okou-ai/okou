@@ -13,8 +13,10 @@ import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import {
   auditPermissionConnectors$,
+  auditPermissionQuery$,
   mountAuditPermissions$,
   retryAuditPermissions$,
+  setAuditPermissionQuery$,
   type AuditPermissionConnector,
 } from "../../signals/audit-page/audit-permissions.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
@@ -29,8 +31,25 @@ import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
 import { useDeviceExpiry } from "../okou-page/remote-device-directory.tsx";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
-import { ExpiryText } from "./audit-event-detail.tsx";
+import {
+  emptySearchImg,
+  noConnectorImg,
+} from "../okou-page/platform-assets.ts";
+import { matchesTemplateQuery } from "../okou-page/template-search.ts";
+import {
+  DETAIL_GRID_CLASS,
+  DetailRow,
+  ExpiryText,
+} from "./audit-event-detail.tsx";
 import { permissionName } from "./audit-event-row.tsx";
+import {
+  AUDIT_PERMISSION_SEARCH_ID,
+  AUDIT_ROW_CLASS,
+  AUDIT_ROW_TRIGGER_CLASS,
+  AuditRowsSkeleton,
+  AuditStateSurface,
+  ViewConnectorsLink,
+} from "./audit-shared.tsx";
 
 function PermissionError() {
   const { t } = useTranslation();
@@ -71,8 +90,8 @@ function PermissionRow({
   readonly children: ReactNode;
 }) {
   return (
-    <Collapsible.Root className="not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50">
-      <Collapsible.Trigger className="group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:gap-2.5 max-sm:px-2.5">
+    <Collapsible.Root className={AUDIT_ROW_CLASS}>
+      <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
         <span
           aria-hidden="true"
           className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
@@ -81,45 +100,80 @@ function PermissionRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-sm font-medium">{name}</span>
-          <span className="truncate text-xs text-muted-foreground group-data-panel-open:hidden">
+          {/* The summary stays when the row opens, so the name and the row
+            keep their place and only the panel below moves. */}
+          <span className="truncate text-xs text-muted-foreground">
             {summary}
           </span>
         </span>
         <ChevronDown
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground group-data-panel-open:rotate-180 motion-safe:transition-transform"
+          className="size-4 shrink-0 text-muted-foreground group-data-panel-open:rotate-180 motion-safe:transition-transform motion-safe:duration-200"
         />
       </Collapsible.Trigger>
-      <Collapsible.Panel className="px-3 pb-3 pt-1 text-sm sm:pl-14">
-        {children}
+      {/* The activity rows' panel: Base UI measures it and keeps it mounted
+        until the close transition ends. Its padding sits inside, so a closed
+        panel collapses to nothing. */}
+      <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden data-ending-style:h-0 data-starting-style:h-0 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out">
+        <div className="px-3 pb-4 pt-1 text-sm max-sm:px-2.5 sm:pl-14">
+          {children}
+        </div>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
 }
 
-function AccessLine({
-  label,
-  expiresAt,
-  formatters,
-}: {
+interface AccessItem {
+  readonly key: string;
   readonly label: string;
   readonly expiresAt: string | null;
+}
+
+/**
+ * The activity panel's permission list. Open-ended access needs no label; a
+ * temporary one says when it ends, once when every item ends together.
+ */
+function AccessList({
+  items,
+  formatters,
+}: {
+  readonly items: readonly AccessItem[];
   readonly formatters: AuditFormatters;
 }) {
-  const { t } = useTranslation();
+  const first = items[0]?.expiresAt ?? null;
+  const shared = items.every((item) => {
+    return item.expiresAt === first;
+  })
+    ? first
+    : null;
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1">
-      <span className="min-w-0 flex-1 wrap-anywhere">{label}</span>
-      <span className="text-xs text-muted-foreground">
-        {expiresAt ? (
-          <ExpiryText expiresAt={expiresAt} formatters={formatters} />
-        ) : (
-          t(($) => {
-            return $.connectors.permissions.always;
-          })
-        )}
-      </span>
-    </div>
+    <>
+      <ul className="flex flex-col gap-1.5">
+        {items.map((item) => {
+          return (
+            <li
+              key={item.key}
+              className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+            >
+              <span className="min-w-0 wrap-anywhere text-foreground">
+                {item.label}
+              </span>
+              {!shared && item.expiresAt && (
+                <ExpiryText
+                  expiresAt={item.expiresAt}
+                  formatters={formatters}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {shared && (
+        <p className="mt-1.5">
+          <ExpiryText expiresAt={shared} formatters={formatters} />
+        </p>
+      )}
+    </>
   );
 }
 
@@ -138,7 +192,18 @@ function ConnectorDetails({
     return <PermissionError />;
   }
   if (details.state === "loading") {
-    return <Skeleton className="h-5 w-2/3" />;
+    // The account row it stands for, so the panel does not grow when the
+    // row arrives.
+    return (
+      <div className={DETAIL_GRID_CLASS}>
+        <div className="flex h-5 items-center">
+          <Skeleton className="h-3 w-14" />
+        </div>
+        <div className="flex h-5 items-center">
+          <Skeleton className="h-3.5 w-1/3" />
+        </div>
+      </div>
+    );
   }
   const time = now();
   const { accounts, rules } = details.data;
@@ -185,58 +250,59 @@ function ConnectorDetails({
           ref={mountExpiry}
         />
       )}
-      <h4 className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.auditHistory.detail.account;
-        })}
-      </h4>
-      {entry.accounts.map((account) => {
-        const policy = active.find((item) => {
-          return item.connectionId === account.connectionId;
-        });
-        return (
-          policy && (
-            <AccessLine
-              key={account.connectionId}
-              label={connectorAccountEffectiveLabel(
-                account,
-                t(($) => {
-                  return $.connectors.accounts.fallbackUnnamed;
-                }),
-              )}
-              expiresAt={policy.expiresAt}
-              formatters={formatters}
-            />
-          )
-        );
-      })}
-      {allowed && (
-        <>
-          <h4 className="mt-3 text-xs text-muted-foreground">
-            {t(($) => {
+      {/* The activity panel's grid: labels in one column, values in the next. */}
+      <dl className={DETAIL_GRID_CLASS}>
+        <DetailRow
+          label={t(($) => {
+            return $.auditHistory.detail.account;
+          })}
+        >
+          <AccessList
+            items={entry.accounts.flatMap((account) => {
+              const policy = active.find((item) => {
+                return item.connectionId === account.connectionId;
+              });
+              return policy
+                ? [
+                    {
+                      key: account.connectionId,
+                      label: connectorAccountEffectiveLabel(
+                        account,
+                        t(($) => {
+                          return $.connectors.accounts.fallbackUnnamed;
+                        }),
+                      ),
+                      expiresAt: policy.expiresAt,
+                    },
+                  ]
+                : [];
+            })}
+            formatters={formatters}
+          />
+        </DetailRow>
+        {allowed && (
+          <DetailRow
+            label={t(($) => {
               return $.auditHistory.detail.permissions;
             })}
-          </h4>
-          {allowed.length ? (
-            allowed.map((item) => {
-              return (
-                <AccessLine
-                  key={item.name}
-                  label={item.label}
-                  expiresAt={item.expiresAt}
-                  formatters={formatters}
-                />
-              );
-            })
-          ) : (
-            <p className="pt-1">
-              {t(($) => {
-                return $.auditHistory.current.noActions;
-              })}
-            </p>
-          )}
-        </>
-      )}
+          >
+            {allowed.length ? (
+              <AccessList
+                items={allowed.map(({ name, label, expiresAt }) => {
+                  return { key: name, label, expiresAt };
+                })}
+                formatters={formatters}
+              />
+            ) : (
+              <span className="text-muted-foreground">
+                {t(($) => {
+                  return $.auditHistory.current.noActions;
+                })}
+              </span>
+            )}
+          </DetailRow>
+        )}
+      </dl>
     </>
   );
 }
@@ -267,13 +333,13 @@ function PermissionGroup({
   );
 }
 
-function useDeviceRows(formatters: AuditFormatters) {
+function useDeviceRows(formatters: AuditFormatters, query: string) {
   const { t } = useTranslation();
   const devices = useLoadable(remoteDeviceDirectory$);
   const directory = devices.state === "hasData" ? devices.data : undefined;
   const expiry = useDeviceExpiry(directory);
   const time = now();
-  const deviceRows =
+  const permitted =
     directory?.flatMap((device) => {
       const services =
         device.services
@@ -290,40 +356,107 @@ function useDeviceRows(formatters: AuditFormatters) {
           ? [
               {
                 label: t(($) => {
-                  return $.auditHistory.detail.access;
+                  return $.auditHistory.detail.accessAllowed;
                 }),
                 expiresAt: device.accessExpiresAt,
               },
             ]
           : []);
-      if (!services.length) {
+      return services.length ? [{ device, services }] : [];
+    }) ?? [];
+  const deviceRows = permitted.flatMap(({ device, services }) => {
+    const labels = services.map(({ label }) => {
+      return label;
+    });
+    if (!matchesTemplateQuery(query, device.displayName, labels)) {
+      return [];
+    }
+    return [
+      <PermissionRow
+        key={device.id}
+        name={device.displayName}
+        icon={<Laptop className="size-4" />}
+        summary={labels.join(" · ")}
+      >
+        <dl className={DETAIL_GRID_CLASS}>
+          {/* Per-service grants are permissions, as on a connector; a device
+            without them has a single allowed access. */}
+          <DetailRow
+            label={
+              device.services
+                ? t(($) => {
+                    return $.auditHistory.detail.permissions;
+                  })
+                : t(($) => {
+                    return $.auditHistory.detail.access;
+                  })
+            }
+          >
+            <AccessList
+              items={services.map(({ label, expiresAt }) => {
+                return { key: label, label, expiresAt };
+              })}
+              formatters={formatters}
+            />
+          </DetailRow>
+        </dl>
+      </PermissionRow>,
+    ];
+  });
+  return {
+    devices,
+    directory,
+    expiry,
+    deviceRows,
+    hasDevices: permitted.length > 0,
+  };
+}
+
+function useConnectorRows(
+  entries: readonly AuditPermissionConnector[] | null,
+  formatters: AuditFormatters,
+  query: string,
+) {
+  const { t } = useTranslation();
+  const fallbackUnnamed = t(($) => {
+    return $.connectors.accounts.fallbackUnnamed;
+  });
+  return (
+    entries?.flatMap((entry) => {
+      const { target } = entry;
+      const accounts = entry.accounts.map((account) => {
+        return connectorAccountEffectiveLabel(account, fallbackUnnamed);
+      });
+      // A connector answers to its name, its initials, an account or its slug.
+      const terms =
+        target.kind === "custom"
+          ? accounts
+          : [...accounts, target.connectorSlug];
+      if (!matchesTemplateQuery(query, entry.label, terms)) {
         return [];
       }
       return [
         <PermissionRow
-          key={device.id}
-          name={device.displayName}
-          icon={<Laptop className="size-4" />}
-          summary={services
-            .map(({ label }) => {
-              return label;
-            })
-            .join(" · ")}
-        >
-          {services.map(({ label, expiresAt }) => {
-            return (
-              <AccessLine
-                key={label}
-                label={label}
-                expiresAt={expiresAt}
-                formatters={formatters}
+          key={connectorAccountTargetKey(target)}
+          name={entry.label}
+          icon={
+            target.kind === "custom" ? (
+              <CustomConnectorIcon
+                id={target.customConnectorId}
+                displayName={entry.label}
+                size={20}
               />
-            );
-          })}
+            ) : (
+              <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
+            )
+          }
+          summary={accounts.join(" · ")}
+        >
+          <ConnectorDetails entry={entry} formatters={formatters} />
         </PermissionRow>,
       ];
-    }) ?? [];
-  return { devices, directory, expiry, deviceRows };
+    }) ?? []
+  );
 }
 
 export function AuditPermissions({
@@ -334,74 +467,99 @@ export function AuditPermissions({
   const { t } = useTranslation();
   const mount = useSet(mountAuditPermissions$);
   const connectors = useLoadable(auditPermissionConnectors$);
-  const { devices, directory, expiry, deviceRows } = useDeviceRows(formatters);
+  const query = useGet(auditPermissionQuery$);
+  const setQuery = useSet(setAuditPermissionQuery$);
+  const retry = useSet(retryAuditPermissions$);
+  const { devices, directory, expiry, deviceRows, hasDevices } = useDeviceRows(
+    formatters,
+    query,
+  );
   const entries = connectors.state === "hasData" ? connectors.data : null;
   const error = connectors.state === "hasError" || devices.state === "hasError";
   const loading = connectors.state === "loading" || devices.state === "loading";
+  const connectorRows = useConnectorRows(entries, formatters, query);
+  const loaded = !error && entries !== null && directory !== undefined;
+  const empty = loaded && entries.length === 0 && !hasDevices;
+  const unmatched =
+    loaded && !empty && !connectorRows.length && !deviceRows.length;
   return (
     <div ref={mount} className="flex flex-col gap-6" aria-busy={loading}>
       {expiry}
-      {error && <PermissionError />}
-      {loading && (
-        <div
-          role="status"
-          aria-label={t(($) => {
+      {/* The activity tabs' states, so switching tabs never changes how
+        loading, failure or an empty list looks. */}
+      {error && (
+        <AuditStateSurface
+          role="alert"
+          title={t(($) => {
+            return $.auditHistory.current.error;
+          })}
+        >
+          <Button
+            type="button"
+            variant="neutral"
+            size="sm"
+            className="mt-4"
+            onClick={() => {
+              retry();
+            }}
+          >
+            {t(($) => {
+              return $.auditHistory.states.tryAgain;
+            })}
+          </Button>
+        </AuditStateSurface>
+      )}
+      {!error && loading && (
+        <AuditRowsSkeleton
+          label={t(($) => {
             return $.connectors.permissions.loading;
           })}
-        >
-          <Skeleton className="h-16 w-full" />
-        </div>
+        />
       )}
-      {!error && entries?.length === 0 && directory && !deviceRows.length && (
-        <p
+      {empty && (
+        <AuditStateSurface
           role="status"
-          className={surfaceVariants({
-            className: "py-16 text-center text-sm text-muted-foreground",
-          })}
-        >
-          {t(($) => {
+          image={noConnectorImg}
+          title={t(($) => {
             return $.auditHistory.current.empty;
           })}
-        </p>
+        >
+          <ViewConnectorsLink />
+        </AuditStateSurface>
+      )}
+      {unmatched && (
+        <AuditStateSurface
+          role="status"
+          image={emptySearchImg}
+          title={t(($) => {
+            return $.auditHistory.current.noResults;
+          })}
+        >
+          <Button
+            type="button"
+            variant="neutral"
+            size="sm"
+            className="mt-4"
+            onClick={(event) => {
+              // This button unmounts with the state it sits in, so hand focus
+              // to the field the next query is typed into.
+              event.currentTarget.ownerDocument
+                .getElementById(AUDIT_PERMISSION_SEARCH_ID)
+                ?.focus();
+              setQuery("");
+            }}
+          >
+            {t(($) => {
+              return $.artifacts.library.clearSearch;
+            })}
+          </Button>
+        </AuditStateSurface>
       )}
       <PermissionGroup
         title={t(($) => {
           return $.auditHistory.tabs.connectors;
         })}
-        rows={
-          entries?.map((entry) => {
-            const { target } = entry;
-            return (
-              <PermissionRow
-                key={connectorAccountTargetKey(target)}
-                name={entry.label}
-                icon={
-                  target.kind === "custom" ? (
-                    <CustomConnectorIcon
-                      id={target.customConnectorId}
-                      displayName={entry.label}
-                      size={20}
-                    />
-                  ) : (
-                    <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
-                  )
-                }
-                summary={entry.accounts
-                  .map((account) => {
-                    return connectorAccountEffectiveLabel(
-                      account,
-                      t(($) => {
-                        return $.connectors.accounts.fallbackUnnamed;
-                      }),
-                    );
-                  })
-                  .join(" · ")}
-              >
-                <ConnectorDetails entry={entry} formatters={formatters} />
-              </PermissionRow>
-            );
-          }) ?? []
-        }
+        rows={connectorRows}
       />
       <PermissionGroup
         title={t(($) => {

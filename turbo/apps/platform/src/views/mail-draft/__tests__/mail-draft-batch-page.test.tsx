@@ -672,7 +672,7 @@ test("A confirmed per-row Discard keeps naming the email it removed", async () =
   const discarded = batchRow(panel, discardedId);
   expect(
     mailButton("Expand ana@example.com · Proposal 1", discarded),
-  ).toHaveAttribute("aria-disabled", "true");
+  ).toBeDisabled();
   expect(within(discarded).queryByText("(No subject)")).not.toBeInTheDocument();
   expect(mailbox.sends).toStrictEqual([]);
 });

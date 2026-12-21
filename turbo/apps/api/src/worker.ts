@@ -13,6 +13,7 @@ import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
 import {
+  currentRequestRuntime,
   withRequestRuntime,
   type RequestQuerySpan,
   type RequestRuntime,
@@ -52,6 +53,16 @@ function traceWorkerQuery(
     throw result.error;
   });
 }
+
+// Share the compiled router across the isolate. Resolve the root signal only
+// when dispatching a request, including work that outlives the HTTP response.
+const app = createProductionApp(() => {
+  const runtime = currentRequestRuntime();
+  if (!runtime) {
+    throw new Error("Worker route dispatched outside a request");
+  }
+  return runtime.signal;
+});
 
 function workerFetch(
   request: Request,
@@ -111,7 +122,6 @@ function workerFetch(
       requestSpan.setAttribute("okou.db.connection_error", error.name);
     }
     return withRequestRuntime(runtime, async () => {
-      const app = createProductionApp(runtime.signal);
       return await app.fetch(request, bindings, context);
     });
   });
@@ -153,6 +163,4 @@ function scheduled(
   }
 }
 
-// Workers Logs and traces observe this entry natively; Sentry is not
-// initialized here, so shared captureException calls are no-ops.
 export default { fetch: workerFetch, scheduled };

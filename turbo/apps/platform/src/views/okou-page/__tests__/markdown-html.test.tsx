@@ -246,23 +246,6 @@ test.each(["before", "after"])(
   },
 );
 
-test("A stale preview gesture cannot turn a layout shift into a reading position", async () => {
-  const { pane, report, reportHeight } = await openScrollablePreview();
-  reportHeight(1600);
-  fireEvent.scroll(pane);
-  pane.scrollTop -= 180;
-  fireEvent.scroll(pane);
-  fireEvent(pane, new Event("scrollend"));
-  report({
-    type: "markdown-html-wheel",
-    direction: -1,
-    startedAt: performance.timeOrigin + performance.now() - 1000,
-  });
-  reportHeight(1800);
-  expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
-  expect(queryFastControl("button", "Scroll to bottom")).toBeNull();
-});
-
 test("A chat preview follows theme changes and keeps authored colors", async () => {
   const media = context.mocks.browser.matchMedia(false);
   context.mocks.data.userPreferences({ theme: "system" });

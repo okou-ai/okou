@@ -206,6 +206,7 @@ test(
         },
       ],
     });
+    await uploadHostedTextFiles(prepared, { "/index.html": indexHtml });
     const completed = await host.completeHostedSite(
       agent,
       prepared.deploymentId,

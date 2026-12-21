@@ -61,6 +61,43 @@ internal constructor(
         checkOwner: suspend () -> Unit,
         interact: suspend (ComputerStream, ComputerWelcome) -> Unit,
     ) =
+        withControl(host, checkOwner, interactive = true) { connection, welcome ->
+            val grant = authorize(host, mode, welcome.sessionId)
+            checkOwner()
+            connection.openBi().useStream { stream ->
+                handshake { stream.openOperation(mode, grant.ticket) }
+                checkOwner()
+                val session =
+                    if (mode == ComputerMode.Desktop) {
+                        welcome.copy(desktopLink = ActiveDesktop(connection, grant.id))
+                    } else welcome
+                interact(stream, session)
+            }
+        }
+
+    internal suspend fun resources(
+        host: String,
+        checkOwner: suspend () -> Unit,
+        sample: suspend (ComputerUsage) -> Unit,
+    ) =
+        withControl(host, checkOwner, interactive = false) { connection, _ ->
+            connection.openBi().useStream { stream ->
+                handshake {
+                    stream.openResources()
+                    stream.write(ResourceRequest.encodeToByteArray())
+                    stream.finishRequest()
+                }
+                checkOwner()
+                readResourceEvents(stream::readChunk, sample)
+            }
+        }
+
+    private suspend fun withControl(
+        host: String,
+        checkOwner: suspend () -> Unit,
+        interactive: Boolean,
+        use: suspend (Connection, ComputerWelcome) -> Unit,
+    ) =
         withContext(Dispatchers.IO) {
             val offer = connect(host)
             require(
@@ -74,16 +111,11 @@ internal constructor(
                             offer.target.endpointId,
                             offer.ticket,
                             transport.version,
+                            requireGrants = interactive,
                         )
                     }
                     checkOwner()
-                    val grant = authorize(host, mode, welcome.sessionId)
-                    checkOwner()
-                    connection.openBi().useStream { stream ->
-                        handshake { stream.openOperation(mode, grant.ticket) }
-                        checkOwner()
-                        interact(stream, welcome)
-                    }
+                    use(connection, welcome)
                 }
             }
         }
@@ -134,7 +166,24 @@ private suspend fun ComputerConnectionTarget.withConnection(
     }
 }
 
-private suspend fun BiStream.useStream(block: suspend (ComputerStream) -> Unit) {
+private class ActiveDesktop(private val connection: Connection, private val grantId: String) :
+    DesktopLink {
+    override fun path(): DesktopPath? {
+        val selected =
+            connection.paths().firstOrNull { it.isSelected && (it.isIp || it.isRelay) }
+                ?: return null
+        return DesktopPath(selected.isIp, selected.rttMs.toLong())
+    }
+
+    override suspend fun withClipboard(use: suspend (ComputerStream) -> Unit) {
+        connection.openBi().useStream { stream ->
+            handshake { stream.openClipboard(grantId) }
+            use(stream)
+        }
+    }
+}
+
+private suspend fun BiStream.useStream(block: suspend (QuicStream) -> Unit) {
     use { stream ->
         stream.recv().use { receive ->
             stream.send().use { send -> block(QuicStream(receive, send)) }
@@ -144,6 +193,10 @@ private suspend fun BiStream.useStream(block: suspend (ComputerStream) -> Unit) 
 
 private class QuicStream(private val receiver: RecvStream, private val sender: SendStream) :
     ComputerStream {
+    suspend fun readChunk() = receiver.read(8192u)
+
+    suspend fun finishRequest() = sender.finish()
+
     override suspend fun read(size: Int): ByteArray = receiver.readExact(size.toUInt())
 
     override suspend fun write(bytes: ByteArray) = sender.writeAll(bytes)

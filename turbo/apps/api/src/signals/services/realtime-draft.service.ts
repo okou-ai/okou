@@ -237,6 +237,21 @@ type DraftEdit =
     }
   | { kind: "ios"; readSignature: string; body: ChatThreadDraftRequest };
 
+function publishDraftChanged(
+  target: Target,
+  { epoch, revision, signature }: DraftSnapshot,
+) {
+  return publishChatDatabaseSignal(
+    target,
+    "draftChanged:" + (target.threadId ?? "new"),
+    {
+      epoch,
+      revision,
+      signature,
+    },
+  );
+}
+
 const writeDraft$ = command(
   async (
     { get, set },
@@ -245,7 +260,6 @@ const writeDraft$ = command(
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    const topic = "draftChanged:" + (target.threadId ?? "new");
     const sent = edit.kind === "sync" && edit.sent;
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
@@ -268,7 +282,7 @@ const writeDraft$ = command(
       }
       // Sending ends the whole epoch, including any autosaves that raced it.
       if (edit.kind === "sync" && edit.epoch !== epoch) {
-        await publishChatDatabaseSignal(target, topic);
+        await publishDraftChanged(target, current.sync);
         signal.throwIfAborted();
         return {
           status: 200 as const,
@@ -330,8 +344,6 @@ const writeDraft$ = command(
           continue;
         }
       }
-      await publishChatDatabaseSignal(target, topic);
-      signal.throwIfAborted();
       // When a concurrent edit merged, the typing device still has its own
       // branch on screen. Keep that baseline until it installs the merged view.
       const local = signed(
@@ -340,9 +352,24 @@ const writeDraft$ = command(
         fields.draftRevision,
         branch,
       );
+      const refresh = local.ydoc !== fields.draftYdoc;
+      // Subscribers compare against the committed document, even when the
+      // writer's receipt has the same revision but a different branch.
+      await publishDraftChanged(
+        target,
+        refresh
+          ? signed(
+              target,
+              fields.draftEpoch,
+              fields.draftRevision,
+              merged.bytes,
+            )
+          : local,
+      );
+      signal.throwIfAborted();
       return {
         status: 200 as const,
-        body: { sync: local, refresh: local.ydoc !== fields.draftYdoc },
+        body: { sync: local, refresh },
       };
     }
   },

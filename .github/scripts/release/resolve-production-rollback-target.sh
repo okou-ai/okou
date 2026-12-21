@@ -165,6 +165,7 @@ readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-ro
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
+readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
@@ -253,10 +254,7 @@ for name in \
   GITHUB_OUTPUT \
   GITHUB_REPOSITORY \
   METAL_USER \
-  TARGET_COMMIT \
-  VERCEL_ORG_ID \
-  VERCEL_PROJECT_ID \
-  VERCEL_TOKEN; do
+  TARGET_COMMIT; do
   require_env "$name"
 done
 
@@ -1806,6 +1804,17 @@ if ! git merge-base --is-ancestor "$thread_nodes_ga_commit" "$TARGET_COMMIT"; th
   fail "Rollback target predates Thread nodes GA: ${thread_nodes_ga_commit}."
 fi
 
+# The GA API still joins sandbox_nodes during Thread discovery. Rollback
+# restores artifacts only, so require the API that retired both lease tables.
+if ! sandbox_lease_floor=$(git show "origin/main:${SANDBOX_LEASE_INDEPENDENT_API_PATH}") ||
+  [[ ! "$sandbox_lease_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$sandbox_lease_floor" origin/main; then
+  fail "Cannot resolve the sandbox lease independent API floor on main."
+fi
+if ! git merge-base --is-ancestor "$sandbox_lease_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates sandbox lease retirement: ${sandbox_lease_floor}."
+fi
+
 # The App and outgoing CLIs require v2 even during rollback. Require
 # Yamux enabled by default (#55814) on the API and the paired Runner
 # release. The relay no longer accepts the old direct-pipe mode.
@@ -1986,27 +1995,6 @@ if ! git merge-base --is-ancestor "$chat_instant_retirement" "$TARGET_COMMIT"; t
   fail "Rollback API target predates chat_instant retirement: ${chat_instant_retirement}."
 fi
 
-deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
-  -H "Authorization: Bearer ${VERCEL_TOKEN}" \
-  --data-urlencode "teamId=${VERCEL_ORG_ID}" \
-  --data-urlencode "projectId=${VERCEL_PROJECT_ID}" \
-  --data-urlencode "target=production" \
-  --data-urlencode "state=READY" \
-  --data-urlencode "meta-githubCommitSha=${TARGET_COMMIT}" \
-  --data-urlencode "limit=100")
-
-matches=$(jq -c --arg sha "$TARGET_COMMIT" '[
-  (.deployments // [])[]
-  | select(.meta.githubCommitSha == $sha)
-  | select(.state == "READY")
-  | select(.target == "production")
-]' <<<"$deployments")
-match_count=$(jq -r 'length' <<<"$matches")
-if [ "$match_count" -ne 1 ]; then
-  fail "Expected exactly one READY production API deployment for ${TARGET_COMMIT}, found ${match_count}."
-fi
-api_deployment_url="https://$(jq -r '.[0].url' <<<"$matches")"
-
 . "${script_dir}/../runner/runner-image-target.sh"
 runner_version=$(git show "${TARGET_COMMIT}:crates/runner/Cargo.toml" \
   | sed -nE 's/^version = "([^"]+)"/\1/p' \
@@ -2186,7 +2174,6 @@ while IFS= read -r target; do
 done <<<"$runner_targets"
 
 {
-  echo "api_deployment_url=$api_deployment_url"
   echo "runner_matrix=$runner_matrix"
   echo "runner_tag=$runner_tag"
   echo "runner_version=$runner_version"
@@ -2195,6 +2182,5 @@ done <<<"$runner_targets"
 
 echo "Release target: ${TARGET_COMMIT}"
 printf '%s\n' "$release_tags"
-echo "API target: ${api_deployment_url}"
 echo "Runner target: ${runner_tag}"
 jq . <<<"$runner_matrix"

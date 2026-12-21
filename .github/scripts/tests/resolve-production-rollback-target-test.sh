@@ -51,6 +51,7 @@ legacy_remote_auth_retired_api_floor=$(<"${repo_root}/.github/rollback-floors/le
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
+sandbox_lease_floor=$(<"${repo_root}/.github/rollback-floors/sandbox-lease-independent-api")
 thread_nodes_runner_floor=$(<"${repo_root}/.github/rollback-floors/thread-nodes-runner")
 node_tunnel_v2_floor=$(<"${repo_root}/.github/rollback-floors/node-tunnel-v2")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
@@ -264,6 +265,12 @@ case "${1:-}" in
         ;;
       "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_GA_API_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_SANDBOX_LEASE_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_SANDBOX_LEASE_ON_MAIN:-1}" = "1" ] ;;
+          *) [ "${MOCK_SANDBOX_LEASE_API_VALID:-1}" = "1" ] ;;
+        esac
         ;;
       "$MOCK_THREAD_NODES_RUNNER_FLOOR")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_RUNNER_VALID:-1}" = "1" ]
@@ -1163,6 +1170,9 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/sandbox-lease-independent-api")
+        printf '%s\n' "$MOCK_SANDBOX_LEASE_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/thread-nodes-runner")
         printf '%s\n' "$MOCK_THREAD_NODES_RUNNER_FLOOR"
         ;;
@@ -1295,19 +1305,6 @@ cat >"${fake_bin}/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'curl %s\n' "$*" >>"$MOCK_BOUNDARY_LOG"
-if [[ "$*" == *"api.vercel.com/v6/deployments"* ]]; then
-  jq -n \
-    --arg sha "$TARGET_COMMIT" \
-    --argjson count "${MOCK_VERCEL_MATCH_COUNT:-1}" \
-    '{deployments: [range(0; $count) | {
-      meta: {githubCommitSha: $sha},
-      state: "READY",
-      target: "production",
-      url: ("api-" + (tostring) + ".vercel.app")
-    }]}'
-  exit 0
-fi
-
 if [ "${MOCK_RUNNER_ASSETS_VALID:-1}" = "1" ]; then
   jq -n --arg version "${MOCK_RUNNER_VERSION:-1.2.3}" '{assets: [
     {name: ("runner-v" + $version + "-aarch64-linux"), digest: ("sha256:" + ("1" * 64))},
@@ -1374,6 +1371,7 @@ run_resolver() {
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
+    MOCK_SANDBOX_LEASE_FLOOR="$sandbox_lease_floor" \
     MOCK_THREAD_NODES_RUNNER_FLOOR="$thread_nodes_runner_floor" \
     MOCK_NODE_TUNNEL_V2_FLOOR="$node_tunnel_v2_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
@@ -1402,9 +1400,6 @@ run_resolver() {
     MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR=9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d \
     MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR="$content_bundle_reference_api_floor" \
     TARGET_COMMIT="$target_commit" \
-    VERCEL_ORG_ID=test-org \
-    VERCEL_PROJECT_ID=test-project \
-    VERCEL_TOKEN=test-vercel-token \
     MOCK_BOUNDARY_FD=7 \
     "$@" \
     bash "$script" 7>>"$boundary_log"
@@ -1865,7 +1860,6 @@ grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/m
 grep -Fxq "git merge-base --is-ancestor 5252525252525252525252525252525252525252 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Session storage-mount runtime floor"
 grep -Fxq "git merge-base --is-ancestor 4141414141414141414141414141414141414141 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Usage Allowance retirement floor"
 grep -qx "target_commit=${target_commit}" "$output_file" || fail "missing target commit output"
-grep -qx "api_deployment_url=https://api-0.vercel.app" "$output_file" || fail "missing API deployment output"
 grep -qx "runner_version=1.2.3" "$output_file" || fail "missing Runner version output"
 grep -qx "runner_tag=runner-rs-v1.2.3" "$output_file" || fail "missing retained Runner tag output"
 grep -Fxq "git merge-base --is-ancestor 968063848aea8cf54acd6f56facdf7cdcbd79051 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "API target must include the independent finalizing source writer"
@@ -1958,6 +1952,12 @@ queue_rejection "Cannot resolve the Thread nodes GA API floor" '^(curl|ssh) ' ''
   MOCK_THREAD_NODES_GA_COMMIT=
 queue_rejection "Rollback target predates Thread nodes GA" '^(curl|ssh) ' '' '' \
   MOCK_THREAD_NODES_GA_API_VALID=0
+queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
+  MOCK_SANDBOX_LEASE_FLOOR=invalid
+queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
+  MOCK_SANDBOX_LEASE_ON_MAIN=0
+queue_rejection "Rollback target predates sandbox lease retirement" '^(curl|ssh) ' '' '' \
+  MOCK_SANDBOX_LEASE_API_VALID=0
 queue_rejection "Cannot resolve the Thread nodes Runner floor" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_FLOOR=invalid
 queue_rejection "predates Thread node support" '^curl .*releases/tags/|^ssh ' '' '' \
@@ -2208,7 +2208,6 @@ queue_rejection "predates structured provider balance failures" \
 queue_rejection "predates the pair-free disk telemetry writer" \
   '^ssh |api.github.com/repos/.*/releases/tags/' '625c4607ccdcd2d46a5c7227f61419928035e13f' '' \
   MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID=0
-queue_rejection "found 0" '' '' '' MOCK_VERCEL_MATCH_COUNT=0
 queue_rejection "predates the Link wallet grant metadata writer" '' '' '' \
   MOCK_LINK_GRANT_WRITER_FLOOR_VALID=0
 queue_rejection "predates bundled-only CLI startup" \
@@ -2217,7 +2216,6 @@ queue_rejection "predates bundled-only CLI startup" \
 queue_rejection "predates the model-provider placeholder cutover" \
   '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
   MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID=0
-queue_rejection "found 2" '' '' '' MOCK_VERCEL_MATCH_COUNT=2
 queue_rejection "is missing runner-v1.2.3-x86_64-linux" '' '' '' MOCK_RUNNER_ASSETS_VALID=0
 queue_rejection "must be a full lowercase SHA-1" '.' '' '' TARGET_COMMIT=not-a-full-sha
 queue_rejection "Runner release runner-rs-v1.2.3 predates the blank sandbox status reader" \
@@ -2520,7 +2518,7 @@ ruby - \
 
   api_release_steps = release.fetch("promote-api-production").fetch("steps")
   before = api_release_steps.index { |step| step["id"] == "production-migrations" }
-  deploy = api_release_steps.index { |step| step["id"] == "deploy" }
+  deploy = api_release_steps.index { |step| step["id"] == "api-worker-deploy" }
   unless before && deploy && before < deploy
     raise "production migrations must finish before API deployment"
   end

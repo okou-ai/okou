@@ -4,7 +4,6 @@ import { serve, type ServerType } from "@hono/node-server";
 
 const SHUTDOWN_TIMEOUT_MS = 4000;
 
-// Owns the lifetime of the standalone Node process, not a Vercel invocation.
 export function serveWithShutdown(
   options: Pick<Parameters<typeof serve>[0], "fetch" | "port" | "hostname">,
   instanceAbortController: AbortController,

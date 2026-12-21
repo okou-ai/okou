@@ -2015,10 +2015,14 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         prepared_guest_runtime,
     } = run;
     let cleanup_cancel = inputs.controls.cancel.clone();
-    let guest_rpc = config
-        .guest_rpc
-        .as_ref()
-        .and_then(|runtime| runtime.install(sandbox.as_ref(), context, &cleanup_cancel));
+    let guest_rpc = config.guest_rpc.as_ref().and_then(|runtime| {
+        runtime.install(
+            sandbox.as_ref(),
+            context,
+            &cleanup_cancel,
+            &inputs.controls.hard_cancel,
+        )
+    });
     let _activity_reader_guard = config.active_runs.as_ref().and_then(|active_runs| {
         let run_id_str = context.run_id.to_string();
         let reader = sandbox.activity_reader(&run_id_str)?;

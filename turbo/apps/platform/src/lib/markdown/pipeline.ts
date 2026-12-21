@@ -77,7 +77,6 @@ interface MarkdownParseOptions {
   readonly workflowRecap?: "chat" | "shared";
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
-  readonly footnotes?: boolean;
   /**
    * Replace closed ```mermaid fences with diagram marker nodes. Only surfaces
    * whose trees are prepared by a command enable this — the command resolves
@@ -157,7 +156,7 @@ function isMermaidCodeToken(token: Token): token is Tokens.Code {
   return /^mermaid(?:\s|$)/u.test(token.lang?.trimStart() ?? "");
 }
 
-function isClosedFence(raw: string): boolean {
+export function isClosedFence(raw: string): boolean {
   const opening = FENCE_OPENING.exec(raw)?.[1];
   if (opening === undefined) {
     throw new Error("Marked code token is missing its opening fence");
@@ -651,7 +650,7 @@ export function parseMarkdownTree(
   }
   const math = options.math ? createMarkdownMathContext() : undefined;
   const htmlBlocks = new Map<string, HtmlPreviewBlock>();
-  const footnotePrefix = options.footnotes
+  const footnotePrefix = source.includes("[^")
     ? `footnote-${crypto.randomUUID()}-`
     : undefined;
   // Tiptap registers editor-only tokenizers on the global marked instance.

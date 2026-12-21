@@ -1014,7 +1014,6 @@ interface EventBodyIdentity {
   readonly chatFormsEnabled: boolean;
   readonly gmailAttachmentEnabled: boolean;
   readonly mailDraftBatchEnabled: boolean;
-  readonly footnotesEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1041,7 +1040,6 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.chatFormsEnabled === body.chatFormsEnabled &&
     entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
-    entry.footnotesEnabled === body.footnotesEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1074,7 +1072,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
-        footnotes: plan.body.footnotesEnabled,
         htmlPreview: plan.body.htmlPreview,
         cards,
         tableExportThreadId: chatActionContext.threadId,
@@ -1146,10 +1143,9 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
-      hasChatFormLink(event, content) ||
+      hasChatFormContent(event, content) ||
       content.includes("#gmail-attachment") ||
       content.includes("/mail/drafts/batch") ||
-      content.includes("[^") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
     )
   ) {
@@ -1175,9 +1171,10 @@ function pendingEventTree(
   return { ...body, tree: plainTree ?? undefined };
 }
 
-function hasChatFormLink(event: ChatEvent, content: string) {
+function hasChatFormContent(event: ChatEvent, content: string) {
   return (
-    event.eventType === "output.message" && content.includes("/elicitation/")
+    event.eventType === "output.message" &&
+    (content.includes("/elicitation/") || content.includes("okou-options"))
   );
 }
 
@@ -1217,7 +1214,7 @@ function planEventTreeUpdates(
       streaming,
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
-        hasChatFormLink(event, content),
+        hasChatFormContent(event, content),
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
@@ -1227,9 +1224,6 @@ function planEventTreeUpdates(
         event.eventType === "output.message" &&
         content.includes("html-preview") &&
         (streaming ? "streaming" : "chat"),
-      footnotesEnabled:
-        features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
-        content.includes("[^"),
     };
     if (sameEventBody(current.get(eventId), body)) {
       continue;

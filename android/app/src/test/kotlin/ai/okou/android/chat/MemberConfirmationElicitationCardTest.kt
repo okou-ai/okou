@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -540,6 +541,46 @@ class MemberConfirmationElicitationCardTest {
         render(onFollowup = {}) { OptionsActionCard(options) }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("conversation_unavailable_action_card"), 5_000)
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun optionsFenceWaitsForClosureAndHonorsTheChatFormsSwitch() {
+        val json = optionsFixturePayload().replaceFirst("\"v\":1,", "")
+        val source = mutableStateOf("Choose a plan\n\n```okou-options\n$json")
+        val enabled = mutableStateOf(true)
+        render(onFollowup = {}) {
+            HistoryMarkdown(
+                source = source.value,
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = null,
+                messageId = "msg-options",
+                artifactTurnKey = "",
+                actionContext =
+                    ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled.value),
+                requireUrlTerminator = true,
+                code =
+                    ConversationCodeBody(
+                        ConversationCodeActions(
+                            open = { _, _ -> },
+                            returning = null,
+                            restored = {},
+                            feedback = {},
+                        ),
+                        "msg-options",
+                        0,
+                        {},
+                    ),
+            )
+        }
+        await("Choose a plan")
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_code_card").assertDoesNotExist()
+        compose.runOnIdle { source.value += "\n```" }
+        await("Choose outreach angle")
+        compose.onNodeWithTag("options-action-card").assertIsDisplayed()
+        compose.runOnIdle { enabled.value = false }
+        compose.waitUntilAtLeastOneExists(hasTestTag("conversation_code_card"), 5_000)
         compose.onNodeWithTag("options-action-card").assertDoesNotExist()
     }
 

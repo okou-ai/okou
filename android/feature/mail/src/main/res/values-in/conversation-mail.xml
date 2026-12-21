@@ -55,6 +55,9 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">%d email</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="other">Tinjau %d draf</item>
+    </plurals>
     <string name="mail_review_sent_email">Email terkirim</string>
     <string name="mail_review_sent_detail_unavailable">Detail email tidak tersedia.</string>
     <string name="mail_review_open_provider">Buka di %1$s</string>

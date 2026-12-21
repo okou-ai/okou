@@ -25,6 +25,7 @@ import {
   CLIENT_SESSION_ID_HEADER,
   CLIENT_REQUEST_ID_HEADER,
 } from "../contracts/client-headers";
+import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { webFilesContract } from "../contracts/web-files";
 import { connectorNativeCallbackSchema } from "../validators/connectors";
 import {
@@ -308,6 +309,11 @@ export function renderKotlinApiHeaders(
     NATIVE_CONNECTOR_CALLBACK_ANDROID:
       connectorNativeCallbackSchema.enum["android-https"],
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
+    // Android copies this link for the Mac. The phone never requests the installer.
+    DESKTOP_DMG_PATH: desktopUpdatesContract.dmgDownload.path
+      .replace(":channel", "stable")
+      .replace(":platform", "darwin")
+      .replace(":arch", "arm64"),
   };
   return `${header}\nobject ApiHeaders {\n${Object.entries(constants)
     .map(([name, value]) => {

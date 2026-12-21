@@ -29,9 +29,6 @@ export function workerBuildOptions(apiRoot) {
     // packages' ESM builds (for example OpenTelemetry's) are tree-shaken
     // instead of CommonJS aggregates that initialize every export at startup.
     conditions: ["workerd", "worker", "module"],
-    // Shared code imports @sentry/node, which cannot run on Workers. The Worker
-    // never initializes Sentry, so these Workers SDK calls remain no-ops.
-    alias: { "@sentry/node": "@sentry/cloudflare" },
     banner: {
       js: workerRequireBanner,
     },
@@ -50,14 +47,10 @@ export function workerBuildOptions(apiRoot) {
           const unsupportedPackages = new Map([
             ["pg-native", "pg-native"],
             ["@react-email/render", "react-email"],
-            // Vercel-only fallbacks; Workers use their RequestRuntime instead.
-            ["@vercel/functions", "vercel-functions"],
-            ["@vercel/oidc", "vercel-oidc"],
           ]);
           builder.onResolve(
             {
-              filter:
-                /^(pg-native|@react-email\/render|@vercel\/functions|@vercel\/oidc)$/,
+              filter: /^(pg-native|@react-email\/render)$/,
             },
             ({ path }) => {
               return {

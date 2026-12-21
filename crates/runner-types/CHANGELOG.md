@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.27.1](https://github.com/okou-ai/okou/compare/runner-types-v0.27.0...runner-types-v0.27.1) (2026-12-21)
+
 ## [0.27.0](https://github.com/okou-ai/okou/compare/runner-types-v0.26.9...runner-types-v0.27.0) (2026-12-20)
 
 

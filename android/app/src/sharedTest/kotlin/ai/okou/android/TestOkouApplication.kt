@@ -66,7 +66,7 @@ import okio.Path.Companion.toOkioPath
 
 internal const val TEST_APP_VERSION = "1.2.3"
 
-private val FILE_PROVIDER_SUFFIXES = listOf("updates", "chat-attachments", "artifact-shares")
+internal val FILE_PROVIDER_SUFFIXES = listOf("chat-attachments", "artifact-shares")
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()

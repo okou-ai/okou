@@ -19,6 +19,24 @@ function nameUuid(value: string): string {
   ].join("-");
 }
 
+/** Match Android's per-message, per-fence identity across streaming and replay. */
+export function optionsRequestId(
+  threadId: string,
+  eventId: string,
+  index: number,
+  json: string,
+): string {
+  return nameUuid(
+    [
+      "chat-options",
+      threadId.toLowerCase(),
+      eventId + "/0",
+      index,
+      json.trim(),
+    ].join("\u0000"),
+  );
+}
+
 export function cardCallbackIds(
   context: ChatActionContext | undefined,
   originalUrl: string,

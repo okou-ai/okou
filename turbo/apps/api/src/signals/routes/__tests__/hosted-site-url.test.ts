@@ -10,6 +10,7 @@ import { hostRoutes } from "../host";
 import { hostedSiteUrlRoutes } from "../hosted-site-url";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -88,6 +89,7 @@ async function publishPublicSite(owner: ApiTestUser, site: string) {
       },
     ],
   });
+  await uploadHostedTextFiles(prepared, { "/index.html": html });
   await host.completeHostedSite(owner, prepared.deploymentId);
   return {
     siteId: prepared.siteId,
@@ -339,6 +341,7 @@ describe("hosted site URL", () => {
         },
       ],
     });
+    await uploadHostedTextFiles(redeployed, { "/index.html": html });
     const completed = await host.completeHostedSite(
       owner,
       redeployed.deploymentId,

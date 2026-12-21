@@ -65,6 +65,11 @@
         <item quantity="many">%d e-mails</item>
         <item quantity="other">%d e-mails</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="one">Revisar %d rascunho</item>
+        <item quantity="many">Revisar %d rascunhos</item>
+        <item quantity="other">Revisar %d rascunhos</item>
+    </plurals>
     <string name="mail_review_sent_email">E-mail enviado</string>
     <string name="mail_review_sent_detail_unavailable">Os detalhes do e-mail não estão disponíveis.</string>
     <string name="mail_review_open_provider">Abrir no %1$s</string>

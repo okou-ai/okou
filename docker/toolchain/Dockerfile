@@ -25,7 +25,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 RUN node --version
 
 # Install global npm packages for CI/CD
-# Note: vercel and neonctl are installed in jobs that need them
+# Note: neonctl is installed in jobs that need them
 RUN npm install -g pnpm@10.33.4 lefthook@1.12.3
 
 # Stage 2: Toolchain with Rust for cross-compilation
@@ -186,8 +186,8 @@ RUN apt-get update && apt-get install -y \
     ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
-# Install vercel and neonctl for development
-RUN npm install -g vercel@48.11.0 neonctl@2.15.0
+# Install neonctl for development
+RUN npm install -g neonctl@2.15.0
 
 
 # Install GitHub CLI

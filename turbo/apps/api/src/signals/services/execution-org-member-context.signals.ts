@@ -37,7 +37,6 @@ import {
 } from "./execution-org-context.service";
 import { memberModelSourcesAggregate } from "./model-source-context.service";
 import { platformTaskThreadCondition } from "./platform-task-thread.service";
-import { predecessorWarmHostnameSql } from "./runner-reuse-preference";
 
 const rawDecoder = zodDriverValueDecoder(zUnknown());
 const orgRowSchema = object({
@@ -61,7 +60,6 @@ export type ExistingSendThreadRow = Pick<
   keyof typeof existingSendThreadColumns
 > & {
   readonly isPlatformTaskThread: boolean;
-  readonly warmRunnerHostname: string | null;
 };
 
 async function readObservedExecutionSnapshot<T>(
@@ -122,7 +120,6 @@ export function createExecutionOrgMemberContext(
     readonly includeOrg: boolean;
     readonly sharedGlobalModels?: ReturnType<typeof createGlobalModelContext>;
     readonly existingThreadId?: string;
-    readonly warmRunnerGroup?: string;
     readonly requireVisibleThread?: boolean;
     readonly observeTiming?: ExecutionSnapshotTimingObserver;
   },
@@ -164,10 +161,6 @@ export function createExecutionOrgMemberContext(
               ...selection,
               existingThread: {
                 ...existingSendThreadColumns,
-                warmRunnerHostname: predecessorWarmHostnameSql(
-                  options.warmRunnerGroup,
-                  at,
-                ),
                 isPlatformTaskThread: platformTaskThreadCondition({
                   ...owner,
                   threadId: existingThreadId,

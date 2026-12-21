@@ -2,7 +2,7 @@
   "version": "0.105.0",
   "build": "325",
   "commit": "ac0a7044890d64ffff02a10bdedecdfb44e6910e",
-  "legacyOnly": [
+  "unusedRoutes": [
     "GET /api/connector-account-access/defaults",
     "GET /api/chat-threads/:threadId/connector-access",
     "PUT /api/chat-threads/:threadId/connector-current",
@@ -33,6 +33,21 @@
     "POST /api/vnc/authorizations/:id/revoke",
     "POST /api/ios-live-activities",
     "DELETE /api/ios-live-activities",
-    "GET /api/chat-threads/:threadId/artifacts"
+    "GET /api/chat-threads/:threadId/artifacts",
+    "GET /api/chat-threads/:id/draft",
+    "PATCH /api/chat-threads/:id",
+    "GET /api/connectors/connected",
+    "POST /api/connector-accounts/:connectionId/default",
+    "GET /api/model-catalog",
+    "GET /api/run-models",
+    "GET /api/user-model-preference",
+    "GET /api/user-preferences",
+    "GET /api/instructions",
+    "PUT /api/instructions",
+    "GET /api/billing/usage-pack-credits",
+    "GET /api/feature-switches",
+    "POST /api/realtime/token",
+    "GET /api/projects",
+    "GET /api/org"
   ]
 }

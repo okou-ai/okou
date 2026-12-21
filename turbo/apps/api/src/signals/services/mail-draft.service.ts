@@ -1,4 +1,5 @@
 import {
+  gmailLinkConflict,
   readGmailLinkMetadata,
   gmailReviewPolicy$,
   reviewedGmailSend$,
@@ -446,9 +447,12 @@ async function mailGetProviderDraft(
     };
   },
   signal: AbortSignal,
-): Promise<LinkMetadata | OutlookMailValue | null> {
+): Promise<LinkMetadata | OutlookMailValue | MailAccessFailure | null> {
   if (args.useGmailMcp) {
     const draft = await readGmailLinkMetadata(args, signal);
+    if ("kind" in draft) {
+      return draft;
+    }
     const sender = parseFromHeader(draft.sender, args.fallbackSender);
     return {
       draftId: draft.id,
@@ -2901,11 +2905,11 @@ export const linkMailDraft$ = command(
     signal.throwIfAborted();
     if (!settled.ok) {
       if (useGmailMcp) {
-        return {
-          kind: "conflict",
-          message:
-            "Gmail MCP could not verify this draft. Ask the user to review it in Gmail. Do not recreate the draft or retry via REST.",
-        };
+        return gmailLinkConflict(
+          settled.error instanceof HttpStatusError
+            ? `Gmail MCP returned HTTP ${settled.error.status} while reading this draft.`
+            : "Gmail MCP could not verify this draft.",
+        );
       }
       if (
         settled.error instanceof OutlookRequestError &&
@@ -2927,6 +2931,9 @@ export const linkMailDraft$ = command(
     const mail = settled.value;
     if (!mail) {
       return { kind: "not_found", message: `${providerName} draft not found` };
+    }
+    if ("kind" in mail) {
+      return mail;
     }
     if ("isDraft" in mail && !mail.isDraft) {
       return {

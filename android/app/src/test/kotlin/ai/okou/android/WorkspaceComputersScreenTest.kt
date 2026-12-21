@@ -279,6 +279,7 @@ class WorkspaceComputersScreenTest {
             .onNodeWithTag("computers-directory")
             .performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
         compose.onNodeWithText("1 / 5").assertIsDisplayed()
+        compose.onNodeWithText("Connect").assertDoesNotExist()
         compose
             .onNodeWithTag(computerRowKey("dev-owned"))
             .assertIsDisplayed()
@@ -296,7 +297,11 @@ class WorkspaceComputersScreenTest {
 
     @Test
     fun scopeFilterHidesCloudCardAndShowsSharedEmptyRecovery() {
-        val model = buildModel(StubDirectoryService(listOf(ownedDevice())))
+        val model =
+            buildModel(
+                StubDirectoryService(listOf(ownedDevice())),
+                switches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
+            )
         compose.setContent {
             OkouTheme(false) {
                 WorkspaceHubStandalone(
@@ -310,12 +315,15 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("cloud-manage-limit").assertDoesNotExist()
+        compose.onNodeWithText("Connect").assertExists()
         compose.onNodeWithTag("computers_scope_filter").performClick()
         compose.onNodeWithText("Shared with me").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithTag("cloud-computers-section").assertDoesNotExist()
         compose.onNodeWithText("No shared computers").assertIsDisplayed()
+        compose.onNodeWithText("Connect a computer").assertDoesNotExist()
+        compose.onNodeWithText("Connect").assertDoesNotExist()
         compose.onNodeWithText("Show all computers").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("cloud-computers-section").assertIsDisplayed()
@@ -337,6 +345,7 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose.onNodeWithText("Mac permissions").assertDoesNotExist()
         compose.onNodeWithTag("computer-update-button").assertIsDisplayed()
         compose.onNodeWithTag("computer-agent-access-row").assertIsDisplayed().performClick()
         compose.waitForIdle()
@@ -462,6 +471,7 @@ class WorkspaceComputersScreenTest {
 
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
         compose.onNodeWithText("Shared with you").assertIsDisplayed()
+        compose.onNodeWithText("Mac permissions").assertDoesNotExist()
         compose.onNodeWithTag("computer-agent-access-row").assertIsDisplayed()
         compose.onNodeWithText("Connections").assertIsDisplayed()
 

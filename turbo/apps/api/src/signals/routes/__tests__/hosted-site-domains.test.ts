@@ -24,6 +24,7 @@ import { hostedSiteAccessRoutes } from "../hosted-site-access";
 import { hostedSiteDomainRoutes } from "../hosted-site-domains";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -113,6 +114,7 @@ async function publishPublicSite(owner: ApiTestUser) {
       },
     ],
   });
+  await uploadHostedTextFiles(prepared, { "/index.html": html });
   await host.completeHostedSite(owner, prepared.deploymentId);
   return { siteId: prepared.siteId, publicSlug: prepared.publicSlug };
 }

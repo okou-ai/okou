@@ -94,7 +94,7 @@ arriving on existing connections during shutdown receive 503, including health
 checks. It lets cancellation cleanup drain naturally, with a four-second limit
 before a nonzero forced exit closes remaining handles. This deadline stays in
 effect even after HTTP connections close, and does not keep a drained process
-alive. Vercel owns its separate function lifecycle; this policy does not change it.
+alive. This shutdown policy applies only to the standalone server.
 
 ### Browser on the host
 

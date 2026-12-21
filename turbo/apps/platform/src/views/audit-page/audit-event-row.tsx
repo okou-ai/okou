@@ -10,6 +10,8 @@ import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
 import { AuditEventDetail } from "./audit-event-detail.tsx";
 import { auditEventHeading } from "./audit-labels.ts";
 import {
+  AUDIT_ROW_CLASS,
+  AUDIT_ROW_TRIGGER_CLASS,
   AuditOutcome,
   AuditResourceIcon,
   useAuditConnector,
@@ -193,8 +195,11 @@ export function AuditEventRow({
   const threadTitle = event.threadId ? event.threadTitle?.trim() : null;
 
   return (
-    <Collapsible.Root data-audit-event-id={event.id}>
-      <Collapsible.Trigger className="group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left max-sm:gap-2.5 max-sm:px-2.5 outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+    <Collapsible.Root
+      data-audit-event-id={event.id}
+      className={AUDIT_ROW_CLASS}
+    >
+      <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
         <AuditResourceIcon event={event} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">

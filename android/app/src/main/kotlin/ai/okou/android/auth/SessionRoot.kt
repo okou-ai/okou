@@ -426,6 +426,7 @@ internal fun SessionRoot(
                                 feedbackInOverlay = feedbackInOverlay,
                                 debugRunLinksEnabled = switches?.debug == true,
                                 htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
+                                chatFormsEnabled = switches?.chatForms == true,
                                 actionOrgId = identity.workspaceId,
                                 actionUserId = identity.userId,
                                 workspaceName = ready?.organization?.name ?: workspace?.name,

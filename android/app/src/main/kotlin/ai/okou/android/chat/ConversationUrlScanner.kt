@@ -19,6 +19,7 @@ internal data class ConversationActionContext(
     val orgId: String? = null,
     val userId: String? = null,
     val htmlPreviewEnabled: Boolean = false,
+    val chatFormsEnabled: Boolean = false,
 )
 
 internal sealed interface ConversationActionBlock {

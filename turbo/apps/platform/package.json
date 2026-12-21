@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app",
-  "version": "0.1337.1",
+  "version": "0.1337.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@axiomhq/js": "^2.0.0",
-    "@base-ui/react": "^1.7.0",
+    "@base-ui/react": "^1.10.0",
     "@clerk/localizations": "^4.27.0",
     "@clerk/react": "^6.19.6",
     "@clerk/shared": "4.49.0",

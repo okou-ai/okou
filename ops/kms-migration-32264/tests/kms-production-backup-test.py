@@ -65,8 +65,9 @@ class BackupCliTest(unittest.TestCase):
                 "DOPPLER_SERVICE_IDENTITY_ID": "c0c87790-e651-45dd-b7fa-c5ed07bb990f",
                 "ACTIONS_ID_TOKEN_REQUEST_URL": "https://pipelines.actions.githubusercontent.com/oidc?existing=1",
                 "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "github-request-fixture",
-                "VERCEL_TOKEN": "vercel-fixture-secret",
-                "EXPECTED_DEPLOYMENT_ID": "dpl_fixture",
+                "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
+                "CLOUDFLARE_API_TOKEN": "cf-fixture-secret",
+                "EXPECTED_DEPLOYMENT_ID": "33333333-3333-3333-3333-333333333333",
                 "UNRELATED_SECRET": "must-not-enter-the-backup",
             }
             env.update(overrides or {})
@@ -88,7 +89,7 @@ class BackupCliTest(unittest.TestCase):
                 CONFIGURATION["AWS_SECRET_ACCESS_KEY"],
                 "oidc-fixture-secret",
                 "doppler-fixture-secret",
-                "vercel-fixture-secret",
+                "cf-fixture-secret",
                 env["UNRELATED_SECRET"],
             ]:
                 self.assertNotIn(
@@ -107,7 +108,7 @@ class BackupCliTest(unittest.TestCase):
         self.assertEqual(snapshot["configuration"], CONFIGURATION)
         self.assertEqual(
             snapshot["deployment"],
-            {"id": "dpl_fixture", "url": "fixture.vm6.ai", "commit": "b" * 40},
+            {"id": "33333333-3333-3333-3333-333333333333", "url": "api.okou.ai", "commit": "b" * 40},
         )
         self.assertEqual(snapshot["workflow"]["runId"], "12345")
         self.assertTrue(report["readbackVerified"])
@@ -154,7 +155,7 @@ class BackupCliTest(unittest.TestCase):
             {"GITHUB_REPOSITORY_ID": "1"},
             {"SECRETS_KMS_KEY_ID": "alias/unexpected"},
             {"DOPPLER_SERVICE_IDENTITY_ID": "development-identity"},
-            {"EXPECTED_DEPLOYMENT_ID": "dpl_unexpected"},
+            {"EXPECTED_DEPLOYMENT_ID": "11111111-1111-1111-1111-111111111111"},
         ]:
             with self.subTest(overrides=overrides):
                 result, state, report = self.invoke(overrides=overrides)

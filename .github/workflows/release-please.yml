@@ -1760,9 +1760,6 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    outputs:
-      deployment_url: ${{ steps.deploy.outputs.url }}
-      vercel_dashboard_url: ${{ steps.vercel-dashboard.outputs.url }}
     permissions:
       contents: read
       deployments: write
@@ -1789,18 +1786,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build API Production Artifact
+      - name: Check API Worker production deployment contracts
+        id: api-worker-checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
+          pnpm --dir turbo/apps/api test:worker-build
+
+      - name: Build API Worker production artifact
+        id: api-worker-build
         run: pnpm --dir turbo/apps/api build
 
       - name: Install neonctl
         run: npm install -g neonctl@2.15.0
-
-      - name: Initialize API deployment toolchain
-        uses: ./.github/actions/vercel-setup
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ vars.VERCEL_TEAM_ID }}
-          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID_API }}
 
       - name: Get Production Database URL
         id: get-db-url
@@ -1828,7 +1827,6 @@ jobs:
         id: api-production-env
         uses: ./.github/actions/web-api-env
         with:
-          app: api
           environment: production
           database-url: ${{ steps.get-db-url.outputs.database-url }}
           app-url: https://app.okou.ai
@@ -1840,8 +1838,7 @@ jobs:
           REPO_SECRETS_JSON: ${{ toJSON(secrets) }}
           DOPPLER_SECRETS_JSON: ${{ toJSON(steps.doppler-oauth.outputs) }}
 
-      # Validate before migrations or either API deployment. Its decoded record
-      # lets the Vercel and Worker runtimes skip schema validation.
+      # Validate the shared inputs before publishing defaults and migrating.
       - name: Validate API production environment
         shell: bash
         env:
@@ -1849,7 +1846,7 @@ jobs:
         run: pnpm --dir turbo/apps/api env:validate "$API_ENV_FILE"
 
       # Members without saved personal Instructions reference this default, so
-      # publish it before migrations or either API deployment serves the release.
+      # publish it before migrations and Worker deployment.
       - name: Publish default personal Instructions
         shell: bash
         env:
@@ -2018,67 +2015,10 @@ jobs:
         id: timer
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy API Production
-        id: deploy
-        uses: ./.github/actions/vercel-deploy
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ vars.VERCEL_TEAM_ID }}
-          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID_API }}
-          environment: production
-          deployment-env: api
-          prebuilt: "true"
-          prebuilt-build-command: |
-            rm -rf .vercel/output
-            cp -R turbo/apps/api/.vercel/output .vercel/output
-          environment-file: ${{ steps.api-production-env.outputs.file }}
-          skip-start: "true"
-          skip-finish: "true"
-          skip-setup: "true"
-
-      - name: Resolve Vercel dashboard URL
-        id: vercel-dashboard
-        if: ${{ steps.deploy.outputs.url != '' }}
-        uses: ./.github/actions/vercel-dashboard-url
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          deployment-url: ${{ steps.deploy.outputs.url }}
-
-      # Require both API deployments before reporting release success.
-      - name: Check API Worker production deployment contracts
-        id: api-worker-checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
-      - name: Confirm Vercel has released the API schedules
-        id: check-vercel-crons
-        shell: bash
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          TEAM: ${{ vars.VERCEL_TEAM_ID }}
-          PROJECT: ${{ vars.VERCEL_PROJECT_ID_API }}
-        run: |
-          set -euo pipefail
-          printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" |
-            curl --disable -fsS --max-time 20 --header @- \
-              "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" |
-            jq -e --arg project "$PROJECT" --arg team "$TEAM" '
-              .id == $project and .accountId == $team and
-              (.crons == null or .crons.definitions == [])
-            ' >/dev/null || {
-              echo "::error::Could not confirm that Vercel API schedules are empty. Check both schedulers before proceeding."
-              exit 1
-            }
-
-      - name: Build and deploy API Worker production
+      - name: Deploy API Worker production
         id: api-worker-deploy
         env:
           API_ENV_FILE: ${{ steps.api-production-env.outputs.file }}
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           # Production must never inherit a preview or staging Google identity.
@@ -2093,7 +2033,7 @@ jobs:
         id: api-worker-verify
         shell: bash
         env:
-          WORKER_URL: ${{ steps.api-worker-deploy.outputs.worker-url }}
+          WORKER_URL: https://api.okou.ai
           EXPECTED_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
         run: |
           set -euo pipefail
@@ -2111,21 +2051,23 @@ jobs:
         if: >-
           always() && (
             steps.api-worker-checks.outcome == 'failure' ||
+            steps.api-worker-build.outcome == 'failure' ||
             steps.api-worker-deploy.outcome == 'failure' ||
             steps.api-worker-verify.outcome == 'failure'
           )
         shell: bash
         env:
           WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
+          WORKER_BUILD_OUTCOME: ${{ steps.api-worker-build.outcome }}
           WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
           WORKER_VERIFY_OUTCOME: ${{ steps.api-worker-verify.outcome }}
         run: |
           set -euo pipefail
-          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME, verify=$WORKER_VERIFY_OUTCOME)."
+          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME, verify=$WORKER_VERIFY_OUTCOME)."
           {
             echo "### API Worker production failed"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME; verification: $WORKER_VERIFY_OUTCOME."
-            echo "See the Worker steps above. Production traffic remains on the canonical API."
+            echo "Checks: $WORKER_CHECKS_OUTCOME; build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME; verification: $WORKER_VERIFY_OUTCOME."
+            echo "Check the active Worker deployment and api.okou.ai before retrying."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Finish GitHub Deployment
@@ -2138,7 +2080,7 @@ jobs:
           token: ${{ github.token }}
           status: ${{ job.status }}
           env: ${{ steps.deployment.outputs.env }}
-          env_url: ${{ steps.vercel-dashboard.outputs.url }}
+          env_url: https://api.okou.ai
           deployment_id: ${{ steps.deployment.outputs.deployment_id }}
 
       - name: Calculate duration

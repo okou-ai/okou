@@ -134,6 +134,7 @@ fun ComputerDetailHost(
     onBack: () -> Unit,
     onDeleted: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onNewChat: (suspend (String, String) -> Boolean)? = null,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
@@ -349,6 +350,7 @@ fun ComputerDetailHost(
                                 state = displayedState,
                                 model = model,
                                 enabled = actionsEnabled && !mutating,
+                                onNewChat = onNewChat,
                             )
                         }
 

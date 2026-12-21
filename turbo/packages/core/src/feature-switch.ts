@@ -93,17 +93,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WebsiteMotionPreviews]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Play muted previews of visible website templates in the composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse website examples by purpose and search them in the composer tray.",
+      "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -171,13 +164,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.MarkdownFootnotes]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -215,6 +201,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show current connector and device permissions in Settings under Access history.",
     enabled: true,
+  },
+  [FeatureSwitchKey.AuditPermissionSearch]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Search connectors and devices on the Current permissions tab in Settings > Audit Logs.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
