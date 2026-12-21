@@ -1710,6 +1710,8 @@
       "add": "जोड़ें",
       "configureModel": "मॉडल कॉन्फ़िगर करें",
       "create": {
+        "imageSize": "इमेज का आकार",
+        "imageSizeAuto": "अपने आप आकार चुनें",
         "slideCount": "स्लाइड की संख्या",
         "slideCountAuto": "स्वचालित",
         "slideCountRange": "{{range}} स्लाइड"
@@ -1844,11 +1846,11 @@
     },
     "documentTitle": "चैट",
     "elicitation": {
+      "allowAndContinue": "अनुमति दें और जारी रखें",
       "cancelRequest": "अनुरोध रद्द करें",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "अस्वीकार करें",
       "declineAnswer": "जवाब देने से मना करें",
-      "defaultTitle": "कार्रवाई आवश्यक है",
       "gmail": {
         "name": "Gmail",
         "policyReason": "आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।",
@@ -1857,7 +1859,10 @@
         "reviewRequest": "Gmail के इस अनुरोध की समीक्षा करें",
         "searchEmails": "अपने ईमेल खोजें"
       },
+      "grantScope": "इस वर्कस्पेस में आपके सभी खातों और चैट के साथ-साथ इस टूल नाम वाले सभी रूट पर लागू होगा।",
+      "grantTitle": "{{slug}} को {{toolName}} इस्तेमाल करने दें?",
       "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
+      "loading": "अनुरोध लोड हो रहा है…",
       "nextQuestion": "अगला प्रश्न",
       "no": "नहीं",
       "notifyApproval": "सेव की गई मंज़ूरी चैट में भेजें",

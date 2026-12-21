@@ -227,13 +227,15 @@ test("Website from the Create card shows only its examples under its own title a
 });
 
 test.each([
-  { categories: true, motion: true },
-  { categories: true, motion: false },
-  { categories: false, motion: true },
-  { categories: false, motion: false },
+  { page: false, categories: true, motion: true },
+  { page: false, categories: true, motion: false },
+  { page: false, categories: false, motion: true },
+  { page: false, categories: false, motion: false },
+  { page: true, categories: true, motion: true },
+  { page: true, categories: false, motion: true },
 ])(
-  "website covers follow visibility and reduced motion with categories=$categories and motion=$motion",
-  async ({ categories, motion }) => {
+  "website covers follow visibility and reduced motion with page=$page, categories=$categories and motion=$motion",
+  async ({ page, categories, motion }) => {
     mockTemplateChat();
     const reduced = (query: string) => {
       return (
@@ -264,27 +266,29 @@ test.each([
       context,
       path: "/",
       featureSwitches: {
+        [FeatureSwitchKey.PresentationTemplatePage]: page,
         [FeatureSwitchKey.ComposerWebsiteCategories]: categories,
         [FeatureSwitchKey.WebsiteMotionPreviews]: motion,
       },
     });
     const panel = await openCreateTab("Website");
+    const prefix = page ? "" : "Use template ";
     const posterName = categories
       ? "Court and lesson booking"
-      : "Use template Blueprint Grid";
+      : `${prefix}Blueprint Grid`;
     const poster = await within(panel).findByLabelText(posterName);
     expect(poster.querySelector("img")).toBeInTheDocument();
     expect(poster.querySelector("video")).toBeNull();
 
-    const name = categories ? "Conference registration" : "Use template Cobalt";
+    const name = categories ? "Conference registration" : `${prefix}Cobalt`;
     const card = await within(panel).findByLabelText(name);
     const video = card.querySelector("video")!;
     const scroller = card.closest<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
+      page ? "[data-template-scroller]" : '[data-slot="scroll-area-viewport"]',
     )!;
-    const viewport = card.closest<HTMLElement>(
-      '[data-slot="scroll-area-root"]',
-    )!;
+    const viewport = page
+      ? scroller
+      : card.closest<HTMLElement>('[data-slot="scroll-area-root"]')!;
     vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 100, 900, 250),
     );

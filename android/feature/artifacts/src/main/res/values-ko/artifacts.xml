@@ -38,6 +38,9 @@
     <string name="artifact_content_copied">내용이 복사됨</string>
     <string name="artifact_content_copy_failed">내용을 복사할 수 없습니다.</string>
     <string name="artifact_wrap_lines">자동 줄 바꿈</string>
+    <string name="artifact_diff_jump">변경 사항으로 이동</string>
+    <string name="artifact_diff_previous">이전 변경 사항</string>
+    <string name="artifact_diff_next">다음 변경 사항</string>
     <string name="artifact_share_link">링크 공유</string>
     <string name="artifact_manage_access">액세스 관리</string>
     <string name="artifact_link_private">초대받은 사람</string>

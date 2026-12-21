@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">尚未连接模型账号</string>
     <string name="settings_accounts_empty_help">连接订阅后可查看配额并选择账号。</string>
     <string name="settings_account_connect">连接账号</string>
-    <string name="settings_account_add">添加账号</string>
+    <string name="settings_account_limit_reached">已达到 %1$d 个账号的上限。</string>
     <string name="settings_account_more">%1$s 账号 %2$s 的更多操作</string>
     <string name="settings_account_disconnect">解绑</string>
     <string name="settings_account_disconnect_title">解绑 %1$s 账号？</string>

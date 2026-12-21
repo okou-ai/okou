@@ -1,3 +1,7 @@
+import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
+import { Check, ChevronDown, PowerOff } from "lucide-react";
+import { cn, PopoverItem } from "@okouai/ui";
+import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   IMAGE_MODEL_PRICE_TIER,
@@ -86,31 +90,50 @@ function ImageModelOption({
   label,
   vendor,
   restricted,
+  drawer,
 }: {
   readonly model: ImageModel;
   readonly label: string;
   readonly vendor: ImageModelLogoVendor;
   readonly restricted: boolean;
+  readonly drawer?: { selected: boolean; choose: () => void };
 }) {
   const tier = IMAGE_MODEL_PRICE_TIER[model];
 
-  return (
-    <SelectItem value={model} className="*:min-w-0 *:flex-1">
-      <span className="flex min-w-0 items-center gap-2">
-        <ImageModelLogo vendor={vendor} />
-        <span className="min-w-0">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{label}</span>
-            {restricted && <ProBadge />}
-          </span>
-        </span>
-        <span
-          className="ml-auto shrink-0 pl-4 text-xs font-medium text-muted-foreground"
-          aria-description={getMediaModelPriceTierLabel(tier)}
-        >
-          {tier}
+  const content = (
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      <ImageModelLogo vendor={vendor} />
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{label}</span>
+          {restricted && <ProBadge />}
         </span>
       </span>
+      <span
+        className="ml-auto shrink-0 pl-4 text-xs font-medium text-muted-foreground"
+        aria-description={getMediaModelPriceTierLabel(tier)}
+      >
+        {tier}
+      </span>
+    </span>
+  );
+  if (drawer) {
+    return (
+      <DrawerPrimitive.Close
+        render={
+          <PopoverItem className="min-h-12 text-sm aria-pressed:bg-state-selected" />
+        }
+        aria-pressed={drawer.selected}
+        onClick={drawer.choose}
+      >
+        {content}
+        <Check aria-hidden className={cn(!drawer.selected && "invisible")} />
+      </DrawerPrimitive.Close>
+    );
+  }
+  return (
+    <SelectItem value={model} className="*:min-w-0 *:flex-1">
+      {content}
     </SelectItem>
   );
 }
@@ -139,15 +162,97 @@ function useImageModelUpgrade(
   };
 }
 
-export function ImageModelPicker({
-  composer,
-  preferred,
+function ImageModelDrawer({
   label,
-  disabled,
+  offLabel,
+  current,
+  off,
+  unavailable,
+  isRestricted,
   onSelect,
-  upgrade,
 }: {
+  readonly label: string;
+  readonly offLabel: string;
+  readonly current: ImageModel | null;
+  readonly off: boolean;
+  readonly unavailable: boolean;
+  readonly isRestricted: (model: ImageModel) => boolean;
+  readonly onSelect: (value: ImageModel | "off") => void;
+}) {
+  const options = imageModelPickerOptions(current);
+  const valueLabel = off ? offLabel : current && imageModelLabel(current);
+  const vendor = options.find((option) => {
+    return option.value === current;
+  })?.vendor;
+  return (
+    <ComposerImageDrawer
+      label={label}
+      trigger={
+        <button
+          type="button"
+          disabled={unavailable}
+          aria-label={label}
+          aria-description={valueLabel ?? undefined}
+          className="@container/model flex h-8 min-w-8 max-w-40 flex-1 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
+        >
+          {!off && vendor && (
+            <span className="@min-[4rem]/model:hidden">
+              <ImageModelLogo vendor={vendor} />
+            </span>
+          )}
+          <span
+            className={cn(
+              "truncate",
+              !off && vendor && "hidden @min-[4rem]/model:block",
+            )}
+          >
+            {valueLabel}
+          </span>
+          <ChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
+        </button>
+      }
+    >
+      <div className="min-h-0 overflow-y-auto">
+        {options.map(({ value, label: modelLabel, vendor }) => {
+          return (
+            <ImageModelOption
+              key={value}
+              model={value}
+              label={modelLabel}
+              vendor={vendor}
+              restricted={isRestricted(value)}
+              drawer={{
+                selected: !off && value === current,
+                choose: () => {
+                  onSelect(value);
+                },
+              }}
+            />
+          );
+        })}
+        <div className="mt-1 border-t border-divider pt-1">
+          <DrawerPrimitive.Close
+            render={
+              <PopoverItem className="min-h-12 text-sm aria-pressed:bg-state-selected" />
+            }
+            aria-pressed={off}
+            onClick={() => {
+              onSelect("off");
+            }}
+          >
+            <PowerOff aria-hidden />
+            {offLabel}
+            {off && <Check aria-hidden className="ml-auto" />}
+          </DrawerPrimitive.Close>
+        </div>
+      </div>
+    </ComposerImageDrawer>
+  );
+}
+
+interface ImageModelPickerProps {
   readonly composer?: {
+    readonly mobile: boolean;
     readonly off: boolean;
     readonly onTurnOff: () => void;
   };
@@ -156,12 +261,15 @@ export function ImageModelPicker({
   readonly disabled: boolean;
   readonly onSelect: (model: ImageModel) => void;
   readonly upgrade: ImageModelUpgradeDialogSignals;
-}) {
-  const { t } = useTranslation();
-  const offLabel = t(($) => {
-    return $.remoteDevices.off;
-  });
-  const upgrading = useGet(upgrade.open$);
+}
+
+function useImageModelSelection({
+  composer,
+  preferred,
+  disabled,
+  onSelect,
+  upgrade,
+}: ImageModelPickerProps) {
   const billing = useLoadable(billingStatusAsync$);
   const setUpgrading = useSet(upgrade.open$);
   const showUpgrade = useImageModelUpgrade(setUpgrading, Boolean(composer));
@@ -171,15 +279,11 @@ export function ImageModelPicker({
   };
   const current =
     preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
-  const valueLabel = composer?.off
-    ? offLabel
-    : current && imageModelLabel(current);
-  const options = imageModelPickerOptions(current);
   const unavailable =
     disabled || current === null || billing.state !== "hasData";
   const handleChange = (
     value: string | null,
-    details: SelectPrimitive.Root.ChangeEventDetails,
+    details?: SelectPrimitive.Root.ChangeEventDetails,
   ) => {
     if (composer && value === "off" && !unavailable) {
       if (!composer.off) {
@@ -189,13 +293,13 @@ export function ImageModelPicker({
     }
     const model = value === null ? undefined : resolveImageModel(value);
     if (!model || unavailable) {
-      details.cancel();
+      details?.cancel();
       return;
     }
     if (
       !composer?.off &&
       model === current &&
-      (details.reason === "none" || current !== preferred || composer)
+      (details?.reason === "none" || current !== preferred || composer)
     ) {
       return;
     }
@@ -205,6 +309,38 @@ export function ImageModelPicker({
     }
     onSelect(model);
   };
+  return { current, unavailable, isRestricted, handleChange, setUpgrading };
+}
+
+export function ImageModelPicker(props: ImageModelPickerProps) {
+  const { composer, label, upgrade } = props;
+  const { current, unavailable, isRestricted, handleChange, setUpgrading } =
+    useImageModelSelection(props);
+  const { t } = useTranslation();
+  const offLabel = t(($) => {
+    return $.remoteDevices.off;
+  });
+  const upgrading = useGet(upgrade.open$);
+  if (composer?.mobile) {
+    return (
+      <>
+        <ImageModelDrawer
+          label={label}
+          offLabel={offLabel}
+          current={current}
+          off={composer.off}
+          unavailable={unavailable}
+          isRestricted={isRestricted}
+          onSelect={handleChange}
+        />
+        <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
+      </>
+    );
+  }
+  const valueLabel = composer?.off
+    ? offLabel
+    : current && imageModelLabel(current);
+  const options = imageModelPickerOptions(current);
   return (
     <>
       <Select

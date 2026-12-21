@@ -204,12 +204,6 @@ describe("subscription usage CLI wire parity", () => {
             );
           },
         ),
-        http.get("https://api.anthropic.com/api/oauth/usage", ({ request }) => {
-          return recordAndReply(
-            request,
-            parityStaticBody("GET https://api.anthropic.com/api/oauth/usage"),
-          );
-        }),
         http.post(LOAD_CODE_ASSIST_URL, ({ request }) => {
           return recordAndReply(
             request,
@@ -329,7 +323,7 @@ describe("subscription usage CLI wire parity", () => {
       );
       expect(agyCompleted.body).toMatchObject({ status: "complete" });
 
-      // 5. Forced subscription list refresh exercises runtime refresh across all 3 providers
+      // 5. Refresh Codex and Antigravity alongside the connected Claude profile.
       const refreshed = await accept(
         app(thirdPartySubscriptionsMainContract).list({
           headers,
@@ -351,9 +345,7 @@ describe("subscription usage CLI wire parity", () => {
           expect.objectContaining({
             id: claudeCreated.body.provider.id,
             planType: "max",
-            subscriptionUsage: expect.objectContaining({
-              fiveHour: expect.objectContaining({ usedPercent: 25 }),
-            }),
+            subscriptionUsage: null,
           }),
           expect.objectContaining({
             type: "antigravity",
@@ -394,14 +386,6 @@ describe("subscription usage CLI wire parity", () => {
           label: "Claude Code profile",
           method: "GET",
           url: "https://api.anthropic.com/api/oauth/profile",
-          cliRecords: claudeCliRaw,
-          allowMultipleCli: false,
-          allowMultipleApi: true,
-        },
-        {
-          label: "Claude Code usage",
-          method: "GET",
-          url: "https://api.anthropic.com/api/oauth/usage",
           cliRecords: claudeCliRaw,
           allowMultipleCli: false,
           allowMultipleApi: false,

@@ -23,20 +23,28 @@ use crate::tests::status_active_run_records;
 
 #[test]
 fn completion_reason_uses_diagnostic_for_generic_failure() {
-    for (framework, reason, expected) in [
+    for (framework, class, reason, expected) in [
         (
             AgentFramework::ClaudeCode,
+            FailureClass::CliNonzero,
             FailureReason::UsageLimit,
             RequestFailureReason::UsageLimit,
         ),
         (
             AgentFramework::Codex,
+            FailureClass::CliNonzero,
             FailureReason::UnsupportedModel,
             RequestFailureReason::UnsupportedModel,
         ),
+        (
+            AgentFramework::Codex,
+            FailureClass::CliExecutionError,
+            FailureReason::HeartbeatFailed,
+            RequestFailureReason::HeartbeatFailed,
+        ),
     ] {
         let diagnostic = FailureDiagnostic::new(
-            FailureClass::CliNonzero,
+            class,
             framework,
             PromptMetadata::from_prompt("plain prompt"),
         )

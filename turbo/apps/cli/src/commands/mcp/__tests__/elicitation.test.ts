@@ -290,7 +290,7 @@ describe("okou mcp form elicitation", () => {
     expect(parsedUrl).not.toBeNull();
     expect(parsedUrl?.requestId).toBe(firstOutput.elicitationId);
     expect(parsedUrl?.threadId).toBe(THREAD_ID);
-    expect(parsedUrl?.payload.title).toBe("Use this data?");
+    expect(parsedUrl?.payload).toMatchObject({ title: "Use this data?" });
 
     expect(outputText(consoleLog)).not.toContain("opaque-binding-token");
     vi.stubEnv("XDG_CACHE_HOME", join(tempDir, "fresh-run"));
@@ -892,7 +892,9 @@ describe("okou mcp form elicitation", () => {
     );
     expect(parsed?.requestId).toBe(out.elicitationId);
     expect(parsed?.threadId).toBe(THREAD_ID);
-    expect(parsed?.payload.source).toBe("gwscli");
-    expect(parsed?.payload.title).toBe("Gmail approval");
+    expect(parsed?.payload).toMatchObject({
+      source: "gwscli",
+      title: "Gmail approval",
+    });
   });
 });

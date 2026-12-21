@@ -26,6 +26,11 @@ import {
 } from "@okouai/api-contracts/contracts/connectors";
 import type { PublicConnectorCatalogDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  gmailFilterScopeEnabled,
+  oauthRequestMethod,
+} from "../services/connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 
@@ -373,10 +378,16 @@ const connectNoAuthBuiltinConnectorInner$ = command(
 const accountMutationLog = logger("api:connector-account-mutation");
 
 type StartGrant = "auth-code" | "openid-auth";
+const gmailFilterScopeEnabled$ = gmailFilterScopeEnabled(
+  organizationAuthContext$,
+);
 
 async function prepareAuthorization(
   request: Request,
-  resolved: ResolvedConnectorActionMethod,
+  resolved: Pick<
+    ResolvedConnectorActionMethod,
+    "connectorSlug" | "authMethodId" | "method"
+  >,
   body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
   expectedGrantKind: StartGrant,
   signal: AbortSignal,
@@ -507,9 +518,14 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
         missingGrantWhenAbsent: true,
       });
     }
+    const method = oauthRequestMethod(
+      resolved.runtimeMethod,
+      isGmailConnector(connectorSlug) && (await get(gmailFilterScopeEnabled$)),
+    );
+    signal.throwIfAborted();
     const attempt = await prepareAuthorization(
       get(request$).raw,
-      resolved,
+      { connectorSlug, authMethodId: resolved.authMethodId, method },
       bodyResult.data,
       expectedGrantKind,
       signal,
@@ -561,7 +577,7 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
         authMethod: resolved.authMethodId,
         userId: auth.userId,
         orgId: auth.orgId,
-        oauthRequestedScopes: requestedScopeSnapshot(resolved.method.grant),
+        oauthRequestedScopes: requestedScopeSnapshot(method.grant),
         accountMutation: account,
         expiresAt: connectorOAuthStateExpiresAt(),
       })

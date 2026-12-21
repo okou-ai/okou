@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import ai.okou.android.connectors.MemberToolGrant
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -14,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
 internal fun ElicitationActionCard(
@@ -38,68 +41,54 @@ internal fun ElicitationActionCard(
             null -> request.payload
             is MemberConfirmationState.Pending -> memberState.payload
             is MemberConfirmationState.Answered -> memberState.payload
-            MemberConfirmationState.Unavailable -> {
-                if (entry.isReceipt) {
-                    ConversationActionCard(
-                        R.string.elicitation_title,
-                        modifier,
-                        testTag = "elicitation-action-card",
-                    ) {
-                        ElicitationStatus(entry)
-                    }
-                } else {
-                    ConversationUnavailableActionCard(modifier)
-                }
-                return
-            }
-            MemberConfirmationState.Unloaded,
-            MemberConfirmationState.Loading,
-            MemberConfirmationState.LoadFailed -> {
-                MemberConfirmationPreviewCard(
-                    entry = entry,
-                    memberState = memberState,
-                    onViewDetails = { model.loadMemberConfirmation(request) },
-                    modifier = modifier,
-                )
-                return
-            }
+            else -> null
         }
-    val focus =
-        rememberCardOverlayFocus(
-            cards,
-            request,
-            busy = entry == FollowupState.Sending || state.editor != null,
-            enabled = state.editor == null && entry.canSend && !state.isCheckingStatus,
-        )
-
-    val schema = payload.schema
-    val form = schema.fields.isNotEmpty()
-    val choice = schema.inlineChoice
-    val opensSheet = form && choice == null
-    val answer = state.inlineDraft
+    val grant = request.payload.grant
     val sending = entry == FollowupState.Sending
     val savedDecision =
         (memberState as? MemberConfirmationState.Answered)?.takeUnless {
             sending && state.pendingAction != ElicitationPendingAction.Notify
         }
     val showSavedDecision = savedDecision != null
+    val showInput = !entry.isReceipt && !state.isCheckingStatus && !showSavedDecision
     ConversationActionCard(
-        R.string.elicitation_title,
+        null,
         modifier,
         testTag = "elicitation-action-card",
-        titleText = payload.title,
+        titleText = grant?.let { grantTitle(it) } ?: payload?.title,
     ) {
-        payload.source?.let { ConversationActionText(it) }
-        payload.toolContext?.let { ConversationActionText(it) }
-        ConversationActionText(payload.message)
         val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
+        if (grant != null) {
+            ConversationActionText(stringResource(R.string.elicitation_grant_scope))
+            if (showInput) GrantDuration(request, model, state, actionsEnabled)
+        } else if (payload != null) {
+            payload.source?.let { ConversationActionText(it) }
+            payload.toolContext?.let { ConversationActionText(it) }
+            ConversationActionText(payload.message)
+        }
+        if (payload == null) {
+            MemberConfirmationStatus(request, model, state)
+            return@ConversationActionCard
+        }
+        val focus =
+            rememberCardOverlayFocus(
+                cards,
+                request,
+                busy = sending || state.editor != null,
+                enabled = actionsEnabled,
+            )
+        val schema = payload.schema
+        val form = schema.fields.isNotEmpty()
+        val choice = schema.inlineChoice
+        val opensSheet = form && choice == null
+        val answer = state.inlineDraft
         val questionLabels =
             ChatQuestionAnswerLabels(
                 yes = stringResource(R.string.elicitation_yes),
                 no = stringResource(R.string.elicitation_no),
                 skipped = stringResource(R.string.elicitation_skipped),
             )
-        if (!entry.isReceipt && !state.isCheckingStatus && !showSavedDecision && choice != null) {
+        if (grant == null && showInput && choice != null) {
             ElicitationActionField(
                 key = choice.key,
                 field = choice.value,
@@ -161,12 +150,15 @@ internal fun ElicitationActionCard(
                 } else {
                     val primaryLabel =
                         stringResource(
-                            if (opensSheet) R.string.elicitation_answer
-                            else R.string.elicitation_submit,
+                            when {
+                                grant != null -> R.string.elicitation_allow
+                                opensSheet -> R.string.elicitation_answer
+                                else -> R.string.elicitation_submit
+                            },
                         )
                     val declineLabel =
                         stringResource(
-                            if (form) R.string.elicitation_decline_answer
+                            if (form && grant == null) R.string.elicitation_decline_answer
                             else R.string.elicitation_decline,
                         )
                     val cancelLabel = stringResource(R.string.elicitation_cancel_request)
@@ -178,7 +170,9 @@ internal fun ElicitationActionCard(
                                 else model.submit(request, labels = questionLabels)
                             },
                             modifier = Modifier.focusRequester(focus.requester),
-                            enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
+                            enabled =
+                                actionsEnabled &&
+                                    (grant != null || choice == null || answer.isNotEmpty()),
                             layoutLabels =
                                 if (opensSheet) emptyList()
                                 else listOf(primaryLabel, submittingLabel),
@@ -192,14 +186,15 @@ internal fun ElicitationActionCard(
                             layoutLabels = listOf(declineLabel, submittingLabel),
                             pending = declinePending,
                         )
-                        OkouActionButton(
-                            label = if (cancelPending) submittingLabel else cancelLabel,
-                            onClick = { model.cancelRequest(request) },
-                            enabled = actionsEnabled,
-                            treatment = OkouActionTreatment.Text,
-                            layoutLabels = listOf(cancelLabel, submittingLabel),
-                            pending = cancelPending,
-                        )
+                        if (grant == null)
+                            OkouActionButton(
+                                label = if (cancelPending) submittingLabel else cancelLabel,
+                                onClick = { model.cancelRequest(request) },
+                                enabled = actionsEnabled,
+                                treatment = OkouActionTreatment.Text,
+                                layoutLabels = listOf(cancelLabel, submittingLabel),
+                                pending = cancelPending,
+                            )
                     }
                 }
             }
@@ -208,36 +203,48 @@ internal fun ElicitationActionCard(
 }
 
 @Composable
-private fun MemberConfirmationPreviewCard(
-    entry: FollowupState,
-    memberState: MemberConfirmationState,
-    onViewDetails: () -> Unit,
-    modifier: Modifier,
+private fun grantTitle(grant: MemberToolGrant) =
+    stringResource(R.string.elicitation_grant_title, grant.slug, grant.toolName)
+
+@Composable
+private fun GrantDuration(
+    request: ElicitationActionRequest,
+    model: ElicitationActionModel,
+    state: ElicitationCardState,
+    enabled: Boolean,
 ) {
-    ConversationActionCard(
-        R.string.elicitation_title,
-        modifier,
-        testTag = "elicitation-action-card",
+    val chosen = state.inlineDraft["duration"]
+    ConnectorPermissionDurationRow(
+        PermissionDuration.entries.firstOrNull { JsonPrimitive(it.wireValue) == chosen }
+            ?: PermissionDuration.Hour,
+        enabled = enabled,
+        inline = true,
     ) {
-        if (entry.isReceipt) {
-            ElicitationStatus(entry)
-        } else {
-            if (memberState == MemberConfirmationState.LoadFailed) {
-                ConversationActionNote(ActionStatusNote(R.string.elicitation_load_failed))
-            }
-            val viewDetailsLabel = stringResource(R.string.elicitation_view_details)
-            val loadingLabel = stringResource(UiR.string.conversation_action_checking)
-            val loading = memberState == MemberConfirmationState.Loading
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = if (loading) loadingLabel else viewDetailsLabel,
-                    onClick = onViewDetails,
-                    enabled = !loading,
-                    layoutLabels = listOf(viewDetailsLabel, loadingLabel),
-                    pending = loading,
-                )
-            }
+        model.selectInlineChoice(request, JsonPrimitive(it.wireValue))
+    }
+}
+
+@Composable
+private fun MemberConfirmationStatus(
+    request: ElicitationActionRequest,
+    model: ElicitationActionModel,
+    state: ElicitationCardState,
+) {
+    if (state.entry.isReceipt) {
+        ElicitationStatus(state.entry)
+    } else if (state.memberConfirmation == MemberConfirmationState.LoadFailed) {
+        ConversationActionNote(ActionStatusNote(R.string.elicitation_load_failed))
+        ConversationActionButtons {
+            OkouActionButton(
+                label = stringResource(UiR.string.okou_retry),
+                onClick = { model.loadMemberConfirmation(request) },
+            )
         }
+    } else {
+        ConversationActionSkeleton(
+            readScope = request.receiptKey,
+            testTag = "elicitation-action-loading",
+        )
     }
 }
 

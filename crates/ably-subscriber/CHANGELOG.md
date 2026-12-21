@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.0...ably-subscriber-v2.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep Thread Node Ably token exchanges out of connector auth ([#58157](https://github.com/okou-ai/okou/issues/58157)) ([2f3fbfb](https://github.com/okou-ai/okou/commit/2f3fbfb21909f6880d07b68897a772c2b9a3e147))
+
 ## [2.3.0](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.2.1...ably-subscriber-v2.3.0) (2026-12-20)
 
 

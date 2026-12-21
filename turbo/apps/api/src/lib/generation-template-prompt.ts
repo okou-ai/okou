@@ -525,7 +525,8 @@ function buildIllustrationGenerationTemplatePrompt(
           `- Art direction: ${guide.direction}. Suggested palette: ${guide.palette}.`,
           "- Start from the user's logo. If none is available in the brief or attachments, ask for one before producing the guide unless the user requests a new mark or a sample.",
           "- Preserve the supplied logo's proportions, lettering and colors. Composite the original artwork for precise reproduction. Use the same identity on all pages. Adapt the palette and application to the user's industry.",
-          "- Produce six separate 1600x900 images in order: visual overview, logo and clear space, color palette with hex values, typography hierarchy, supporting graphics or interface elements, and a real-world or software application.",
+          "- Use the user-selected output size for all six images. If no size is specified, use 1600x900.",
+          "- Produce six separate images in order: visual overview, logo and clear space, color palette with hex values, typography hierarchy, supporting graphics or interface elements, and a real-world or software application.",
           "- Use these ordered references for layout and finish only. Replace all example names, logos and claims with the user's content. Keep copy in the user's language.",
           ...guide.pages.map((url, index) => {
             return `  ${index + 1}. ${url}`;
@@ -544,19 +545,30 @@ function buildIllustrationGenerationTemplatePrompt(
   );
   if (social) {
     const { design, format, url } = social;
-    const size = `${format.width}x${format.height}`;
+    const size = format ? `${format.width}x${format.height}` : undefined;
     return {
       status: "resolved",
       render: () => {
         return [
           ...templateFraming("a social media image"),
           `- Template: ${design.title}`,
-          `- Placement: ${format.platform} ${format.placement.replaceAll(/([A-Z])/gu, " $1").toLowerCase()}, ${size} px`,
+          ...(format
+            ? [
+                `- Placement: ${format.platform} ${format.placement.replaceAll(/([A-Z])/gu, " $1").toLowerCase()}, ${size} px`,
+              ]
+            : [
+                "- Adapt the reference composition to the requested output size. The reference does not set the aspect ratio.",
+              ]),
           `- Layout reference: ${url}`,
           "- Follow the reference composition, typography and visual hierarchy. Replace the example content, logos and claims with the user's brief.",
           ...(imageGenerationEnabled
             ? [
-                `- Use okou generate image with --image-url ${url}. Use the closest supported aspect ratio, then lay out and export at exactly ${size} pixels. Verify dimensions and keep all text and subjects within the frame without stretching.`,
+                `- Use okou generate image with --image-url ${url}.`,
+                ...(size
+                  ? [
+                      `- Use the closest supported aspect ratio, then lay out and export at exactly ${size} pixels unless the user selected a different output size. Verify dimensions and keep all text and subjects within the frame without stretching.`,
+                    ]
+                  : []),
               ]
             : []),
         ].join("\n");

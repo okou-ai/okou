@@ -90,7 +90,7 @@ class SettingsDetailLayoutTest {
         compose.onNodeWithText("google@example.test").assertExists()
         compose.onNodeWithText("Reconnect").performClick()
         assertEquals(listOf(ModelAccountProvider.GoogleAi to googleAi.id), connections)
-        compose.onNodeWithContentDescription("Add account · Google AI").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Connect account · Google AI").assertDoesNotExist()
 
         compose.runOnIdle {
             state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, googleAi)))
@@ -104,7 +104,8 @@ class SettingsDetailLayoutTest {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
         compose.onNodeWithText("Google AI").assertDoesNotExist()
-        compose.onNodeWithText("Connect account").assertExists()
+        compose.onNodeWithContentDescription("Connect account · ChatGPT").assertExists()
+        compose.onNodeWithContentDescription("Connect account · Claude").assertExists()
         compose.runOnIdle {
             state.value =
                 state.value.copy(

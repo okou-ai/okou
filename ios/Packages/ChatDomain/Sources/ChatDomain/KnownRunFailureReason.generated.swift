@@ -5,6 +5,7 @@
 public enum KnownRunFailureReason: String, CaseIterable, Sendable {
   case unknown = "unknown"
   case finalizationFailed = "finalization_failed"
+  case heartbeatFailed = "heartbeat_failed"
   case sessionHistoryLimit = "session_history_limit"
   case guestRootFilesystemFull = "guest_root_filesystem_full"
   case guestHomeFilesystemFull = "guest_home_filesystem_full"
@@ -42,6 +43,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
   public struct Values<Value: Sendable>: Sendable {
     private let unknown: Value
     private let finalizationFailed: Value
+    private let heartbeatFailed: Value
     private let sessionHistoryLimit: Value
     private let guestRootFilesystemFull: Value
     private let guestHomeFilesystemFull: Value
@@ -78,6 +80,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
     public init(
       unknown: Value,
       finalizationFailed: Value,
+      heartbeatFailed: Value,
       sessionHistoryLimit: Value,
       guestRootFilesystemFull: Value,
       guestHomeFilesystemFull: Value,
@@ -113,6 +116,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
     ) {
       self.unknown = unknown
       self.finalizationFailed = finalizationFailed
+      self.heartbeatFailed = heartbeatFailed
       self.sessionHistoryLimit = sessionHistoryLimit
       self.guestRootFilesystemFull = guestRootFilesystemFull
       self.guestHomeFilesystemFull = guestHomeFilesystemFull
@@ -151,6 +155,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       switch reason {
       case .unknown: unknown
       case .finalizationFailed: finalizationFailed
+      case .heartbeatFailed: heartbeatFailed
       case .sessionHistoryLimit: sessionHistoryLimit
       case .guestRootFilesystemFull: guestRootFilesystemFull
       case .guestHomeFilesystemFull: guestHomeFilesystemFull

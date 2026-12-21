@@ -1,22 +1,62 @@
-//! The guest-agent entry point must turn the runner-owned execution deadline
-//! into a recovery finalization before exiting with the shared timeout code.
+//! Control failures must keep their cause through the first recovery completion.
 
 use crate::common;
 
 use guest_contracts::diagnostics::{
-    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, FailureDiagnostic,
+    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, FailureDiagnostic, FailureReason,
 };
 use httpmock::prelude::*;
 use serde_json::json;
 use std::time::Duration;
 use tokio::process::Command;
 
-const RUN_ID: &str = "execution-timeout-recovery";
+const RUN_ID: &str = "control-failure-recovery";
 const THREAD_ID: &str = "019fac13-2355-74d3-8414-b467fbb80c60";
 
 #[tokio::test]
 async fn execution_timeout_preserves_the_resumable_session_before_exit()
 -> Result<(), Box<dyn std::error::Error>> {
+    let diagnostic = run_until_control_failure(
+        200,
+        "1",
+        AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
+        FailureReason::ExecutionTimeout,
+    )
+    .await?;
+    assert_eq!(
+        diagnostic.cli_termination.unwrap().reason,
+        CliTerminationReason::ExecutionTimeout
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn exhausted_initial_heartbeat_reaches_completion_and_runner_diagnostics()
+-> Result<(), Box<dyn std::error::Error>> {
+    let diagnostic =
+        run_until_control_failure(502, "60", 1, FailureReason::HeartbeatFailed).await?;
+    assert_eq!(
+        diagnostic.cli_termination.unwrap().reason,
+        CliTerminationReason::HeartbeatError
+    );
+    let heartbeat = diagnostic.heartbeat.unwrap();
+    assert_eq!(heartbeat.failed_cycles.len(), 1);
+    let attempts = &heartbeat.failed_cycles[0].attempts;
+    assert_eq!(attempts.len(), 3);
+    assert!(
+        attempts
+            .iter()
+            .all(|attempt| attempt.http_status == Some(502))
+    );
+    Ok(())
+}
+
+async fn run_until_control_failure(
+    heartbeat_status: u16,
+    timeout_secs: &str,
+    exit_code: i32,
+    reason: FailureReason,
+) -> Result<FailureDiagnostic, Box<dyn std::error::Error>> {
     common::ensure_canonical_workspace_for_test()?;
     let server = MockServer::start();
     let tmp = tempfile::tempdir()?;
@@ -27,7 +67,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
     let run_payload_file = common::write_run_payload_file_for_test(
         &runtime_dir,
         &guest_contracts::env::RunPayload {
-            prompt: "keep working until the execution deadline".to_string(),
+            prompt: "keep working until stopped".to_string(),
             ..guest_contracts::env::RunPayload::default()
         },
     )?;
@@ -36,7 +76,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
         when.method(POST)
             .path("/api/webhooks/run/heartbeat")
             .json_body_includes(format!(r#"{{"runId":"{RUN_ID}"}}"#));
-        then.status(200)
+        then.status(heartbeat_status)
             .header("Content-Type", "application/json")
             .json_body(json!({}));
     });
@@ -50,10 +90,10 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
     let complete = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(format!(
-                r#"{{"exitCode":{},"completion":{{}}}}"#,
-                AGENT_EXECUTION_TIMEOUT_EXIT_CODE
-            ));
+            .json_body_includes(
+                json!({"exitCode": exit_code, "failureReason": reason, "completion": {}})
+                    .to_string(),
+            );
         then.status(200)
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "failed"}));
@@ -62,6 +102,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
     let output = common::command_output_with_timeout(
         Command::new(env!("CARGO_BIN_EXE_guest-agent"))
             .env_clear()
+            .env("OKOU_TEST_DISABLE_HTTP_RETRY_DELAY", "1")
             .env(
                 "PATH",
                 std::env::var("PATH")
@@ -96,7 +137,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
             )
             .env(
                 guest_contracts::env::CANONICAL_AGENT_EXECUTION_TIMEOUT_SECS_ENV,
-                "1",
+                timeout_secs,
             )
             .env(
                 guest_contracts::env::CANONICAL_POST_RESULT_SIGKILL_GRACE_SECS_ENV,
@@ -117,7 +158,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
 
     assert_eq!(
         output.status.code(),
-        Some(AGENT_EXECUTION_TIMEOUT_EXIT_CODE),
+        Some(exit_code),
         "guest-agent output:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
@@ -128,12 +169,6 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
     let paths = guest_agent::paths::GuestPaths::from_runtime_dir(runtime_dir);
     let diagnostic: FailureDiagnostic =
         serde_json::from_slice(&std::fs::read(paths.failure_diagnostic_file())?)?;
-    assert_eq!(
-        diagnostic
-            .cli_termination
-            .expect("timeout diagnostic should record CLI termination")
-            .reason,
-        CliTerminationReason::ExecutionTimeout
-    );
-    Ok(())
+    assert_eq!(diagnostic.failure_reason, Some(reason));
+    Ok(diagnostic)
 }

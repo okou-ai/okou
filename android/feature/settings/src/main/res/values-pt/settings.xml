@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">Nenhuma conta de modelo vinculada</string>
     <string name="settings_accounts_empty_help">Vincule uma assinatura para ver as cotas e escolher uma conta.</string>
     <string name="settings_account_connect">Vincular conta</string>
-    <string name="settings_account_add">Adicionar conta</string>
+    <string name="settings_account_limit_reached">Você atingiu o limite de %1$d contas.</string>
     <string name="settings_account_more">Mais ações para %1$s, %2$s</string>
     <string name="settings_account_disconnect">Desvincular</string>
     <string name="settings_account_disconnect_title">Desvincular a conta do %1$s?</string>

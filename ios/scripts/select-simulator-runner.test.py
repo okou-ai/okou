@@ -1038,11 +1038,11 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(self.output.read_text(), "")
 
     def test_destination_loss_requires_a_single_pre_test_xcode_result(self):
-        # Xcode 27.1, merge-group run 50286086336. A previously booted
-        # simulator vanished before xcodebuild could start any tests.
+        # Use the Xcode 27.1 error format from run 50286086336 with the current
+        # simulator destination. No tests started before the device vanished.
         message = (
             "Unable to find a device matching the provided destination specifier:\n"
-            "\t\t{ platform:iOS Simulator, OS:27.0, name:iPhone 18 Pro }\n"
+            "\t\t{ platform:iOS Simulator, OS:27.2, name:iPhone 18 Pro }\n"
         )
         issue = {"message": {"_value": message}}
         issues = {"errorSummaries": {"_values": [issue]}}
@@ -1073,7 +1073,8 @@ class SelectionTests(unittest.TestCase):
             (issues, {"testFailureSummaries": {"_values": [{}]}}),
             (issues, {"errorSummaries": {"_values": [issue, issue]}}),
             (issue, {"message": {"_value": "An app assertion failed"}}),
-            (issue, {"message": {"_value": message.replace("27.0", "27.1")}}),
+            (issue, {"message": {"_value": message.replace("27.2", "27.0")}}),
+            (issue, {"message": {"_value": message.replace("27.2", "27.1")}}),
         ):
             with self.subTest(change=change), patch.dict(obj, change):
                 self.assertFalse(selector.destination_failure(record))

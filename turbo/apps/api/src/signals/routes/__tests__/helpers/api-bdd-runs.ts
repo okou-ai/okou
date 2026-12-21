@@ -693,12 +693,7 @@ export function createRunsApi(context: TestContext) {
         readonly run?: <T>(operation: () => Promise<T>) => Promise<T>;
         readonly onExternalStateReady?: (restoreWebhook: () => void) => void;
       } = {},
-    ): Promise<{
-      readonly customerId: string;
-      readonly subscriptionId: string;
-      readonly invoiceId: string;
-      readonly credits: number;
-    }> {
+    ) {
       const run =
         options.run ??
         (<T>(operation: () => Promise<T>) => {
@@ -882,8 +877,9 @@ export function createRunsApi(context: TestContext) {
         customerId,
         subscriptionId,
         invoiceId,
+        invoice: invoicePaidEvent.data.object,
         credits: billingStatus.body.credits,
-      };
+      } as const;
     },
 
     /** Start an Agent run through the real Thread entrypoint (chat send + pick). */

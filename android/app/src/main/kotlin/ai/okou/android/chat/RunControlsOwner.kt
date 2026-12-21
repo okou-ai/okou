@@ -260,9 +260,9 @@ internal class RunControlsOwner {
             connection.history.readBackgroundHistory(intent.threadId, connection.sync)
         val checkpoint = ChatDependencyRetry().read(isCurrent = { current(op) }, fetch = ::read)
         requireCurrent(op)
-        if (canResend && controlEvidence(intent, checkpoint) == RunControlEvidence.Eligible)
-            return true
-        reconcile(connection, checkpoint, setOf(intent.id))
+        val results = pendingEvidence(checkpoint)
+        if (canResend && results[intent] == RunControlEvidence.Eligible) return true
+        applyEvidence(checkpoint.threadId, results, setOf(intent.id))
         invalidate(intent.threadId)
         return false
     }
@@ -344,15 +344,26 @@ internal class RunControlsOwner {
         checkedIds: Set<String> = emptySet(),
     ) {
         if (!current(connection)) return
+        applyEvidence(checkpoint.threadId, pendingEvidence(checkpoint), checkedIds)
+    }
+
+    private fun pendingEvidence(
+        checkpoint: HistoryCheckpoint,
+    ): Map<RunControlIntent, RunControlEvidence> {
+        val intents = mutable.value.pending.filter { it.threadId == checkpoint.threadId }
+        if (intents.isEmpty()) return emptyMap()
+        return intents.associateWith(RunControlObservation(checkpoint)::evidence)
+    }
+
+    private fun applyEvidence(
+        threadId: String,
+        results: Map<RunControlIntent, RunControlEvidence>,
+        checkedIds: Set<String>,
+    ) {
         val state = mutable.value
-        val threadId = checkpoint.threadId
         val priorSettledQueue = state.settledQueueInputs[threadId].orEmpty()
         val priorSettledRuns = state.settledRuns[threadId].orEmpty()
-        val intents = state.pending.filter { it.threadId == threadId }
-        if (intents.isEmpty() && priorSettledQueue.isEmpty() && priorSettledRuns.isEmpty()) return
-        val results =
-            if (intents.isEmpty()) emptyMap()
-            else intents.associateWith(RunControlObservation(checkpoint)::evidence)
+        if (results.isEmpty() && priorSettledQueue.isEmpty() && priorSettledRuns.isEmpty()) return
         val resolved = results.filterValues {
             it == RunControlEvidence.Recorded || it == RunControlEvidence.TargetSettled
         }

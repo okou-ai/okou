@@ -975,10 +975,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it(
-    "run-lifecycle-completion.bdd-009 preserves an explicit unknown terminal reason with no provider error text",
+  it.each(["unknown", "heartbeat_failed"] as const)(
+    "run-lifecycle-completion.bdd-009 preserves an explicit %s terminal reason with no provider error text",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (failureReason) => {
       const member = await setupNativeRunMember();
       const run = await member.launchChatRun({
         prompt: "Check the release schedule",
@@ -987,7 +987,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const receipt = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(run.execution.sandboxToken),
-          body: { runId: run.runId, exitCode: 1, failureReason: "unknown" },
+          body: { runId: run.runId, exitCode: 1, failureReason },
         }),
         [200],
       );
@@ -1013,7 +1013,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       ]);
       expect(settled).toMatchObject({
         status: "failed",
-        failureReason: "unknown",
+        failureReason,
       });
       expect(run.execution.cliAgentType).toBe("claude-code");
       for (const events of [projected, raw.body.rows]) {
@@ -1023,9 +1023,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
               event.eventType === "run.failed" && event.runId === run.runId
             );
           }),
-        ).toStrictEqual([
-          expect.objectContaining({ failureReason: "unknown" }),
-        ]);
+        ).toStrictEqual([expect.objectContaining({ failureReason })]);
       }
     },
   );

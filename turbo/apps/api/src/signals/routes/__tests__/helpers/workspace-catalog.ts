@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { http, HttpResponse } from "msw";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
 import {
   cronConnectorCatalogContract,
@@ -10,7 +14,8 @@ import { API_TEST_CONNECTOR_CATALOG } from "../../../../test-fixtures/connector-
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../../lib/env";
-import { server } from "../../../../mocks/server";
+import { createChatCallbacksApi } from "./api-bdd-chat-callbacks";
+import { installWorkflowVolumeS3Fixture } from "./workflow-volume-s3";
 import { createDeferredPromise } from "../../../utils";
 import { cronConnectorCatalogRoutes } from "../../cron-connector-catalog";
 import { varTemplate } from "./api-bdd-firewall";
@@ -282,18 +287,27 @@ function catalogs(gmailForward: boolean) {
 
 export function workspaceCatalog(
   context: TestContext,
-  options: { gmailForward?: boolean } = {},
+  {
+    gmailForward = false,
+    slugs,
+  }: { gmailForward?: boolean; slugs?: readonly string[] } = {},
 ) {
-  const { baseline, candidate } = catalogs(options.gmailForward === true);
-  const endpoint = "https://" + randomUUID() + ".r2.example.com";
-  mockEnv("S3_ENDPOINT", endpoint);
-  mockEnv("S3_FORCE_PATH_STYLE", "true");
-  context.mocks.s3.useRealGetObject.mockReturnValue(true);
-  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
-  context.mocks.s3.useRealUploads.mockReturnValue(true);
-  const prefix =
-    endpoint + "/" + env("R2_USER_STORAGES_BUCKET_NAME") + "/connectors/";
-  const objects = new Map<string, Buffer>();
+  const { baseline, candidate } = catalogs(gmailForward);
+  if (slugs) {
+    const included = ({ slug }: { slug: string }) => {
+      return slugs.includes(slug);
+    };
+    baseline.connectors = baseline.connectors.filter(included);
+    candidate.connectors = candidate.connectors.filter(included);
+  }
+  // Give each isolated release its own source and warmup lifetime.
+  mockEnv("S3_ENDPOINT", "https://" + randomUUID() + ".r2.example.com");
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  const candidateKey =
+    "connectors/v5/releases/" + candidate.catalogVersion + "/catalog.json";
+  let holdDownload: (() => Promise<void>) | undefined;
+  const { objects } = installWorkflowVolumeS3Fixture(context);
+  const storage = context.mocks.s3.send.getMockImplementation()!;
   const snapshotReads: string[] = [];
   function publish(
     artifact: Omit<typeof candidate, "artifactSchemaVersion"> & {
@@ -334,41 +348,35 @@ export function workspaceCatalog(
   }
   const catalogHash = publish(candidate);
   const baselineHash = publish(baseline);
-  function storageKey(url: string) {
-    return (
-      "connectors/" +
-      decodeURIComponent(url.slice(prefix.length).split("?")[0] ?? "")
-    );
-  }
-  server.use(
-    http.get(prefix + "*", ({ request }) => {
-      const key = storageKey(request.url);
-      if (key.includes("/run-snapshots/")) {
+  // Keep chat objects on the normal storage fixture. Only the publisher's
+  // bucket and prefix participate in this release sequence.
+  createChatCallbacksApi(context).acceptChatObjectStorage();
+  const chatStorage = context.mocks.s3.send.getMockImplementation()!;
+  context.mocks.s3.send.mockImplementation(async (command, ...options) => {
+    if (
+      !(
+        command instanceof GetObjectCommand ||
+        command instanceof HeadObjectCommand ||
+        command instanceof PutObjectCommand
+      ) ||
+      command.input.Bucket !== bucket ||
+      !command.input.Key?.startsWith("connectors/")
+    ) {
+      return chatStorage(command, ...options);
+    }
+    if (command instanceof GetObjectCommand) {
+      const key = command.input.Key;
+      if (key === candidateKey && holdDownload) {
+        const wait = holdDownload;
+        holdDownload = undefined;
+        await wait();
+      }
+      if (key?.includes("/run-snapshots/")) {
         snapshotReads.push(key);
       }
-      const buffer = objects.get(key);
-      return buffer
-        ? new HttpResponse(new Uint8Array(buffer), {
-            headers: { "Content-Length": String(buffer.length) },
-          })
-        : new HttpResponse(null, { status: 404 });
-    }),
-    http.head(prefix + "*", ({ request }) => {
-      const buffer = objects.get(storageKey(request.url));
-      return buffer
-        ? new HttpResponse(null, {
-            headers: { "Content-Length": String(buffer.length) },
-          })
-        : new HttpResponse(null, { status: 404 });
-    }),
-    http.put(prefix + "*", async ({ request }) => {
-      objects.set(
-        storageKey(request.url),
-        Buffer.from(await request.arrayBuffer()),
-      );
-      return new HttpResponse(null, { headers: { ETag: '"uploaded"' } });
-    }),
-  );
+    }
+    return storage(command, ...options);
+  });
   const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
     cronConnectorCatalogContract,
   );
@@ -396,17 +404,10 @@ export function workspaceCatalog(
     holdCandidate: () => {
       const started = createDeferredPromise<void>(context.signal);
       const released = createDeferredPromise<void>(context.signal);
-      server.use(
-        http.get(
-          prefix + "v5/releases/" + candidate.catalogVersion + "/catalog.json",
-          async () => {
-            started.resolve();
-            await released.promise;
-            // Continue to the object store handler below.
-          },
-          { once: true },
-        ),
-      );
+      holdDownload = () => {
+        started.resolve();
+        return released.promise;
+      };
       return { started: started.promise, release: released.resolve };
     },
     publishUnsupported: () => {
@@ -417,10 +418,7 @@ export function workspaceCatalog(
       });
     },
     corruptCandidate: () => {
-      objects.set(
-        "connectors/v5/releases/" + candidate.catalogVersion + "/catalog.json",
-        Buffer.from("{}"),
-      );
+      objects.set(candidateKey, Buffer.from("{}"));
     },
     corruptBundleReceipt: () => {
       objects.set(

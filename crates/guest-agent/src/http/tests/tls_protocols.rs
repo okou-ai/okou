@@ -430,6 +430,51 @@ async fn https_http2_retires_pool_on_sticky_502_without_aborting_inflight_reques
 }
 
 #[tokio::test]
+async fn initial_heartbeat_recovers_on_a_fresh_connection_after_sticky_502() {
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let server = TestTlsServer::start(
+        TestProtocol::Http2,
+        false,
+        Arc::new({
+            let shutdown = shutdown.clone();
+            let attempts = Arc::clone(&attempts);
+            move |conn_id, req| {
+                assert_eq!(req.uri().path(), "/api/webhooks/run/heartbeat");
+                let mut attempts = attempts.lock().unwrap();
+                attempts.push(conn_id);
+                if attempts.len() == 3 {
+                    // The next scheduled heartbeat proves the initial probe recovered.
+                    shutdown.cancel();
+                }
+                let status = if conn_id == 1 {
+                    HyperStatusCode::BAD_GATEWAY
+                } else {
+                    HyperStatusCode::OK
+                };
+                Box::pin(async move { json_response(status, serde_json::json!({})) })
+            }
+        }),
+    )
+    .await;
+
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        crate::heartbeat::heartbeat_loop_for_run_with_interval(
+            "test-run".to_owned(),
+            server.client(),
+            shutdown,
+            Duration::from_millis(10),
+        ),
+    )
+    .await
+    .expect("heartbeat should continue after the retry")
+    .unwrap();
+    assert_eq!(*attempts.lock().unwrap(), [1, 2, 2]);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn https_single_attempt_502_retires_pool_for_subsequent_calls() {
     let seen = Arc::new(Mutex::new(Vec::<(usize, String, Version)>::new()));
     let server = TestTlsServer::start(

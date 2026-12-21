@@ -150,37 +150,10 @@ extension EnvironmentValues {
 enum AIDataSharingPrompt {
   static func ask() async -> Bool {
     guard
-      var presenter = UIApplication.shared.connectedScenes
+      let presenter = UIApplication.shared.connectedScenes
         .compactMap({ $0 as? UIWindowScene })
         .first(where: { $0.activationState == .foregroundActive })?.keyWindow?.rootViewController
     else { return false }
-    while let next = presenter.presentedViewController { presenter = next }
-    // A closing screen or another alert cannot present this one. Nothing is sent, and the next
-    // attempt asks again.
-    guard !presenter.isBeingDismissed, !(presenter is UIAlertController) else { return false }
-    let prompt = UIAlertController(
-      title: String(localized: "Share with AI services?", table: "AIDataSharing"),
-      message: String(
-        localized:
-          "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, fal.ai and the image model providers it uses, Anthropic, OpenAI, Google and Perplexity. Nothing is sent unless you allow it.",
-        table: "AIDataSharing"),
-      preferredStyle: .alert)
-    prompt.view.tintColor = OkouNameDialog.actionTint
-    let (answers, answer) = AsyncStream<Bool>.makeStream()
-    prompt.addAction(
-      UIAlertAction(
-        title: String(localized: "Don't Allow", table: "AIDataSharing"), style: .cancel
-      ) { _ in
-        answer.yield(false)
-        answer.finish()
-      })
-    prompt.addAction(
-      UIAlertAction(title: String(localized: "Allow"), style: .default) { _ in
-        answer.yield(true)
-        answer.finish()
-      })
-    presenter.present(prompt, animated: true)
-    for await allowed in answers { return allowed }
-    return false
+    return await AIDataSharingDisclosure.ask(from: presenter)
   }
 }

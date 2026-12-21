@@ -1710,6 +1710,8 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
+        "imageSize": "Image size",
+        "imageSizeAuto": "Auto size",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
@@ -1844,11 +1846,11 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "allowAndContinue": "Allow and continue",
       "cancelRequest": "Cancel request",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Decline",
       "declineAnswer": "Decline to answer",
-      "defaultTitle": "Action required",
       "gmail": {
         "name": "Gmail",
         "policyReason": "Your organization requires approval before Okou can read these emails.",
@@ -1857,7 +1859,10 @@
         "reviewRequest": "Review this Gmail request",
         "searchEmails": "Search your emails"
       },
+      "grantScope": "Applies to all your accounts and chats in this workspace, including every route with this tool name.",
+      "grantTitle": "Allow {{slug}} to use {{toolName}}?",
       "loadFailed": "Could not load this request.",
+      "loading": "Loading request…",
       "nextQuestion": "Next question",
       "no": "No",
       "notifyApproval": "Send saved approval to chat",

@@ -54,7 +54,9 @@
         <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
-    <string name="elicitation_title">Action required</string>
+    <string name="elicitation_grant_title">Allow %1$s to use %2$s?</string>
+    <string name="elicitation_grant_scope">Applies to all your accounts and chats in this workspace, including every route with this tool name.</string>
+    <string name="elicitation_allow">Allow and continue</string>
     <string name="elicitation_answer">Answer</string>
     <string name="elicitation_decline">Decline</string>
     <string name="elicitation_decline_answer">Decline to answer</string>
@@ -79,7 +81,6 @@
     <string name="elicitation_min_length">Must be at least %1$s characters.</string>
     <string name="elicitation_min_number">Must be at least %1$s.</string>
     <string name="elicitation_select_at_least_one">Select at least one option.</string>
-    <string name="elicitation_view_details">View details</string>
     <string name="elicitation_load_failed">Couldn’t load this request.</string>
     <string name="elicitation_notify_approval">Send saved approval to chat</string>
     <string name="elicitation_notify_refusal">Send saved refusal to chat</string>
