@@ -1,100 +1,94 @@
+import CCStateSwiftUI
+import ChatData
+import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
-  private let status = UILabel()
-  private let action = UIButton(type: .system)
-  private var saved = false
+  private var preparation: Task<Void, Never>?
+  private var draft: ShareChatStore?
+  private var hosting: UIViewController?
+  private var closed = false
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = .systemBackground
-    status.numberOfLines = 0
-    status.textAlignment = .center
-    status.font = .preferredFont(forTextStyle: .body)
-    status.adjustsFontForContentSizeCategory = true
-    status.text = String(localized: "Saving to Okou…")
-    action.setTitle(String(localized: "Cancel"), for: .normal)
-    action.addTarget(self, action: #selector(close), for: .touchUpInside)
-    let stack = UIStackView(arrangedSubviews: [status, action])
-    stack.axis = .vertical
-    stack.spacing = 16
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(stack)
-    NSLayoutConstraint.activate([
-      stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-      stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
-      stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor)
-    ])
+    guard preparation == nil, !closed else { return }
+    show(SharePreparationView(cancel: { [weak self] in self?.cancel() }))
     let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
     let providers = items.flatMap { $0.attachments ?? [] }
-    do {
-      guard let inbox = ShareInbox.device, (1...10).contains(providers.count) else {
-        throw CocoaError(.fileReadUnknown)
-      }
-      save(providers[...], inbox: inbox, folder: try inbox.stage())
-    } catch { fail() }
-  }
-
-  private var closed = false
-
-  @objc private func close() {
-    closed = true
-    if saved {
-      extensionContext?.completeRequest(returningItems: nil)
-    } else {
-      extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
-    }
-  }
-
-  private func save(_ remaining: ArraySlice<NSItemProvider>, inbox: ShareInbox, folder: URL) {
-    guard !closed else {
-      try? FileManager.default.removeItem(at: folder)
-      return
-    }
-    guard let provider = remaining.first else {
+    preparation = Task { [weak self] in
+      guard let self else { return }
       do {
-        try inbox.publish(folder)
-        saved = true
-        status.text = String(
-          localized: "Saved on this device. Open a chat in Okou within 24 hours and tap Add.")
-        action.setTitle(String(localized: "Done"), for: .normal)
-      } catch { fail(folder) }
-      return
-    }
-    guard
-      let type = provider.registeredTypeIdentifiers.first(where: {
-        guard let type = UTType($0) else { return false }
-        return type.conforms(to: .data) && !type.conforms(to: .url)
-      })
-    else {
-      fail(folder)
-      return
-    }
-    let index = remaining.startIndex
-    let advance: @MainActor @Sendable (Bool) -> Void = { success in
-      if success {
-        self.save(remaining.dropFirst(), inbox: inbox, folder: folder)
-      } else {
-        self.fail(folder)
-      }
-    }
-    // Provider URLs expire as soon as this callback returns.
-    provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-      do {
-        guard let url else { throw CocoaError(.fileReadUnknown) }
-        try ShareInbox.copy(url, to: folder, index: index)
-        DispatchQueue.main.async { advance(true) }
+        let selection = try await ShareAttachmentSelection.load(providers)
+        let configuration = try AppConfiguration()
+        let authentication = try ExtensionAuthentication.live()
+        let scope = try await authentication.authenticate()
+        try Task.checkCancellation()
+        guard !closed else { return }
+        let client = APIClient(
+          baseURL: configuration.apiURL, clientVersion: configuration.appVersion,
+          member: WorkspaceMemberID(userID: scope.userID, workspaceID: scope.workspaceID),
+          distribution: { await InstallationDistribution.shared.current() },
+          bearerToken: { try await authentication.token(for: scope) })
+        let draft = ShareChatStore(client: client, selection: selection)
+        self.draft = draft
+        show(
+          StoreProvider(draft.graph) {
+            ShareChatView(
+              draft: draft, cancel: { [weak self] in self?.cancel() },
+              finish: { [weak self] in self?.finish() })
+          })
       } catch {
-        DispatchQueue.main.async { advance(false) }
+        guard !closed, !Task.isCancelled else { return }
+        show(
+          SharePreparationView(
+            error: error.localizedDescription, cancel: { [weak self] in self?.cancel() }))
       }
     }
   }
 
-  private func fail(_ folder: URL? = nil) {
-    if let folder { try? FileManager.default.removeItem(at: folder) }
-    status.text = String(
-      localized: "Could not save to Okou. Choose up to 10 files of 512 MB or less each.")
-    action.setTitle(String(localized: "Close"), for: .normal)
+  private func show<Content: View>(_ content: Content) {
+    hosting?.willMove(toParent: nil)
+    hosting?.view.removeFromSuperview()
+    hosting?.removeFromParent()
+    let controller = UIHostingController(rootView: content)
+    addChild(controller)
+    controller.view.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(controller.view)
+    NSLayoutConstraint.activate([
+      controller.view.topAnchor.constraint(equalTo: view.topAnchor),
+      controller.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      controller.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+    ])
+    controller.didMove(toParent: self)
+    hosting = controller
+  }
+
+  private func cancel() {
+    guard !closed else { return }
+    close()
+    extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
+  }
+
+  private func finish() {
+    guard !closed else { return }
+    close()
+    extensionContext?.completeRequest(returningItems: nil)
+  }
+
+  private func close() {
+    closed = true
+    preparation?.cancel()
+    draft?.close()
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true { close() }
+  }
+
+  isolated deinit {
+    preparation?.cancel()
+    draft?.close()
   }
 }

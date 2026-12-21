@@ -74,7 +74,7 @@ class DistributionProfileTests(unittest.TestCase):
     def test_prepares_both_bundle_signatures_with_shared_storage_and_existing_keychain_group(
         self,
     ):
-        for bundle in ("ai.okou.ios", "ai.okou.ios.notifications"):
+        for bundle in ("ai.okou.ios", "ai.okou.ios.notifications", "ai.okou.ios.share"):
             profile = self.profile(bundle)
             result, output = self.invoke(profile, bundle)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -164,10 +164,9 @@ class DistributionProfileTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(output.exists())
 
-    def test_prepares_the_share_signature_with_only_the_shared_app_group(self):
+    def test_share_signing_requires_the_existing_session_keychain_group(self):
         profile = self.profile("ai.okou.ios.share")
         del profile["Entitlements"]["aps-environment"]
-        del profile["Entitlements"]["keychain-access-groups"]
         result, output = self.invoke(profile, "ai.okou.ios.share")
         self.assertEqual(result.returncode, 0, result.stderr)
         entitlements = plistlib.loads(output.read_bytes())
@@ -178,8 +177,8 @@ class DistributionProfileTests(unittest.TestCase):
             entitlements["com.apple.security.application-groups"], ["group.ai.okou.ios"]
         )
         self.assertNotIn("aps-environment", entitlements)
-        self.assertNotIn("keychain-access-groups", entitlements)
-        profile["Entitlements"]["com.apple.security.application-groups"] = []
+        self.assertEqual(entitlements["keychain-access-groups"], [f"{TEAM}.ai.okou.ios"])
+        profile["Entitlements"]["keychain-access-groups"] = []
         result, output = self.invoke(profile, "ai.okou.ios.share")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(output.exists())

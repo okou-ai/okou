@@ -1,0 +1,85 @@
+import ChatData
+import Foundation
+import UniformTypeIdentifiers
+
+/// A single share owns its private copies until the extension finishes or is cancelled.
+final class ShareAttachmentSelection: Sendable {
+  struct File: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let url: URL
+    let contentType: String
+    let size: Int
+    var filename: String { url.lastPathComponent }
+  }
+
+  let files: [File]
+  private let directory: URL
+
+  private init(files: [File], directory: URL) {
+    self.files = files
+    self.directory = directory
+  }
+
+  @MainActor
+  static func load(_ providers: [NSItemProvider]) async throws -> ShareAttachmentSelection {
+    guard (1...10).contains(providers.count) else { throw SelectionError.unsupported }
+    let inbox = ShareInbox(
+      root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    let directory = try inbox.stage()
+    do {
+      var files: [File] = []
+      for (index, provider) in providers.enumerated() {
+        try Task.checkCancellation()
+        guard
+          let identifier = provider.registeredTypeIdentifiers.first(where: {
+            guard let type = UTType($0) else { return false }
+            return type.conforms(to: .data) && !type.conforms(to: .url)
+          })
+        else { throw SelectionError.unsupported }
+        let progress = Progress(totalUnitCount: 1)
+        let file: File = try await withTaskCancellationHandler {
+          try await withCheckedThrowingContinuation { continuation in
+            let loading = provider.loadFileRepresentation(forTypeIdentifier: identifier) {
+              url, error in
+              do {
+                if let error { throw error }
+                if progress.isCancelled { throw CancellationError() }
+                guard let url else { throw SelectionError.unsupported }
+                // Provider URLs expire when this callback returns; retain the bytes here.
+                try ShareInbox.copy(url, to: directory, index: index)
+                let copy = directory.appending(path: String(index)).appending(
+                  component: url.lastPathComponent)
+                let size = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                guard let size else { throw SelectionError.unsupported }
+                let type = UTType(filenameExtension: copy.pathExtension) ?? UTType(identifier)
+                continuation.resume(
+                  returning: File(
+                    url: copy, contentType: type?.preferredMIMEType ?? "application/octet-stream",
+                    size: size))
+              } catch { continuation.resume(throwing: error) }
+            }
+            progress.addChild(loading, withPendingUnitCount: 1)
+            if progress.isCancelled { loading.cancel() }
+          }
+        } onCancel: {
+          progress.cancel()
+        }
+        try Task.checkCancellation()
+        files.append(file)
+      }
+      return ShareAttachmentSelection(files: files, directory: inbox.root)
+    } catch {
+      try? FileManager.default.removeItem(at: inbox.root)
+      throw error
+    }
+  }
+
+  deinit { try? FileManager.default.removeItem(at: directory) }
+
+  enum SelectionError: LocalizedError {
+    case unsupported
+    var errorDescription: String? {
+      String(localized: "Choose up to 10 files of 512 MB or less each.")
+    }
+  }
+}

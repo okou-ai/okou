@@ -38,196 +38,416 @@
         }
       }
     },
-    "Close": {
+    "Choose up to 10 files of 512 MB or less each.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Schließen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Close" }
+          "stringUnit": { "state": "translated", "value": "Wähle bis zu 10 Dateien mit je maximal 512 MB." }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Cerrar" }
+          "stringUnit": { "state": "translated", "value": "Elige hasta 10 archivos de 512 MB como máximo cada uno." }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Fermer" }
+          "stringUnit": { "state": "translated", "value": "Choisissez jusqu’à 10 fichiers de 512 Mo maximum chacun." }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "बंद करें" }
+          "stringUnit": { "state": "translated", "value": "अधिकतम 10 फ़ाइलें चुनें, हर फ़ाइल 512 MB या कम हो।" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Tutup" }
+          "stringUnit": { "state": "translated", "value": "Pilih hingga 10 file, masing-masing maksimal 512 MB." }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Chiudi" }
+          "stringUnit": { "state": "translated", "value": "Scegli fino a 10 file di massimo 512 MB ciascuno." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "閉じる" }
+          "stringUnit": { "state": "translated", "value": "各512 MB以下のファイルを10個まで選択してください。" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "닫기" }
+          "stringUnit": { "state": "translated", "value": "각각 512MB 이하인 파일을 최대 10개까지 선택하세요." }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Fechar" }
+          "stringUnit": { "state": "translated", "value": "Escolha até 10 arquivos de até 512 MB cada." }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "关闭" }
+          "stringUnit": { "state": "translated", "value": "最多选择 10 个文件，每个文件不超过 512 MB。" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "關閉" }
+          "stringUnit": { "state": "translated", "value": "最多選取 10 個檔案，每個檔案不得超過 512 MB。" }
         }
       }
     },
-    "Done": {
+    "Message": {
       "extractionState": "manual",
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Fertig" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Done" }
+          "stringUnit": { "state": "translated", "value": "Nachricht" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Listo" }
+          "stringUnit": { "state": "translated", "value": "Mensaje" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Terminé" }
+          "stringUnit": { "state": "translated", "value": "Message" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "हो गया" }
+          "stringUnit": { "state": "translated", "value": "संदेश" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Selesai" }
+          "stringUnit": { "state": "translated", "value": "Pesan" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Fatto" }
+          "stringUnit": { "state": "translated", "value": "Messaggio" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "完了" }
+          "stringUnit": { "state": "translated", "value": "メッセージ" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "완료" }
+          "stringUnit": { "state": "translated", "value": "메시지" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Concluído" }
+          "stringUnit": { "state": "translated", "value": "Mensagem" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "完成" }
+          "stringUnit": { "state": "translated", "value": "消息" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "完成" }
+          "stringUnit": { "state": "translated", "value": "訊息" }
         }
       }
     },
-    "Saving to Okou…": {
+    "Message Okou…": {
+      "extractionState": "manual",
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "In Okou sichern…" }
+          "stringUnit": { "state": "translated", "value": "Nachricht an Okou…" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Guardando en Okou…" }
+          "stringUnit": { "state": "translated", "value": "Escribe a Okou…" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Enregistrement dans Okou…" }
+          "stringUnit": { "state": "translated", "value": "Écrire à Okou…" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "Okou में सेव हो रहा है…" }
+          "stringUnit": { "state": "translated", "value": "Okou को संदेश लिखें…" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Menyimpan ke Okou…" }
+          "stringUnit": { "state": "translated", "value": "Kirim pesan ke Okou…" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Salvataggio in Okou…" }
+          "stringUnit": { "state": "translated", "value": "Scrivi a Okou…" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "Okouに保存中…" }
+          "stringUnit": { "state": "translated", "value": "Okouにメッセージ…" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "Okou에 저장 중…" }
+          "stringUnit": { "state": "translated", "value": "Okou에 메시지 보내기…" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Salvando no Okou…" }
+          "stringUnit": { "state": "translated", "value": "Escreva para o Okou…" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在保存到 Okou…" }
+          "stringUnit": { "state": "translated", "value": "给 Okou 发消息…" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在儲存到 Okou…" }
+          "stringUnit": { "state": "translated", "value": "傳送訊息給 Okou…" }
         }
       }
     },
-    "Saved on this device. Open a chat in Okou within 24 hours and tap Add.": {
+    "New chat": {
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Auf diesem Gerät gesichert. Öffne innerhalb von 24 Stunden einen Chat in Okou und tippe auf „Hinzufügen“." }
+          "stringUnit": { "state": "translated", "value": "Neuer Chat" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Guardado en este dispositivo. Abre un chat en Okou en las próximas 24 horas y toca Añadir." }
+          "stringUnit": { "state": "translated", "value": "Nuevo chat" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Enregistré sur cet appareil. Ouvrez une discussion dans Okou sous 24 heures et touchez Ajouter." }
+          "stringUnit": { "state": "translated", "value": "Nouvelle discussion" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "इस डिवाइस पर सेव हो गया। 24 घंटे के भीतर Okou में चैट खोलें और जोड़ें पर टैप करें।" }
+          "stringUnit": { "state": "translated", "value": "नई चैट" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Disimpan di perangkat ini. Buka obrolan di Okou dalam 24 jam dan ketuk Tambahkan." }
+          "stringUnit": { "state": "translated", "value": "Chat baru" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Salvato su questo dispositivo. Apri una chat in Okou entro 24 ore e tocca Aggiungi." }
+          "stringUnit": { "state": "translated", "value": "Nuova chat" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "このデバイスに保存しました。24時間以内にOkouでチャットを開き、「追加」をタップしてください。" }
+          "stringUnit": { "state": "translated", "value": "新しいチャット" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "이 기기에 저장했습니다. 24시간 안에 Okou에서 채팅을 열고 추가를 탭하세요." }
+          "stringUnit": { "state": "translated", "value": "새 채팅" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Salvo neste dispositivo. Abra uma conversa no Okou em até 24 horas e toque em Adicionar." }
+          "stringUnit": { "state": "translated", "value": "Nova conversa" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已保存到此设备。请在 24 小时内打开 Okou 聊天，轻点“添加”。" }
+          "stringUnit": { "state": "translated", "value": "新建聊天" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已儲存到此裝置。請在 24 小時內開啟 Okou 聊天，點一下「加入」。" }
+          "stringUnit": { "state": "translated", "value": "新建聊天" }
         }
       }
     },
-    "Could not save to Okou. Choose up to 10 files of 512 MB or less each.": {
+    "Open Okou and sign in before sharing.": {
+      "extractionState": "manual",
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Sichern in Okou fehlgeschlagen. Wähle bis zu 10 Dateien mit je maximal 512 MB." }
+          "stringUnit": { "state": "translated", "value": "Öffne Okou und melde dich an, bevor du teilst." }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "No se pudo guardar en Okou. Elige hasta 10 archivos de 512 MB como máximo cada uno." }
+          "stringUnit": { "state": "translated", "value": "Abre Okou e inicia sesión antes de compartir." }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Échec de l’enregistrement dans Okou. Choisissez jusqu’à 10 fichiers de 512 Mo maximum chacun." }
+          "stringUnit": { "state": "translated", "value": "Ouvrez Okou et connectez-vous avant de partager." }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "Okou में सेव नहीं हो सका। अधिकतम 10 फ़ाइलें चुनें, हर फ़ाइल 512 MB या कम हो।" }
+          "stringUnit": { "state": "translated", "value": "शेयर करने से पहले Okou खोलें और साइन इन करें।" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Gagal menyimpan ke Okou. Pilih hingga 10 file, masing-masing maksimal 512 MB." }
+          "stringUnit": { "state": "translated", "value": "Buka Okou dan masuk sebelum berbagi." }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Salvataggio in Okou non riuscito. Scegli fino a 10 file di massimo 512 MB ciascuno." }
+          "stringUnit": { "state": "translated", "value": "Apri Okou e accedi prima di condividere." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "Okouに保存できませんでした。各512 MB以下のファイルを10個まで選択してください。" }
+          "stringUnit": { "state": "translated", "value": "共有する前にOkouを開いてサインインしてください。" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "Okou에 저장할 수 없습니다. 각각 512MB 이하인 파일을 최대 10개까지 선택하세요." }
+          "stringUnit": { "state": "translated", "value": "공유하기 전에 Okou를 열고 로그인하세요." }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Não foi possível salvar no Okou. Escolha até 10 arquivos de até 512 MB cada." }
+          "stringUnit": { "state": "translated", "value": "Abra o Okou e entre antes de compartilhar." }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "无法保存到 Okou。最多选择 10 个文件，每个文件不超过 512 MB。" }
+          "stringUnit": { "state": "translated", "value": "请先打开 Okou 并登录，再进行分享。" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "無法儲存到 Okou。最多選取 10 個檔案，每個檔案不得超過 512 MB。" }
+          "stringUnit": { "state": "translated", "value": "請先開啟 Okou 並登入，再進行分享。" }
+        }
+      }
+    },
+    "Preparing attachments…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Anhänge werden vorbereitet…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Preparando archivos adjuntos…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Préparation des pièces jointes…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अटैचमेंट तैयार हो रहे हैं…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Menyiapkan lampiran…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Preparazione degli allegati…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "添付ファイルを準備中…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "첨부 파일 준비 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Preparando anexos…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在准备附件…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在準備附件…" }
+        }
+      }
+    },
+    "Preview %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Vorschau von %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Vista previa de %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Aperçu de %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ का प्रीव्यू" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Pratinjau %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Anteprima di %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ のプレビュー" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%@ 미리보기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Pré-visualizar %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "预览 %@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "預覽 %@" }
+        }
+      }
+    },
+    "Remove %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "%@ entfernen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Quitar %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Supprimer %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ हटाएँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Hapus %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Rimuovi %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ を削除" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%@ 제거" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Remover %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "移除 %@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "移除 %@" }
+        }
+      }
+    },
+    "Retry send": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Erneut senden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Reintentar envío" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Réessayer l’envoi" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फिर से भेजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Coba kirim lagi" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Riprova invio" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "送信を再試行" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "전송 다시 시도" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Tentar enviar novamente" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "重试发送" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "重試傳送" }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Senden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Enviar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoyer" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "भेजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kirim" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invia" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "送信" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "전송" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Enviar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "发送" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "傳送" }
+        }
+      }
+    },
+    "Send not confirmed. Retry to check before sending again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Senden nicht bestätigt. Beim erneuten Versuch wird zuerst der Status geprüft." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Envío sin confirmar. Reintenta para comprobarlo antes de volver a enviar." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoi non confirmé. Réessayez pour vérifier avant de renvoyer." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "भेजे जाने की पुष्टि नहीं हुई। दोबारा भेजने से पहले जाँचने के लिए फिर कोशिश करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Pengiriman belum dikonfirmasi. Coba lagi untuk memeriksa sebelum mengirim ulang." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invio non confermato. Riprova per verificare prima di inviare di nuovo." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "送信を確認できませんでした。再試行すると、再送信前に確認します。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "전송 여부를 확인하지 못했습니다. 다시 시도하면 재전송 전에 확인합니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Envio não confirmado. Tente novamente para verificar antes de reenviar." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "尚未确认是否发送成功。重试时会先核对，再决定是否重新发送。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "尚未確認是否傳送成功。重試時會先核對，再決定是否重新傳送。" }
         }
       }
     }
