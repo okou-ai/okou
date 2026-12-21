@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.34.1](https://github.com/okou-ai/okou/compare/okou-node-v1.34.0...okou-node-v1.34.1) (2026-12-21)
+
+
+### Refactoring
+
+* replace node lifecycle and idle address polling with events ([#58032](https://github.com/okou-ai/okou/issues/58032)) ([e60203f](https://github.com/okou-ai/okou/commit/e60203f1287ca1d3f4821a5b3522af5408ed9cc0))
+
 ## [1.34.0](https://github.com/okou-ai/okou/compare/okou-node-v1.33.3...okou-node-v1.34.0) (2026-12-20)
 
 
