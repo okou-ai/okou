@@ -1062,7 +1062,7 @@ fi
         for key, value in android_workflow['env'].items()
     }
     for shard in range(3):
-        args = ['--no-daemon', '-Pokou.debugUnitTestForks=2',
+        args = ['--no-daemon', '-Pokou.debugUnitTestForks=3',
                 f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=3']
         shard_env = env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work)}
         result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work, env=shard_env,
