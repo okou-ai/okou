@@ -300,6 +300,13 @@ export function workspaceCatalog(
     baseline.connectors = baseline.connectors.filter(included);
     candidate.connectors = candidate.connectors.filter(included);
   }
+  return setupCatalogReleases(context, { baseline, candidate });
+}
+
+export function setupCatalogReleases(
+  context: TestContext,
+  { baseline, candidate }: ReturnType<typeof catalogs>,
+) {
   // Give each isolated release its own source and warmup lifetime.
   mockEnv("S3_ENDPOINT", "https://" + randomUUID() + ".r2.example.com");
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
@@ -309,6 +316,10 @@ export function workspaceCatalog(
   const { objects } = installWorkflowVolumeS3Fixture(context);
   const storage = context.mocks.s3.send.getMockImplementation()!;
   const snapshotReads: string[] = [];
+  const snapshotUploads: Pick<
+    PutObjectCommand["input"],
+    "Key" | "ContentType" | "IfNoneMatch"
+  >[] = [];
   function publish(
     artifact: Omit<typeof candidate, "artifactSchemaVersion"> & {
       artifactSchemaVersion: number;
@@ -375,6 +386,13 @@ export function workspaceCatalog(
         snapshotReads.push(key);
       }
     }
+    if (
+      command instanceof PutObjectCommand &&
+      command.input.Key?.includes("/run-snapshots/")
+    ) {
+      const { Key, ContentType, IfNoneMatch } = command.input;
+      snapshotUploads.push({ Key, ContentType, IfNoneMatch });
+    }
     return storage(command, ...options);
   });
   const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
@@ -386,9 +404,10 @@ export function workspaceCatalog(
     catalogHash,
     baselineSize: baseline.connectors.length,
     snapshotReads,
-    runSnapshot: (): unknown => {
+    snapshotUploads,
+    runSnapshot: (hash = catalogHash): unknown => {
       const bytes = objects.get(
-        "connectors/v5/run-snapshots/v1/" + catalogHash + ".json.gz",
+        "connectors/v5/run-snapshots/v1/" + hash + ".json.gz",
       );
       if (!bytes) {
         throw new Error("Missing Run snapshot");
