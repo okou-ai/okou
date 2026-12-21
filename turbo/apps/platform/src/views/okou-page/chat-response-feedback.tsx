@@ -278,16 +278,15 @@ function LikeButton({
   const likedLabel = t(($) => {
     return $.chat.responseFeedback.liked;
   });
-  const label = liked ? likedLabel : like;
   return (
     <Button
       type="button"
       variant="quiet"
-      size="xs"
+      size="icon-xs"
       disabled={disabled}
-      aria-label={label}
+      aria-label={liked ? likedLabel : like}
       aria-pressed={liked}
-      className="group/feedback gap-1.25 px-1.5"
+      className="group/feedback"
       onClick={onClick}
     >
       <span aria-hidden className="relative inline-flex size-4">
@@ -308,13 +307,6 @@ function LikeButton({
             className="pointer-events-none absolute inset-0 hidden text-rose-500 motion-safe:block motion-safe:animate-response-like-heart"
           />
         )}
-      </span>
-      {/* Size to the wider translation so the next action never moves. */}
-      <span
-        data-alternate={liked ? like : likedLabel}
-        className="text-action text-start after:invisible after:block after:h-0 after:content-[attr(data-alternate)]"
-      >
-        {label}
       </span>
     </Button>
   );

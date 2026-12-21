@@ -345,7 +345,6 @@ test("The first output of an initially active run can be liked without waiting f
     expect(disabledTransitions).toStrictEqual([]);
     await rate(actions, LIKE);
     await findRating(actions, "up");
-    expect(within(actions).getByText(LIKED)).toBeInTheDocument();
   } finally {
     observer.disconnect();
     listed.resolve();
@@ -591,7 +590,6 @@ test("A home composer's first canonical batch keeps its claimed reply unrated an
     await findRating(actions);
     await rate(actions, LIKE);
     await findRating(actions, "up");
-    expect(within(actions).getByText(LIKED)).toBeInTheDocument();
   } finally {
     if (!initialHistory.settled()) {
       initialHistory.resolve();
@@ -620,17 +618,18 @@ test("Response ratings are available alongside copy, share and PDF actions", asy
   await findRating(actions);
 });
 
-test("A like immediately fills the thumb and shows a heart without a spinner or avatar", async () => {
+test("An icon-only like fills the thumb and shows a heart immediately without a spinner or avatar", async () => {
   const saving = context.mocks.deferred<void>();
   installConversation({ waitForSubmission: saving.promise });
   await openConversation();
   const actions = await responseActions();
   const { good } = await findRating(actions);
+  expect(good).toHaveTextContent(/^$/);
 
   try {
     click(good);
     const selected = queryButton(LIKED, actions);
-    expect(selected).toHaveTextContent(LIKED);
+    expect(selected).toHaveTextContent(/^$/);
     expect(selected).toHaveAttribute("aria-pressed", "true");
     expect(selected).not.toHaveAttribute("aria-busy");
     expect(selected?.querySelector("svg")).toHaveAttribute(
@@ -645,9 +644,10 @@ test("A like immediately fills the thumb and shows a heart without a spinner or 
     saving.resolve();
   }
   const { good: liked } = await findRating(actions, "up");
+  expect(liked).toHaveTextContent(/^$/);
   click(liked);
   const { good: unrated } = await findRating(actions);
-  expect(unrated).toHaveTextContent(LIKE);
+  expect(unrated).toHaveTextContent(/^$/);
   expect(unrated.querySelector("svg")).toHaveAttribute("fill", "none");
   expect(
     unrated.querySelector('[data-slot="response-like-heart"]'),
