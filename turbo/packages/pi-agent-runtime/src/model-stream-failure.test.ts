@@ -23,6 +23,7 @@ import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
 import { piModelFailureReason } from "./model-request-diagnostics";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
+import nativeSafety from "./test/fixtures/pi-native-safety.json";
 import upstreamStreamError from "./test/fixtures/pi-upstream-stream-error.json";
 import upstreamUnicodeStreamError from "./test/fixtures/pi-upstream-unicode-stream-error.json";
 
@@ -416,6 +417,20 @@ describe("Chat Completions upstream stream failures", () => {
       error: { message: expect.stringMatching(/^[^\p{Surrogate}]*$/u) },
     });
     expect(piModelFailureReason(result)).toBe("provider_server_error");
+  });
+
+  it("reports a native-only SAFETY finish without retrying the refused turn", async () => {
+    let requests = 0;
+    server.use(
+      http.post(endpoint, () => {
+        requests++;
+        return response({ nativeFinishReason: "SAFETY" });
+      }),
+    );
+    const current = await session();
+    await current.prompt("hello");
+    expect(current.messages.at(-1)).toMatchObject(nativeSafety);
+    expect(requests).toBe(1);
   });
 
   it("retains a native-only failure without inventing a semantic classification", async () => {

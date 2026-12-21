@@ -1,5 +1,5 @@
-import type { KnownRunFailureReason } from "./run-failure-reasons";
-import { isProviderBalanceErrorBody } from "./run-balance-errors";
+import type { KnownRunFailureReason } from "@okouai/api-contracts/contracts/run-failure-reasons";
+import { isProviderBalanceErrorBody } from "@okouai/api-contracts/contracts/run-balance-errors";
 
 const PROVIDER_FAILURE_CODES = new Map<string, KnownRunFailureReason>([
   ["invalid_api_key", "invalid_api_key"],
@@ -39,7 +39,7 @@ const PROVIDER_FAILURE_MESSAGES = new Map<string, KnownRunFailureReason>([
 ]);
 
 /** A provider-owned error code, never a word extracted from ordinary output. */
-export function classifyProviderFailureCode(
+function classifyProviderFailureCode(
   code: unknown,
 ): KnownRunFailureReason | undefined {
   return typeof code === "string"
@@ -258,6 +258,13 @@ function providerErrorReason(
   payload: Record<string, unknown>,
 ): KnownRunFailureReason | undefined {
   const error = object(payload.error) ?? payload;
+  // Pi synthesizes only this message when a failed choice has no error detail.
+  if (
+    payload.native_finish_reason === "SAFETY" &&
+    error.message === "Provider finish_reason: error" &&
+    Object.keys(error).length === 1
+  )
+    return "safety_policy_refusal";
   if (error.error === "insufficient_credits") return "insufficient_credits";
   if (isProviderBalanceErrorBody({ error })) {
     return "provider_insufficient_credits";
