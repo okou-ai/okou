@@ -16,8 +16,8 @@ import kotlinx.coroutines.launch
  * cancels and restarts without a transient [onFinish] flicker, and [cancel] stops the active burst.
  *
  * Workspace-session failures and access denials clear any queued trailing rerun so authorization
- * loss stops cleanly. Transient failures with a queued trailing rerun suppress [onFailure] until
- * the burst settles.
+ * loss stops cleanly. Non-authorization failures with a queued trailing rerun suppress [onFailure]
+ * until the burst settles.
  */
 class CoalescedRead<T : Any>(
     private val scope: CoroutineScope,
@@ -45,35 +45,37 @@ class CoalescedRead<T : Any>(
             pending = true
             return
         }
-        start(supersede = false)
+        start()
     }
 
     fun join() {
         if (!canRead() || running) return
-        start(supersede = false)
+        start()
     }
 
     fun replace() {
-        if (!canRead()) return
-        start(supersede = true)
+        if (!canRead()) {
+            cancel()
+            return
+        }
+        start()
     }
 
     fun cancel() {
         val retiring = job
         pending = false
         if (retiring == null) return
-        job = null
         retiring.cancel()
-        onFinish()
+        finish(retiring)
     }
 
-    private fun start(supersede: Boolean) {
+    private fun start() {
         if (!scope.isActive) {
             cancel()
             return
         }
         pending = false
-        val retiring = if (supersede) job else null
+        val retiring = job
         val next =
             scope.launch(start = CoroutineStart.LAZY) {
                 val owner = coroutineContext.job

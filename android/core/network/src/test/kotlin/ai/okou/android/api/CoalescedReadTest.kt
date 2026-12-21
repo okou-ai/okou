@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -264,7 +265,7 @@ class CoalescedReadTest {
 
     @Test
     fun accessDeniedAndWorkspaceSessionFailuresStopQueuedRerunsAndGateSessionCallback() = runTest {
-        suspend fun verifyCase(
+        fun verifyCase(
             failure: Exception,
             customDenied: (Exception) -> Boolean = Throwable::isAccessDeniedFailure,
             expectedSessionCalls: Int,
@@ -748,6 +749,201 @@ class CoalescedReadTest {
         assertEquals(1, attempts)
         assertEquals(1, finishes)
         assertTrue(results.isEmpty())
+
+        // replace() while active and canRead() == false cancels immediately and drops stale result.
+        val replaceGate = CompletableDeferred<String>()
+        var replaceAttempts = 0
+        var replaceFinishes = 0
+        var replaceAllowed = true
+        val replaceResults = mutableListOf<String>()
+        val replaceSlot =
+            CoalescedRead(
+                scope = this,
+                canRead = { replaceAllowed },
+                onFinish = { replaceFinishes++ },
+                read = {
+                    replaceAttempts++
+                    replaceGate.await()
+                },
+                onSuccess = { replaceResults += it },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        replaceSlot.refresh()
+        runCurrent()
+        replaceSlot.refresh()
+        assertTrue(replaceSlot.running)
+        replaceAllowed = false
+        replaceSlot.replace()
+
+        assertFalse(replaceSlot.running)
+        assertEquals(1, replaceFinishes)
+
+        replaceAllowed = true
+        replaceGate.complete("stale")
+        runCurrent()
+
+        assertFalse(replaceSlot.running)
+        assertEquals(1, replaceAttempts)
+        assertEquals(1, replaceFinishes)
+        assertTrue(replaceResults.isEmpty())
+    }
+
+    @Test
+    fun cancelWithReentrantCancellationHandlersMaintainsRunningAndFinishPairing() = runTest {
+        // Case 1: read() finally on immediate dispatcher calls refresh() during cancel().
+        val immediateScope =
+            CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        val immediateGate = CompletableDeferred<String>()
+        var immediateFinishes = 0
+        var finishObservedRunning = false
+        lateinit var immediateRefreshSlot: CoalescedRead<String>
+        immediateRefreshSlot =
+            CoalescedRead(
+                scope = immediateScope,
+                canRead = { true },
+                onFinish = {
+                    if (immediateRefreshSlot.running) finishObservedRunning = true
+                    immediateFinishes++
+                },
+                read = {
+                    try {
+                        immediateGate.await()
+                    } finally {
+                        immediateRefreshSlot.refresh()
+                    }
+                },
+                onSuccess = { throw AssertionError("Unexpected success") },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        immediateRefreshSlot.refresh()
+        assertTrue(immediateRefreshSlot.running)
+        immediateRefreshSlot.cancel()
+        testScheduler.runCurrent()
+
+        assertFalse(immediateRefreshSlot.running)
+        assertFalse(finishObservedRunning)
+        assertEquals(1, immediateFinishes)
+
+        // Case 2: read() finally on immediate dispatcher calls replace() during cancel().
+        var replaceCalls = 0
+        var replaceFinishes = 0
+        var replaceFinishObservedRunning = false
+        val replaceResults = mutableListOf<String>()
+        val replaceFirstGate = CompletableDeferred<String>()
+        lateinit var immediateReplaceSlot: CoalescedRead<String>
+        immediateReplaceSlot =
+            CoalescedRead(
+                scope = immediateScope,
+                canRead = { true },
+                onFinish = {
+                    if (immediateReplaceSlot.running) replaceFinishObservedRunning = true
+                    replaceFinishes++
+                },
+                read = {
+                    replaceCalls++
+                    if (replaceCalls == 1) {
+                        try {
+                            replaceFirstGate.await()
+                        } finally {
+                            immediateReplaceSlot.replace()
+                        }
+                    } else {
+                        "restarted"
+                    }
+                },
+                onSuccess = { replaceResults += it },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        immediateReplaceSlot.refresh()
+        immediateReplaceSlot.cancel()
+        testScheduler.runCurrent()
+
+        assertFalse(immediateReplaceSlot.running)
+        assertFalse(replaceFinishObservedRunning)
+        assertEquals(2, replaceCalls)
+        assertEquals(1, replaceFinishes)
+        assertEquals(listOf("restarted"), replaceResults)
+        immediateScope.cancel()
+
+        // Case 3: invokeOnCancellation on queued dispatcher calls refresh() during cancel().
+        val queuedScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        var queuedRefreshCalls = 0
+        var queuedRefreshFinishes = 0
+        var queuedRefreshFinishObservedRunning = false
+        lateinit var queuedRefreshSlot: CoalescedRead<String>
+        queuedRefreshSlot =
+            CoalescedRead(
+                scope = queuedScope,
+                canRead = { true },
+                onFinish = {
+                    if (queuedRefreshSlot.running) queuedRefreshFinishObservedRunning = true
+                    queuedRefreshFinishes++
+                },
+                read = {
+                    queuedRefreshCalls++
+                    suspendCancellableCoroutine { cont ->
+                        cont.invokeOnCancellation { queuedRefreshSlot.refresh() }
+                    }
+                },
+                onSuccess = { throw AssertionError("Unexpected success") },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        queuedRefreshSlot.refresh()
+        testScheduler.runCurrent()
+        queuedRefreshSlot.cancel()
+        testScheduler.runCurrent()
+
+        assertFalse(queuedRefreshSlot.running)
+        assertFalse(queuedRefreshFinishObservedRunning)
+        assertEquals(1, queuedRefreshCalls)
+        assertEquals(1, queuedRefreshFinishes)
+
+        // Case 4: invokeOnCancellation on queued dispatcher calls replace() during cancel().
+        val queuedSecondGate = CompletableDeferred<String>()
+        var queuedCalls = 0
+        var queuedFinishes = 0
+        var queuedFinishObservedRunning = false
+        val queuedResults = mutableListOf<String>()
+        lateinit var queuedSlot: CoalescedRead<String>
+        queuedSlot =
+            CoalescedRead(
+                scope = queuedScope,
+                canRead = { true },
+                onFinish = {
+                    if (queuedSlot.running) queuedFinishObservedRunning = true
+                    queuedFinishes++
+                },
+                read = {
+                    queuedCalls++
+                    if (queuedCalls == 1) {
+                        suspendCancellableCoroutine { cont ->
+                            cont.invokeOnCancellation { queuedSlot.replace() }
+                        }
+                    } else {
+                        queuedSecondGate.await()
+                    }
+                },
+                onSuccess = { queuedResults += it },
+                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
+            )
+        queuedSlot.refresh()
+        testScheduler.runCurrent()
+        queuedSlot.cancel()
+
+        assertTrue(queuedSlot.running)
+        assertFalse(queuedFinishObservedRunning)
+        assertEquals(0, queuedFinishes)
+
+        testScheduler.runCurrent()
+        queuedSecondGate.complete("after-cancel")
+        testScheduler.runCurrent()
+
+        assertFalse(queuedSlot.running)
+        assertFalse(queuedFinishObservedRunning)
+        assertEquals(2, queuedCalls)
+        assertEquals(1, queuedFinishes)
+        assertEquals(listOf("after-cancel"), queuedResults)
+        queuedScope.cancel()
     }
 
     @Test
