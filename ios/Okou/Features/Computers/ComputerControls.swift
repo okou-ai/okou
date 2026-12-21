@@ -114,6 +114,7 @@ private struct ComputerKeys: View {
       Button(action: close) {
         OkouIcon("chevron-down", size: OkouIconSize.standard)
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+          .contentShape(Rectangle())
       }
       .accessibilityLabel(computerText("Hide keyboard"))
     }
