@@ -115,7 +115,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   const names = [
     contractName,
     workerName,
-    "Verify API Worker health and serving revision",
+    "Verify API Worker serving revision",
     "Post API preview URL",
   ];
   assert.match(
@@ -159,7 +159,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   assert.deepEqual(executionOwners, ["deploy-api"]);
 });
 
-test("preview health requires the correct origin and live revision before advertising it", () => {
+test("preview verification requires the correct origin and live revision before advertising it", () => {
   const sha = "a".repeat(40);
   const url = "https://okou-api-preview-pr-42.vm0.workers.dev";
   const verify = (overrides = {}) =>
@@ -168,13 +168,11 @@ test("preview health requires the correct origin and live revision before advert
       [
         "-c",
         `
-      sleep() { :; }
       curl() {
         echo "probe" >&2
         read -r header
         [[ "$header" == "x-vercel-protection-bypass: fixture-only" ]] || return 1
         case "$*" in
-          *"$API_PREVIEW_URL/health") echo '{"status":"ok"}' ;;
           *"$API_PREVIEW_URL/api/build-info") printf '{"commitSha":"%s"}' "$SERVED_SHA" ;;
           *) return 1 ;;
         esac
@@ -203,6 +201,7 @@ test("preview health requires the correct origin and live revision before advert
   assert.equal(current.status, 0, current.stderr);
   const stale = verify({ SERVED_SHA: "b".repeat(40) });
   assert.equal(stale.status, 1);
+  assert.equal(stale.stderr.match(/^probe$/gm)?.length, 1);
   assert.match(stale.stdout, /did not serve/);
   const other = url.replace("pr-42", "pr-43");
   const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });
@@ -296,14 +295,13 @@ test("production release requires a verified API Worker before reporting success
   try {
     const sha = "4".repeat(40);
     const url = "https://api.okou.ai";
-    // The external HTTP boundary returns a healthy Worker at the uploaded SHA.
+    // The external HTTP boundary returns the Worker at the uploaded SHA.
     fs.writeFileSync(
       path.join(directory, "curl"),
       `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "\${!#}" >> "$REQUESTS_FILE"
 case "\${!#}" in
-  "$WORKER_URL/health") printf '%s\\n' '{"status":"ok"}' ;;
   "$WORKER_URL/api/build-info") printf '{"commitSha":"%s"}\\n' "$FIXTURE_SHA" ;;
   *) exit 1 ;;
 esac
@@ -338,7 +336,6 @@ esac
     const result = probe(sha);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(fs.readFileSync(requests, "utf8").trim().split("\n"), [
-      `${url}/health`,
       `${url}/api/build-info`,
     ]);
     assert.ok(fs.readFileSync(summary, "utf8").includes(sha));

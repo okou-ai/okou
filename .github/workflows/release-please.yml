@@ -2038,14 +2038,10 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/health" | jq -e '.status == "ok"' > /dev/null
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
             "$WORKER_URL/api/build-info" | jq -e --arg sha "$EXPECTED_SOURCE_SHA" \
             '.commitSha == $sha' > /dev/null
           echo "Verified API Worker production at $WORKER_URL ($EXPECTED_SOURCE_SHA)"
-          echo "API Worker production health and release SHA verified: $EXPECTED_SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "API Worker production release SHA verified: $EXPECTED_SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report API Worker production failure
         if: >-

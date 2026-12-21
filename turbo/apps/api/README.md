@@ -80,8 +80,8 @@ merge group and staging build that needs a live backend. It reuses the prepared
 Neon branch. The App, CLI, Runner, callbacks and E2E use the same HTTPS origin,
 `okou-api-preview-<ref>.vm0.workers.dev`, with `pr-<number>` or `staging` as
 the reference. The API middleware still checks the preview automation credential.
-CI publishes the preview link after `/health` succeeds and `/api/build-info`
-reports the checkout SHA. Closing a PR releases that PR's Worker and Hyperdrive.
+CI publishes the preview link after `/api/build-info` reports the checkout SHA.
+Closing a PR releases that PR's Worker and Hyperdrive.
 
 ## Production Worker deployment
 
@@ -111,7 +111,8 @@ Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
 Production disables `workers.dev` and preview URLs. Release and rollback
-verify `/health` and the SHA at `/api/build-info` on `https://api.okou.ai`.
+check the serving SHA once at `https://api.okou.ai/api/build-info`. If the
+revision differs, inspect the serving deployment before retrying.
 Before either API or Runner rollback, the workflow requires one deployable
 Worker version tagged with the exact target SHA and matching Cron triggers.
 The API job rechecks the version ID and triggers before moving traffic.
@@ -140,7 +141,7 @@ SHA. Cron triggers are configured separately from Worker versions. The workflow
 checks the target's schedules against the installed triggers before either
 Runner or API rollback starts and again before deploying the pinned version.
 If they differ, roll forward with a compatible schedule. After rollback the
-workflow verifies 100% deployment, public health and the serving commit.
+workflow verifies 100% deployment and the serving commit.
 
 ## Worker observability
 
