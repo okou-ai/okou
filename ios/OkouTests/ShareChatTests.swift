@@ -15,11 +15,17 @@ final class ShareChatTests: XCTestCase {
     let draft = ShareChatStore(
       client: fixture.http.client, selection: try await selectFiles(["notes"]))
     defer { draft.close() }
-    let host = UIHostingController(
+    let host = ShareChatTestHost(
       rootView: StoreProvider(draft.graph) {
         ShareChatView(draft: draft, cancel: {}, finish: {})
+          .transaction {
+            $0.animation = nil
+            $0.disablesAnimations = true
+          }
       })
-    let window = try await mountMentionHost(host)
+    let window = try await mountNativeHost(host) { window in
+      host.appeared && mentionInputs(in: host.view).first?.window === window
+    }
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
@@ -200,5 +206,16 @@ final class ShareChatTests: XCTestCase {
       return try XCTUnwrap(NSItemProvider(contentsOf: file))
     }
     return try await ShareAttachmentSelection.load(providers)
+  }
+}
+
+/// A NavigationStack can mount its editor before UIKit finishes its first appearance.
+@MainActor
+private final class ShareChatTestHost<Content: View>: UIHostingController<Content> {
+  var appeared = false
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    appeared = true
   }
 }
