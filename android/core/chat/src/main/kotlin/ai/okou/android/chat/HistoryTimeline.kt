@@ -13,6 +13,7 @@ enum class HistoryExecution {
 class HistoryTimeline
 internal constructor(
     val events: List<HistoryEvent>,
+    val promptOrigins: Map<String, HistoryEvent>,
     val execution: HistoryExecution,
     val workSteps: Int,
     val persistedIds: Set<String>,
@@ -31,11 +32,17 @@ internal constructor(
 
 fun projectHistoryTimeline(checkpoint: HistoryCheckpoint): HistoryTimeline {
     val controls = HistoryControlFacts(checkpoint)
-    val automationInputs =
-        checkpoint.rows
-            .asSequence()
-            .filter { it.type == "input.automation" }
-            .mapTo(hashSetOf()) { it.id }
+    val automationInputs = hashSetOf<String>()
+    val promptOrigins = mutableMapOf<String, HistoryEvent>()
+    // Resolve submission order before hiding the prompts replaced by delivery.
+    for (row in checkpoint.rows) {
+        when (row.type) {
+            "input.automation" -> automationInputs.add(row.id)
+            "input.prompt",
+            "input.rejected" ->
+                promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
+        }
+    }
     val rows = controls.rows
     val interrupted =
         rows
@@ -66,8 +73,14 @@ fun projectHistoryTimeline(checkpoint: HistoryCheckpoint): HistoryTimeline {
             }
             .partition { it.type == "input.automation" && it.id in controls.pendingInputIds }
 
-    // Like Web, place late activity with the original run, retaining sequence within a run.
-    val turns = visible.groupBy { row -> row.runId?.let { "run:$it" } ?: "event:${row.id}" }
+    // Like Web, group late activity with its run and settle reply order at completion.
+    val turns = linkedMapOf<String, MutableList<HistoryEvent>>()
+    for (row in visible) {
+        val key = row.runId?.let { "run:$it" } ?: "event:${row.id}"
+        val turn = turns.getOrPut(key) { mutableListOf() }
+        if (row.type == "run.completed") turn.placeFinalReplyAfterSteers(promptOrigins)
+        turn.add(row)
+    }
     val ordered =
         buildList(visible.size + queue.size) {
             for (turn in turns.values) addAll(turn)
@@ -88,6 +101,7 @@ fun projectHistoryTimeline(checkpoint: HistoryCheckpoint): HistoryTimeline {
         }
     return HistoryTimeline(
         events = ordered,
+        promptOrigins = promptOrigins,
         execution = execution,
         workSteps = rows.count { it.type == "output.message" },
         persistedIds = checkpoint.rows.mapTo(HashSet(controls.replacedIds)) { it.id },
@@ -99,6 +113,21 @@ fun projectHistoryTimeline(checkpoint: HistoryCheckpoint): HistoryTimeline {
         readBoundary = historyReadBoundary(checkpoint.rows),
         followupKey = latestCompletedInputId(visible, rows),
     )
+}
+
+// Only completion confirms that no later reply will follow a delayed delivery.
+private fun MutableList<HistoryEvent>.placeFinalReplyAfterSteers(
+    promptOrigins: Map<String, HistoryEvent>,
+) {
+    val index = indexOfLast { it.type != "input.prompt" }
+    val reply = getOrNull(index) ?: return
+    if (reply.type != "output.message") return
+    for (i in index + 1..lastIndex) {
+        val prompt = this[i]
+        if (promptOrigins.getValue(prompt.id).seqId >= reply.seqId) break
+        this[i - 1] = prompt
+        this[i] = reply
+    }
 }
 
 /** The event fixes the server's sequence prefix. The watermark covers that same prefix locally. */

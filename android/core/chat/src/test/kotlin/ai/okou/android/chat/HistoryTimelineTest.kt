@@ -78,6 +78,28 @@ class HistoryTimelineTest {
     }
 
     @Test
+    fun completionMovesTheReplyOnlyPastSteersSubmittedBeforeIt() {
+        val rows =
+            arrayOf(
+                input("start", 1),
+                input("pending", 2, null),
+                event("reply", 3, "output.message"),
+                event("delivered", 4, "input.prompt", revoke = "pending"),
+                input("later", 5),
+            )
+        assertEquals(
+            listOf("start", "delivered", "reply", "later", "done"),
+            timeline(*rows, event("done", 6, "run.completed")).events.map { it.id },
+        )
+        for (terminal in listOf("run.failed", "run.cancelled")) {
+            assertEquals(
+                listOf("start", "reply", "delivered", "later", "end"),
+                timeline(*rows, event("end", 6, terminal)).events.map { it.id },
+            )
+        }
+    }
+
+    @Test
     fun aReplacementIsQueuedButOnlyTheOriginalAutomationCanBeSkipped() {
         val checkpoint =
             checkpoint(
