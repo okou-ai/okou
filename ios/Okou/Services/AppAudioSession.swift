@@ -14,6 +14,8 @@ struct AppleAudioSessionSystem: AudioSessionSystem {
     case .recording:
       try audio.setCategory(
         .playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
+    case .pictureInPicture:
+      try audio.setCategory(.playback, mode: .moviePlayback, options: .mixWithOthers)
     case .playback:
       // Requested media stays audible in Silent Mode, unlike the default solo-ambient category.
       try audio.setCategory(.playback, mode: .default)
@@ -31,12 +33,11 @@ struct AppleAudioSessionSystem: AudioSessionSystem {
   }
 }
 
-/// AVAudioSession is process-wide and its activation can block. Voice capture and media
-/// playback each hold at most one claim through this owner, which serializes that work off
-/// the UI actor. Recording keeps the microphone configuration while both are held, a retired
-/// claim cannot release a newer one, and the session deactivates after the last claim ends.
+/// Serialize process-wide activation off the UI actor. Each use has a distinct
+/// owner. Recording takes priority, then audible media, then silent desktop PiP.
+/// A retiring owner cannot release a newer claim.
 actor AppAudioSession {
-  enum Use: Sendable { case recording, playback }
+  enum Use: Sendable { case recording, playback, pictureInPicture }
 
   static let shared = AppAudioSession(system: AppleAudioSessionSystem())
 
@@ -44,6 +45,13 @@ actor AppAudioSession {
   private let log = Logger(subsystem: "ai.okou.ios", category: "Audio")
   private var recording: UUID?
   private var playback: UUID?
+  private var pictureInPicture: UUID?
+
+  private var use: Use {
+    if recording != nil { return .recording }
+    if playback != nil { return .playback }
+    return .pictureInPicture
+  }
 
   init(system: any AudioSessionSystem) {
     self.system = system
@@ -51,21 +59,22 @@ actor AppAudioSession {
 
   /// Selects playback for a player that has not started, without interrupting other audio.
   func preparePlayback() throws {
-    guard recording == nil else { return }
+    guard recording == nil, pictureInPicture == nil else { return }
     try system.configure(.playback)
   }
 
   func acquire(_ use: Use, owner: UUID) throws {
-    let previous = (recording, playback)
+    let previous = (recording, playback, pictureInPicture)
     switch use {
     case .recording: recording = owner
     case .playback: playback = owner
+    case .pictureInPicture: pictureInPicture = owner
     }
     do {
-      try system.configure(recording == nil ? .playback : .recording)
+      try system.configure(self.use)
       try system.setActive(true)
     } catch {
-      (recording, playback) = previous
+      (recording, playback, pictureInPicture) = previous
       let failure = error as NSError
       log.error(
         "event=audio.session.acquire.failed use=\(String(describing: use), privacy: .public) error_domain=\(failure.domain, privacy: .public) error_code=\(failure.code)"
@@ -79,14 +88,16 @@ actor AppAudioSession {
       recording = nil
     } else if playback == owner {
       playback = nil
+    } else if pictureInPicture == owner {
+      pictureInPicture = nil
     } else {
       return
     }
     do {
-      if recording == nil, playback == nil {
+      if recording == nil, playback == nil, pictureInPicture == nil {
         try system.setActive(false)
       } else {
-        try system.configure(recording == nil ? .playback : .recording)
+        try system.configure(self.use)
       }
     } catch {
       let failure = error as NSError

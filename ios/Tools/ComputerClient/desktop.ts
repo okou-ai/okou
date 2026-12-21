@@ -33,10 +33,17 @@ export function desktopControls(
   function magnify() {
     canvas.style.transformOrigin = x * 100 + "% " + y * 100 + "%";
     canvas.style.transform = zoom ? "scale(2)" : "";
+    void window.webkit.messageHandlers.computer.postMessage({
+      magnification: zoom ? { x, y } : null,
+    });
   }
   magnify();
   return (command: Command) => {
     if (signal.aborted) return;
+    if (command.action === "watch") {
+      client.control(false);
+      return;
+    }
     if (command.action === "control") {
       client.control(!controlling);
       return;

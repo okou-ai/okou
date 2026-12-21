@@ -2,7 +2,7 @@ import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
-import { cn, TabsContent } from "@okouai/ui";
+import { TabsContent } from "@okouai/ui";
 import {
   TemplateCategoryBody,
   type TemplatePage,
@@ -13,7 +13,6 @@ import {
 import { matchesTemplateQuery } from "./template-search.ts";
 import {
   SOCIAL_DESIGNS,
-  SOCIAL_FORMATS,
   socialImageSelection,
 } from "@okouai/core/social-image-templates";
 import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
@@ -270,7 +269,6 @@ function ComposerTemplateRail({
   readonly isLoading?: boolean;
   readonly searching?: boolean;
 }) {
-  const choicesForSocial = useGet(signals.taskChips.socialChoices$);
   const shelf =
     category === "technical"
       ? TECHNICAL_IMAGE_SHELF
@@ -339,11 +337,7 @@ function ComposerTemplateRail({
               title={preview.title}
               coverUrl={preview.coverUrl}
               previewVideoUrl={websiteItem?.previewVideoUrl}
-              ratio={
-                task === "image" && choicesForSocial.has(preview.slug)
-                  ? cn(ratio, "[&_img]:object-contain")
-                  : ratio
-              }
+              ratio={ratio}
               onPreview={
                 websiteItem || page || previewFirst
                   ? () => {
@@ -380,12 +374,9 @@ function ComposerTemplateRail({
   );
 }
 
-function useSocialImagePreviews(signals: ComposerSignals) {
-  const choices = useGet(signals.taskChips.socialChoices$);
+function socialImagePreviews() {
   return SOCIAL_DESIGNS.map((design) => {
-    const selection =
-      choices.get(design.slug) ??
-      socialImageSelection(design, SOCIAL_FORMATS[0]);
+    const selection = socialImageSelection(design);
     return illustrationPreview({
       ...design,
       illustrationStyleId: selection.id,
@@ -448,7 +439,7 @@ function useImageTemplatePanels(signals: ComposerSignals) {
   const owned = templates.filter((template) => {
     return template.canManage;
   });
-  const social = useSocialImagePreviews(signals);
+  const social = socialImagePreviews();
   const posters = catalog?.posters.map(illustrationPreview) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];

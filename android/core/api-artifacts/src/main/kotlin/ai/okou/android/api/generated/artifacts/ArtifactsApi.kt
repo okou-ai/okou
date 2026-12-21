@@ -40,6 +40,8 @@ interface ArtifactsApi {
     suspend fun `artifactDownload`(
         @Header("Authorization") token: String,
         @Path("reference") `pathReference`: String,
+        @Query("expectedDeploymentId") `queryExpectedDeploymentId`: String? = null,
+        @Query("expectedManifestHash") `queryExpectedManifestHash`: String? = null,
     ): Response<ArtifactDownload>
 
     @GET("/api/host/sites/{publicSlug}/preview")

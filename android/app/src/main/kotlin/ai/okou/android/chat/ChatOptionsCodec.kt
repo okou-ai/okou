@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import java.util.Locale
+import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -37,10 +38,12 @@ internal data class OptionsActionRequest(
     val requestId: String,
     val threadId: String,
     val payload: ChatOptionsPayload,
-    val encodedPayload: String,
+    val encodedPayload: String? = null,
 ) {
     val resourceKey: String
-        get() = "$OptionsPath$requestId?payload=$encodedPayload&threadId=$threadId"
+        get() =
+            if (encodedPayload == null) requestId
+            else "$OptionsPath$requestId?payload=$encodedPayload&threadId=$threadId"
 
     override fun toString() = "OptionsActionRequest"
 }
@@ -93,6 +96,28 @@ internal fun parseOptionsRequest(
         threadId = envelope.threadId,
         payload = payload,
         encodedPayload = envelope.encodedPayload,
+    )
+}
+
+/** Match the Web receipt for this occurrence without accepting IDs from model output. */
+internal fun parseOptionsFence(
+    json: String,
+    threadId: String,
+    messageKey: String,
+    index: Int,
+): OptionsActionRequest? {
+    if (!isStrictUuid(threadId) || json.length > 64 * 1024) return null
+    val spec = parseStrictJsonObject(json) ?: return null
+    if ("v" in spec) return null
+    val payload =
+        parseChatOptionsPayload(JsonObject(spec + ("v" to JsonPrimitive(1)))) ?: return null
+    val thread = threadId.lowercase(Locale.ROOT)
+    val key =
+        "chat-options\u0000$thread\u0000$messageKey\u0000$index\u0000${json.trimJsWhitespace()}"
+    return OptionsActionRequest(
+        UUID.nameUUIDFromBytes(key.toByteArray()).toString(),
+        thread,
+        payload,
     )
 }
 

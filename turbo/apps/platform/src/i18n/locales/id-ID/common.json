@@ -611,7 +611,9 @@
     "current": {
       "empty": "Tidak ada izin aktif",
       "error": "Gagal memuat izin",
-      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan",
+      "noResults": "Tidak ada konektor atau perangkat yang cocok",
+      "search": "Cari"
     },
     "dates": {
       "today": "Hari ini, {{date}}",
@@ -1704,6 +1706,8 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
+        "imageSize": "Ukuran gambar",
+        "imageSizeAuto": "Ukuran otomatis",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
@@ -1836,11 +1840,11 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "allowAndContinue": "Izinkan dan lanjutkan",
       "cancelRequest": "Batalkan permintaan",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
-      "defaultTitle": "Tindakan diperlukan",
       "gmail": {
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
@@ -1849,7 +1853,10 @@
         "reviewRequest": "Tinjau permintaan Gmail ini",
         "searchEmails": "Telusuri email Anda"
       },
+      "grantScope": "Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini.",
+      "grantTitle": "Izinkan {{slug}} menggunakan {{toolName}}?",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
+      "loading": "Memuat permintaan…",
       "nextQuestion": "Pertanyaan berikutnya",
       "no": "Tidak",
       "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",
@@ -2307,8 +2314,9 @@
       "commentLabel": "Masukan tambahan (opsional)",
       "commentPlaceholder": "Ceritakan hasil yang Anda harapkan (opsional)",
       "description": "Pilih alasan atau tambahkan catatan. Anda juga bisa langsung mengirim tanpa mengisi apa pun.",
-      "goodResponse": "Tanggapan bagus",
       "label": "Masukan tanggapan",
+      "like": "Suka",
+      "liked": "Disukai",
       "reasons": {
         "formatting": "Format kurang rapi",
         "inaccurate": "Hasil tidak akurat",
@@ -2320,7 +2328,6 @@
       "reasonsLabel": "Alasan (opsional)",
       "submit": "Kirim masukan",
       "submitFailed": "Masukan tidak dapat dikirim. Silakan coba lagi.",
-      "thanks": "Terima kasih atas masukan Anda",
       "title": "Apa yang bisa diperbaiki?"
     },
     "run": {

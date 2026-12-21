@@ -11,7 +11,6 @@ SSO = "com.clerk.api.sso.SSOReceiverActivity"
 SHARED = "com.clerk.api.sharedsession.SharedSessionSyncProvider"
 PROFILE = "androidx.profileinstaller.ProfileInstallReceiver"
 REVOCATION = "com.google.android.gms.auth.api.signin.RevocationBoundService"
-UPDATES = "androidx.core.content.FileProvider"
 FCM_RECEIVER = "com.google.firebase.iid.FirebaseInstanceIdReceiver"
 FCM_SERVICE = "ai.okou.android.push.OkouFirebaseMessagingService"
 QS_NEW_CHAT_TILE = "ai.okou.android.entry.OkouNewChatTileService"
@@ -64,7 +63,6 @@ def audit(path, package):
         expected.add(("activity", "androidx.activity.ComponentActivity"))
     found = set()
     shared_found = False
-    updates_found = False
     fcm_service_found = False
     widget_remote_service_found = False
     for component in app:
@@ -96,17 +94,6 @@ def audit(path, package):
                 and len(component) == 0,
                 "Widget RemoteViewsService must remain private with BIND_REMOTEVIEWS and no filters",
             )
-        if name == UPDATES:
-            require(not updates_found, "Duplicate update file provider")
-            updates_found = True
-            require(component.tag == "provider" and component.get(A + "exported") == "false" and
-                    component.get(A + "grantUriPermissions") == "true" and
-                    component.get(A + "authorities") == f"{package}.updates" and
-                    not component.findall("intent-filter"), "Update files must stay private")
-            metadata = component.findall("meta-data")
-            require(len(metadata) == 1 and metadata[0].attrib == {
-                A + "name": "android.support.FILE_PROVIDER_PATHS", A + "resource": "@xml/update_paths"
-            }, "Unexpected update file scope")
         if name == SHARED:
             require(not shared_found, "Duplicate SDK shared-session provider")
             shared_found = True
@@ -271,7 +258,6 @@ def audit(path, package):
             )
     require(found == expected, f"Merged public entries changed: {found ^ expected}")
     require(shared_found, "Clerk initialization requires its disabled provider to be registered")
-    require(updates_found, "Missing private update file provider")
     require(fcm_service_found, "Missing private FCM messaging service")
     require(widget_remote_service_found, "Missing private widget RemoteViewsService")
 

@@ -456,7 +456,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             listOf(
                 ClipData.Item(Uri.parse("file:///data/data/${app.packageName}/files/secret.txt")),
                 ClipData.Item(Uri.parse("content://${app.packageName}.chat-attachments/secret")),
-                ClipData.Item(Uri.parse("content://10@${app.packageName}.updates/app.apk")),
+                ClipData.Item(Uri.parse("content://10@${app.packageName}.artifact-shares/private")),
                 ClipData.Item(Uri.parse("content://$customSelfAuthority/private")),
                 ClipData.Item(null, Intent(Intent.ACTION_VIEW), external),
             )

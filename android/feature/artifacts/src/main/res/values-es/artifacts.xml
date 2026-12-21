@@ -38,6 +38,9 @@
     <string name="artifact_content_copied">Contenido copiado</string>
     <string name="artifact_content_copy_failed">No se pudo copiar el contenido.</string>
     <string name="artifact_wrap_lines">Ajustar líneas</string>
+    <string name="artifact_diff_jump">Ir al cambio</string>
+    <string name="artifact_diff_previous">Cambio anterior</string>
+    <string name="artifact_diff_next">Cambio siguiente</string>
     <string name="artifact_share_link">Compartir enlace</string>
     <string name="artifact_manage_access">Gestionar acceso</string>
     <string name="artifact_link_private">Personas invitadas</string>

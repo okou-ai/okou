@@ -71,22 +71,79 @@ final class SDKFixtureContractTests: XCTestCase {
     XCTAssertEqual(seen.withLock { $0 }, 3)
   }
 
-  func testOnlyACompleteUpgradeToTheSDKRouteCanAdmitARealtimeConnection() throws {
-    let key = Data(0..<16).base64EncodedString()
-    let request = [
-      "GET /?format=json HTTP/1.1", "Host: 127.0.0.1", "Upgrade: websocket",
-      "Connection: keep-alive, Upgrade", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: " + key,
-      "", ""
-    ].joined(separator: "\r\n")
-    XCTAssertEqual(RealtimeHTTPFixture.webSocketKey(in: request), key)
-    for (before, after) in [
-      ("GET /?", "POST /?"), ("GET /?", "PUT /?"), ("GET /?", "GET /other?"),
-      ("Upgrade: websocket", "Upgrade: http"), ("keep-alive, Upgrade", "keep-alive"),
-      ("Version: 13", "Version: 12"), (key, "c2hvcnQ="),
-      ("Sec-WebSocket-Key: " + key, "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Key: " + key)
+  func testOnlyTheAuthenticatedSDKRouteCanOpenARealtimeSocket() throws {
+    let server = RealtimeSocketFixture(
+      clientID: "user", workspaceID: "org",
+      onSubscriptions: { XCTFail("Unexpected subscription") },
+      onPresenceEnter: { XCTFail("Unexpected presence") })
+    defer { server.stop() }
+    let peer = RecordingPeer()
+    let route =
+      "wss://realtime.invalid:443/?clientId=user&accessToken=fixture.jwt.token&format=json"
+    for (method, url) in [
+      ("POST", route), ("PUT", route),
+      ("GET", route.replacingOccurrences(of: "/?", with: "/other?")),
+      ("GET", route.replacingOccurrences(of: "wss:", with: "ws:")),
+      ("GET", route.replacingOccurrences(of: "realtime.invalid", with: "other.invalid")),
+      ("GET", route.replacingOccurrences(of: "clientId=user", with: "clientId=other")),
+      ("GET", route.replacingOccurrences(of: "fixture.jwt.token", with: "wrong")),
+      ("GET", route.replacingOccurrences(of: "format=json", with: "format=msgpack")),
+      ("GET", route + "&accessToken=fixture.jwt.token")
     ] {
-      XCTAssertNil(
-        RealtimeHTTPFixture.webSocketKey(in: request.replacingOccurrences(of: before, with: after)))
+      var request = URLRequest(url: try XCTUnwrap(URL(string: url)))
+      request.httpMethod = method
+      XCTAssertThrowsError(try server.open(peer, request: request))
     }
+    XCTAssertTrue(peer.messages.withLock { $0.isEmpty })
+    try server.open(peer, request: URLRequest(url: try XCTUnwrap(URL(string: route))))
+    let payload = try XCTUnwrap(peer.messages.withLock { $0.first })
+    let connected = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+    XCTAssertEqual(connected["action"] as? Int, 4)
+    XCTAssertEqual(
+      (connected["connectionDetails"] as? [String: Any])?["clientId"] as? String, "user")
   }
+
+  func testSubscriptionsRequireBothOwnedChannelsOnTheSameSocket() throws {
+    let ready = Mutex(0)
+    let server = RealtimeSocketFixture(
+      clientID: "user", workspaceID: "org",
+      onSubscriptions: { ready.withLock { $0 += 1 } },
+      onPresenceEnter: { XCTFail("Unexpected presence") })
+    defer { server.stop() }
+    let request = URLRequest(
+      url: try XCTUnwrap(
+        URL(
+          string:
+            "wss://realtime.invalid:443/?clientId=user&accessToken=fixture.jwt.token&format=json")))
+    let old = RecordingPeer()
+    let current = RecordingPeer()
+    func attach(_ channel: String, on peer: RecordingPeer) throws {
+      let data = try JSONSerialization.data(withJSONObject: ["action": 10, "channel": channel])
+      try server.receive(data, from: peer)
+    }
+    try server.open(old, request: request)
+    try attach("user-org:user:org", on: old)
+    try server.open(current, request: request)
+    try attach("user-org:user:org:member", on: current)
+    try attach("user-org:user:org:member", on: current)
+    try attach("user-org-foreground:user:org", on: current)
+    try attach("user-org:user:org", on: old)
+    server.close(old)
+    XCTAssertThrowsError(try attach("user-org:user:other", on: current))
+    XCTAssertThrowsError(try server.attached("user-org:user:org"))
+    XCTAssertEqual(ready.withLock { $0 }, 0)
+    try attach("user-org:user:org", on: current)
+    try server.attached("user-org:user:org")
+    XCTAssertEqual(ready.withLock { $0 }, 1)
+    let payload = try XCTUnwrap(current.messages.withLock { $0.last })
+    let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+    XCTAssertEqual(reply["action"] as? Int, 11)
+    XCTAssertEqual(reply["channel"] as? String, "user-org:user:org")
+  }
+}
+
+private final class RecordingPeer: RealtimeSocketPeer {
+  let messages = Mutex<[Data]>([])
+  func deliver(_ data: Data) { messages.withLock { $0.append(data) } }
+  func goAway() { XCTFail("Unexpected disconnect") }
 }

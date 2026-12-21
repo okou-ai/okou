@@ -1,4 +1,4 @@
-import Ably
+import Ably.Private
 import ChatData
 import ChatDataTestSupport
 import Foundation
@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class RealtimeResourceRecoveryTests: XCTestCase {
   func testBrowserActionNotificationRefreshesComputerAccessForTheThread() async throws {
-    let realtime = try await makeFixture()
+    let realtime = makeFixture()
     try await attach(realtime)
     let threadID = ConversationHistoryFixture.threadID
     let token = "vm0_browser_user_action_" + String(repeating: "A", count: 43)
@@ -76,7 +76,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
       waiting.fulfill()
       await deadline.wait()
     }
-    let fixture = try await makeFixture(modelBootstrap: bootstrap)
+    let fixture = makeFixture(modelBootstrap: bootstrap)
     let startupSwitchRequested = expectFeatureSwitchRequest(fixture)
     let startup = fixture.beginRefresh([.startup])
     await fulfillment(of: [waiting], timeout: 3)
@@ -93,7 +93,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
   }
 
   func testAttachedContinuityGapReadsFreshModelSettings() async throws {
-    let fixture = try await makeFixture()
+    let fixture = makeFixture()
     await fixture.models.load()
     try await attach(fixture)
     let published = expectation(description: "Settings changed during a channel continuity gap")
@@ -106,7 +106,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
   }
 
   func testTransportReconnectionRecoversChangesWithoutAnotherNotification() async throws {
-    let fixture = try await makeFixture()
+    let fixture = makeFixture()
     await fixture.models.load()
     try await attach(fixture)
     let disconnected = expectation(description: "SDK reports the fixture transport is unavailable")
@@ -126,7 +126,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
 
   func testForegroundAuthorizationFailureWaitsForManualRetryAndReadsMissedChanges() async throws {
     // The fixture's default retry sleep fails the test if a timer is scheduled.
-    let fixture = try await makeFixture()
+    let fixture = makeFixture()
     await fixture.models.load()
     fixture.service.setForeground(true)
     try await attach(fixture)
@@ -155,7 +155,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     addTeardownBlock { for gate in gates { gate.open() } }
     let scheduled = (1...3).map { expectation(description: "Automatic retry \($0) is scheduled") }
     let delays = Mutex<[Duration]>([])
-    let fixture = try await makeFixture(retrySleep: { delay in
+    let fixture = makeFixture(retrySleep: { delay in
       let attempt = delays.withLock {
         $0.append(delay)
         return $0.count - 1
@@ -197,7 +197,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     async throws
   {
     // The fixture's default retry sleep fails the test if a timer is scheduled.
-    let fixture = try await makeFixture()
+    let fixture = makeFixture()
     await fixture.models.load()
     try await attach(fixture)
     let unavailable = expectation(description: "The failed connection is reported")
@@ -236,14 +236,9 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
       XCTFail("Only a foreground failure without an authorization error retries on a timer")
       throw CancellationError()
     }
-  ) async throws -> RealtimeResourceHarness {
-    let fixture = try RealtimeResourceHarness(
-      owner: self, modelBootstrap: modelBootstrap, retrySleep: retrySleep)
-    addTeardownBlock { @MainActor in
-      await fixture.close()
-      XCTAssertEqual(fixture.server.errors, [])
-    }
-    try await fixture.prepare()
+  ) -> RealtimeResourceHarness {
+    let fixture = RealtimeResourceHarness(modelBootstrap: modelBootstrap, retrySleep: retrySleep)
+    addTeardownBlock { @MainActor in await fixture.close() }
     return fixture
   }
 
@@ -262,11 +257,13 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
   }
 
   private func attach(_ fixture: RealtimeResourceHarness) async throws {
+    fixture.service.start()
+    let result = await XCTWaiter.fulfillment(of: [fixture.attachRequests], timeout: 3)
+    _ = try XCTUnwrap(
+      result == .completed ? true : nil, "Missing workspace or member ATTACH: \(result)")
     let connected = expectation(description: "Both durable subscriptions are connected")
     let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.connected = connected
-    fixture.service.start()
-    await fulfillment(of: [fixture.attachRequests], timeout: 3)
     try fixture.server.attached(fixture.workspaceChannel)
     try fixture.server.attached(fixture.memberChannel)
     await fulfillment(of: [connected, switchRequested], timeout: 3)
@@ -276,21 +273,20 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
 
 @MainActor
 private final class RealtimeResourceHarness {
-  let server: RealtimeHTTPFixture
-  let attachRequests: XCTestExpectation
+  let server: RealtimeSocketFixture
+  let attachRequests = XCTestExpectation(description: "Workspace and member ATTACH on one socket")
   let models: ChatModelStore
   let http: ChatHTTPFixture
   let metadata: RealtimeMetadataFixture
-  /// Foreground presence messages the SDK publishes to loopback.
+  /// Foreground presence messages published by the SDK.
   let presence = ProtocolProbe()
   private let resources: WorkspaceResources
   private let modelBootstrap: WorkspaceReadBootstrap?
   private let retrySleep: @Sendable (Duration) async throws -> Void
   let userID: String
   let workspaceID: String
-  var workspaceChannel: String { "user-org:\(userID):\(workspaceID)" }
-  var memberChannel: String { "user-org:\(userID):\(workspaceID):member" }
-  private var port: UInt16 = 0
+  var workspaceChannel: String { server.workspaceChannel }
+  var memberChannel: String { server.memberChannel }
   private var tasks: [Task<Void, Never>] = []
   var sdk: ARTRealtime?
   var connected: XCTestExpectation?
@@ -332,10 +328,13 @@ private final class RealtimeResourceHarness {
       }
     },
     createRealtime: { [unowned self] options in
-      options.realtimeHost = "127.0.0.1"
-      options.restHost = "127.0.0.1"
-      options.port = Int(port)
-      options.tls = false
+      let transport = FixtureTransport(server: server)
+      options.testOptions.transportFactory = transport
+      options.testOptions.httpExecutor = transport
+      options.testOptions.reachabilityClass = FixtureReachability.self
+      options.testOptions.disableLocalDevice = true
+      options.realtimeHost = "realtime.invalid"
+      options.restHost = "rest.invalid"
       options.useBinaryProtocol = false
       options.fallbackHosts = []
       // The test explicitly reconnects through the public SDK API.
@@ -346,9 +345,9 @@ private final class RealtimeResourceHarness {
     }, retrySleep: retrySleep)
 
   init(
-    owner: XCTestCase, modelBootstrap: WorkspaceReadBootstrap?,
+    modelBootstrap: WorkspaceReadBootstrap?,
     retrySleep: @escaping @Sendable (Duration) async throws -> Void
-  ) throws {
+  ) {
     self.modelBootstrap = modelBootstrap
     self.retrySleep = retrySleep
     let userID = "realtime-user-\(UUID().uuidString)"
@@ -384,29 +383,11 @@ private final class RealtimeResourceHarness {
     models = ChatModelStore(
       client: http.client, webURL: http.baseURL, resources: resources,
       didFail: { XCTFail("\($0)") })
-    let attachRequests = owner.expectation(
-      description: "Both SDK channel attach requests reach loopback")
-    attachRequests.expectedFulfillmentCount = 2
-    self.attachRequests = attachRequests
-    let count = Mutex(0)
-    let presence = presence
-    let foregroundChannel = "user-org-foreground:\(userID):\(workspaceID)"
-    server = try RealtimeHTTPFixture(
-      clientID: userID,
-      onPresenceEnter: { channel in
-        if channel == foregroundChannel { presence.observe() }
-      },
-      onProtocol: { action, channel in
-        guard action == 10, !channel.hasPrefix("user-org-foreground:") else { return }
-        let total = count.withLock {
-          $0 += 1
-          return $0
-        }
-        if total <= 2 { attachRequests.fulfill() }
-      })
+    server = RealtimeSocketFixture(
+      clientID: userID, workspaceID: workspaceID,
+      onSubscriptions: { [attachRequests] in attachRequests.fulfill() },
+      onPresenceEnter: { [presence] in presence.observe() })
   }
-
-  func prepare() async throws { port = try await server.start() }
 
   func beginRefresh(_ changes: Set<ChatInvalidation>) -> Task<Void, Never> {
     let task = Task.immediate { await models.refresh(changes) }
@@ -442,7 +423,7 @@ private final class RealtimeMetadataFixture: Sendable {
   let nextFeatureSwitchRequest = Mutex<(@Sendable () async -> Void)?>(nil)
 }
 
-/// Fulfills one expectation with the next protocol message loopback receives off the main actor.
+/// Observes the next matching presence event on the SDK queue.
 private final class ProtocolProbe: Sendable {
   private let next = Mutex<XCTestExpectation?>(nil)
 
@@ -457,4 +438,120 @@ private final class ProtocolProbe: Sendable {
     }
     expectation?.fulfill()
   }
+}
+
+/// Keep the SDK's authentication, protocol codec, transport and channel state machines.
+/// Ably.Private exposes the same socket factory used by ably-cocoa's own transport tests.
+private final class FixtureTransport: NSObject, RealtimeTransportFactory, WebSocketFactory,
+  ARTHTTPExecutor
+{
+  let server: RealtimeSocketFixture
+
+  init(server: RealtimeSocketFixture) {
+    self.server = server
+  }
+
+  func transport(
+    withRest rest: ARTRestInternal, options: ARTClientOptions, resumeKey: String?,
+    logger: InternalLog
+  ) -> ARTRealtimeTransport {
+    ARTWebSocketTransport(
+      rest: rest, options: options, resumeKey: resumeKey, logger: logger, webSocketFactory: self)
+  }
+
+  func createWebSocket(with request: URLRequest, logger: InternalLog?) -> ARTWebSocket {
+    FixtureSocket(request: request, server: server)
+  }
+
+  func execute(
+    _ request: URLRequest, completion callback: ((HTTPURLResponse?, Data?, Error?) -> Void)?
+  ) -> (ARTCancellable & NSObjectProtocol)? {
+    XCTFail("Unexpected Ably HTTP request: \(fixtureRoute(request))")
+    callback?(nil, nil, URLError(.unsupportedURL))
+    return nil
+  }
+}
+
+/// Only the fixture may signal a loss of connectivity.
+private final class FixtureReachability: NSObject, ARTReachability {
+  init(logger: InternalLog, queue: DispatchQueue) { super.init() }
+  func listen(forHost host: String, callback: @escaping (Bool) -> Void) {}
+  func off() {}
+}
+
+/// The SDK installs its serial delegate queue before open. All delegate calls and state
+/// changes run on that queue, including server events originating on the main actor.
+private final class FixtureSocket: NSObject, ARTWebSocket, RealtimeSocketPeer, @unchecked Sendable {
+  private let request: URLRequest
+  private let server: RealtimeSocketFixture
+  weak var delegate: ARTWebSocketDelegate?
+  var delegateDispatchQueue: DispatchQueue?
+  private(set) var readyState: ARTWebSocketReadyState = .connecting
+
+  init(request: URLRequest, server: RealtimeSocketFixture) {
+    self.request = request
+    self.server = server
+  }
+
+  func setDelegateDispatchQueue(_ queue: DispatchQueue) {
+    delegateDispatchQueue = queue
+  }
+
+  func open() {
+    // With a cached token, Ably opens the socket on its own queue during retry().
+    // Let that synchronous main-actor call request both reattachments before CONNECTED.
+    DispatchQueue.main.async { [weak self] in
+      self?.enqueue { socket in
+        do {
+          try socket.server.open(socket, request: socket.request)
+          socket.readyState = .open
+          socket.delegate?.webSocketDidOpen?(socket)
+        } catch {
+          XCTFail("Unexpected Ably socket request: \(fixtureRoute(socket.request)) \(error)")
+        }
+      }
+    }
+  }
+
+  func send(_ message: Any?) {
+    guard let data = message as? Data else { return XCTFail("Expected an encoded SDK message") }
+    do {
+      try server.receive(data, from: self)
+    } catch {
+      XCTFail("Invalid SDK protocol message: \(error)")
+    }
+  }
+
+  func deliver(_ data: Data) {
+    enqueue { socket in
+      socket.delegate?.webSocket?(socket, didReceiveMessage: data)
+    }
+  }
+
+  func goAway() {
+    enqueue { socket in
+      socket.close(withCode: 1001, reason: nil)
+      socket.delegate?.webSocket?(socket, didCloseWithCode: 1001, reason: nil, wasClean: false)
+    }
+  }
+
+  func close(withCode code: Int, reason: String?) {
+    readyState = .closed
+    server.close(self)
+  }
+
+  private func enqueue(_ operation: @escaping @Sendable (FixtureSocket) -> Void) {
+    guard let queue = delegateDispatchQueue else { return XCTFail("Missing Ably delegate queue") }
+    queue.async { [weak self] in
+      guard let self, readyState != .closed else { return }
+      operation(self)
+    }
+  }
+}
+
+/// Include the failed route without printing the SDK's access token from the query.
+private func fixtureRoute(_ request: URLRequest) -> String {
+  let method = request.httpMethod ?? ""
+  guard let url = request.url else { return "\(method) <missing URL>" }
+  return "\(method) \(url.scheme ?? "")://\(url.host ?? "")\(url.path)"
 }

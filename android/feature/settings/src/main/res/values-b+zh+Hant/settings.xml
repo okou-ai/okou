@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">尚未連接模型帳號</string>
     <string name="settings_accounts_empty_help">連結訂閱後即可查看配額並選擇帳號。</string>
     <string name="settings_account_connect">連結帳號</string>
-    <string name="settings_account_add">新增帳號</string>
+    <string name="settings_account_limit_reached">已達 %1$d 個帳號的上限。</string>
     <string name="settings_account_more">%1$s 帳號 %2$s 的更多操作</string>
     <string name="settings_account_disconnect">解除連結</string>
     <string name="settings_account_disconnect_title">解除 %1$s 帳號的連結？</string>

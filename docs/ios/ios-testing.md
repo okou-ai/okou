@@ -146,7 +146,7 @@ PR. A saved screenshot is evidence, not an automatic regression assertion.
 
 Use the minimum supported major version from `ios/Config/Shared.xcconfig` and
 the CI runtime from `.github/workflows/ios.yml` as appropriate to the changed
-native behavior. CI currently runs iOS 27.0; iOS 26 native acceptance is a
+native behavior. CI currently runs iOS 27.2; iOS 26 native acceptance is a
 targeted additional check. An unavailable runtime is an acceptance gap.
 Simulator results do not establish physical-device performance. A build,
 passing tests, merged PR, uploaded build, TestFlight availability, and observed

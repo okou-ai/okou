@@ -195,6 +195,11 @@ runs); automation triggers start a turn on delivery. Keep each turn's latest
 reply and [saved workflow recaps](conversation-cards.md#workflow-recaps) visible.
 Collapse other earlier replies into an expandable timeline.
 
+When a run finishes successfully, show its final reply and actions below any
+trailing follow-ups sent before the reply but confirmed afterward. Stop at
+the first follow-up sent after the reply. Keep the original order while the run
+is active or if it fails or stops.
+
 ### Reply identity
 
 `>= 48dp` identity row: `32 × 32dp` Okou avatar (`10dp` corners, light-blue
@@ -468,6 +473,8 @@ state when no rules deliver here.
 - Verify saved reading positions, `New reply` / `View progress` / `Back to
   latest` jump pills, auto-read boundary races against manual mark-unread, and
   access-loss history clearing.
+- Verify that a late-confirmed follow-up appears once above the final reply
+  with the completion mark below it, both on refresh and after reopening.
 - Verify turn timelines, completion mark & cached follow-ups, failure recovery
   cards (including Codex idempotent reset and Google AI renewal display),
   compact `32dp` reply action bar, selection `Quote`/`Fork`, Find date grouping,

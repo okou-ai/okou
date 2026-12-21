@@ -51,6 +51,21 @@ Gmail times out while reading a single draft:
   presentation with no manual retry button. An unconfirmed write lock continues
   to take precedence over read-timeout presentation.
 
+## Reviewed Gmail sends
+
+With `_googleOAuthRemediation` enabled, confirm each selected draft in order
+when the selection includes Gmail. Keep the normal Send footer while submitting.
+For a Google approval, replace the actions in that same pinned footer with the
+message, title and description, plus the sender, recipients and subject for a
+batch. Keep the text scrollable. Use the returned labels for a text denial, a
+primary one-time approval and a More actions menu only for the persistent
+scopes Google offers. Keep the buttons in place and disabled while answering.
+
+A decline leaves the draft editable. A new prompt requires a fresh decision.
+Closing the review stops further dispatch. On return within ten minutes, restore
+only the remaining selection in the same workspace session and require fresh
+confirmation. Uncertain sends stay locked until a status check resolves them.
+
 ## Bounce status and delivery failures
 
 When bounce reporting is enabled for the workspace, highlight confirmed
@@ -142,9 +157,12 @@ visible; Back returns to the batch at the same scroll position and row focus
   inert). On non-deleted drafts and sent emails, place `Quote` (without `Fork`)
   in Android's native text-selection menu immediately after `Copy`—ahead of
   `Select all` and third-party text-processing actions—closing review into the
-  focused composer note with mail quote metadata. Open HTTP(S) links in Custom Tabs, `mailto:`
-  in email, `tel:` in dialer (keeping embedded-credential or other-scheme links
-  plain text; reporting launch failures in the panel Snackbar).
+  focused composer note with mail quote metadata. Open HTTP(S) links via
+  [External links](../shared/layout-and-navigation.md#external-links) (routing
+  first-party `WEB_ORIGIN` URLs to the authenticated WebView when supported),
+  `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
+  other-scheme links plain text; reporting launch failures in the panel
+  Snackbar).
 - **Inline CID images & attachments:** Load authenticated inline draft images
   up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled
   `Image unavailable` on failure), caching Outlook inline parts while unchanged

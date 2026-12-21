@@ -66,7 +66,7 @@ import okio.Path.Companion.toOkioPath
 
 internal const val TEST_APP_VERSION = "1.2.3"
 
-private val FILE_PROVIDER_SUFFIXES = listOf("updates", "chat-attachments", "artifact-shares")
+internal val FILE_PROVIDER_SUFFIXES = listOf("chat-attachments", "artifact-shares")
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
@@ -274,6 +274,9 @@ open class TestOkouApplication : OkouApplication() {
             save()
         }
     var workspaceRole = OrganizationRole.MEMBER
+    var workspaceComputerLimit: Long? = null
+    var remoteDeviceDirectoryService: ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
+        null
     var connectorService: ConnectorService? = null
     var searchService: ai.okou.android.chat.WorkspaceSearchService = EmptyWorkspaceSearchService
     var realtimeService: RealtimeService = TestRealtimeService()
@@ -337,6 +340,7 @@ open class TestOkouApplication : OkouApplication() {
             override val bankingActions = fixture?.bankingActions
             override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
+            override val remoteDeviceDirectory = remoteDeviceDirectoryService
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
@@ -415,7 +419,8 @@ open class TestOkouApplication : OkouApplication() {
                 checkNotNull(instructionsService).updatePersonalInstructions(content, ifVersion)
 
             override suspend fun organization() =
-                testOrganization(identity.workspaceId).copy(role = workspaceRole)
+                testOrganization(identity.workspaceId)
+                    .copy(role = workspaceRole, computerLimit = workspaceComputerLimit)
 
             override suspend fun preferences() = stored()
 

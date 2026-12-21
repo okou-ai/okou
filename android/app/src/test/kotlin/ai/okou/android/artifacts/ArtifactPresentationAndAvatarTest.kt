@@ -418,10 +418,10 @@ class ArtifactPresentationAndAvatarTest {
             compose.setContent { SlidesSequenceHost(env, standalone = true) }
 
             val moreActions = waitForMoreActions()
+            compose.waitUntil(5_000) { activeWebView() != null }
             val loaded = checkNotNull(env.model.observePreview(env.slides.id).value)
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
-            compose.waitUntil(5_000) { activeWebView() != null }
             val webView = checkNotNull(activeWebView())
             assertTrue(webView is PresentationWebView)
             val layoutParams = checkNotNull(webView.layoutParams)
@@ -431,7 +431,7 @@ class ArtifactPresentationAndAvatarTest {
 
             val intent = clickOpenInBrowser(moreActions)
             assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
-            assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)

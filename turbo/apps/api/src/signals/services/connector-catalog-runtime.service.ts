@@ -37,7 +37,7 @@ import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-ca
 import { singleton } from "../../lib/singleton";
 import {
   authMethodDetailForCatalog,
-  listAcceptedConnectorCatalogAvailableSlugs,
+  connectorAuthMethodFeatureEnabled,
 } from "./connector-catalog-external-reader.service";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
 import type {
@@ -967,12 +967,23 @@ export function getConnectorRuntimeMethod(args: {
   return method;
 }
 
-export function listConnectorRuntimeVisibleSlugs(args: {
-  readonly snapshot: ConnectorRuntimeSnapshot;
-  readonly featureStates: ConnectorFeatureStates;
-}): readonly ConnectorSlug[] {
-  return listAcceptedConnectorCatalogAvailableSlugs({
-    snapshot: args.snapshot.acceptedSnapshot,
-    featureStates: args.featureStates,
-  });
+export function isConnectorRuntimeVisible(
+  connector: ConnectorRuntimeCatalogConnector,
+  featureStates: ConnectorFeatureStates,
+): boolean {
+  // Runtime methods already exclude incompatible methods. Visibility also
+  // requires publication by the author and the member's rollout switch.
+  for (const id of connector.authoredVisibleMethodIds) {
+    if (
+      connector.methods.has(id) &&
+      connectorAuthMethodFeatureEnabled(
+        connector.connectorSlug,
+        id,
+        featureStates,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
 }

@@ -611,7 +611,9 @@
     "current": {
       "empty": "활성 권한이 없습니다",
       "error": "권한을 불러올 수 없습니다",
-      "noActions": "승인 없이 허용되는 작업이 없습니다"
+      "noActions": "승인 없이 허용되는 작업이 없습니다",
+      "noResults": "일치하는 커넥터 또는 기기 없음",
+      "search": "검색"
     },
     "dates": {
       "today": "오늘, {{date}}",
@@ -1704,6 +1706,8 @@
       "add": "추가",
       "configureModel": "모델 구성",
       "create": {
+        "imageSize": "이미지 크기",
+        "imageSizeAuto": "자동 크기",
         "slideCount": "슬라이드 수",
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"
@@ -1836,11 +1840,11 @@
     },
     "documentTitle": "채팅",
     "elicitation": {
+      "allowAndContinue": "허용하고 계속",
       "cancelRequest": "요청 취소",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "거절",
       "declineAnswer": "응답 거부",
-      "defaultTitle": "조치 필요",
       "gmail": {
         "name": "Gmail",
         "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
@@ -1849,7 +1853,10 @@
         "reviewRequest": "Gmail 요청 확인",
         "searchEmails": "이메일 검색"
       },
+      "grantScope": "이 워크스페이스의 모든 내 계정과 채팅, 이 도구 이름을 사용하는 모든 경로에 적용됩니다.",
+      "grantTitle": "{{slug}}에서 {{toolName}} 사용을 허용할까요?",
       "loadFailed": "이 요청을 불러올 수 없습니다.",
+      "loading": "요청을 불러오는 중…",
       "nextQuestion": "다음 질문",
       "no": "아니요",
       "notifyApproval": "저장된 승인 결정을 채팅으로 보내기",
@@ -2307,8 +2314,9 @@
       "commentLabel": "추가 의견(선택 사항)",
       "commentPlaceholder": "기대했던 결과를 알려 주세요(선택 사항)",
       "description": "이유를 선택하거나 의견을 남겨 주세요. 아무것도 입력하지 않고 바로 제출해도 됩니다.",
-      "goodResponse": "좋은 응답",
       "label": "응답 피드백",
+      "like": "좋아요",
+      "liked": "좋아요 표시됨",
       "reasons": {
         "formatting": "서식이 보기 불편함",
         "inaccurate": "결과가 부정확함",
@@ -2320,7 +2328,6 @@
       "reasonsLabel": "이유(선택 사항)",
       "submit": "피드백 제출",
       "submitFailed": "피드백을 제출하지 못했습니다. 다시 시도해 주세요.",
-      "thanks": "피드백을 보내 주셔서 감사합니다",
       "title": "어떤 점이 아쉬웠나요?"
     },
     "run": {

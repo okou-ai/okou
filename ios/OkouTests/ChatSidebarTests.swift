@@ -20,12 +20,12 @@ final class ChatSidebarTests: XCTestCase {
     }
     // The list arrives before Projects. All authorized live chats remain reachable.
     XCTAssertEqual(
-      try sidebar(.recent).chats.rows.map(\.title),
+      try sidebar(.recent).chats.threads.map { store.sidebar.row(for: $0).title },
       ["Unlisted", "On hold", "Muted", "Running", "New", "At cutoff"])
     await store.projects.activate()
     let recent = try sidebar(.recent)
     XCTAssertEqual(recent.projects.map(\.project.name), ["Launch", "History", "Empty"])
-    XCTAssertEqual(recent.chats.rows.map(\.title), ["Unlisted"])
+    XCTAssertEqual(recent.chats.threads.map { store.sidebar.row(for: $0).title }, ["Unlisted"])
     XCTAssertTrue(recent.hasHiddenArchivedChats)
     for group in recent.projects { store.projects.expand(group.id) }
     let state = store.projects.currentPresentation
@@ -35,20 +35,27 @@ final class ChatSidebarTests: XCTestCase {
 
     let unread = try sidebar(.unread)
     XCTAssertEqual(unread.projects.map(\.project.name), ["Launch"])
-    XCTAssertEqual(unread.projects.first?.expandedSection(in: state)?.rows.map(\.title), ["New"])
+    XCTAssertEqual(
+      unread.projects.first?.expandedSection(in: state)?.threads.map {
+        store.sidebar.row(for: $0).title
+      }, ["New"])
     let muted = try sidebar(.muted)
     XCTAssertEqual(muted.projects.map(\.project.name), ["Launch", "Paused"])
     store.projects.expand(SidebarFixture.paused)
     let expanded = store.projects.currentPresentation
     XCTAssertEqual(
-      muted.projects.flatMap { $0.expandedSection(in: expanded)?.rows.map(\.title) ?? [] },
+      muted.projects.flatMap {
+        $0.expandedSection(in: expanded)?.threads.map { store.sidebar.row(for: $0).title } ?? []
+      },
       ["Muted", "On hold"])
     let archived = try sidebar(.archived)
     XCTAssertEqual(archived.projects.map(\.project.name), ["History", "Paused"])
     XCTAssertEqual(
-      archived.projects.flatMap { $0.expandedSection(in: expanded)?.rows.map(\.title) ?? [] },
+      archived.projects.flatMap {
+        $0.expandedSection(in: expanded)?.threads.map { store.sidebar.row(for: $0).title } ?? []
+      },
       ["Previous", "On hold"])
-    XCTAssertEqual(archived.chats.rows.map(\.title), ["Filed"])
+    XCTAssertEqual(archived.chats.threads.map { store.sidebar.row(for: $0).title }, ["Filed"])
   }
 
   func testReopeningShowsTitleEmojiMembershipAndIndicatorsReceivedWhileFolded() async throws {
@@ -63,7 +70,9 @@ final class ChatSidebarTests: XCTestCase {
     XCTAssertEqual(launch.indicator, .unread)
     store.projects.toggle(launch.id)
     let opened = try XCTUnwrap(launch.expandedSection(in: store.projects.currentPresentation))
-    XCTAssertEqual(opened.rows.map(\.title), ["Muted", "Running", "New", "At cutoff"])
+    XCTAssertEqual(
+      opened.threads.map { store.sidebar.row(for: $0).title },
+      ["Muted", "Running", "New", "At cutoff"])
     XCTAssertFalse(opened.showsStatusColumn)
     store.projects.toggle(launch.id)
 
@@ -74,16 +83,18 @@ final class ChatSidebarTests: XCTestCase {
     let folded = try XCTUnwrap(updated.projects.first)
     XCTAssertNil(folded.expandedSection(in: store.projects.currentPresentation))
     XCTAssertEqual(folded.indicator, .active)
-    XCTAssertEqual(updated.chats.rows.map(\.title), ["Unlisted", "At cutoff"])
+    XCTAssertEqual(
+      updated.chats.threads.map { store.sidebar.row(for: $0).title }, ["Unlisted", "At cutoff"])
     store.projects.toggle(launch.id)
     let reopened = try XCTUnwrap(folded.expandedSection(in: store.projects.currentPresentation))
-    XCTAssertEqual(reopened.rows.map(\.title), ["Muted", "Running", "Ready"])
-    XCTAssertEqual(reopened.rows.last?.emoji, "✅")
+    let rows = reopened.threads.map { store.sidebar.row(for: $0) }
+    XCTAssertEqual(rows.map(\.title), ["Muted", "Running", "Ready"])
+    XCTAssertEqual(rows.last?.emoji, "✅")
     XCTAssertTrue(reopened.showsStatusColumn)
-    XCTAssertEqual(reopened.rows.filter(\.isWorking).map(\.title), ["Ready"])
-    XCTAssertTrue(reopened.rows.filter(\.isUnread).isEmpty)
+    XCTAssertEqual(rows.filter(\.marks.isWorking).map(\.title), ["Ready"])
+    XCTAssertTrue(rows.filter(\.marks.isUnread).isEmpty)
     // The list animates membership changes, independently of the disclosure spring.
-    XCTAssertEqual(updated.threadRowIDs.first, reopened.rows.map(\.id))
+    XCTAssertEqual(updated.threadRowIDs.first, reopened.threadIDs)
     XCTAssertNotEqual(initial.threadRowIDs, updated.threadRowIDs)
     XCTAssertEqual(
       try store.graph.get(store.sidebar.presentation).threadRowIDs, updated.threadRowIDs)

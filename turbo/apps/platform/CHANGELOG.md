@@ -14,6 +14,39 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1337.2](https://github.com/okou-ai/okou/compare/app-v0.1337.1...app-v0.1337.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **app:** restore website video previews on the template page ([#58185](https://github.com/okou-ai/okou/issues/58185)) ([d69425d](https://github.com/okou-ai/okou/commit/d69425da90c3b405c6b12b7b3ecb9dd2abc7f3f1))
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.90.0
+    * @okouai/core bumped to 8.1015.2
+    * @okouai/ui bumped to 1.33.6
+
+## [0.1337.1](https://github.com/okou-ai/okou/compare/app-v0.1337.0...app-v0.1337.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+    * @okouai/core bumped to 8.1015.1
+    * @okouai/ui bumped to 1.33.5
+
 ## [0.1337.0](https://github.com/okou-ai/okou/compare/app-v0.1336.0...app-v0.1337.0) (2026-12-21)
 
 

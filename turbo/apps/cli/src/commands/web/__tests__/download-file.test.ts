@@ -2,8 +2,17 @@
  * Exercise both download commands through their parser, real HTTP client,
  * response streaming, and filesystem. Only the HTTP boundary is mocked.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  onTestFinished,
+} from "vitest";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { http, HttpResponse } from "msw";
@@ -197,6 +206,101 @@ describe.each([
         mimetype: "application/pdf",
         size: payload.length,
       });
+    },
+  );
+
+  it.each([false, true])(
+    "resumes a hosted artifact with a fresh grant and stops on denial (%s)",
+    async (denied) => {
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      onTestFinished(() => {
+        return clock.mockRestore();
+      });
+      const payloads = [
+        Buffer.from("<h1>Original</h1>"),
+        Buffer.from("original script"),
+      ];
+      let listings = 0;
+      let indexDownloads = 0;
+      const destination = join(tmpDir, "site");
+      server.use(
+        http.get(READ_URL, ({ request }) => {
+          listings++;
+          if (listings > 1) {
+            const url = new URL(request.url);
+            expect(url.searchParams.get("expectedDeploymentId")).toBe(
+              "00000000-0000-4000-8000-000000000002",
+            );
+            expect(url.searchParams.get("expectedManifestHash")).toBe(
+              "a".repeat(64),
+            );
+            if (denied)
+              return HttpResponse.json(
+                {
+                  error: { code: "NOT_FOUND", message: "Artifact unavailable" },
+                },
+                { status: 404 },
+              );
+          }
+          return HttpResponse.json({
+            kind: "html",
+            site: {
+              siteId: "00000000-0000-4000-8000-000000000001",
+              deploymentId: "00000000-0000-4000-8000-000000000002",
+              publicSlug: "demo",
+              url: "https://demo.okou.app",
+              manifestHash: "a".repeat(64),
+              downloadExpiresAt: new Date(
+                start + listings * 30 * 60 * 1000,
+              ).toISOString(),
+              fileCount: 2,
+              size: payloads[0]!.length + payloads[1]!.length,
+              files: payloads.map((bytes, index) => {
+                return {
+                  path: index === 0 ? "/index.html" : "/assets/app.js",
+                  contentType:
+                    index === 0 ? "text/html" : "application/javascript",
+                  size: bytes.length,
+                  sha256: createHash("sha256").update(bytes).digest("hex"),
+                  downloadUrl: `https://delivery.example.com/hosted-${index}?grant=${listings}`,
+                };
+              }),
+            },
+          });
+        }),
+        http.get("https://delivery.example.com/hosted-0", () => {
+          indexDownloads++;
+          clock.mockReturnValue(start + 30 * 60 * 1000 - 1000);
+          return new HttpResponse(payloads[0]);
+        }),
+        http.get("https://delivery.example.com/hosted-1", ({ request }) => {
+          expect(new URL(request.url).searchParams.get("grant")).toBe("2");
+          return new HttpResponse(payloads[1]);
+        }),
+      );
+      const run = command.parseAsync([
+        "node",
+        "okou",
+        ...prefix,
+        "/artifacts/abcxyz1234.html",
+        "-o",
+        destination,
+      ]);
+      if (denied) {
+        await expect(run).rejects.toThrow("process.exit called");
+        expect(existsSync(join(destination, "assets/app.js"))).toBe(false);
+      } else {
+        await run;
+        expect(readFileSync(join(destination, "assets/app.js"))).toEqual(
+          payloads[1],
+        );
+      }
+      expect(readFileSync(join(destination, "index.html"))).toEqual(
+        payloads[0],
+      );
+      expect(listings).toBe(2);
+      expect(indexDownloads).toBe(1);
     },
   );
 

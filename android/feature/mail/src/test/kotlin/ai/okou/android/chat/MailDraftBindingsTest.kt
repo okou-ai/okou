@@ -32,6 +32,60 @@ import org.junit.Test
 
 class MailDraftBindingsTest {
     @Test
+    fun reviewedWriteDecodesEachStatusAndUsesOnlyOfferedGoogleChoices() =
+        withMailService { server, service ->
+            val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+            val requestId = "f5077096-5310-4647-825f-92a13d318c73"
+            val prompt =
+                """{"requestId":"$requestId","payload":{"v":1,"source":"gmail","message":"Send?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE","ALLOW_OWNER_ALWAYS"],"enumNames":["Once","Deny","Always for owner"]}}}}}"""
+            server.enqueue(MockResponse().setResponseCode(202).setBody(prompt))
+            val approval = service.sendReviewed(id, "revision", null) as GmailSendResult.Approval
+            assertEquals("Always for owner", approval.persistent.single().label)
+            val request = server.requireRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/mail/drafts/$id/send-reviewed", request.path)
+            assertEquals("""{"messageId":"revision"}""", request.body.readUtf8())
+            server.enqueue(MockResponse().setResponseCode(204))
+            assertEquals(
+                GmailSendResult.Declined,
+                service.sendReviewed(
+                    id,
+                    "revision",
+                    GmailAnswer(approval.requestId, approval.deny.value),
+                ),
+            )
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"messageId":"revision","answer":{"requestId":"$requestId","choice":"DENY_ONCE"}}""",
+                ),
+                Json.parseToJsonElement(server.requireRequest().body.readUtf8()),
+            )
+            val draft =
+                mailDraftJson(
+                    "a@example.com",
+                    "Subject",
+                    "Body",
+                    status = "sent",
+                    extra = """"provider":"gmail","gmailMessageId":"revision"""",
+                )
+            server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$draft}"""))
+            assertEquals(
+                MailDraftStatus.SENT,
+                (service.sendReviewed(id, "revision", null) as GmailSendResult.Updated)
+                    .draft
+                    .status,
+            )
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(202)
+                    .setBody(prompt.replace("ALLOW_OWNER_ALWAYS", "ALLOW_ALL")),
+            )
+            expectFailure<ApiFailure.IncompatibleResponse> {
+                service.sendReviewed(id, "revision", null)
+            }
+        }
+
+    @Test
     fun sentGmailAndOutlookDraftsReadOptionalDeliveryBounces() =
         withMailService { server, service ->
             val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"

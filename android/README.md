@@ -208,8 +208,11 @@ the list returns that target to its latest indicator state.
 Conversation history shares this cache and its workspace authorization lease.
 The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints
 and batches, and synchronizes a snapshot with its event pages. Its reader
-only needs the snapshot descriptor, archive and event pages. The app owns
-authenticated requests, cache commits, read receipts and timeline presentation.
+only needs the snapshot descriptor, archive and event pages. Core groups events
+by run and derives queue state, read boundaries and follow-up keys from confirmed
+history. Run controls use the same event identities to check interrupt and skip
+requests without building a transcript. The app owns authenticated requests,
+retries, cache commits, read receipts and message presentation.
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
 can display that timeline before Room or network work. If a background sync
@@ -426,7 +429,7 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:auth` authentication, `:core:chat` list synchronization, replay and local chat edits, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
@@ -1163,14 +1166,25 @@ Each transfer and installer action stays bound to its presented package; a click
 during preparation is not queued against a later version or recovery result.
 
 Users initiate credential-free APK downloads inside Okou. The app streams into
-private files, validates byte count, SHA-256, package/version and signer, then
-continues automatically through a narrowly scoped FileProvider and Android's
-installer once the Activity is resumed. Android may require installation-source
-authorization. A cancellation leaves the verified package available to retry.
-Activity recreation retains work; OS process termination can interrupt it. A later launch
-discards partial files and offers explicit retry, or revalidates a completed APK.
-No resident service, DownloadManager, silent installation or range resumption is
-implied. Installation handoff does not establish package replacement.
+private files and validates byte count, SHA-256, package/version and signer.
+After installation-source authorization, the app stages the verified APK in a
+`PackageInstaller.Session`. A resumed Activity triggers the commit on the I/O
+dispatcher. The app closes the session handle as soon as commit returns and
+listens for the result across Activity lifetimes. Android 12
+and later can grant [self-updates without another prompt](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
+If Android requests confirmation, a resumed Activity opens the system prompt
+once. If the prompt disappears without a final status, `Continue installation`
+reopens the same request without staging or committing another package.
+The app opens the verified APK before Android reserves session space. The open
+stream stays readable if Android removes the cache entry during allocation.
+After cancellation or failure, a retry revalidates the cached APK or offers
+another download if needed.
+Activity recreation retains work. OS process termination can interrupt it.
+A later launch checks the installed version, discards partial files and offers
+explicit retry or revalidates a completed APK. Before the first APK recovery
+or download, the new process releases uncommitted self-update sessions so
+their staged copies do not consume space needed for a replacement download.
+Android retains control of submitted sessions.
 
 After validating the release tag against the checked-out source,
 `publish-android-update.py` publishes the verified APK bytes and a conditional,

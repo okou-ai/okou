@@ -1146,7 +1146,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
-      hasChatFormLink(event, content) ||
+      hasChatFormContent(event, content) ||
       content.includes("#gmail-attachment") ||
       content.includes("/mail/drafts/batch") ||
       content.includes("[^") ||
@@ -1175,9 +1175,10 @@ function pendingEventTree(
   return { ...body, tree: plainTree ?? undefined };
 }
 
-function hasChatFormLink(event: ChatEvent, content: string) {
+function hasChatFormContent(event: ChatEvent, content: string) {
   return (
-    event.eventType === "output.message" && content.includes("/elicitation/")
+    event.eventType === "output.message" &&
+    (content.includes("/elicitation/") || content.includes("okou-options"))
   );
 }
 
@@ -1217,7 +1218,7 @@ function planEventTreeUpdates(
       streaming,
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
-        hasChatFormLink(event, content),
+        hasChatFormContent(event, content),
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
@@ -1362,6 +1363,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
+      set(registries.elicitationActionCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
       set(registries.walletCardSignals.subscribe$, signal);

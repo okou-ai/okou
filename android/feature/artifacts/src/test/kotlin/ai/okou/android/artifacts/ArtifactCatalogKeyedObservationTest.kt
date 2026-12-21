@@ -325,6 +325,13 @@ class ArtifactCatalogKeyedObservationTest {
 
     private fun siteMetaRoute(path: String, sitesBySlug: Map<String, String>): MockResponse? =
         when {
+            path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
+                val slug = path.removePrefix("/api/host/sites/").removeSuffix("/preview")
+                checkNotNull(sitesBySlug[slug])
+                artifactJsonResponse(
+                    """{"url":"https://$slug.okou.app/","expiresAt":null,"previewImageUrl":null}""",
+                )
+            }
             path.startsWith("/api/host/sites/") && path.endsWith("/url") -> {
                 val slug = path.removePrefix("/api/host/sites/").removeSuffix("/url")
                 val id = checkNotNull(sitesBySlug[slug])
@@ -793,7 +800,7 @@ class ArtifactCatalogKeyedObservationTest {
                         websiteDetail(cachedId, "Cached Site A", chatA, "cached-a")
                     path == "/api/artifacts/catalog/$healthyId" ->
                         websiteDetail(healthyId, "Healthy Site B", chatB, "healthy-b")
-                    path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
+                    path == "/api/host/sites/direct-unavail/preview" -> {
                         previewReqs += path
                         MockResponse().setResponseCode(500)
                     }

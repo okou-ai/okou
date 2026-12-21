@@ -14,9 +14,13 @@ import {
   type McpElicitationPayload,
   type McpElicitationResult,
   type ParsedElicitationActionUrl,
+  type ToolGrant,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
+import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
+import { detach, Reason } from "../utils.ts";
+import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../permission-allow/permission-grant-expiration.ts";
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -40,18 +44,34 @@ export interface ElicitationActionDescriptor extends ParsedElicitationActionUrl 
   readonly originalUrl: string;
 }
 
-interface ElicitationForm extends ElicitationActionDescriptor {
-  readonly confirmation?: ToolConfirmation;
+interface ElicitationForm {
+  readonly threadId: string;
+  readonly requestId: string;
+  readonly payload: McpElicitationPayload;
+  readonly confirmation?: ToolConfirmation & {
+    readonly reconcile$: Command<
+      Promise<boolean>,
+      [string | undefined, AbortSignal]
+    >;
+  };
 }
+
+function createGrant(target: ToolGrant) {
+  const duration$ = state<UserPermissionGrantExpiresIn>(
+    DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
+  );
+  return { target, duration$ };
+}
+
+type FormResult = ElicitationFormSignals | null;
 
 export interface ElicitationActionSignals {
   readonly questionDescriptor?: ElicitationActionDescriptor;
-  readonly form$: Computed<
-    ElicitationFormSignals | null | Promise<ElicitationFormSignals | null>
-  >;
-  readonly memberConfirmation: boolean;
+  readonly member: boolean;
+  readonly grant?: ReturnType<typeof createGrant>;
+  readonly form$: Computed<FormResult | Promise<FormResult> | undefined>;
   readonly answeredInTranscript$: Computed<boolean>;
-  readonly reload$: Command<void, []>;
+  readonly load$: Command<void, [AbortSignal]>;
 }
 
 export type ElicitationCardReceiptState =
@@ -59,7 +79,11 @@ export type ElicitationCardReceiptState =
 export type ElicitationResponseAction = McpElicitationAction | "notify";
 export type ElicitationInFlightAction = ElicitationResponseAction | null;
 type ElicitationResponse =
-  | { readonly action: "accept"; readonly approvalChoice?: string }
+  | {
+      readonly action: "accept";
+      readonly approvalChoice?: string;
+      readonly duration?: UserPermissionGrantExpiresIn;
+    }
   | { readonly action: Exclude<ElicitationResponseAction, "accept"> };
 
 export interface ElicitationFormSignals {
@@ -71,6 +95,8 @@ export interface ElicitationFormSignals {
   readonly moveStep$: Command<boolean, ["previous" | "next" | "auto"]>;
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
+  readonly locked$: Computed<boolean>;
+  readonly decided$: Computed<boolean>;
   readonly savedDecision$: Computed<"approved" | "refused" | null>;
   readonly draft$: Computed<
     Readonly<Record<string, McpElicitationContentValue | undefined>>
@@ -103,9 +129,14 @@ type ElicitationActionCardSignalsRegistry = CardSignalsRegistry<
 function elicitationActionResourceKey(
   descriptor: ElicitationActionDescriptor,
 ): string {
-  // Only ordinary forms take their identity from the link's field definitions.
-  const payload = descriptor.payload.confirmation ?? descriptor.encodedPayload;
-  return [descriptor.requestId, descriptor.threadId, payload].join("/");
+  const { requestId, threadId, payload, encodedPayload } = descriptor;
+  if ("confirmation" in payload) {
+    const { grant } = payload;
+    return [requestId, threadId, "member", grant?.slug, grant?.toolName].join(
+      "/",
+    );
+  }
+  return [requestId, threadId, encodedPayload].join("/");
 }
 
 export function parseElicitationActionUrl(
@@ -231,15 +262,17 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
 }
 
 function createElicitationCallbackSignals(descriptor: ElicitationForm) {
-  const { threadId, requestId, payload } = descriptor;
-  const confirmation$ = state(descriptor.confirmation);
+  const { threadId, requestId, payload, confirmation: form } = descriptor;
+  const callback$ = state(
+    form && "callback" in form ? form.callback : undefined,
+  );
   const answerUnconfirmed$ = state(false);
   const savedDecision$ = computed((get) => {
-    const form = get(confirmation$);
-    if (!form || !("callback" in form)) {
+    const callback = get(callback$);
+    if (!callback) {
       return null;
     }
-    return form.callback.refused ? ("refused" as const) : ("approved" as const);
+    return callback.refused ? ("refused" as const) : ("approved" as const);
   });
 
   const prepareCallback$ = command(
@@ -248,9 +281,8 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
       result: McpElicitationResult | "notify",
       signal: AbortSignal,
     ) => {
-      const form = get(confirmation$);
       if (result === "notify") {
-        return form && "callback" in form ? form.callback.message : null;
+        return get(callback$)?.message ?? null;
       }
       if (!form) {
         return formatElicitationIntentMessage({
@@ -266,20 +298,11 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
       }
       // A lost POST response can hide a committed answer. Reconcile it before
       // another attempt, and let the user explicitly notify Chat if it won.
-      if (get(answerUnconfirmed$)) {
-        const current = await accept(
-          get(apiClient$)(mcpConnectorsContract).toolForm({
-            query: { requestId, threadId },
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-        );
-        signal.throwIfAborted();
-        if ("callback" in current.body) {
-          set(confirmation$, current.body);
-          return null;
-        }
+      if (
+        get(answerUnconfirmed$) &&
+        !(await set(form.reconcile$, form.token, signal))
+      ) {
+        return null;
       }
       if (form.source === "okou" && result.action === "accept") {
         if (!(await set(reverify$, signal))) {
@@ -290,14 +313,24 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
       set(answerUnconfirmed$, true);
       const response = await accept(
         get(apiClient$)(mcpConnectorsContract).answerToolForm({
-          body: { requestId, threadId, token: form.token, answer: result },
+          body: {
+            requestId,
+            threadId,
+            token: form.token,
+            grant: form.payload.grant,
+            answer: result,
+          },
           fetchOptions: { signal },
         }),
-        [200],
+        [200, 404, 409],
         signal,
       );
       signal.throwIfAborted();
-      set(confirmation$, { payload, callback: response.body });
+      if (response.status !== 200) {
+        await set(form.reconcile$, undefined, signal);
+        return null;
+      }
+      set(callback$, response.body);
       return response.body.message;
     },
   );
@@ -308,12 +341,9 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
 export const WORKSPACE_SOURCE =
   /^(?:gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
 
-function isChatQuestion(
-  payload: ElicitationActionDescriptor["payload"],
-): boolean {
+function isChatQuestion(payload: McpElicitationPayload): boolean {
   const { properties } = payload.requestedSchema;
   return (
-    !payload.confirmation &&
     Object.keys(properties).length > 0 &&
     !(
       payload.source &&
@@ -331,49 +361,106 @@ export function createElicitationActionSignals(
   const answeredInTranscript$ = computed((get): boolean => {
     return receipts$ ? get(receipts$).has(requestId) : false;
   });
-  const memberConfirmation = descriptor.payload.confirmation === "member";
-  const ordinaryForm = memberConfirmation
-    ? null
-    : createElicitationFormSignals(descriptor, answeredInTranscript$);
-  const revision$ = state(0);
-  // Member links are references. Never build an editable form from their URL.
-  const memberForm$ = computed(async (get) => {
-    get(revision$);
-    const response = await accept(
-      get(apiClient$)(mcpConnectorsContract).toolForm({
-        query: { threadId, requestId },
-      }),
-      [200, 404],
-      undefined,
-      { showErrorToast: false },
-    );
-    return response.status === 404
-      ? null
+  const { payload } = descriptor;
+  const member = "confirmation" in payload;
+  const grant =
+    member && payload.grant ? createGrant(payload.grant) : undefined;
+  const formState$ = state<FormResult | Promise<FormResult> | undefined>(
+    member
+      ? undefined
       : createElicitationFormSignals(
-          {
-            ...descriptor,
-            payload: response.body.payload,
-            confirmation: response.body,
-          },
+          { requestId, threadId, payload },
           answeredInTranscript$,
-        );
+        ),
+  );
+  const readConfirmation$ = command(
+    async ({ get }, signal: AbortSignal): Promise<ToolConfirmation | null> => {
+      const response = await accept(
+        get(apiClient$)(mcpConnectorsContract).toolForm({
+          query: { threadId, requestId },
+          fetchOptions: { signal },
+        }),
+        [200, 404],
+        signal,
+        { showErrorToast: false },
+      );
+      signal.throwIfAborted();
+      if (response.status === 404) {
+        return null;
+      }
+      const confirmation = response.body;
+      const actual = confirmation.payload.grant;
+      if (
+        actual?.slug !== grant?.target.slug ||
+        actual?.toolName !== grant?.target.toolName ||
+        ("source" in confirmation &&
+          (confirmation.source === "okou") !== Boolean(grant))
+      ) {
+        return null;
+      }
+      return confirmation;
+    },
+  );
+  function memberForm(confirmation: ToolConfirmation | null): FormResult {
+    return (
+      confirmation &&
+      createElicitationFormSignals(
+        {
+          threadId,
+          requestId,
+          payload: confirmation.payload,
+          confirmation: { ...confirmation, reconcile$ },
+        },
+        answeredInTranscript$,
+      )
+    );
+  }
+  const reconcile$ = command(
+    async (
+      { get, set },
+      retryToken: string | undefined,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const current = await set(readConfirmation$, signal);
+      if (get(answeredInTranscript$)) {
+        return false;
+      }
+      // Only an ambiguous write with the same pending token can be retried.
+      // A rejected decision may have lost to another tab. Check its receipt
+      // through the same saved-form path as a newly opened card.
+      if (current && "token" in current && current.token === retryToken) {
+        return true;
+      }
+      set(
+        formState$,
+        current && "callback" in current ? memberForm(current) : null,
+      );
+      return false;
+    },
+  );
+  const read$ = command(async ({ set }, signal: AbortSignal) => {
+    return memberForm(await set(readConfirmation$, signal));
   });
-  const form$ = computed((get) => {
-    return memberConfirmation ? get(memberForm$) : ordinaryForm;
-  });
-  const reload$ = command(({ set }) => {
-    set(revision$, (revision) => {
-      return revision + 1;
-    });
+  // The thread starts one read per prepared resource. Keep retries on the
+  // same signal so all occurrences observe the same request and draft.
+  const load$ = command(({ get, set }, signal: AbortSignal) => {
+    if (!member || get(answeredInTranscript$)) {
+      return;
+    }
+    const request = set(read$, signal);
+    set(formState$, request);
+    detach(request, Reason.Deferred);
   });
   return {
-    questionDescriptor: isChatQuestion(descriptor.payload)
-      ? descriptor
-      : undefined,
-    form$,
-    memberConfirmation,
+    member,
+    grant,
+    questionDescriptor:
+      !member && isChatQuestion(payload) ? descriptor : undefined,
+    form$: computed((get) => {
+      return get(formState$);
+    }),
     answeredInTranscript$,
-    reload$,
+    load$,
   };
 }
 
@@ -464,6 +551,34 @@ function createQuestionSignals(
   };
 }
 
+function createReceiptSignal(
+  descriptor: ElicitationForm,
+  answered$: Computed<boolean>,
+) {
+  const { threadId, requestId } = descriptor;
+  return computed(async (get): Promise<ElicitationCardReceiptState> => {
+    const answered = get(answered$);
+    const client = get(apiClient$);
+    if (answered) {
+      return "submitted";
+    }
+    // Only an already saved member decision could have a Chat callback.
+    if (descriptor.confirmation && "token" in descriptor.confirmation) {
+      return "pending";
+    }
+    const result = await accept(
+      client(chatInputStatusContract).get({
+        params: { threadId, eventId: requestId },
+      }),
+      [200, 404],
+    );
+    if (result.status === 404) {
+      return "unavailable";
+    }
+    return result.body.status === "unavailable" ? "pending" : "submitted";
+  });
+}
+
 function createElicitationFormSignals(
   descriptor: ElicitationForm,
   answeredInTranscript$: Computed<boolean>,
@@ -475,34 +590,15 @@ function createElicitationFormSignals(
   const { savedDecision$, prepareCallback$ } =
     createElicitationCallbackSignals(descriptor);
   const submitted$ = state(false);
+  const answered$ = computed((get) => {
+    return get(submitted$) || get(answeredInTranscript$);
+  });
   const locked$ = computed((get) => {
-    return (
-      get(submitted$) ||
-      get(inFlightActionState$) !== null ||
-      get(answeredInTranscript$)
-    );
+    return get(answered$) || get(inFlightActionState$) !== null;
   });
   const { validateSubmission$, showValidationState$, ...steps } =
     createQuestionSignals(payload, draft, locked$, savedDecision$);
-  const receipt$ = computed(
-    async (get): Promise<ElicitationCardReceiptState> => {
-      const answered = get(submitted$) || get(answeredInTranscript$);
-      const client = get(apiClient$);
-      if (answered) {
-        return "submitted";
-      }
-      const result = await accept(
-        client(chatInputStatusContract).get({
-          params: { threadId, eventId: requestId },
-        }),
-        [200, 404],
-      );
-      if (result.status === 404) {
-        return "unavailable";
-      }
-      return result.body.status === "unavailable" ? "pending" : "submitted";
-    },
-  );
+  const receipt$ = createReceiptSignal(descriptor, answered$);
 
   const performSendOutcome$ = command(
     async (
@@ -559,6 +655,9 @@ function createElicitationFormSignals(
       if (action === "notify") {
         result = action;
       } else if (action === "accept") {
+        if (response.duration !== undefined) {
+          set(setFieldValue$, "duration", response.duration);
+        }
         if (response.approvalChoice !== undefined) {
           set(setFieldValue$, "approval_choice", response.approvalChoice);
         }
@@ -585,6 +684,10 @@ function createElicitationFormSignals(
     toolContext: descriptor.confirmation?.payload.toolContext,
     answeredInTranscript$,
     receipt$,
+    locked$,
+    decided$: computed((get) => {
+      return get(answered$) || get(savedDecision$) !== null;
+    }),
     savedDecision$,
     ...draftSignals,
     ...steps,
@@ -605,6 +708,9 @@ export function createElicitationActionCardSignalsRegistry(
     elicitationActionResourceKey,
     (descriptor) => {
       return createElicitationActionSignals(descriptor, receipts$);
+    },
+    (signals) => {
+      return signals.load$;
     },
   );
 }

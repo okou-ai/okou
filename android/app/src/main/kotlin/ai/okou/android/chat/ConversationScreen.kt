@@ -188,6 +188,7 @@ internal fun ConversationRoute(
     usageAuthorized: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
     htmlPreviewEnabled: Boolean = false,
+    chatFormsEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
@@ -1443,12 +1444,14 @@ internal fun ConversationRoute(
                                                         actionOrgId,
                                                         actionUserId,
                                                         htmlPreviewEnabled,
+                                                        chatFormsEnabled,
                                                     ) {
                                                         ConversationActionContext(
                                                             threadId = threadId,
                                                             orgId = actionOrgId,
                                                             userId = actionUserId,
                                                             htmlPreviewEnabled = htmlPreviewEnabled,
+                                                            chatFormsEnabled = chatFormsEnabled,
                                                         )
                                                     }
                                                 CompositionLocalProvider(

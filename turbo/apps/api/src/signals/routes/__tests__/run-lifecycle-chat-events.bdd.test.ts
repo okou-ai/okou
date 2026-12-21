@@ -781,7 +781,10 @@ describe("run-lifecycle-chat-events.bdd", () => {
           );
           expect(form?.threadId).toBe(threadId);
           expect(form?.requestId).not.toBe(first.id);
-          expect(form?.payload.requestedSchema).toStrictEqual({
+          if (!form || !("requestedSchema" in form.payload)) {
+            throw new Error("Expected a direct question form");
+          }
+          expect(form.payload.requestedSchema).toStrictEqual({
             type: "object",
             properties: {
               q1: {

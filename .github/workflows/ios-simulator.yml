@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
       IOS_BUILD_CACHE_ENABLED: "true"
       IOS_PARALLEL_APP_TESTS: "true"
       PARENT_RUN: ${{ inputs.parent }}
@@ -57,7 +57,7 @@ jobs:
           python3 -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
           import json, subprocess
           inventory = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"], timeout=15)
-          devices = json.loads(inventory)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
+          devices = json.loads(inventory)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-2"]
           device, = [d for d in devices if d["name"] == "iPhone 18 Pro"]
           if device["state"] != "Shutdown":
               raise SystemExit("The CI simulator must be idle")

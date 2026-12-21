@@ -612,7 +612,9 @@
     "current": {
       "empty": "Keine aktiven Berechtigungen",
       "error": "Berechtigungen konnten nicht geladen werden",
-      "noActions": "Keine Aktionen ohne Genehmigung erlaubt"
+      "noActions": "Keine Aktionen ohne Genehmigung erlaubt",
+      "noResults": "Keine passenden Konnektoren oder Geräte",
+      "search": "Suchen"
     },
     "dates": {
       "today": "Heute, {{date}}",
@@ -1710,6 +1712,8 @@
       "add": "Hinzufügen",
       "configureModel": "Modell konfigurieren",
       "create": {
+        "imageSize": "Bildgröße",
+        "imageSizeAuto": "Automatische Größe",
         "slideCount": "Folienanzahl",
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"
@@ -1844,11 +1848,11 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "allowAndContinue": "Erlauben und fortfahren",
       "cancelRequest": "Anfrage abbrechen",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Ablehnen",
       "declineAnswer": "Antwort verweigern",
-      "defaultTitle": "Eingabe erforderlich",
       "gmail": {
         "name": "Gmail",
         "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
@@ -1857,7 +1861,10 @@
         "reviewRequest": "Diese Gmail-Anfrage prüfen",
         "searchEmails": "E-Mails durchsuchen"
       },
+      "grantScope": "Gilt für alle deine Konten und Chats in diesem Arbeitsbereich und alle Routen mit diesem Toolnamen.",
+      "grantTitle": "Darf {{slug}} das Tool {{toolName}} verwenden?",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
+      "loading": "Anfrage wird geladen…",
       "nextQuestion": "Nächste Frage",
       "no": "Nein",
       "notifyApproval": "Gespeicherte Zustimmung an den Chat senden",
@@ -2326,8 +2333,9 @@
       "commentLabel": "Zusätzliches Feedback (optional)",
       "commentPlaceholder": "Was hattest du erwartet? (optional)",
       "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
-      "goodResponse": "Gute Antwort",
       "label": "Antwort bewerten",
+      "like": "Gefällt mir",
+      "liked": "Gefällt dir",
       "reasons": {
         "formatting": "Schlecht formatiert",
         "inaccurate": "Falsches Ergebnis",
@@ -2339,7 +2347,6 @@
       "reasonsLabel": "Gründe (optional)",
       "submit": "Feedback senden",
       "submitFailed": "Dein Feedback konnte nicht gesendet werden. Versuche es erneut.",
-      "thanks": "Danke für dein Feedback",
       "title": "Was könnte besser sein?"
     },
     "run": {

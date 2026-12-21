@@ -206,7 +206,7 @@ private let allowance = ChatHTTPResponse(
   #expect(requests.withLock { $0 } == ["/api/org", "/api/org/reverification"])
 }
 
-@Test func timedAccessExpiresAndUnifiedChangesAffectOnlyTheChosenComputer() async throws {
+@Test func controlAndNetworkStaySeparateEvenForAUnifiedMac() async throws {
   let changes = Mutex<[[String: String]]>([])
   let fixture = ChatHTTPFixture.api { request in
     if request.url?.path == "/api/org" { return allowance }
@@ -221,7 +221,8 @@ private let allowance = ChatHTTPResponse(
   let device = try computerDevice(
     options: """
       ,"sharedWithMe":true,"unifiedAccess":true,"accessDurations":["1h"],
-      "services":[{"service":"exec","action":"allow","expiresAt":"2026-11-01T10:00:00.000Z"}]
+      "services":[{"service":"exec","action":"allow","expiresAt":"2026-11-01T10:00:00.000Z"},
+      {"service":"forward","action":"allow","expiresAt":"2026-11-01T11:00:00.000Z"}]
       """)
   let snapshot = try await service.computers(for: [device])
   let computer = try #require(snapshot.shared.first)
@@ -229,11 +230,17 @@ private let allowance = ChatHTTPResponse(
   #expect(computer.access(at: expires.addingTimeInterval(-1)) == .allowed(until: expires))
   #expect(computer.access(at: expires) == .ask)
   #expect(device.availablePolicies == [.oneHour, .denied])
-  try await service.setControl(.oneHour, deviceID: device.id, unified: true)
-  try await service.setControl(nil, deviceID: device.id, unified: true)
+  #expect(device.hasNetworkAccess(at: expires))
+  #expect(!device.hasNetworkAccess(at: expires.addingTimeInterval(3600)))
+  try await service.setControl(.oneHour, deviceID: device.id)
+  try await service.setControl(nil, deviceID: device.id)
+  try await service.setControl(.denied, deviceID: device.id)
+  try await service.stopNetworkAccess(deviceID: device.id)
   #expect(
     changes.withLock { $0 } == [
-      ["service": "mac", "action": "allow", "expiresIn": "1h"],
-      ["service": "mac", "action": "ask"]
+      ["service": "control", "action": "allow", "expiresIn": "1h"],
+      ["service": "control", "action": "ask"],
+      ["service": "control", "action": "deny"],
+      ["service": "forward", "action": "ask"]
     ])
 }

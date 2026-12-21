@@ -761,6 +761,8 @@ pub enum FailureReason {
     GuestHomeFilesystemFull,
     /// Trusted sandbox OOM evidence proves that the agent runtime was killed.
     GuestMemoryOomKilled,
+    /// The Guest stopped the run after its control heartbeat failed.
+    HeartbeatFailed,
     /// The run reached its execution time limit.
     ExecutionTimeout,
     /// The vm0 workspace has insufficient credits.
@@ -828,6 +830,7 @@ impl FailureReason {
             Self::GuestRootFilesystemFull => "guest_root_filesystem_full",
             Self::GuestHomeFilesystemFull => "guest_home_filesystem_full",
             Self::GuestMemoryOomKilled => "guest_memory_oom_killed",
+            Self::HeartbeatFailed => "heartbeat_failed",
             Self::ExecutionTimeout => "execution_timeout",
             Self::InsufficientCredits => "insufficient_credits",
             Self::ProviderInsufficientCredits => "provider_insufficient_credits",
@@ -869,6 +872,7 @@ impl From<FailureReason>
             FailureReason::GuestRootFilesystemFull => Self::GuestRootFilesystemFull,
             FailureReason::GuestHomeFilesystemFull => Self::GuestHomeFilesystemFull,
             FailureReason::GuestMemoryOomKilled => Self::GuestMemoryOomKilled,
+            FailureReason::HeartbeatFailed => Self::HeartbeatFailed,
             FailureReason::ExecutionTimeout => Self::ExecutionTimeout,
             FailureReason::InsufficientCredits => Self::InsufficientCredits,
             FailureReason::ProviderInsufficientCredits => Self::ProviderInsufficientCredits,

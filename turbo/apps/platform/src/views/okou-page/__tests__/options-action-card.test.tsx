@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import {
@@ -104,6 +105,7 @@ function mockOptionsReceipt(requestId: string, answered = false) {
 async function openChatWithAssistantText(
   text: string,
   options?: {
+    readonly chatForms?: boolean;
     readonly extraEvents?: ReturnType<typeof promptEvent>[];
     readonly onSendRequest?: (body: CallbackReceipt) => void;
   },
@@ -119,7 +121,14 @@ async function openChatWithAssistantText(
     chatEvents: events,
     ...(options?.onSendRequest ? { onSendRequest: options.onSendRequest } : {}),
   });
-  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.ChatForms]: options?.chatForms ?? false,
+    },
+  });
 }
 
 async function expectSelectionBubble() {
@@ -395,5 +404,73 @@ test("cross-thread or tampered options URL renders unavailable action card", asy
   await expect(
     screen.findByTestId("unavailable-action-card"),
   ).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("options-action-card")).toBeNull();
+});
+
+// Shared with the Android receipt test. Two identical cards need separate IDs.
+const planJson =
+  '{"title":"Plan","options":[{"id":"one","label":"Brief","preview":"First preview"}],"actions":[{"type":"confirm","label":"Use brief"}]}';
+const planFence = ["```okou-options", planJson, "```"].join("\n");
+
+test("A stored choice locks only its own options fence and another can still be submitted", async () => {
+  const first = "ed4b2e02-c794-330a-a197-1e544a8e2740";
+  const second = "ad93b704-a78d-30b2-98f2-424743d5b1de";
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(
+    [planFence, "Choose again", planFence].join("\n\n"),
+    {
+      chatForms: true,
+      extraEvents: [
+        promptEvent({
+          id: first,
+          seqId: 3,
+          text: formatChatOptionsSelectionMessage({
+            requestId: first,
+            title: "Plan",
+            optionId: "one",
+            optionLabel: "Brief",
+          }),
+        }),
+      ],
+      onSendRequest: (body) => {
+        sent.resolve(body);
+      },
+    },
+  );
+  const cards = await screen.findAllByTestId("options-action-card");
+  expect(cards).toHaveLength(2);
+  const confirmed = await within(cards[0]!).findByTestId(
+    "options-action-card-confirmed",
+  );
+  expect(confirmed).toHaveTextContent("Brief");
+  click(await findEnabledButton("Use brief", cards[1]!));
+  const receipt = await sent.promise;
+  expect(receipt.clientEventId).toBe(second);
+  expect(receipt.prompt).toContain('"optionId":"one"');
+  expect(receipt.prompt).toContain('"optionLabel":"Brief"');
+});
+
+test("Ordinary code, nested examples and malformed or unfinished options stay literal", async () => {
+  await openChatWithAssistantText(
+    [
+      planFence.replace("okou-options", "json"),
+      "````md\n" + planFence + "\n````",
+      planFence.replace(/^/gmu, "> "),
+      planFence.replace('"confirm"', '"send"'),
+      planFence.replace('{"title"', '{"requestId":"untrusted","title"'),
+      "```okou-options\n{bad json}\n```",
+      "```okou-options\n" + planJson,
+    ].join("\n\n"),
+    { chatForms: true },
+  );
+  await screen.findByText(/bad json/u);
+  expect(document.body).toHaveTextContent("First preview");
+  expect(document.body).toHaveTextContent("untrusted");
+  expect(screen.queryByTestId("options-action-card")).toBeNull();
+});
+
+test("The chat forms switch gates options fences", async () => {
+  await openChatWithAssistantText(planFence);
+  await screen.findByText(/First preview/u);
   expect(screen.queryByTestId("options-action-card")).toBeNull();
 });

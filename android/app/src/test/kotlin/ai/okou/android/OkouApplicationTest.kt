@@ -234,7 +234,7 @@ class OkouApplicationTest {
 
     private fun verifyManifestFileProviders(label: String) {
         val app = this.app
-        for (suffix in listOf("updates", "chat-attachments", "artifact-shares")) {
+        for (suffix in FILE_PROVIDER_SUFFIXES) {
             val directory = File(app.cacheDir, suffix).apply { mkdirs() }
             val file = File(directory, "$label.txt").apply { writeText("$suffix:$label") }
             try {
