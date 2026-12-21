@@ -320,15 +320,15 @@ class LicenseCatalogTest(unittest.TestCase):
                     [Module("example:blocked:1", None, [], [pom(license_name)])]
                 )
 
-    def test_remote_native_libraries_elect_only_explicit_apache_alternatives(self):
+    def test_remote_native_libraries_use_reviewed_versions(self):
         metadata = generator["module_metadata"]
-        for coordinate, licenses in generator["APACHE_ALTERNATIVES"].items():
-            declaration = replace(pom(), licenses=sorted(licenses))
-            module = Module(coordinate, None, [], [declaration])
-            self.assertEqual(["Apache-2.0"], metadata(module, set()).licenses)
-        jna = Module("net.java.dev.jna:jna:5.19.1", None, [], [pom("LGPL-2.1-or-later")])
+        missing = replace(pom(), licenses=[])
+        verifier = Module("org.rustls:rustls-platform-verifier:0.2.0", None, [], [missing])
+        self.assertEqual(["Apache-2.0"], metadata(verifier, set()).licenses)
+        with self.assertRaisesRegex(ValueError, "does not declare"):
+            metadata(replace(verifier, coordinate="org.rustls:rustls-platform-verifier:0.3.0"), set())
         with self.assertRaisesRegex(ValueError, "unapproved license"):
-            metadata(jna, set())
+            metadata(replace(verifier, poms=[pom("LGPL-2.1-or-later")]), set())
         native = Module("org.connectbot:termlib:0.4.0", None, [], [pom("Apache-2.0")])
         (self.licenses / "libvterm.txt").write_text("Terminal terms.", encoding="utf-8")
         attribution = LicenseCatalog(self.licenses, self.bundled).attribution(native, ["Apache-2.0"])

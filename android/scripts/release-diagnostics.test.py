@@ -18,6 +18,26 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 class ReleaseDiagnosticsTest(unittest.TestCase):
+    def test_shared_transport_requires_both_arm_libraries_and_jni_callbacks(self):
+        check = runpy.run_path(str(SCRIPTS / "check-release-api.py"))["check_node"]
+        with tempfile.TemporaryDirectory() as directory, mock.patch("subprocess.check_output") as dex:
+            apk = Path(directory) / "release.apk"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("lib/arm64-v8a/libokou_node_android.so", b"arm64")
+            with self.assertRaisesRegex(ValueError, "Unexpected native"):
+                check(apk, "apkanalyzer")
+            with zipfile.ZipFile(apk, "a") as archive:
+                archive.writestr("lib/armeabi-v7a/libokou_node_android.so", b"arm")
+            dex.return_value = ""
+            with self.assertRaisesRegex(ValueError, "NodeCall.complete"):
+                check(apk, "apkanalyzer")
+            dex.side_effect = ["complete(J[B)V", "initialize(Ljava/lang/Object;)V", "verifyCertificateChain("]
+            check(apk, "apkanalyzer")
+            with zipfile.ZipFile(apk, "a") as archive:
+                archive.writestr("lib/arm64-v8a/libiroh_ffi.so", b"duplicate")
+            with self.assertRaisesRegex(ValueError, "Unexpected native"):
+                check(apk, "apkanalyzer")
+
     def test_retrofit_checks_payload_inside_suspend_continuation_and_direct_call(self):
         check = runpy.run_path(str(SCRIPTS / "check-release-api.py"))["check_signatures"]
         names = {

@@ -101,14 +101,9 @@ val gitCommitSha =
             sha
         }
 
+val releaseAbis = listOf("arm64-v8a", "armeabi-v7a")
+
 android {
-    // The shared iroh JVM bindings also ship desktop binaries. Android loads the AAR's JNI libs.
-    packaging.resources.excludes +=
-        setOf(
-            "darwin-*/libiroh_ffi.dylib",
-            "linux-*/libiroh_ffi.so",
-            "win32-*/iroh_ffi.dll",
-        )
     namespace = "ai.okou.android"
     ndkVersion = "29.0.14206865"
     defaultConfig {
@@ -145,7 +140,7 @@ android {
         debug { applicationIdSuffix = ".debug" }
         release {
             optimization { enable = true }
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk { abiFilters += releaseAbis }
         }
     }
     testBuildType = "debug"
@@ -459,6 +454,36 @@ private fun pomParent(pom: Element): String? {
     }
 }
 
+@CacheableTask
+abstract class BuildAndroidNode : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val script: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val ndkProperties: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rustSources: ConfigurableFileCollection
+
+    @get:Input abstract val abis: ListProperty<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun build() {
+        execOperations.exec {
+            commandLine(
+                "python3",
+                script.get().asFile,
+                ndkProperties.get().asFile.parentFile,
+                outputDirectory.get().asFile,
+            )
+            args(abis.get())
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
     // The shared publishing builder consumes this unsigned APK filename.
@@ -470,6 +495,38 @@ androidComponents.onVariants { variant ->
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val jniLibs = checkNotNull(variant.sources.jniLibs)
+    val architectures =
+        if (variant.debuggable) releaseAbis + listOf("x86_64", "x86") else releaseAbis
+    val prepared = providers.gradleProperty("okouNodeJniDir").orNull
+    if (prepared != null) {
+        // The Android PR workflow builds once per ABI for all device shards.
+        architectures.forEach { abi ->
+            require(file("$prepared/$abi/libokou_node_android.so").isFile) {
+                "Missing native transport for $abi"
+            }
+        }
+        jniLibs.addStaticSourceDirectory(prepared)
+    } else {
+        val ndk = androidComponents.sdkComponents.ndkDirectory
+        val buildNode =
+            tasks.register<BuildAndroidNode>("build${variantName}Node") {
+                script.set(rootProject.layout.projectDirectory.file("scripts/build-node.py"))
+                ndkProperties.set(ndk.map { it.file("source.properties") })
+                rustSources.from(
+                    rootProject.file("../rust-toolchain.toml"),
+                    rootProject.fileTree("../crates") {
+                        include("Cargo.toml", "Cargo.lock")
+                        for (crate in listOf("ably-subscriber", "okou-node", "okou-node-android")) {
+                            include("$crate/Cargo.toml", "$crate/build.rs", "$crate/src/**")
+                        }
+                    },
+                )
+                abis.set(architectures)
+                outputDirectory.set(layout.buildDirectory.dir("generated/node/${variant.name}"))
+            }
+        jniLibs.addGeneratedSourceDirectory(buildNode) { it.outputDirectory }
+    }
     val generateAppBuildConfig =
         tasks.register<GenerateAppBuildConfig>("generate${variantName}AppBuildConfig") {
             debuggable.set(variant.debuggable)

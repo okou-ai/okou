@@ -379,13 +379,35 @@ export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
-To strip native libraries locally as CI does, install the optional NDK version
-pinned in `app/build.gradle.kts`. Without it, Gradle warns and packages the
-libraries as supplied by their dependencies.
+APK assembly requires rustup, Python 3 and the NDK version pinned in
+`app/build.gradle.kts`. `scripts/build-node.py` adds the Android targets to
+the repository's pinned Rust toolchain. Run once online to fetch the toolchain,
+targets and locked dependencies. Kotlin compilation and JVM tests do not need
+the native build.
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
 ```
+
+The computer viewer and the restricted Node host use one
+`libokou_node_android.so` per ABI. Gradle builds both ARM ABIs for Release and
+also x86 and x86_64 for Debug. The Android PR workflow shares the native
+outputs across its device shards. Keep the JVM verifier coordinate in
+`gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
+in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
+The application context must reach both iroh DNS and rustls before opening
+endpoints. Keep viewer identities, streams and network callbacks session scoped.
+
+From the repository root, run
+`cargo test --locked --profile local --manifest-path crates/Cargo.toml -p okou-node-android`
+for local V3 and relay fixtures. On a connected test device, run
+`bash android/scripts/gradle.sh :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=ai.okou.android.NativeNodeTest`
+to exercise JNI cancellation and repeated restricted-host shutdown. Only Debug
+declares the loopback probe. It has no trusted keys or operation handlers.
+Before enabling hosting, independently exercise ticket-key HTTPS, Ably WSS and
+authenticated relay TLS with staged credentials on hardware. Verify network
+switches and simultaneous playback, terminal, metrics and clipboard use in a
+shrunk build. Record the ABI, APK size and memory measurements for that build.
 
 Android Studio's ignored `local.properties` can select another SDK for IDE
 builds. Keep SDKs, local paths, keystores, and build outputs out of Git. Windows

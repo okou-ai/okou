@@ -39,3 +39,8 @@ distribution terms before updating the policy. For a missing attribution,
 check in the license text from the matching upstream revision and record its
 source. From `android/`, run `python3 scripts/generate-open-source-licenses.test.py`
 and the generator for both app variants.
+
+The [rustls platform verifier Android archive](https://github.com/rustls/rustls-platform-verifier/tree/1aa691352a5e0c215210dfc9a3c2f2078639dc91/android-release-support/maven/org/rustls/rustls-platform-verifier/0.2.0)
+omits a license in its POM. The generator uses the project's
+[Apache 2.0 license](https://github.com/rustls/rustls-platform-verifier/blob/main/LICENSE-APACHE)
+for this exact coordinate when the declaration is absent.
