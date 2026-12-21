@@ -52,12 +52,12 @@ struct ShareChatView: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel", action: cancel).disabled(current.delivery == .sending)
+          Button("Cancel", action: cancel).disabled(!current.canCancel)
         }
         ToolbarItem(placement: .topBarTrailing) { OkouWordmark(width: 60) }
       }
       .quickLookPreview($preview)
-      .interactiveDismissDisabled(current.delivery == .sending)
+      .interactiveDismissDisabled(!current.canCancel)
       .task { isFocused = true }
     }
     .tint(OkouColor.foreground)

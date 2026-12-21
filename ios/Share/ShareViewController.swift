@@ -66,7 +66,7 @@ final class ShareViewController: UIViewController {
   }
 
   private func cancel() {
-    guard !closed else { return }
+    guard !closed, draft?.snapshot.canCancel != false else { return }
     close()
     extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
   }

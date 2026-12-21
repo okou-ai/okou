@@ -29,7 +29,8 @@ final class ShareChatTests: XCTestCase {
     XCTAssertEqual(result.creations.count, 1)
     let message = try XCTUnwrap(result.accepted.first)
     XCTAssertEqual(message.prompt, "Summarize this file")
-    XCTAssertEqual(message.userMessage.parts.compactMap(\.fileId), result.preparations.map(\.id))
+    XCTAssertEqual(
+      message.userMessage.parts.compactMap { $0["fileId"]?.string }, result.preparations.map(\.id))
     XCTAssertEqual(message.threadId, result.creations.first)
   }
 

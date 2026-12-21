@@ -31,6 +31,7 @@ final class ShareChatStore {
       delivery != .sending && delivery != .sent && delivery != .blocked
         && (!files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+    var canCancel: Bool { delivery != .sending || attempt == nil }
   }
 
   let graph = CCState.Store()
