@@ -72,6 +72,28 @@ private val ComputerMode.icon: Int
     get() =
         if (this == ComputerMode.Desktop) R.drawable.ic_desktop_windows else R.drawable.ic_terminal
 
+/** One connection attempt. The recovery screen replaces the desktop, including fullscreen. */
+internal class ComputerViewerState(private val dismiss: () -> Unit) {
+    var failure by mutableStateOf<ViewerFailure?>(null)
+        private set
+
+    var fullscreen by mutableStateOf(false)
+        private set
+
+    fun toggleFullscreen() {
+        fullscreen = !fullscreen
+    }
+
+    fun fail(reason: ViewerFailure) {
+        fullscreen = false
+        failure = reason
+    }
+
+    fun back() {
+        if (fullscreen) fullscreen = false else dismiss()
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ComputerSessionActions(
@@ -114,10 +136,14 @@ internal fun ComputerSessionActions(
     key(mode) {
         var retry by remember { mutableStateOf(0) }
         key(retry) {
-            var fullscreen by remember { mutableStateOf(false) }
             val dismiss = { selected = null }
-            val back = { if (fullscreen) fullscreen = false else dismiss() }
-            SettingsModal(onDismiss = dismiss, onBack = back, fullScreen = true, secure = true) {
+            val viewer = remember { ComputerViewerState(dismiss) }
+            SettingsModal(
+                onDismiss = dismiss,
+                onBack = viewer::back,
+                fullScreen = true,
+                secure = true,
+            ) {
                 ComputerViewer(
                     model,
                     device,
@@ -127,13 +153,8 @@ internal fun ComputerSessionActions(
                     firstOpen = !openedTerminal,
                     onTerminal = { lastTerminal = it },
                     onTerminalOpen = { openedTerminal = true },
-                    fullscreen = fullscreen,
-                    toggleFullscreen = { fullscreen = !fullscreen },
-                    onBack = back,
-                    reconnect = {
-                        fullscreen = false
-                        retry++
-                    },
+                    viewer = viewer,
+                    reconnect = { retry++ },
                     alternate = alternate,
                     canSwitch = alternate != null && state.sessionHost(device, alternate) != null,
                     switch = { selected = alternate },
@@ -154,9 +175,7 @@ private fun ComputerViewer(
     firstOpen: Boolean,
     onTerminal: (String) -> Unit,
     onTerminalOpen: () -> Unit,
-    fullscreen: Boolean,
-    toggleFullscreen: () -> Unit,
-    onBack: () -> Unit,
+    viewer: ComputerViewerState,
     reconnect: () -> Unit,
     alternate: ComputerMode?,
     canSwitch: Boolean,
@@ -167,21 +186,20 @@ private fun ComputerViewer(
         if (mode == ComputerMode.Terminal) TerminalSession(resume, firstOpen) else null
     }
     val desktop = remember { if (mode == ComputerMode.Desktop) DesktopSession() else null }
-    var failure by remember { mutableStateOf<ViewerFailure?>(null) }
     var host by remember { mutableStateOf<String?>(null) }
     var sessionJob by remember { mutableStateOf<Job?>(null) }
     // Recomposition can be suspended while backgrounded or skip a quick pause/resume.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         sessionJob?.let { job ->
-            failure = ViewerFailure.Disconnected
+            viewer.fail(ViewerFailure.Disconnected)
             job.cancel()
         }
     }
     val interrupted =
         host != null && device.connections.none { it.id == host && mode.supportedBy(it) }
     if (interrupted) {
-        LaunchedEffect(Unit) { failure = ViewerFailure.Disconnected }
-    } else if (failure == null) {
+        LaunchedEffect(Unit) { viewer.fail(ViewerFailure.Disconnected) }
+    } else if (viewer.failure == null) {
         LaunchedEffect(model, device.id, mode) {
             try {
                 model.withSession(device.id, mode) { access, id, checkOwner ->
@@ -198,15 +216,15 @@ private fun ComputerViewer(
                         }
                     }
                 }
-                failure = ViewerFailure.Disconnected
+                viewer.fail(ViewerFailure.Disconnected)
             } catch (cancelled: CancellationException) {
                 ensureActive()
                 // A dismissed workspace verification ends this attempt only.
-                failure = ViewerFailure.Access
+                viewer.fail(ViewerFailure.Access)
             } catch (error: SessionException) {
-                failure = error.failure
+                viewer.fail(error.failure)
             } catch (_: LinkageError) {
-                failure = ViewerFailure.Unsupported
+                viewer.fail(ViewerFailure.Unsupported)
             } finally {
                 sessionJob = null
             }
@@ -220,7 +238,7 @@ private fun ComputerViewer(
             title = stringResource(mode.label),
             onBack = {
                 // Termlib owns a native editor, so target the viewer window for both input paths.
-                if (imeVisible) SoftwareKeyboardControllerCompat(view).hide() else onBack()
+                if (imeVisible) SoftwareKeyboardControllerCompat(view).hide() else viewer.back()
             },
             subtitle = {
                 Text(
@@ -240,14 +258,15 @@ private fun ComputerViewer(
         )
     }
     Column(Modifier.fillMaxSize()) {
-        val error = failure
+        val error = viewer.failure
         when {
             error != null || interrupted -> {
                 topBar("") {}
                 ViewerError(error ?: ViewerFailure.Disconnected, resumed, reconnect)
             }
             terminal != null -> TerminalViewer(terminal, onTerminal, topBar)
-            desktop != null -> DesktopViewer(desktop, fullscreen, toggleFullscreen, topBar)
+            desktop != null ->
+                DesktopViewer(desktop, viewer.fullscreen, viewer::toggleFullscreen, topBar)
         }
     }
 }

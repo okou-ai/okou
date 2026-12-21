@@ -153,7 +153,9 @@ the screen private in system previews.
   the viewer on loss of workspace access, device removal or leaving detail.
   System Back dismisses the keyboard, panel or fullscreen mode before closing
   the viewer and restoring detail. The app bar Back button also dismisses a
-  visible keyboard first, keeping the session connected.
+  visible keyboard first, keeping the session connected. An interruption ends
+  fullscreen mode. With the keyboard hidden, a single Back from the recovery
+  screen returns to computer detail.
 
 ### Agent access policy
 
