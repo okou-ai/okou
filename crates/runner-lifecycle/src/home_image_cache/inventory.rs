@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use runner_types::types::{HeldHomeState, MAX_HELD_HOME_STATES, MAX_HOME_CACHES_PER_REUSE_KEY};
 
+use super::metadata::MetadataReader;
 use super::{HomeImageCache, cap_held_home_states, entry::is_cache_key_name};
 
 #[cfg(test)]
@@ -264,7 +265,12 @@ impl HomeImageCache {
             match self.try_inventory_entry_lock(key).await {
                 Ok(runner_host::lock::TryLock::Acquired(lock)) => {
                     let state = self
-                        .publishable_held_home_state(key, Some(profiles), &lock)
+                        .publishable_held_home_state(
+                            key,
+                            Some(profiles),
+                            &lock,
+                            &mut MetadataReader::Recheck,
+                        )
                         .await;
                     updates.entries.insert(key.clone(), state);
                 }
@@ -306,7 +312,7 @@ impl HomeImageCache {
         &self,
         profiles: &BTreeMap<&str, u64>,
     ) -> HomeCacheInventory {
-        self.held_home_states_matching_profiles(Some(profiles), None, true)
+        self.held_home_states_matching_profiles(Some(profiles), None, true, MetadataReader::scan())
             .await
     }
 
@@ -315,7 +321,27 @@ impl HomeImageCache {
         profiles: &BTreeMap<&str, u64>,
         keys: &BTreeSet<String>,
     ) -> HomeCacheInventory {
-        self.held_home_states_matching_profiles(Some(profiles), Some(keys), true)
-            .await
+        self.held_home_states_matching_profiles(
+            Some(profiles),
+            Some(keys),
+            true,
+            MetadataReader::scan(),
+        )
+        .await
+    }
+
+    /// The startup inventory already accounted for missing hints before the watcher handoff.
+    pub async fn recheck_initial_home_cache_inventory(
+        &self,
+        profiles: &BTreeMap<&str, u64>,
+        keys: &BTreeSet<String>,
+    ) -> HomeCacheInventory {
+        self.held_home_states_matching_profiles(
+            Some(profiles),
+            Some(keys),
+            true,
+            MetadataReader::Recheck,
+        )
+        .await
     }
 }
