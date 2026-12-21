@@ -355,7 +355,7 @@ private sealed interface SqliteTableLoadState {
 }
 
 @Composable
-fun SqliteTableDetailScreen(
+internal fun SqliteTableDetailScreen(
     overlay: SqliteTableOverlay,
     wide: Boolean,
     onBack: () -> Unit,

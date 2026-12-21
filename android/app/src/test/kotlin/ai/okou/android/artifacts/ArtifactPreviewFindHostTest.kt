@@ -2,8 +2,6 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.LocalFilePreviewItem
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.ModalLocalFileViewerDialog
 import ai.okou.android.runWithManualClock

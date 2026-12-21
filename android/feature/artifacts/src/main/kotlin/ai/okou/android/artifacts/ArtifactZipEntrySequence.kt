@@ -37,7 +37,7 @@ private val ZipArchiveEntry.usesFullViewport: Boolean
         !isEncrypted &&
             (kind == ZipEntryKind.Image || kind == ZipEntryKind.Pdf || kind == ZipEntryKind.Video)
 
-fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
+internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
     if (initiallyExpanded) return false
     val indexInList = if (settled) selection.index else initialEntryIndex
     val entry = index.entries.getOrNull(indexInList) ?: return false
@@ -45,13 +45,12 @@ fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
 }
 
 @Composable
-fun ZipEntrySequenceScreen(
+internal fun ZipEntrySequenceScreen(
     overlays: PreviewOverlayStack,
     overlay: ZipEntryOverlay,
     wide: Boolean,
     canExportArchive: () -> Boolean,
-    parseMarkdown: (String) -> ArtifactMarkdownContent,
-    markdownActions: @Composable (Boolean, (CopyFeedbackNotice) -> Unit) -> ArtifactDocumentActions,
+    markdown: ReadOnlyPreviewMarkdown,
 ) {
     val entries = overlay.index.entries
     val context = LocalContext.current
@@ -62,7 +61,7 @@ fun ZipEntrySequenceScreen(
     val settlement = rememberPagerSettlement(pager)
     if (isTop) {
         LaunchedEffect(pager, settlement.settledPage) {
-            overlays.prepareEntry(overlay, settlement.settledPage, parseMarkdown)
+            overlays.prepareEntry(overlay, settlement.settledPage, markdown.parse)
         }
     }
 
@@ -305,7 +304,7 @@ fun ZipEntrySequenceScreen(
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
-                        markdownActions = markdownActions,
+                        markdown = markdown,
                         onOpenNestedZip = { entryIndex ->
                             if (
                                 overlays.openNestedArchive(
@@ -356,7 +355,7 @@ private fun ZipEntryReadingPage(
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
-    markdownActions: @Composable (Boolean, (CopyFeedbackNotice) -> Unit) -> ArtifactDocumentActions,
+    markdown: ReadOnlyPreviewMarkdown,
     onOpenNestedZip: (Int) -> Unit,
     onOpenSqliteObject: (String) -> Unit,
     returnFocusKey: String?,
@@ -369,7 +368,7 @@ private fun ZipEntryReadingPage(
     val scrollState = rememberScrollState()
     val documentActions =
         if ((prepared as? ZipEntryPrepared.TextReady)?.document?.markdown != null) {
-            markdownActions(active, onFeedback)
+            markdown.actions(active, onFeedback)
         } else null
     val inspection = prepared.inspection
     val supportsFindBranch =

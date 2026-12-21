@@ -7,7 +7,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Metadata can reject a transfer early. The readers enforce the limit on the actual bytes. */
-sealed class PreviewFileFormat(val byteLimit: Long, val oversized: ArtifactContent.FilePreview) {
+internal sealed class PreviewFileFormat(
+    val byteLimit: Long,
+    val oversized: ArtifactContent.FilePreview,
+) {
     class Archive(val format: ArchiveFormat) :
         PreviewFileFormat(MAX_ZIP_BYTES, ArtifactContent.ZipOversized)
 
@@ -51,5 +54,5 @@ fun ArtifactContent?.allowsExternalOpen(archive: Boolean = false): Boolean =
     this != ArtifactContent.ZipUnsafe && (!archive || this is ArtifactContent.FilePreview)
 
 /** Only apply to inspected files. A non-database header overrides even a database extension. */
-val ArtifactContent.FilePreview?.genericFileType: String?
+internal val ArtifactContent.FilePreview?.genericFileType: String?
     get() = if (this == ArtifactContent.Unsupported) "application/octet-stream" else null

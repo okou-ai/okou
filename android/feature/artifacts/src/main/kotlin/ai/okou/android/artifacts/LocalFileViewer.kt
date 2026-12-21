@@ -1,72 +1,15 @@
-package ai.okou.android.chat
+package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
-import ai.okou.android.SettingsModal
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactDocumentActions
-import ai.okou.android.artifacts.ArtifactMediaHost
-import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
-import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
-import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.artifacts.ArtifactStructuredText
-import ai.okou.android.artifacts.ArtifactTextPreviewBody
-import ai.okou.android.artifacts.ArtifactTextTruncation
-import ai.okou.android.artifacts.AudioMediaPreview
-import ai.okou.android.artifacts.AudioPreviewHeight
-import ai.okou.android.artifacts.ChatArtifactDocumentActions
-import ai.okou.android.artifacts.DisablePreviewFind
-import ai.okou.android.artifacts.FilePreviewBody
-import ai.okou.android.artifacts.ImageViewerGroup
-import ai.okou.android.artifacts.ImageViewerPage
-import ai.okou.android.artifacts.ImageViewerToolbar
-import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.MAX_TEXT_BYTES
-import ai.okou.android.artifacts.PdfViewerPage
-import ai.okou.android.artifacts.PreviewAspectRatio
-import ai.okou.android.artifacts.PreviewFileFormat
-import ai.okou.android.artifacts.PreviewFindController
-import ai.okou.android.artifacts.PreviewFindStore
-import ai.okou.android.artifacts.PreviewFindToolbarHost
-import ai.okou.android.artifacts.PreviewLoading
-import ai.okou.android.artifacts.PreviewOverlayHost
-import ai.okou.android.artifacts.PreviewOverlayStack
-import ai.okou.android.artifacts.PreviewStatus
-import ai.okou.android.artifacts.SqliteSchemaObject
-import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
-import ai.okou.android.artifacts.ViewerPageChrome
-import ai.okou.android.artifacts.ViewerPagingFocus
-import ai.okou.android.artifacts.copyLocalFileToOutput
-import ai.okou.android.artifacts.decodeBoundedUtf8Text
-import ai.okou.android.artifacts.detectArchiveFormat
-import ai.okou.android.artifacts.genericFileType
-import ai.okou.android.artifacts.isPreviewableDocument
-import ai.okou.android.artifacts.normalizeExportMediaType
-import ai.okou.android.artifacts.openDocumentOutputStream
-import ai.okou.android.artifacts.openOriginalFile
-import ai.okou.android.artifacts.prepareArtifactDocumentPreview
-import ai.okou.android.artifacts.rememberLocalPreviewExport
-import ai.okou.android.artifacts.rememberPreviewFileExport
-import ai.okou.android.artifacts.rememberPreviewFindController
-import ai.okou.android.artifacts.rememberReadableFileState
-import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.openMailLink
-import ai.okou.android.openWebLink
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import ai.okou.android.web.LocalAuthenticatedWebOpener
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -84,16 +26,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal enum class LocalFilePreviewKind {
+enum class LocalFilePreviewKind {
     Image,
     Pdf,
     Video,
@@ -102,11 +42,11 @@ internal enum class LocalFilePreviewKind {
     Zip,
     Database;
 
-    val isFullViewport: Boolean
+    internal val isFullViewport: Boolean
         get() = this == Image || this == Pdf || this == Video
 }
 
-internal data class LocalFilePreviewItem(
+data class LocalFilePreviewItem(
     val accessKey: String,
     val kind: LocalFilePreviewKind,
     val filename: String,
@@ -115,157 +55,30 @@ internal data class LocalFilePreviewItem(
     val file: LocalFileState,
 )
 
-internal sealed interface ChatDraftPreviewTarget {
-    val returnKey: String
-
-    data class Images(val keys: List<String>, val start: Int) : ChatDraftPreviewTarget {
-        override val returnKey: String
-            get() = keys[start]
+fun localFilePreviewKind(contentType: String, filename: String): LocalFilePreviewKind? =
+    when (fileArtifactKind(contentType, filename)) {
+        ArtifactKind.Image -> LocalFilePreviewKind.Image
+        ArtifactKind.Pdf -> LocalFilePreviewKind.Pdf
+        ArtifactKind.Video -> LocalFilePreviewKind.Video
+        ArtifactKind.Audio -> LocalFilePreviewKind.Audio
+        ArtifactKind.Zip -> LocalFilePreviewKind.Zip
+        ArtifactKind.Database -> LocalFilePreviewKind.Database
+        else ->
+            if (isPreviewableDocument(contentType, filename)) LocalFilePreviewKind.Document
+            else null
     }
 
-    data class File(
-        val key: String,
-        val kind: LocalFilePreviewKind,
-        val filename: String,
-        val contentType: String,
-        val size: Long?,
-    ) : ChatDraftPreviewTarget {
-        override val returnKey: String
-            get() = key
-    }
-}
-
-internal data class ChatDraftPreviewVisit(
-    val composerTarget: ComposerTarget = ComposerTarget(),
-    val targetKey: String = composerTarget.key,
-    val draftKey: String,
-    val target: ChatDraftPreviewTarget,
-    val restoreKeyboard: Boolean,
-    val inModal: Boolean = false,
-)
-
-internal data class ChatDraftPreviewReturn(
-    val targetKey: String,
-    val draftKey: String,
-    val returnKey: String,
-    val restoreKeyboard: Boolean,
-)
-
-internal fun localFilePreviewKind(
-    contentType: String,
-    filename: String,
-): LocalFilePreviewKind? {
-    val resolvedType = resolveAttachmentContentType(contentType, filename)
-    return when {
-        resolvedType.isAttachmentImage -> LocalFilePreviewKind.Image
-        resolvedType.isAttachmentPdf -> LocalFilePreviewKind.Pdf
-        resolvedType.isAttachmentVideo -> LocalFilePreviewKind.Video
-        resolvedType.isAttachmentAudio -> LocalFilePreviewKind.Audio
-        isAttachmentArchive(resolvedType, filename) -> LocalFilePreviewKind.Zip
-        isAttachmentSqlite(resolvedType, filename) -> LocalFilePreviewKind.Database
-        isPreviewableDocument(resolvedType, filename) -> LocalFilePreviewKind.Document
-        else -> null
-    }
-}
-
 @Composable
-internal fun ChatDraftPreviewViewer(
-    model: ChatComposerModel,
-    target: ComposerTarget,
-    visit: ChatDraftPreviewVisit,
-    attachments: List<DraftChatAttachment>,
-    wide: Boolean,
-    onBack: () -> Unit,
-    handleSystemBack: Boolean = true,
-) {
-    val byKey = remember(attachments) { attachments.filter { it.staged }.associateBy { it.key } }
-    val items =
-        remember(model, visit, byKey) {
-            when (val preview = visit.target) {
-                is ChatDraftPreviewTarget.Images ->
-                    preview.keys.map { key ->
-                        val image = byKey[key]
-                        LocalFilePreviewItem(
-                            accessKey = key,
-                            kind = LocalFilePreviewKind.Image,
-                            filename = image?.filename.orEmpty(),
-                            contentType = image?.resolvedContentType() ?: "image/*",
-                            size = image?.size,
-                            file =
-                                image?.let { LocalFileState.Ready(model.attachmentFile(it.key)) }
-                                    ?: LocalFileState.Unavailable,
-                        )
-                    }
-                is ChatDraftPreviewTarget.File -> {
-                    val active = byKey[preview.key]
-                    listOf(
-                        LocalFilePreviewItem(
-                            accessKey = preview.key,
-                            kind = preview.kind,
-                            filename = active?.filename ?: preview.filename,
-                            contentType = active?.resolvedContentType() ?: preview.contentType,
-                            size = active?.size ?: preview.size,
-                            file =
-                                active?.let { LocalFileState.Ready(model.attachmentFile(it.key)) }
-                                    ?: LocalFileState.Unavailable,
-                        ),
-                    )
-                }
-            }
-        }
-    val startIndex = (visit.target as? ChatDraftPreviewTarget.Images)?.start ?: 0
-    val scopeTitle =
-        stringResource(
-            if (visit.target is ChatDraftPreviewTarget.Images) {
-                R.string.artifact_scope_unsent_images
-            } else {
-                R.string.chat_attachments
-            },
-        )
-    LocalFileViewer(
-        items = items,
-        startIndex = startIndex,
-        wide = wide,
-        onBack = onBack,
-        scopeTitle = scopeTitle,
-        canAccess = { key ->
-            model.draftPreviewVisit === visit &&
-                model.uiState.value.draftKey(target) == visit.draftKey &&
-                model.uiState.value.attachments(target).any { it.key == key && it.staged }
-        },
-        handleSystemBack = handleSystemBack,
-    )
-}
-
-@Composable
-internal fun LocalFileViewer(
-    item: LocalFilePreviewItem,
-    wide: Boolean,
-    onBack: () -> Unit,
-    scopeTitle: String? = null,
-    canAccess: (String) -> Boolean = { true },
-    handleSystemBack: Boolean = true,
-) {
-    LocalFileViewer(
-        items = listOf(item),
-        startIndex = 0,
-        wide = wide,
-        onBack = onBack,
-        scopeTitle = scopeTitle,
-        canAccess = canAccess,
-        handleSystemBack = handleSystemBack,
-    )
-}
-
-@Composable
-internal fun LocalFileViewer(
+fun LocalFilePreviewScreen(
     items: List<LocalFilePreviewItem>,
     wide: Boolean,
     onBack: () -> Unit,
-    startIndex: Int = 0,
-    scopeTitle: String? = null,
-    canAccess: (String) -> Boolean = { true },
-    handleSystemBack: Boolean = true,
+    startIndex: Int,
+    scopeTitle: String?,
+    canAccess: (String) -> Boolean,
+    handleSystemBack: Boolean,
+    markdown: ReadOnlyPreviewMarkdown,
+    summary: @Composable (type: String, size: Long?, filename: String) -> String,
 ) {
     if (items.isEmpty()) return
     val pager =
@@ -525,8 +338,7 @@ internal fun LocalFileViewer(
                     LocalFilePreviewKind.Audio ->
                         LocalAudioPreviewPage(
                             filename = item.filename,
-                            mediaType = pageMediaType,
-                            size = item.size,
+                            metadata = summary(pageMediaType, item.size, item.filename),
                             file = pageFile,
                             active = index == selectedIndex,
                             paging = paging,
@@ -540,6 +352,8 @@ internal fun LocalFileViewer(
                     LocalFilePreviewKind.Document ->
                         LocalDocumentPreviewPage(
                             filename = item.filename,
+                            metadata = summary(pageMediaType, item.size, item.filename),
+                            markdown = markdown,
                             mediaType = pageMediaType,
                             size = item.size,
                             file = pageFile,
@@ -562,6 +376,7 @@ internal fun LocalFileViewer(
                         val focus = if (active) overlays.returnFocusFor(item.accessKey) else null
                         LocalInspectedFilePage(
                             item = item,
+                            summary = summary,
                             mediaType = pageMediaType,
                             file = pageFile,
                             inspection = inspection.takeIf { active },
@@ -607,6 +422,7 @@ internal fun LocalFileViewer(
         PreviewOverlayHost(
             overlays = overlays,
             wide = wide,
+            markdown = markdown,
             exportAccess = { key -> { canExport(key) } },
         ) {
             rootViewer()
@@ -626,27 +442,9 @@ private fun rememberVerifiedLocalFile(state: LocalFileState): LocalFileState =
     }
 
 @Composable
-internal fun ModalLocalFileViewerDialog(
-    onBack: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    SettingsModal(onDismiss = onBack, fullScreen = true) {
-        val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
-        if (dialogBackOwner != null) {
-            CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides dialogBackOwner) {
-                content()
-            }
-        } else {
-            content()
-        }
-    }
-}
-
-@Composable
 private fun LocalAudioPreviewPage(
     filename: String,
-    mediaType: String,
-    size: Long?,
+    metadata: String,
     file: LocalFileState,
     active: Boolean,
     paging: Boolean,
@@ -665,7 +463,7 @@ private fun LocalAudioPreviewPage(
             ArtifactReadingPreviewHeader(
                 icon = UiR.drawable.okou_ic_audio_file,
                 title = filename,
-                metadata = attachmentSummary(mediaType, size, filename),
+                metadata = metadata,
             ),
         wide = wideDetail,
         saveResult = saveResult,
@@ -710,10 +508,7 @@ private sealed interface LocalDocumentLoadState {
     data object Unsupported : LocalDocumentLoadState
 
     data class Ready(
-        val text: String,
-        val markdown: ArtifactMarkdownDocument?,
-        val structured: ArtifactStructuredText? = null,
-        val truncation: ArtifactTextTruncation? = null,
+        val document: PreparedArtifactDocument<ArtifactMarkdownContent>,
     ) : LocalDocumentLoadState
 }
 
@@ -771,65 +566,10 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
 }
 
 @Composable
-internal fun rememberReadOnlyMarkdownActions(
-    active: Boolean,
-    onFeedback: (CopyFeedbackNotice) -> Unit,
-): ArtifactDocumentActions {
-    val context = LocalContext.current
-    val latestWebOpener by rememberUpdatedState(LocalAuthenticatedWebOpener.current)
-    val latestInteractive by rememberUpdatedState(active && LocalDestinationInteractive.current)
-    val latestFeedback by rememberUpdatedState(onFeedback)
-    fun reportError(@StringRes message: Int) {
-        latestFeedback(CopyFeedbackNotice(message, isError = true))
-    }
-    return remember(context) {
-        ChatArtifactDocumentActions(
-            media =
-                ChatArtifactActions(
-                    open = { _, _ ->
-                        if (latestInteractive)
-                            reportError(ArtifactsR.string.artifact_link_unavailable)
-                    },
-                    restoreKey = null,
-                    restored = {},
-                    canOpenInlineMedia = false,
-                ),
-            links =
-                ConversationLinkActions(
-                    open = { link, _ ->
-                        if (!latestInteractive) return@ConversationLinkActions
-                        when (link) {
-                            is ConversationLink.Web ->
-                                if (!openWebLink(context, link.url, latestWebOpener)) {
-                                    reportError(UiR.string.browser_unavailable)
-                                }
-                            is ConversationLink.Mail ->
-                                if (!openMailLink(context, link.uri)) {
-                                    reportError(UiR.string.mail_app_unavailable)
-                                }
-                            is ConversationLink.Chat,
-                            is ConversationLink.Workflow ->
-                                reportError(R.string.conversation_link_unavailable)
-                        }
-                    },
-                    restoreKey = null,
-                    restored = {},
-                ),
-            code =
-                ConversationCodeActions(
-                    open = null,
-                    returning = null,
-                    restored = {},
-                    feedback = { if (latestInteractive) latestFeedback(it) },
-                    mermaid = null,
-                ),
-        )
-    }
-}
-
-@Composable
 private fun LocalDocumentPreviewPage(
     filename: String,
+    metadata: String,
+    markdown: ReadOnlyPreviewMarkdown,
     mediaType: String,
     size: Long?,
     file: LocalFileState,
@@ -846,7 +586,6 @@ private fun LocalDocumentPreviewPage(
     find: PreviewFindController?,
     modifier: Modifier,
 ) {
-    val context = LocalContext.current
     val interactiveActive = active && LocalDestinationInteractive.current
     var loadState by
         remember(file) {
@@ -869,8 +608,8 @@ private fun LocalDocumentPreviewPage(
                     when (read) {
                         LocalTextRead.Unavailable -> LocalDocumentLoadState.Unavailable
                         LocalTextRead.Binary -> LocalDocumentLoadState.Unsupported
-                        is LocalTextRead.Ready -> {
-                            val prepared =
+                        is LocalTextRead.Ready ->
+                            LocalDocumentLoadState.Ready(
                                 prepareArtifactDocumentPreview(
                                     contentType = mediaType,
                                     filename = filename,
@@ -878,27 +617,17 @@ private fun LocalDocumentPreviewPage(
                                     byteTruncated = read.truncated,
                                     previewBytes = read.previewBytes,
                                     totalBytes = read.totalBytes ?: size,
-                                ) { text ->
-                                    ArtifactMarkdownDocument(text, inlineImages = false) {
-                                        markdownTimeFormat(context)
-                                    }
-                                }
-                            LocalDocumentLoadState.Ready(
-                                text = prepared.text,
-                                markdown = prepared.markdown,
-                                structured = prepared.structured,
-                                truncation = prepared.truncation,
+                                    parseMarkdown = markdown.parse,
+                                ),
                             )
-                        }
                     }
             }
         }
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalDocumentLoadState.Loading)
+    val document = (loadState as? LocalDocumentLoadState.Ready)?.document
     val markdownActions =
-        if ((loadState as? LocalDocumentLoadState.Ready)?.markdown != null) {
-            rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
-        } else null
+        if (document?.markdown != null) markdown.actions(active, onFeedback) else null
     if (
         active &&
             loadState !is LocalDocumentLoadState.Loading &&
@@ -911,14 +640,14 @@ private fun LocalDocumentPreviewPage(
             ArtifactReadingPreviewHeader(
                 icon = UiR.drawable.okou_ic_description,
                 title = filename,
-                metadata = attachmentSummary(mediaType, size, filename),
+                metadata = metadata,
             ),
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
         opening = opening,
         shareSnackbar = shareSnackbar,
-        structured = (loadState as? LocalDocumentLoadState.Ready)?.structured,
+        structured = document?.structured,
         active = active,
         modifier = modifier,
     ) {
@@ -926,13 +655,13 @@ private fun LocalDocumentPreviewPage(
         when (val state = loadState) {
             is LocalDocumentLoadState.Ready ->
                 ArtifactTextPreviewBody(
-                    text = state.text,
-                    markdown = state.markdown,
+                    text = state.document.text,
+                    markdown = state.document.markdown,
                     interactiveActive = interactiveActive,
                     documentActions = markdownActions,
                     modifier = surface,
-                    structured = state.structured,
-                    truncation = state.truncation,
+                    structured = state.document.structured,
+                    truncation = state.document.truncation,
                     canExport = canExport,
                     onCopyFeedback = onFeedback,
                     active = active,
@@ -989,6 +718,7 @@ private fun rememberFileInspection(
 @Composable
 private fun LocalInspectedFilePage(
     item: LocalFilePreviewItem,
+    summary: @Composable (String, Long?, String) -> String,
     mediaType: String,
     file: LocalFileState,
     inspection: ArtifactContent.FilePreview?,
@@ -1025,8 +755,8 @@ private fun LocalInspectedFilePage(
                     },
                 title = item.filename,
                 metadata =
-                    if (generic != null) attachmentSummary(generic, item.size)
-                    else attachmentSummary(mediaType, item.size, item.filename),
+                    if (generic != null) summary(generic, item.size, "")
+                    else summary(mediaType, item.size, item.filename),
             ),
         wide = wideDetail,
         saveResult = chrome.saveResult,
