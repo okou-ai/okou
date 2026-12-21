@@ -73,6 +73,14 @@ Deployment adds the provider and public certificate chain to the Worker's
 runtime configuration. Incomplete certificate configuration fails before
 resource mutation.
 
+## Worker storage
+
+The deployer binds user storage, public and private artifacts, and hosted
+sites when their R2 account matches the Worker account and no custom S3
+endpoint is configured. The request runtime selects a binding only for the
+matching bucket and client. Presigned URLs, conditional writes, multipart
+uploads and restricted readers still use the corresponding S3 credentials.
+
 ## Preview API deployment
 
 The Turbo workflow deploys a single API Worker for each same-repository PR,
@@ -110,8 +118,10 @@ provisioning, private-key backup, and rotation remain operator-owned.
 Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
-Production disables `workers.dev` and preview URLs. Release and rollback
-verify `/health` and the SHA at `/api/build-info` on `https://api.okou.ai`.
+Production releases rely on the Worker deployment script. It confirms that
+Cloudflare disabled `workers.dev` and preview URLs and installed the expected
+Cron triggers. Rollback also verifies `/health` and the SHA at
+`/api/build-info` on `https://api.okou.ai`.
 Before either API or Runner rollback, the workflow requires one deployable
 Worker version tagged with the exact target SHA and matching Cron triggers.
 The API job rechecks the version ID and triggers before moving traffic.
