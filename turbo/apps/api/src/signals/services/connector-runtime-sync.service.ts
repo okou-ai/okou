@@ -739,10 +739,7 @@ const refreshGmailPolicy$ = command(
   },
 );
 const resolveConnectorRuntimeTargetStates$ = command(
-  async (
-    { get, set },
-    args: ConnectorRuntimeTargetResolutionInput,
-  ): Promise<readonly ResolvedConnectorRuntimeTarget[]> => {
+  async ({ get, set }, args: ConnectorRuntimeTargetResolutionInput) => {
     const selected = await set(selectChatRuntimeAccounts$, args);
     args = { ...args, targets: selected.targets };
     const { memberRules, unavailableTargets } = selected;
@@ -860,7 +857,7 @@ const resolveConnectorRuntimeTargetStates$ = command(
       );
     }
     logResolvedConnectorRuntimeTargets(args.targets, resolvedTargets);
-    return resolvedTargets;
+    return { resolvedTargets, builtinCatalogSelection };
   },
 );
 function logResolvedConnectorRuntimeTargets(
@@ -890,7 +887,7 @@ export const resolveConnectorRuntimeTargets$ = command(
     { set },
     args: ConnectorRuntimeTargetResolutionInput,
   ): Promise<readonly ConnectorRuntimeSyncResult[]> => {
-    const resolvedTargets = await set(
+    const { resolvedTargets } = await set(
       resolveConnectorRuntimeTargetStates$,
       args,
     );
@@ -919,16 +916,19 @@ function diagnosticCustomCredentialResolution(
 export const resolveConnectorRuntimeDiagnosticTargets$ = command(
   async (
     { set },
-    args: {
-      readonly scope: ConnectorRuntimeScope;
-      readonly targets: readonly ConnectorRuntimeTargetRegistration[];
-    },
-  ): Promise<readonly ConnectorRuntimeDiagnosticResult[]> => {
-    const resolvedTargets = await set(
+    args: ConnectorRuntimeTargetResolutionInput,
+  ): Promise<{
+    readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
+    readonly builtinCatalogSelection: ConnectorRuntimeLookup | undefined;
+  }> => {
+    if (args.targets.length === 0) {
+      return { runtimes: [], builtinCatalogSelection: undefined };
+    }
+    const { resolvedTargets, builtinCatalogSelection } = await set(
       resolveConnectorRuntimeTargetStates$,
       args,
     );
-    return resolvedTargets.map((resolved): ConnectorRuntimeDiagnosticResult => {
+    const runtimes = resolvedTargets.map((resolved) => {
       if (resolved.kind === "builtin") {
         const { result } = resolved;
         if (result.state !== "available") {
@@ -974,5 +974,6 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         networkPolicy: result.networkPolicy,
       };
     });
+    return { runtimes, builtinCatalogSelection };
   },
 );
