@@ -413,7 +413,7 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
-explicitly, sets a 4 GiB workflow heap with `-Dorg.gradle.parallel=true` and
+explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 `-Dorg.gradle.workers.max=4` via `GRADLE_OPTS`, and also verifies generated palettes using the
 pinned Node and pnpm toolchain. CI runs `check.sh --ci-build` and `check.sh --ci-lint` on
 separate runners, each with its own four workers and heap, so Debug lint analysis runs alongside

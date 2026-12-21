@@ -248,7 +248,7 @@ class GradleWrapperTest(unittest.TestCase):
             ("GRADLE_OPTS", "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'"),
             (
                 "GRADLE_OPTS",
-                "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8' "
+                "-Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8' "
                 "-Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4",
             ),
             ("GRADLE_OPTS", "-Xmx512m -Dorg.gradle.jvmargs=-Xmx3g"),
