@@ -10,6 +10,8 @@ import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.BatchMemberReview
 import ai.okou.android.chat.MailDraftModel.Entry
@@ -44,8 +46,6 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1473,20 +1473,17 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         pending =
                             review.submitting != null && review.submitting in approval.persistent,
                     )
-                    DropdownMenu(
+                    WorkspaceMenu(
                         expanded = expanded && !busy,
-                        onDismissRequest = { expanded = false },
-                    ) {
-                        for (option in approval.persistent) {
-                            DropdownMenuItem(
-                                text = { Text(option.label) },
-                                onClick = {
+                        close = { expanded = false },
+                        items =
+                            approval.persistent.map { option ->
+                                WorkspaceMenuItem(label = option.label, key = option.value) {
                                     expanded = false
                                     choose(option)
-                                },
-                            )
-                        }
-                    }
+                                }
+                            },
+                    )
                 }
             }
         }
