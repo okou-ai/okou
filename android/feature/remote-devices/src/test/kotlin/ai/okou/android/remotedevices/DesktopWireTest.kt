@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -8,6 +9,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class DesktopWireTest {
+    @Test
+    fun screenSharingConsentHasItsOwnDeadlineAfterCodecSelection() = runTest {
+        suspend fun negotiate(helloMillis: Long = 0, consentMillis: Long = 0): DisplaySpec {
+            val wire = WireFixture("OKS2".encodeToByteArray() + byteArrayOf(1, 64, 0, -76, 1, 0))
+            val host =
+                object : ComputerStream by wire {
+                    override suspend fun read(size: Int): ByteArray {
+                        delay(if (wire.sent.isEmpty()) helloMillis else consentMillis)
+                        return wire.read(size)
+                    }
+                }
+            return host.negotiateDesktop(Avc)
+        }
+
+        assertEquals(DisplaySpec(320, 180, Avc), negotiate(consentMillis = 89_000))
+        val expired = runCatching { negotiate(consentMillis = 91_000) }.exceptionOrNull()
+        assertEquals(ViewerFailure.Disconnected, (expired as? SessionException)?.failure)
+        val silent = runCatching { negotiate(helloMillis = 21_000) }.exceptionOrNull()
+        assertEquals(ViewerFailure.Disconnected, (silent as? SessionException)?.failure)
+    }
+
     @Test
     fun videoNegotiatesOnlySupportedCodecsAndDoesNotAcknowledgeAnEncodedPicture() = runTest {
         val prefix = "OKS2".encodeToByteArray()

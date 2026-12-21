@@ -12,18 +12,21 @@ internal data class DisplaySpec(val width: Int, val height: Int, val codec: Int)
 }
 
 internal suspend fun ComputerStream.negotiateDesktop(codecs: Int): DisplaySpec {
-    if (codecs == 0 || !read(4).contentEquals("OKS2".encodeToByteArray())) {
-        throw SessionException(ViewerFailure.Unsupported)
+    handshake {
+        if (codecs == 0 || !read(4).contentEquals("OKS2".encodeToByteArray())) {
+            throw SessionException(ViewerFailure.Unsupported)
+        }
+        // 1080p ceiling. Use the reliable tunnel and the cursor captured in the image.
+        write(byteArrayOf((codecs or 8).toByte()))
     }
-    // 1080p ceiling. Use the reliable tunnel and the cursor captured in the image.
-    write(byteArrayOf((codecs or 8).toByte()))
-    val header = ByteBuffer.wrap(read(6))
+    // The host allows 90 seconds for capture setup, including the Wayland consent dialog.
+    val header = ByteBuffer.wrap(handshake(timeoutMillis = 90_000) { read(6) })
     val width = header.short.toInt() and 0xffff
     val height = header.short.toInt() and 0xffff
     val codec = header.get().toInt()
     require(width in 1..3840 && height in 1..2160)
     require((codec == Avc || codec == Hevc) && (codec and codecs) != 0)
-    write(ByteArray(4))
+    handshake { write(ByteArray(4)) }
     return DisplaySpec(width, height, codec)
 }
 

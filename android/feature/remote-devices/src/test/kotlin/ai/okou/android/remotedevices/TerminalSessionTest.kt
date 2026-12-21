@@ -112,6 +112,31 @@ internal class TerminalSessionTest {
     }
 
     @Test
+    fun previousShellExitingDoesNotCancelAnAttachOrCreateInFlight() = runTest {
+        for (action in listOf("attach", "create")) {
+            val session = TerminalSession(null, true)
+            session.receive(snapshot)
+            assertEquals("list", session.next()?.string("type"))
+            session.receive(shells)
+            session.receive(control)
+            if (action == "attach") session.attach("first") else session.create()
+            assertEquals(action, session.next()?.string("type"))
+
+            session.receive(json("""{"type":"detached"}"""))
+            assertNull(session.state.value.screen)
+            assertNull(session.state.value.control)
+            assertTrue(session.state.value.pending)
+            session.create()
+            assertEquals("list", session.next()?.string("type"))
+            session.receive(json("""{"type":"snapshot","id":"first","cols":80,"rows":24}"""))
+            session.receive(control)
+            assertFalse(session.state.value.pending)
+            session.input(checkNotNull(session.state.value.screen), "x")
+            assertEquals("input", session.next()?.string("type"))
+        }
+    }
+
+    @Test
     fun keyboardDismissalRestoresOriginalGridBeforeTheFirstResizeIsAcknowledged() = runTest {
         val session = TerminalSession(null, true)
         session.receive(snapshot)

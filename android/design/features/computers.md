@@ -116,7 +116,9 @@ app bar with Back, mode title, computer name and status, and a More menu for
 the other available mode. Switching releases the previous connection. Keep
 the screen private in system previews.
 
-- **Remote desktop.** Fit the display without changing its aspect ratio.
+- **Remote desktop.** Keep `Connecting…` visible while the host waits for
+  screen sharing permission (up to 90 seconds). Back cancels the attempt.
+  Fit the display without changing its aspect ratio.
   Pinch to zoom, pan the enlarged image and use `Fit to screen` to reset.
   In portrait, offer a separate touchpad for relative movement, tap for
   left-click, long press for right-click and two-finger scrolling. Keep
@@ -137,6 +139,8 @@ the screen private in system previews.
   a scrollable shortcut strip. Only the controller sends input or size changes.
   Shortcuts honor the shell's cursor key mode and consume Ctrl just like
   physical keys.
+  If the previous shell exits during a switch or creation, wait for the
+  host's reply before offering another choice or enabling input.
   Send accepted keystrokes in order before a shell switch. Discard queued
   input if control is revoked. Keep the host grid aligned with the latest
   local size even when the keyboard opens and closes before the host replies.

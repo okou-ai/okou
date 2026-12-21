@@ -36,7 +36,7 @@ internal class DesktopSession {
         val avc = decoders.decoder(MediaFormat.MIMETYPE_VIDEO_AVC)
         val hevc = decoders.decoder(MediaFormat.MIMETYPE_VIDEO_HEVC)
         val flags = (if (avc != null) Avc else 0) or (if (hevc != null) Hevc else 0)
-        val display = handshake { stream.negotiateDesktop(flags) }
+        val display = stream.negotiateDesktop(flags)
         spec.value = display
         val output = handshake { surface.await() }
         val input = DesktopInput(display, pixelScroll)

@@ -89,8 +89,9 @@ internal constructor(
         }
 }
 
-internal suspend fun <T : Any> handshake(block: suspend () -> T): T =
-    withTimeoutOrNull(20_000) { block() } ?: throw SessionException(ViewerFailure.Disconnected)
+internal suspend fun <T : Any> handshake(timeoutMillis: Long = 20_000, block: suspend () -> T): T =
+    withTimeoutOrNull(timeoutMillis) { block() }
+        ?: throw SessionException(ViewerFailure.Disconnected)
 
 private suspend fun ComputerConnectionTarget.withConnection(
     useConnection: suspend (Connection) -> Unit,

@@ -32,14 +32,24 @@ internal data class TerminalSize(val rows: Int, val columns: Int) {
 
 internal data class Shell(val id: String, val title: String?)
 
+internal enum class TerminalRequest(val type: String) {
+    Create("create"),
+    Attach("attach"),
+    Take("take"),
+    End("end"),
+}
+
 internal data class TerminalState(
     val shells: List<Shell>? = null,
     val screen: TerminalScreen? = null,
     val size: TerminalSize? = null,
     val control: Any? = null,
-    val pending: Boolean = false,
+    val request: TerminalRequest? = null,
     val unavailable: Boolean = false,
-)
+) {
+    val pending: Boolean
+        get() = request != null
+}
 
 /** UI actions and host state transitions run on Main. Only the writer touches the send stream. */
 internal class TerminalSession(private val resume: String?, private val firstOpen: Boolean) {
@@ -55,7 +65,6 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
 
     private val commands = Channel<Command>(64)
     private var listing = false
-    private var taking = false
     private var requestedSize: TerminalSize? = null
 
     suspend fun run(stream: ComputerStream): Unit = coroutineScope {
@@ -100,31 +109,30 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
         submit(buildJsonObject { put("type", "list") })
     }
 
-    private fun request(type: String, id: String?) {
+    private fun request(action: TerminalRequest, id: String?) {
         if (current.pending) return
-        taking = type == "take"
-        current = current.copy(pending = true, unavailable = false)
+        current = current.copy(request = action, unavailable = false)
         submit(
             buildJsonObject {
-                put("type", type)
+                put("type", action.type)
                 if (id != null) put("id", id)
             },
         )
     }
 
-    fun create() = request("create", null)
+    fun create() = request(TerminalRequest.Create, null)
 
     fun attach(id: String) {
         if (id != current.screen?.id && current.shells.orEmpty().any { it.id == id })
-            request("attach", id)
+            request(TerminalRequest.Attach, id)
     }
 
     fun take() {
-        if (current.control == null) current.screen?.let { request("take", it.id) }
+        if (current.control == null) current.screen?.let { request(TerminalRequest.Take, it.id) }
     }
 
     fun end(id: String) {
-        if (id == current.screen?.id) request("end", id)
+        if (id == current.screen?.id) request(TerminalRequest.End, id)
     }
 
     fun input(screen: TerminalScreen, data: String) {
@@ -177,7 +185,10 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
 
     private fun detach() {
         current.screen?.output?.close()
-        current = TerminalState(shells = current.shells)
+        // The previous shell can exit before the host processes a request for the next one.
+        val opening =
+            current.request?.takeIf { it == TerminalRequest.Attach || it == TerminalRequest.Create }
+        current = TerminalState(shells = current.shells, request = opening)
         refresh()
     }
 
@@ -223,15 +234,14 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
                     current =
                         current.copy(
                             control = if (held) current.control ?: Any() else null,
-                            pending = current.pending && !taking,
+                            request = current.request.takeUnless { it == TerminalRequest.Take },
                         )
-                    taking = false
                 }
             }
             "detached" -> detach()
             "ended" -> if (current.screen?.id == event.string("id")) detach() else refresh()
             "unavailable" -> {
-                current = current.copy(pending = false, unavailable = true)
+                current = current.copy(request = null, unavailable = true)
                 refresh()
             }
             else -> throw SessionException(ViewerFailure.Unsupported)
