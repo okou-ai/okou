@@ -57,6 +57,10 @@ impl HomeImageCache {
 }
 
 impl BackupPolicy {
+    pub(super) fn available_staging_bytes(&self) -> u64 {
+        self.slots.available_permits() as u64 * SLOT_BYTES
+    }
+
     pub(super) fn recent_failure(&self, producer: RunId) -> bool {
         self.failed
             .lock()
@@ -181,7 +185,7 @@ impl BackupJob {
             .clone()
             .ok_or(StageError::Skipped)?;
         let mut staging = policy.staging.try_lock().map_err(|_| StageError::Busy)?;
-        let available = policy.slots.available_permits();
+        let available = policy.available_staging_bytes();
         if available == 0 {
             return Err(StageError::Busy);
         }
@@ -240,14 +244,11 @@ impl BackupJob {
                 "session backup scratch",
             )
             .map_err(|_| StageError::Failed)?;
-            let (dir, bytes) =
-                extract_pinned_session(pin, &image, &source, &root, available as u64 * SLOT_BYTES)
-                    .map_err(|error| match error {
-                        HomeArchiveError::Archive(SessionArchiveError::StagingFull) => {
-                            StageError::Busy
-                        }
-                        _ => StageError::Failed,
-                    })?;
+            let (dir, bytes) = extract_pinned_session(pin, &image, &source, &root, available)
+                .map_err(|error| match error {
+                    HomeArchiveError::Archive(SessionArchiveError::StagingFull) => StageError::Busy,
+                    _ => StageError::Failed,
+                })?;
             let capacity = slots
                 .try_acquire_many_owned(bytes.div_ceil(SLOT_BYTES) as u32)
                 .map_err(|_| StageError::Busy)?;

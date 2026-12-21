@@ -348,6 +348,13 @@ async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
         );
     }
     promote_real_ext4_at(&fixture, THREAD, "deferred", 65).await;
+    // A probe on the deferred Home would recreate its entry lock file.
+    let deferred_key = fixture.cache.scoped_cache_key(PROFILE, THREAD, EXT4_SIZE);
+    let deferred_lock = fixture.cache.entry_lock_path(&deferred_key);
+    fs::remove_file(&deferred_lock).unwrap();
+    let later = fixture
+        .commit("unrelated", b"home", "2026-12-19T00:00:00Z")
+        .await;
     let api = MockServer::start();
     let object = MockServer::start();
     let url = object.url("/archive");
@@ -403,6 +410,8 @@ async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
     let key = cache.scoped_cache_key(PROFILE, &large, LARGE_IMAGE);
     assert!(cache.entry_paths(&key).metadata().exists());
     assert!(entry(&cache).metadata().exists());
+    assert!(!fixture.image("unrelated", &later).exists());
+    assert!(!deferred_lock.exists());
     space(&cache, 65);
     let held = cache.prepare(prepare_req(&large, LARGE_IMAGE)).await;
     assert_eq!(held.result(), HomeCacheCheckoutResult::Hit);

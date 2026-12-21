@@ -203,6 +203,8 @@ processing and the compressed archive use additional temporary space for a
 single active publisher. Before extraction, free space must cover four times
 the raw file ceiling plus 1 GiB.
 
+When all slots are occupied, background GC skips the entry lock probe for
+Homes awaiting a snapshot and keeps scanning for Homes that need no backup.
 If the owner is busy or the selected files exceed the remaining slots,
 GC leaves the Home in place and continues to smaller candidates. It checks
 the combined database and WAL size before copying either file. A temporary

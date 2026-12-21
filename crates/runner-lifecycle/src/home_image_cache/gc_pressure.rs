@@ -273,7 +273,11 @@ impl HomeImageCache {
                         }
                         unprotected = true;
                     } else {
-                        if !self.backup_entry_available(&candidate).await {
+                        // Avoid contending with checkout when no snapshot can fit.
+                        // Extraction rechecks capacity under the staging guard.
+                        if policy.available_staging_bytes() == 0
+                            || !self.backup_entry_available(&candidate).await
+                        {
                             continue;
                         }
                         return Ok((outcome, Some(SelectedBackup { candidate, job })));
