@@ -102,6 +102,13 @@ val gitCommitSha =
         }
 
 android {
+    // The shared iroh JVM bindings also ship desktop binaries. Android loads the AAR's JNI libs.
+    packaging.resources.excludes +=
+        setOf(
+            "darwin-*/libiroh_ffi.dylib",
+            "linux-*/libiroh_ffi.so",
+            "win32-*/iroh_ffi.dll",
+        )
     namespace = "ai.okou.android"
     ndkVersion = "29.0.14206865"
     defaultConfig {

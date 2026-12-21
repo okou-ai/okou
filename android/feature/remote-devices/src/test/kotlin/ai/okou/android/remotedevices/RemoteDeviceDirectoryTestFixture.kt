@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 @OptIn(ExperimentalCoroutinesApi::class)
 internal open class RemoteDeviceDirectoryFixture {
     class FakeService : RemoteDeviceDirectoryService {
+        override var sessions: ComputerSessionAccess? = null
         var listDevicesHandler: suspend () -> List<RemoteDeviceItem> = { emptyList() }
         var releasesHandler: suspend () -> RemoteDeviceReleasesInfo = { RemoteDeviceReleasesInfo() }
         var hostStatusHandler: suspend (String) -> RemoteDeviceHostPresence = {
@@ -124,6 +126,7 @@ internal open class RemoteDeviceDirectoryFixture {
         val model =
             RemoteDeviceDirectoryModel(
                 service = service,
+                featureSwitches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
                 authorized = { authorized },
                 snapshotClock = clock,
                 realtimeInvalidations = invalidations,
