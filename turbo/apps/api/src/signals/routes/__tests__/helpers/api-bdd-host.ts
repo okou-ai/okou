@@ -13,6 +13,7 @@ import {
 
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
+import { env } from "../../../../lib/env";
 import { hostRoutes } from "../../host";
 import type { ApiTestUser } from "./api-bdd";
 import { installHostedUploadTransport } from "./api-bdd-host-files";
@@ -42,7 +43,7 @@ interface HostedSitesS3Capture {
   readonly puts: { readonly key: string; readonly body: string }[];
   readonly copies: { readonly key: string; readonly copySource: string }[];
   readonly deletes: string[];
-  /** Stored hosted-sites objects; seed or inspect them by key. */
+  /** Hosted-site objects written through the storage boundary. */
   readonly objects: Map<string, string>;
 }
 
@@ -173,14 +174,13 @@ export function createHostBddApi(context: TestContext) {
   return {
     /**
      * Install an explicit hosted-sites S3 boundary: presigned upload URLs
-     * resolve, requireUploads waits for real PUTs before listing objects,
+     * resolve, HEAD and LIST reflect completed uploads,
      * and Put/Copy/Delete commands are recorded for boundary-contract
      * assertions.
      * Context mocks are reset in the global afterEach, so no teardown is
      * needed.
      */
     captureHostedSitesS3(options?: {
-      requireUploads?: boolean;
       pageSize?: number;
     }): HostedSitesS3Capture {
       const objects = new Map<string, string>();
@@ -190,28 +190,21 @@ export function createHostBddApi(context: TestContext) {
         deletes: [],
         objects,
       };
-      context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
-        const input = commandInput(command);
-        if (
-          commandName(command) === "PutObjectCommand" &&
-          typeof input.Key === "string"
-        ) {
-          objects.set(input.Key, "Hosted fixture");
-        }
-        return Promise.resolve(
-          "https://r2.example.com/hosted-sites/upload?sig=bdd",
-        );
-      });
-      if (options?.requireUploads) {
-        installHostedUploadTransport(context, {
+      context.mocks.s3.getSignedUrl.mockResolvedValue(
+        "https://r2.example.com/hosted-sites/upload?sig=bdd",
+      );
+      installHostedUploadTransport(
+        context,
+        {
           addObject({ key, body }) {
             if (!body) {
               throw new Error("Missing hosted upload body");
             }
             objects.set(key, Buffer.from(body).toString("utf8"));
           },
-        });
-      }
+        },
+        env("R2_HOSTED_SITES_BUCKET_NAME"),
+      );
       context.mocks.s3.send.mockImplementation((command: unknown) => {
         const name = commandName(command);
         const input = commandInput(command);
@@ -219,25 +212,15 @@ export function createHostBddApi(context: TestContext) {
         if (name === "ListObjectsV2Command") {
           return listHostedPage(objects, input, options?.pageSize);
         }
-        if (
-          name === "HeadObjectCommand" &&
-          options?.requireUploads &&
-          !objects.has(key)
-        ) {
-          return Promise.reject(notFoundS3Error(key));
-        }
-        if (name === "GetObjectCommand") {
-          const body =
-            objects.get(key) ??
-            ((key.startsWith("private-sites/") || key.startsWith("sites/")) &&
-            !/\/(?:manifest|active)\.json$/u.test(key)
-              ? "Hosted fixture"
-              : undefined);
+        if (name === "HeadObjectCommand" || name === "GetObjectCommand") {
+          const body = objects.get(key);
           if (body === undefined) {
             return Promise.reject(notFoundS3Error(key));
           }
           return Promise.resolve({
-            Body: Readable.from([Buffer.from(body)]),
+            ...(name === "GetObjectCommand"
+              ? { Body: Readable.from([Buffer.from(body)]) }
+              : {}),
             ETag: objectEtag(body),
             ContentLength: Buffer.byteLength(body),
           });

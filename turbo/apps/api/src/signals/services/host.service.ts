@@ -83,7 +83,7 @@ import { settle } from "../utils";
 import {
   deleteHostedSitesS3Objects,
   generateHostedSitesPresignedPutUrl,
-  hostedSitesS3ObjectExists,
+  headHostedSiteFileSize$,
   listHostedDeploymentSizes$,
   putHostedSitesS3Object,
 } from "../external/s3";
@@ -1458,7 +1458,7 @@ const publishAndPromoteHostedDeployment$ = command(
 
 const validateHostedUploads$ = command(
   async (
-    { get, set },
+    { set },
     bucket: string,
     deployment: HostedDeploymentRow,
     signal: AbortSignal,
@@ -1476,14 +1476,14 @@ const validateHostedUploads$ = command(
         : undefined;
     for (const file of files) {
       const key = fileKey(deployment.r2Prefix, file.path);
-      const exists = sizes
-        ? sizes.has(key)
-        : await get(hostedSitesS3ObjectExists(bucket, key));
+      const size = sizes
+        ? sizes.get(key)
+        : await set(headHostedSiteFileSize$, bucket, key, signal);
       signal.throwIfAborted();
-      if (!exists) {
+      if (size === undefined) {
         return `Hosted deployment file was not uploaded: ${file.path}`;
       }
-      if (sizes && sizes.get(key) !== file.size) {
+      if (size !== file.size) {
         return `Hosted deployment file size does not match: ${file.path}`;
       }
     }

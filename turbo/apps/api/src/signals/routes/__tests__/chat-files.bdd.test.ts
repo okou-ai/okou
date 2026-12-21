@@ -117,7 +117,7 @@ describe("uploads, storage and host APIs", () => {
     const host = createHostBddApi(context);
     const member = bdd.user();
     const other = bdd.user();
-    host.captureHostedSitesS3({ requireUploads: true });
+    host.captureHostedSitesS3();
 
     const prepared = await chat.prepareHostedSite(member, {
       site: `site-${randomUUID().slice(0, 8)}`,

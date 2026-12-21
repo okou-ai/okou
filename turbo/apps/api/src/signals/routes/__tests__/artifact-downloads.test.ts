@@ -259,7 +259,7 @@ function siteFile(path: string, content: string) {
 
 describe("artifact downloads", () => {
   it("artifact-downloads-007 lets an outsider list a public site's files for cloning", async () => {
-    host.captureHostedSitesS3({ requireUploads: true });
+    host.captureHostedSitesS3();
     const owner = bdd.user();
     const outsider = bdd.user({ orgId: null });
     const bodies = {

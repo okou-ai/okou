@@ -62,7 +62,7 @@ test("hosted-upload-immutability-003 rejects an asset whose name does not carry 
 });
 
 test("hosted-upload-immutability-004 preserves asset hashes across retained deployments even when a later deployment omits the asset", async () => {
-  host.captureHostedSitesS3({ requireUploads: true });
+  host.captureHostedSitesS3();
   const owner = await proOwner();
   const site = `site-${randomUUID().slice(0, 8)}`;
   const firstAsset = css("/assets/app-4f3a9c12.css", "body{color:red}");

@@ -71,7 +71,7 @@ function deliveryPointer(
 
 describe("artifact paywall", () => {
   it("artifact-paywall-001 keeps the banner, address and downloads behind an upgrade on a free plan", async () => {
-    const storage = host.captureHostedSitesS3({ requireUploads: true });
+    const storage = host.captureHostedSitesS3();
     const owner = bdd.user();
     const prepared = await host.prepareHostedSite(owner, {
       site: `site-${randomUUID().slice(0, 8)}`,

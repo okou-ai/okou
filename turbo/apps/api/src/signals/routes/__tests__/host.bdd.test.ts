@@ -6,6 +6,7 @@ import { mockEnv } from "../../../lib/env";
 import { createBddApi } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 
 const context = testContext();
@@ -41,6 +42,7 @@ describe("hosted-site deployments through host APIs", () => {
       files: [htmlFile("<h1>Team</h1>")],
     });
 
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>Team</h1>" });
     await host.requestCompleteHostedSite(peer, prepared.deploymentId, [404]);
     const completed = await host.completeHostedSite(
       owner,
@@ -73,6 +75,7 @@ describe("hosted-site deployments through host APIs", () => {
       deploymentVersion: 1,
       artifactUrl: `http://dpl-${first.deploymentId}.okou-public-sites.test`,
     });
+    await uploadHostedTextFiles(first, { "/index.html": "<h1>First</h1>" });
     const firstCompletion = await host.completeHostedSite(
       member,
       first.deploymentId,
@@ -95,6 +98,7 @@ describe("hosted-site deployments through host APIs", () => {
       deploymentVersion: 2,
       artifactUrl: `http://dpl-${second.deploymentId}.okou-public-sites.test`,
     });
+    await uploadHostedTextFiles(second, { "/index.html": "<h1>Second</h1>" });
     await host.completeHostedSite(member, second.deploymentId);
     await expect(
       host.completeHostedSite(member, first.deploymentId),
@@ -147,6 +151,7 @@ describe("hosted-site deployments through host APIs", () => {
       spaFallback: false,
       files: [htmlFile("<h1>Second</h1>")],
     });
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>Second</h1>" });
     await host.completeHostedSite(member, prepared.deploymentId);
 
     expect(prepared.publicSlug).toMatch(
@@ -164,10 +169,47 @@ describe("hosted-site deployments through host APIs", () => {
     ).not.toHaveLength(0);
   });
 
+  it("keeps a single-page site pending until the uploaded document matches its declared size", async () => {
+    installArtifactStorageHttp(context);
+    const owner = bdd.user();
+    const site = siteName();
+    const html = "<h1>Café</h1>";
+    const prepared = await host.prepareHostedSite(owner, {
+      site,
+      title: "Landing page",
+      artifactKind: "hosted-site",
+      spaFallback: false,
+      files: [htmlFile(html)],
+    });
+
+    await host.requestCompleteHostedSite(owner, prepared.deploymentId, [400]);
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>" });
+    const mismatch = await host.requestCompleteHostedSite(
+      owner,
+      prepared.deploymentId,
+      [400],
+    );
+    expect(mismatch.body).toMatchObject({
+      error: {
+        message: "Hosted deployment file size does not match: /index.html",
+      },
+    });
+    const pending = await host.readHostedSiteDeployments(owner, site);
+    expect(pending.activeDeploymentId).toBeNull();
+    expect(pending.deployments[0]?.status).toBe("uploading");
+
+    await uploadHostedTextFiles(prepared, { "/index.html": html });
+    const completed = await host.completeHostedSite(
+      owner,
+      prepared.deploymentId,
+    );
+    expect(completed).toMatchObject({ status: "ready", isActive: true });
+  });
+
   it("host.bdd-008 (1/3) rejects completion for a missing file, succeeds on retry, and serves owner file metadata", async () => {
     mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "okou.app");
     mockEnv("OKOU_HOST_SCHEME", "https");
-    host.captureHostedSitesS3({ requireUploads: true, pageSize: 1 });
+    host.captureHostedSitesS3({ pageSize: 1 });
     const owner = bdd.user();
     await publicPlanLifecycle(context, owner, "pro").update("active");
     const html = "<!doctype html><html><body>App</body></html>";
@@ -272,7 +314,7 @@ describe("hosted-site deployments through host APIs", () => {
   it("host.bdd-008 (2/3) serves sorted file metadata and deployment download URLs to a Pro outsider", async () => {
     mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "okou.app");
     mockEnv("OKOU_HOST_SCHEME", "https");
-    host.captureHostedSitesS3({ requireUploads: true });
+    host.captureHostedSitesS3();
     const owner = bdd.user();
     const outsider = bdd.user();
     await publicPlanLifecycle(context, outsider, "pro").update("active");
