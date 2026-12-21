@@ -28,7 +28,7 @@ final class ComputerTerminalTests: XCTestCase {
   private let id = UUID().uuidString
   private let peer = TerminalPeer()
 
-  private func session(resume: String = "") -> ComputerTerminalSession {
+  private func makeTerminalSession(resume: String = "") -> ComputerTerminalSession {
     ComputerTerminalSession(
       resume: resume, write: { [peer] in try await peer.receive($0) },
       update: { _ in }, display: { _ in })
@@ -42,7 +42,7 @@ final class ComputerTerminalTests: XCTestCase {
   private var watching: Data { Data(#"{"type":"control","control":false}"#.utf8) }
 
   func testResumeCannotWriteOrReflowUntilTheHostTransfersControl() async throws {
-    let client = session(resume: id)
+    let client = makeTerminalSession(resume: id)
     defer { client.close() }
     client.start()
     try client.receive(Data(#"{"type":"list","ids":["\#(UUID())","\#(id)"]}"#.utf8))
@@ -70,7 +70,7 @@ final class ComputerTerminalTests: XCTestCase {
 
   func testSwitchAndHostRefreshCannotReplayPendingKeysIntoAnotherShell() async throws {
     let other = UUID().uuidString
-    let client = session()
+    let client = makeTerminalSession()
     defer { client.close() }
     client.start()
     try client.receive(Data(#"{"type":"list","ids":["\#(id)","\#(other)"]}"#.utf8))
@@ -94,7 +94,7 @@ final class ComputerTerminalTests: XCTestCase {
   }
 
   func testFreshTerminalPreservesUnicodeAndControlKeysAcrossBoundedFrames() async throws {
-    let client = session()
+    let client = makeTerminalSession()
     defer { client.close() }
     client.start()
     try client.receive(Data(#"{"type":"list","ids":[]}"#.utf8))
@@ -140,7 +140,7 @@ final class ComputerTerminalTests: XCTestCase {
   }
 
   func testMalformedGridAndCorruptOutputAreRejected() throws {
-    let client = session()
+    let client = makeTerminalSession()
     defer { client.close() }
     let bad = #"{"type":"snapshot","id":"\#(id)","cols":401,"rows":24}"#
     XCTAssertThrowsError(try client.receive(Data(bad.utf8)))
