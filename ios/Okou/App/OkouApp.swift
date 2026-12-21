@@ -327,9 +327,9 @@ private struct WorkspaceRootView: View {
         )
         .id(conversation.thread.id)
       } else {
-        NewChatHome(greeting: greetingText, greetingID: taglineIndex, dismissKeyboard: {
+        NewChatHome(greeting: greetingText, greetingID: taglineIndex) {
           store.newComposer.editor.dismissKeyboard()
-        }) {
+        } composer: {
           newChatComposer.chatFeedbackAnchor()
         }
         .modifier(NewChatTaglineReset(store: store, taglineIndex: $taglineIndex))

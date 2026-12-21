@@ -27,10 +27,11 @@ final class ShareChatStore {
 
     var text: String { document.text }
     var uploaded: [UUID: ChatAttachment] {
-      Dictionary(uniqueKeysWithValues: files.compactMap { item in
-        if case .ready(let file) = item.state { return (item.id, file) }
-        return nil
-      })
+      Dictionary(
+        uniqueKeysWithValues: files.compactMap { item in
+          if case .ready(let file) = item.state { return (item.id, file) }
+          return nil
+        })
     }
 
     var canEdit: Bool {

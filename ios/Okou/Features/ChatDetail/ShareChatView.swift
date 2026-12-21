@@ -20,9 +20,9 @@ struct ShareChatView: View {
   var body: some View {
     let current = content ?? draft.initialContent
     NavigationStack {
-      NewChatHome(greeting: NewChatTagline.text(index: 0, name: nil), dismissKeyboard: {
+      NewChatHome(greeting: NewChatTagline.text(index: 0, name: nil)) {
         draft.editor.dismissKeyboard()
-      }) {
+      } composer: {
         composer(current)
           .frame(maxWidth: OkouControl.readableWidth)
           .frame(maxWidth: .infinity)
