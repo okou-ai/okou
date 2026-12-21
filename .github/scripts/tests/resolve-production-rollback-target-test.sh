@@ -2603,7 +2603,7 @@ queue_rejection "Rollback target predates Vercel OAuth v2 support" \
 queue_rejection "Rollback target predates the Seed Skill bundle-only publisher" \
   '^(curl|ssh|git rev-list) ' '' '' \
   MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID=0
-queue_rejection "Rollback target predates the independent built-in Skill publisher" \
+queue_rejection "Rollback target predates removal of built-in Skill catalog access" \
   '^(curl|ssh|git rev-list) ' '' '' \
   MOCK_BUILT_IN_SKILL_CATALOG_API_VALID=0
 queue_rejection "Rollback target predates Connector Skill bundle claim precedence" \
