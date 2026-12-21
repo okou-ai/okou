@@ -10,6 +10,7 @@ import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.gif.AnimatedImageDecoder
+import coil3.gif.repeatCount
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.Options
@@ -608,11 +609,7 @@ class ArtifactImageFilesTest {
             Options(
                 context = context,
                 extras =
-                    ImageRequest.Builder(context)
-                        .data("test")
-                        .allowAnimatedImage(true)
-                        .build()
-                        .extras,
+                    ImageRequest.Builder(context).data("test").allowAnimatedImage().build().extras,
             )
 
         fun fetchResult(bytes: ByteArray): SourceFetchResult =
@@ -622,24 +619,17 @@ class ArtifactImageFilesTest {
                 dataSource = DataSource.DISK,
             )
 
-        val enabledFactory = GatedAnimatedImageDecoderFactory(enabled = { true })
-        val disabledFactory = GatedAnimatedImageDecoderFactory(enabled = { false })
+        val factory = GatedAnimatedImageDecoderFactory()
         val animatedHeif = AnimatedImageTestFixtures.ftypBox("msf1", "hevc")
         val staticHeif = AnimatedImageTestFixtures.ftypBox("heic", "mif1")
         val animatedAvif = AnimatedImageTestFixtures.ftypBox("avis", "mif1", "miaf")
         val svgBytes = """<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>""".toByteArray()
 
+        assertEquals(AnimatedImageDecoder.ENCODED_LOOP_COUNT, optedInOptions.repeatCount)
         assertNull(
-            enabledFactory.create(
+            factory.create(
                 fetchResult(AnimatedImageTestFixtures.animatedGif),
                 defaultOptions,
-                loader,
-            ),
-        )
-        assertNull(
-            disabledFactory.create(
-                fetchResult(AnimatedImageTestFixtures.animatedGif),
-                optedInOptions,
                 loader,
             ),
         )
@@ -650,7 +640,7 @@ class ArtifactImageFilesTest {
             )
             .forEach { bytes ->
                 assertTrue(
-                    enabledFactory.create(fetchResult(bytes), optedInOptions, loader)
+                    factory.create(fetchResult(bytes), optedInOptions, loader)
                         is AnimatedImageDecoder,
                 )
             }
@@ -661,13 +651,12 @@ class ArtifactImageFilesTest {
                 svgBytes,
             )
             .forEach { bytes ->
-                assertNull(enabledFactory.create(fetchResult(bytes), optedInOptions, loader))
+                assertNull(factory.create(fetchResult(bytes), optedInOptions, loader))
             }
 
         // When the OS reports an animated format outside GIF/WebP/HEIF (e.g. Animated AVIF),
         // GatedAnimatedImageDecoderFactory still routes directly to AnimatedImageDecoder.
-        val osAnimatedFactory =
-            GatedAnimatedImageDecoderFactory(enabled = { true }, isAnimated = { true })
+        val osAnimatedFactory = GatedAnimatedImageDecoderFactory(isAnimated = { true })
         val avifDecoder =
             osAnimatedFactory.create(fetchResult(animatedAvif), optedInOptions, loader)
         assertNotNull(avifDecoder)

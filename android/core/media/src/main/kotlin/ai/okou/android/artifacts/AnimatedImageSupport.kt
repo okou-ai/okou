@@ -24,6 +24,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.getExtra
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.repeatCount
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.Options
 import java.io.BufferedInputStream
@@ -39,25 +40,18 @@ private const val MAX_FTYP_BOX_BYTES = 512
 
 private val allowAnimatedImageKey = Extras.Key(default = false)
 
-/**
- * Opts one Coil request into native Android [android.graphics.ImageDecoder] animated decoding.
- * Requests without this flag stay on static first-frame `Bitmap` decoding so thumbnail and
- * memory-cache pipelines remain unaffected.
- */
-fun ImageRequest.Builder.allowAnimatedImage(enabled: Boolean): ImageRequest.Builder = apply {
-    extras[allowAnimatedImageKey] = enabled
+/** Decode a fresh drawable for playback even when a static preview is already cached. */
+fun ImageRequest.Builder.allowAnimatedImage(): ImageRequest.Builder = apply {
+    extras[allowAnimatedImageKey] = true
+    repeatCount(AnimatedImageDecoder.ENCODED_LOOP_COUNT)
+    memoryCachePolicy(CachePolicy.DISABLED)
 }
 
 val Options.allowAnimatedImage: Boolean
     get() = getExtra(allowAnimatedImageKey)
 
-/**
- * Routes opted-in animated requests through [AnimatedImageDecoder] whenever both the host toggle
- * and [allowAnimatedImage] are enabled and the source is animated. Static images and SVGs return
- * `null` so downstream Coil decoders handle them normally.
- */
+/** Leave previews and non-animated sources to Coil's other decoders. */
 class GatedAnimatedImageDecoderFactory(
-    private val enabled: () -> Boolean = { true },
     private val isAnimated: (SourceFetchResult) -> Boolean = ::isAnimatedSource,
 ) : Decoder.Factory {
     override fun create(
@@ -65,18 +59,10 @@ class GatedAnimatedImageDecoderFactory(
         options: Options,
         imageLoader: ImageLoader,
     ): Decoder? {
-        if (!enabled() || !options.allowAnimatedImage) return null
-        if (!isAnimated(result)) return null
+        if (!options.allowAnimatedImage || !isAnimated(result)) return null
         return AnimatedImageDecoder(result.source, options)
     }
 }
-
-fun ImageLoader.Builder.configureAnimatedImageDecoding(
-    enabled: () -> Boolean = { true },
-): ImageLoader.Builder =
-    repeatCount(AnimatedImageDecoder.ENCODED_LOOP_COUNT).components {
-        add(GatedAnimatedImageDecoderFactory(enabled))
-    }
 
 /**
  * Detects whether [file] is an animated image supported by Android's `ImageDecoder` on the current
