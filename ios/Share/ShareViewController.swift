@@ -34,7 +34,12 @@ final class ShareViewController: UIViewController {
           member: WorkspaceMemberID(userID: scope.userID, workspaceID: scope.workspaceID),
           distribution: { await InstallationDistribution.shared.current() },
           bearerToken: { try await authentication.token(for: scope) })
-        let draft = ShareChatStore(client: client, selection: selection)
+        let draft = ShareChatStore(
+          client: client, selection: selection,
+          allowsSharing: { [weak self] in
+            guard let self, !closed else { return false }
+            return await AIDataSharingDisclosure.ask(from: self)
+          })
         self.draft = draft
         show(
           StoreProvider(draft.graph) {

@@ -57,14 +57,19 @@ final class ShareChatStore {
   private let selection: ShareAttachmentSelection
   private let commands: ChatCommands
   private let sync: ChatSync
+  private let allowsSharing: @MainActor () async -> Bool
   private let replaceDocument: Command<Void, ChatDraftDocument>
   private let removeFile: Command<Void, UUID>
   private var sendTask: Task<Void, Never>?
   private var imports: [UUID: Task<Void, Never>] = [:]
   private var closed = false
 
-  init(client: APIClient, selection: ShareAttachmentSelection) {
+  init(
+    client: APIClient, selection: ShareAttachmentSelection,
+    allowsSharing: @escaping @MainActor () async -> Bool
+  ) {
     self.selection = selection
+    self.allowsSharing = allowsSharing
     editor = ComposerEditor(graph: graph)
     sync = ChatSync(client: client)
     commands = ChatCommands(client: client, sync: sync)
@@ -136,12 +141,19 @@ final class ShareChatStore {
     // Resigning the shared native editor commits any marked text before capture.
     editor.dismissKeyboard()
     guard !closed, !Task.isCancelled, sendTask == nil, snapshot.canSend else { return false }
-    update {
-      $0.delivery = .sending
-      $0.error = nil
-    }
+    let previousDelivery = snapshot.delivery
+    update { $0.delivery = .sending }
     let task = Task { [weak self] in
       guard let self else { return }
+      // The extension cannot read the App sandbox's saved consent. Ask before any upload,
+      // retaining this attempt so concurrent taps cannot start a second confirmation/send.
+      let allowed = await allowsSharing()
+      guard !closed, !Task.isCancelled else { return }
+      guard allowed else {
+        update { $0.delivery = previousDelivery }
+        return
+      }
+      update { $0.error = nil }
       await submit()
     }
     sendTask = task
