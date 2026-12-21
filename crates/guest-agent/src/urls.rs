@@ -6,10 +6,6 @@ pub(crate) fn events_url(base_url: &str) -> String {
     routes::webhooks::run::events::SEND.url(base_url)
 }
 
-pub(crate) fn session_output_url(base_url: &str) -> String {
-    routes::webhooks::run::session_output::SEND.url(base_url)
-}
-
 pub(crate) fn complete_url(base_url: &str) -> String {
     routes::webhooks::run::complete::COMPLETE.url(base_url)
 }

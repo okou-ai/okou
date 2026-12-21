@@ -93,7 +93,6 @@ final class ApprovalCardRegistry {
   private let didFail: @MainActor (Error) -> Void
 
   var stateStore: CCState.Store { graph }
-  private let remoteBatchEnabled: Computed<Bool>
   let mailBatchEnabled: Computed<Bool>
   let mailBounceEnabled: Computed<Bool>
   private let persistedEventIDs: Computed<Set<String>>?
@@ -139,10 +138,6 @@ final class ApprovalCardRegistry {
     self.client = commands.approvalClient
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
-    remoteBatchEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("remoteBatchApproval") == true
-    }
     mailBatchEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
@@ -347,7 +342,6 @@ final class ApprovalCardRegistry {
       make: {
         RemoteDeviceApprovalStore(
           action: action, resources: remoteDevices, graph: graph, thread: thread,
-          batchEnabled: remoteBatchEnabled,
           commands: commands, didContinue: didContinue, didFail: didFail,
           didInteract: { [weak self] card in self?.deviceApprovals.retain(card, for: action) })
       },

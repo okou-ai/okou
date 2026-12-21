@@ -48,31 +48,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.OnDemandConnectorSkills]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Suggest relevant connected skills in the background and load them on demand.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ForYouInnerVoice]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Quietly remind Okou to keep For You suggestions up to date when work continues in the linked chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
       "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SessionOutputRpc]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Stream assistant replies directly from the Runner through Ably.",
-    enabled: true,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -141,12 +122,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.RemoteBatchApproval]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Review and approve remote access to multiple computer services together.",
-    enabled: true,
-  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
@@ -203,12 +178,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: false,
     enabledUserHashes: ["4b458f22"],
-  },
-  [FeatureSwitchKey.AccountSettingsDialog]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Open account settings in a Clerk dialog from the account menu and mobile Me page.",
-    enabled: true,
   },
   [FeatureSwitchKey.AuditPermissions]: {
     maintainer: "tongx@okou.ai",

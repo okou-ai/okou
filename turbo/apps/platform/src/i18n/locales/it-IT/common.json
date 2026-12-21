@@ -5850,9 +5850,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "Gestisci"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Applica una palette luminosa e delicata a ogni livello dell'interfaccia.",

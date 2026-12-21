@@ -1,4 +1,3 @@
-import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import {
   connectorSlugSchema,
   type ConnectorSlug,
@@ -12,10 +11,7 @@ import { customConnectorDefinitionForRun } from "./custom-connector.service";
 
 interface SelectedCustomConnector {
   readonly customConnectorId: string;
-  readonly connectorSlug: string;
-  readonly skillPublication: { readonly bundle: ContentBundle | null } | null;
   readonly permissionBundleRef: string | null;
-  readonly isMcp: boolean;
 }
 
 export interface RunConnectorScope {
@@ -47,7 +43,7 @@ export function executionConnectorSelectionFromRows(
     .sort();
   const customConnectors: SelectedCustomConnector[] = [];
   const customConnectorDefinitions: CustomConnectorExecutionDefinition[] = [];
-  for (const { connector, oauthConfig, skillPublication } of customRows) {
+  for (const { connector, oauthConfig } of customRows) {
     const definition = customConnectorDefinitionForRun(connector, oauthConfig);
     if (!definition) {
       continue;
@@ -55,10 +51,7 @@ export function executionConnectorSelectionFromRows(
     customConnectorDefinitions.push(definition);
     customConnectors.push({
       customConnectorId: connector.id,
-      connectorSlug: connector.slug,
-      skillPublication,
       permissionBundleRef: connector.permissionBundleRef,
-      isMcp: definition.kind === "mcp",
     });
   }
   customConnectors.sort((a, b) => {
@@ -78,6 +71,5 @@ export function executionConnectorSelectionFromRows(
 
 type SelectedDefinitionRow = {
   readonly connector: CustomConnectorExecutionDefinitionRow;
-  readonly skillPublication: SelectedCustomConnector["skillPublication"];
   readonly oauthConfig: CustomConnectorExecutionOAuthConfig | null;
 };

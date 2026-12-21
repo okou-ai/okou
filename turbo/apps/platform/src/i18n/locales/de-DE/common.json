@@ -5787,9 +5787,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "Verwalten"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Übertragen Sie eine helle, dezente Farbpalette auf alle Ebenen der Benutzeroberfläche.",

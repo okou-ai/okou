@@ -5850,9 +5850,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "Gestionar"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Aplica una paleta luminosa y sutil a todas las capas de la interfaz.",

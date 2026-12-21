@@ -5787,9 +5787,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "प्रबंधित करें"
-      },
       "appearance": {
         "colorTheme": {
           "description": "हर इंटरफ़ेस परत में एक चमकदार और हल्का रंग पैलेट लागू करें।",

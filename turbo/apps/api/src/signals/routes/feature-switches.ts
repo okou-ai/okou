@@ -1,5 +1,7 @@
 import {
+  CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_APP,
+  CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -33,6 +35,7 @@ const featureSwitchesAuthOptions = {
 } as const;
 
 function featureSwitchResponseBody(params: {
+  readonly clientType: string | undefined;
   readonly orgId: string;
   readonly userId: string;
   readonly switches: Record<string, boolean>;
@@ -49,6 +52,11 @@ function featureSwitchResponseBody(params: {
       // remoteDevices to choose Remote Devices controls. Remove once iOS
       // client-version floors exclude pre-cutover builds (#55971).
       remoteDevices: true,
+      // Installed iOS apps refresh their approval cards from this response.
+      // Remove after supported builds all render batch requests directly.
+      ...(params.clientType === CLIENT_TYPE_IOS
+        ? { remoteBatchApproval: true }
+        : {}),
     },
   };
 }
@@ -89,10 +97,23 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
-    // Supported Web builds choose Context by this key. Retire with the
-    // stale-tab refresh once the Web floor requires Thread-only builds.
+    // Old Web builds treat missing entries as disabled. Remove after the
+    // replacement App is live and the Web floor refreshes all older tabs.
     if (clientType === CLIENT_TYPE_APP) {
-      enabled.push("threadNodes");
+      enabled.push("threadNodes", "accountSettingsDialog");
+    }
+    // Retire when supported Web and mobile builds all render batch reviews directly.
+    if (
+      clientType === CLIENT_TYPE_APP ||
+      clientType === CLIENT_TYPE_IOS ||
+      clientType === CLIENT_TYPE_ANDROID
+    ) {
+      enabled.push("remoteBatchApproval");
+    }
+    // Remove once the last Runner with the local-search CLI has drained and
+    // those builds are outside the rollback window.
+    if (clientType === CLIENT_TYPE_CLI) {
+      enabled.push("onDemandConnectorSkills");
     }
     return {
       status: 200 as const,
@@ -143,7 +164,7 @@ const labFeatureSwitchesResponse$ = command(
 
 const featureSwitchesResponse$ = command(
   async (
-    { set },
+    { get, set },
     signal: AbortSignal,
   ): Promise<{
     readonly status: 200;
@@ -156,6 +177,7 @@ const featureSwitchesResponse$ = command(
     return {
       status: 200 as const,
       body: featureSwitchResponseBody({
+        clientType: get(request$).header(CLIENT_TYPE_HEADER),
         orgId: auth.orgId,
         userId: auth.userId,
         switches,
@@ -187,6 +209,7 @@ const updateFeatureSwitchesInner$ = command(
     return {
       status: 200 as const,
       body: featureSwitchResponseBody({
+        clientType: get(request$).header(CLIENT_TYPE_HEADER),
         orgId: auth.orgId,
         userId: auth.userId,
         switches,

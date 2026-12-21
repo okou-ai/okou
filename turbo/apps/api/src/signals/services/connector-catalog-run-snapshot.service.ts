@@ -70,7 +70,6 @@ interface CatalogCapture {
 
 export interface RunCatalogSnapshot extends CatalogCapture {
   readonly rows: ReadonlyMap<string, RunCatalogRow>;
-  readonly absentSlugs: ReadonlySet<string>;
   readonly coveredSlugs: readonly string[];
 }
 
@@ -255,7 +254,6 @@ async function decodeSnapshot(
   return {
     ...capture,
     rows,
-    absentSlugs,
     coveredSlugs: [...rows.keys(), ...absentSlugs],
   };
 }

@@ -9,7 +9,6 @@ import {
 import { agentInstructions } from "../src/signals/services/thread-run-prompt/agent.ts";
 import { runtimeInstructions } from "../src/signals/services/thread-run-prompt/runtime.ts";
 import { userIdentity } from "../src/signals/services/thread-run-prompt/user.ts";
-import { MCP_INSTRUCTION } from "../src/signals/services/connectors-context.service.ts";
 import { COMPUTER_USE_INSTRUCTION } from "../src/signals/services/thread-run-prompt/computer-use.ts";
 
 const surfaces = [
@@ -31,14 +30,13 @@ const surfaces = [
   "proactive",
 ];
 const frameworks = ["claude-code", "codex", "pi", "antigravity"];
-function measure(surface, framework, limited, onDemandConnectorSkills) {
+function measure(surface, framework, limited) {
   const channel = ["imessage", "whatsapp", "sms", "mms"].includes(surface)
     ? "agentphone"
     : surface === "lark"
       ? "feishu"
       : surface;
   const interactive = channel !== "automation" && channel !== "proactive";
-  // The MCP section and on-demand discovery instructions are mutually exclusive.
   const workspaceMcpOnly = false;
   const variables = {
     ...agentInstructions(
@@ -47,7 +45,6 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
         workspaceMcpOnly,
         dataRouterEnabled: channel !== "proactive",
         bankingEnabled: true,
-        onDemandConnectorSkills,
         larkEnabled: true,
         larkOfficialEnabled: true,
         wechatEnabled: true,
@@ -63,7 +60,6 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
       "Asia/Shanghai",
     ),
     computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
-    connectors: onDemandConnectorSkills ? "" : MCP_INSTRUCTION,
     codexImageUpload:
       (framework === "codex" || framework === "pi") &&
       (channel === "web" || channel === "agent_run")
@@ -110,7 +106,6 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
     surface,
     framework,
     limited,
-    onDemandConnectorSkills,
     variables: {
       ...variables,
       surfaceInstructions: surfaceInstructions(
@@ -121,20 +116,12 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
     },
   };
 }
-function deviceCases(surface, framework, limited) {
-  const cases = [];
-  for (const onDemand of [false, true]) {
-    cases.push(measure(surface, framework, limited, onDemand));
-  }
-  return cases;
-}
-
 const results = [];
 for (const surface of surfaces) {
   const cases = [];
   for (const framework of frameworks) {
     for (const limited of [false, true]) {
-      cases.push(...deviceCases(surface, framework, limited));
+      cases.push(measure(surface, framework, limited));
     }
   }
   results.push(...cases);

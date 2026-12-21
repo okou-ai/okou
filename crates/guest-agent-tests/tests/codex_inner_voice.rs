@@ -50,14 +50,6 @@ async fn passive_discoveries_complete_with_one_codex_prompt()
         when.method(POST).path_includes("/api/webhooks/");
         then.status(200);
     });
-    runtime
-        .config
-        .feature_flags
-        .insert("onDemandConnectorSkills".into(), true);
-    runtime
-        .config
-        .feature_flags
-        .insert("forYouInnerVoice".into(), true);
     runtime.http =
         HttpClient::with_api_config(server.base_url(), "test-token", run_id, Duration::ZERO)?;
     let result = tokio::time::timeout(

@@ -37,7 +37,6 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
@@ -590,10 +589,7 @@ async function createReadOnlyConnectorSkill(args: {
     }),
     [200],
   );
-  return {
-    connector: created.body,
-    skillName: getCustomConnectorSkillName(created.body.slug, created.body.id),
-  };
+  return created.body;
 }
 
 async function grantProSubscription(actor: ApiTestUser): Promise<void> {
@@ -1194,12 +1190,10 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     "run-lifecycle-chain.bdd-015 resolves Connector and memory artifacts with exact candidates",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupNativeRunMember({
-        featureSwitches: { [FeatureSwitchKey.OnDemandConnectorSkills]: false },
-      });
-      const s3 = installWorkflowVolumeS3Fixture(context);
+      const setup = await setupNativeRunMember();
+      installWorkflowVolumeS3Fixture(context);
 
-      const skill = await createReadOnlyConnectorSkill({
+      const connector = await createReadOnlyConnectorSkill({
         actor: setup.actor,
         displayName: "Chain Analytics API",
         endpointPrefix: "https://analytics.example.test/",
@@ -1216,23 +1210,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         launched.runId,
       );
       expect(runDetail.status).toBe("running");
-
-      const mountedSkill =
-        launched.execution.startupInputs.contentBundles.skills.find((entry) => {
-          return entry.name === skill.skillName;
-        });
-      expect(mountedSkill).toBeDefined();
-      if (!mountedSkill) {
-        throw new Error("Expected connector skill bundle in execution input");
-      }
-      const extracted = readExecutionContentBundle(
-        s3.objects,
-        mountedSkill.bundle,
+      expect(launched.execution.connectorRuntimeTargets).toContainEqual(
+        expect.objectContaining({ customConnectorId: connector.id }),
       );
-      expect(extracted.get("SKILL.md")?.toString("utf8")).toContain(
-        "Read-only connector skill content.",
-      );
-
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {
         throw new Error("Expected canonical Memory mount");
@@ -1247,12 +1227,10 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     "run-lifecycle-chain.bdd-017 persists canonical mounts across historyless session continuation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupNativeRunMember({
-        featureSwitches: { [FeatureSwitchKey.OnDemandConnectorSkills]: false },
-      });
+      const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
 
-      const [firstSkill, secondSkill] = await Promise.all([
+      await Promise.all([
         createReadOnlyConnectorSkill({
           actor: setup.actor,
           displayName: "Chain Billing API",
@@ -1351,20 +1329,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(completedFirst.status).toBe("completed");
 
       const continuation = await setup.launchChatRun({
-        prompt: "Continue thread and verify skill bundles and Memory version",
+        prompt: "Continue thread and verify Memory version",
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
       expect(continuation.execution.continueSession).toBeTruthy();
-
-      const skillNames =
-        continuation.execution.startupInputs.contentBundles.skills.map(
-          (entry) => {
-            return entry.name;
-          },
-        );
-      expect(skillNames).toContain(firstSkill.skillName);
-      expect(skillNames).toContain(secondSkill.skillName);
 
       const continuedMemory = continuation.execution.startupInputs.memory;
       if (!continuedMemory) {

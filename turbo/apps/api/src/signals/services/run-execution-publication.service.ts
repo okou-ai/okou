@@ -98,36 +98,35 @@ export async function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const { agentLiveProgress, onDemandConnectorSkills, sessionOutputRpc } =
-    preparedFeatureFlags;
-  const publisher =
-    sessionOutputRpc && !args.run.threadHidden
-      ? await createSessionOutputPublisher(
-          args.run.userId,
-          args.run.orgId,
-          args.run.id,
-          args.run.chatThreadId,
-        )
-      : undefined;
+  const { agentLiveProgress } = preparedFeatureFlags;
+  const publisher = !args.run.threadHidden
+    ? await createSessionOutputPublisher(
+        args.run.userId,
+        args.run.orgId,
+        args.run.id,
+        args.run.chatThreadId,
+      )
+    : undefined;
   const refreshes = args.networkPolicyInputs
     ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
     : [];
-  const forYouInnerVoice =
-    preparedFeatureFlags.forYouInnerVoice &&
-    !args.run.threadHidden &&
-    args.run.triggerSource !== "proactive";
+  const skipSuggestionHints =
+    args.run.threadHidden || args.run.triggerSource === "proactive";
   const featureFlags = {
-    ...(publisher ? { sessionOutputRpc: true } : {}),
-    ...(sessionOutputRpc && !publisher ? { skipSessionOutput: true } : {}),
+    // Older Guests need positive signals for RPC and discovery. Drop these
+    // wire keys after those Runners finish draining and cannot be rolled back.
+    onDemandConnectorSkills: true,
+    ...(publisher ? { sessionOutputRpc: true } : { skipSessionOutput: true }),
+    ...(skipSuggestionHints
+      ? { skipSuggestionHints: true }
+      : { forYouInnerVoice: true }),
     ...(preparedFeatureFlags.sessionRestore ? { sessionRestore: true } : {}),
     ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
-    ...(onDemandConnectorSkills ? { onDemandConnectorSkills: true } : {}),
-    ...(forYouInnerVoice ? { forYouInnerVoice: true } : {}),
   };
   return {
     ...runnerContext,
     ...(publisher ? { sessionOutputPublisher: publisher } : {}),
-    ...(Object.keys(featureFlags).length > 0 ? { featureFlags } : {}),
+    featureFlags,
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,

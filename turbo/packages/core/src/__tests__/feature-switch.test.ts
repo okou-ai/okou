@@ -25,7 +25,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.MarkdownFootnotes,
@@ -61,9 +60,6 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
-    [FeatureSwitchKey.SessionOutputRpc, "released"],
-    [FeatureSwitchKey.RemoteBatchApproval, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {

@@ -39,8 +39,6 @@ import {
   UNKNOWN_PERMISSION_GRANT,
   type ExecutionFirewallEntry,
 } from "@okouai/connectors/firewall-types";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -82,7 +80,6 @@ import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { connectorWhisper } from "./helpers/connector-inner-voice";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
@@ -337,18 +334,6 @@ function findInlineCustomFirewall(
     );
   }
   return entry;
-}
-
-function extractPromptSection(prompt: string, heading: string): string {
-  const start = prompt.indexOf(heading);
-  if (start === -1) {
-    throw new Error(`Missing prompt heading ${heading}`);
-  }
-  const rest = prompt.slice(start + heading.length);
-  const nextHeading = rest.search(/\n# [^\n]+/u);
-  return nextHeading === -1
-    ? prompt.slice(start)
-    : prompt.slice(start, start + heading.length + nextHeading);
 }
 
 function expectCustomSyncAvailable(
@@ -805,13 +790,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const mcpToken = "mcp-runtime-token";
 
       await envSetup.awaitBootstrap();
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId: envSetup.orgId },
-        {
-          [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-        },
-      );
 
       const [mcpCreated, httpCreated] = await Promise.all([
         accept(
@@ -932,18 +910,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         }),
       );
 
-      const mcpPromptSection = extractPromptSection(
-        firstRun.execution.appendSystemPrompt ?? "",
-        "# MCP Connectors",
-      );
-      expect(mcpPromptSection).toContain("okou mcp list --json");
-      expect(mcpPromptSection).not.toContain(mcpCreated.body.slug);
-      expect(mcpPromptSection).not.toContain(httpCreated.body.slug);
-      expect(mcpPromptSection).not.toContain("Unique Runtime MCP Display");
-      expect(mcpPromptSection).not.toContain(mcpHost);
-      expect(mcpPromptSection).not.toContain("Runtime MCP Skill");
-      expect(mcpPromptSection).not.toContain(mcpToken);
-
       const mcpFirewall = findInlineCustomFirewall(
         firstRun.execution.firewalls,
         mcpCreated.body.id,
@@ -962,14 +928,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         firstRun.execution.networkPolicies?.[mcpFirewall.firewall.name]
           ?.unknownPolicy,
       ).toBe("allow");
-
-      const expectedSkillName = getCustomConnectorSkillName(
-        mcpCreated.body.slug,
-        mcpCreated.body.id,
-      );
-      expect(
-        firstRun.execution.startupInputs.contentBundles.skills,
-      ).toContainEqual(expect.objectContaining({ name: expectedSkillName }));
 
       const [authResolved, syncExact, syncNoSource, syncWrongSource] =
         await Promise.all([

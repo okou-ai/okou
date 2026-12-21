@@ -5785,9 +5785,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "Manage"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Carry a bright, subtle palette across every interface layer.",

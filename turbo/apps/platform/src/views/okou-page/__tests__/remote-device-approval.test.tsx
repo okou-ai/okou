@@ -2653,21 +2653,6 @@ test("one remote card reviews both services and submits a single selected durati
   await expect(within(review).findByRole("alert")).resolves.toBeVisible();
 });
 
-test("a disabled remote batch link stays unavailable on the standalone page", async () => {
-  const { url } = installRemoteBatch();
-  await setupPage({
-    context,
-    path: url.pathname + url.search,
-    featureSwitches: { [FeatureSwitchKey.RemoteBatchApproval]: false },
-  });
-  await expect(
-    screen.findByText("This device is unavailable."),
-  ).resolves.toBeVisible();
-  expect(
-    screen.queryByRole("combobox", { name: "Permission duration" }),
-  ).toBeNull();
-});
-
 test("the standalone remote review groups services under one computer", async () => {
   const { url } = installRemoteBatch();
   await setupPage({ context, path: url.pathname + url.search });
