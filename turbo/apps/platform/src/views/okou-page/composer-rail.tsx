@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import { cn } from "@okouai/ui/lib/utils";
 import { ComposerRailPager } from "./rail-pager.tsx";
 import { COMPOSER_RAIL_FADE, RAIL_ROOT_CLASS } from "./rail-boundary.ts";
@@ -85,8 +85,8 @@ export function ComposerRail({
   readonly rail: string;
   /** The frame owns width; its tile fills it rather than choosing another one. */
   readonly itemWidth: number;
-  /** The row's items in display order. */
-  readonly items: readonly ReactNode[];
+  /** Frames share their cards' keys so prepending templates preserves focus. */
+  readonly items: readonly ReactElement[];
 }) {
   if (page) {
     return (
@@ -94,9 +94,9 @@ export function ComposerRail({
         data-slot="template-page-grid"
         className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2"
       >
-        {items.map((item, index) => {
+        {items.map((item) => {
           return (
-            <div key={`page-item-${String(index)}`} className="min-w-0">
+            <div key={item.key} className="min-w-0">
               {item}
             </div>
           );
@@ -123,7 +123,7 @@ export function ComposerRail({
           {items.map((item, index) => {
             return (
               <div
-                key={`rail-item-${String(index)}`}
+                key={item.key}
                 className={cn(RAIL_ITEM_FRAME, RAIL_ITEM_ENTER)}
                 style={{ animationDelay: railItemEnterDelay(index) }}
               >

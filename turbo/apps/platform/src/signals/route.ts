@@ -15,6 +15,7 @@ import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
 import { logger } from "./log.ts";
 import { capturePageView, markBootstrapRouteSetup$ } from "../lib/posthog.ts";
 import { redactProofUrl } from "../lib/redact-proof-url.ts";
+import { Sentry } from "../lib/sentry.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
 import { mobileChatViewport$ } from "./okou-page/pwa-navigation.ts";
 import {
@@ -236,6 +237,36 @@ type RouteMove =
   | { readonly kind: "push" | "replace"; readonly path: string }
   | { readonly kind: "pop"; readonly historyState: unknown };
 
+interface RouteTransitionContext {
+  readonly transition_id: string;
+  readonly direction: "push" | "pop";
+  readonly move_kind: RouteMove["kind"];
+  readonly from_pathname: string;
+  readonly to_pathname: string;
+}
+
+function recordRouteTransition(
+  context: RouteTransitionContext,
+  phase:
+    | "started"
+    | "update_started"
+    | "route_updated"
+    | "update_callback_done"
+    | "navigation_completed",
+  signal: AbortSignal,
+): void {
+  Sentry.addBreadcrumb({
+    category: "navigation.view_transition",
+    level: "info",
+    data: {
+      ...context,
+      phase,
+      visibility_state: document.visibilityState,
+      signal_aborted: signal.aborted,
+    },
+  });
+}
+
 const moveRouteState$ = command(({ set }, move: RouteMove) => {
   if (move.kind === "pop") {
     set(internalHistoryState$, move.historyState);
@@ -257,19 +288,35 @@ const moveRouteState$ = command(({ set }, move: RouteMove) => {
 // next route's setup runs.
 const slideRoute$ = command(
   async (
-    { set },
+    { get, set },
     direction: "push" | "pop",
     move: RouteMove,
     signal: AbortSignal,
   ) => {
+    const context: RouteTransitionContext = {
+      transition_id: crypto.randomUUID(),
+      direction,
+      move_kind: move.kind,
+      from_pathname: get(pathname$),
+      // Route queries and fragments can contain authorization and handoff data.
+      to_pathname:
+        move.kind === "pop"
+          ? pathname()
+          : new URL(move.path, window.location.href).pathname,
+    };
+    recordRouteTransition(context, "started", signal);
     await document.startViewTransition({
       update: () => {
+        recordRouteTransition(context, "update_started", signal);
         signal.throwIfAborted();
         set(moveRouteState$, move);
+        recordRouteTransition(context, "route_updated", signal);
       },
       types: [direction],
     }).updateCallbackDone;
     signal.throwIfAborted();
+    recordRouteTransition(context, "update_callback_done", signal);
+    return context;
   },
 );
 
@@ -299,14 +346,18 @@ export const initRoutes$ = command(
           ? "none"
           : set(pageTransitionDirectionTo$, pathname(), nextParams);
         const move: RouteMove = { kind: "pop", historyState: event.state };
+        let transition: RouteTransitionContext | undefined;
         if (direction === "none") {
           set(moveRouteState$, move);
         } else {
-          await set(slideRoute$, direction, move, signal);
+          transition = await set(slideRoute$, direction, move, signal);
         }
         set(navigateToDefaultWhenInvalid$);
         if (!inPlace) {
           await set(loadRoute$, signal);
+        }
+        if (transition) {
+          recordRouteTransition(transition, "navigation_completed", signal);
         }
       }),
       { signal },
@@ -358,10 +409,11 @@ const navigate$ = command(
       kind: options.replace || isCurrentLocation(newPath) ? "replace" : "push",
       path: newPath,
     };
+    let transition: RouteTransitionContext | undefined;
     if (direction === "none") {
       set(moveRouteState$, move);
     } else {
-      await set(slideRoute$, direction, move, signal);
+      transition = await set(slideRoute$, direction, move, signal);
     }
     // Use rootSignal$ (not the caller's route signal) so the new route gets
     // a fresh, non-aborted signal.  resetRouteSignal$ inside loadRoute$ will
@@ -370,6 +422,9 @@ const navigate$ = command(
     // route's signal to be born-aborted.
     await set(loadRoute$, get(rootSignal$));
     signal.throwIfAborted();
+    if (transition) {
+      recordRouteTransition(transition, "navigation_completed", signal);
+    }
   },
 );
 
