@@ -646,7 +646,7 @@ private struct MailDraftBatchDetailErrorRow: View {
   }
 }
 
-func mailBatchSummaryStatus(
+private func mailBatchSummaryStatus(
   items: [MailDraftBatchStore.Item], stored: [ChatMailDraftBatch.Member], showsBounce: Bool
 ) -> String {
   let reviews = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
@@ -668,29 +668,40 @@ func mailBatchSummaryStatus(
     }
   }
   if unsent > 0, unsent == stored.count, bounced == 0 {
-    return String(localized: "Review \(unsent) drafts")
+    return String(localized: "Review \(unsent) drafts", table: "MailBatch")
   }
   var parts: [String] = []
   if stored.isEmpty || sent + queued + unsent < stored.count {
-    parts.append(String(localized: "\(stored.count) emails"))
+    parts.append(String(localized: "\(stored.count) emails", table: "MailBatch"))
   }
-  if sent > 0 { parts.append(String(localized: "\(sent) sent")) }
-  if queued > 0 { parts.append(String(localized: "\(queued) queued")) }
-  if unsent > 0 { parts.append(String(localized: "\(unsent) not sent")) }
-  if bounced > 0 { parts.append(String(localized: "\(bounced) bounced")) }
+  if sent > 0 { parts.append(String(localized: "\(sent) sent", table: "MailBatch")) }
+  if queued > 0 { parts.append(String(localized: "\(queued) queued", table: "MailBatch")) }
+  if unsent > 0 { parts.append(String(localized: "\(unsent) not sent", table: "MailBatch")) }
+  if bounced > 0 { parts.append(String(localized: "\(bounced) bounced", table: "MailBatch")) }
   return parts.joined(separator: " · ")
 }
 
 private func mailBatchResultSummary(_ result: MailDraftBatchResult) -> String {
   var parts: [String] = []
-  if result.succeeded > 0 { parts.append(String(localized: "\(result.succeeded) sent")) }
-  if result.queued > 0 { parts.append(String(localized: "\(result.queued) queued")) }
-  if result.failed > 0 { parts.append(String(localized: "\(result.failed) failed")) }
-  if result.awaitingConfirmation > 0 {
-    parts.append(String(localized: "\(result.awaitingConfirmation) check status"))
+  if result.succeeded > 0 {
+    parts.append(String(localized: "\(result.succeeded) sent", table: "MailBatch"))
   }
-  if result.notStarted > 0 { parts.append(String(localized: "\(result.notStarted) not sent")) }
-  if result.skipped > 0 { parts.append(String(localized: "\(result.skipped) skipped")) }
+  if result.queued > 0 {
+    parts.append(String(localized: "\(result.queued) queued", table: "MailBatch"))
+  }
+  if result.failed > 0 {
+    parts.append(String(localized: "\(result.failed) failed", table: "MailBatch"))
+  }
+  if result.awaitingConfirmation > 0 {
+    parts.append(
+      String(localized: "\(result.awaitingConfirmation) check status", table: "MailBatch"))
+  }
+  if result.notStarted > 0 {
+    parts.append(String(localized: "\(result.notStarted) not sent", table: "MailBatch"))
+  }
+  if result.skipped > 0 {
+    parts.append(String(localized: "\(result.skipped) skipped", table: "MailBatch"))
+  }
   return parts.joined(separator: " · ")
 }
 
