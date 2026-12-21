@@ -98,7 +98,8 @@ async fn promote_real_ext4_at(
             storage_fingerprints: StorageFingerprints::default(),
         })
         .unwrap();
-    ctx.session_source = Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned()));
+    // The collector may run in a different process from the producing Runner.
+    ctx.business.session_source = Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned()));
     assert_eq!(
         ctx.promote().await.unwrap(),
         HomeImagePromotionOutcome::Promoted

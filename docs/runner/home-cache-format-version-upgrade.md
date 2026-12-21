@@ -17,28 +17,42 @@ and [Fallbacks to Avoid](../fallback.md) for the Runner Home cache described in
 ([`crates/runner-lifecycle/src/home_image_cache/metadata.rs`](../../crates/runner-lifecycle/src/home_image_cache/metadata.rs))
 stores seven core cache-mechanism fields (`formatVersion`, `cacheScope`,
 `profileName`, `reuseKey`, `imageGeneration`, `lastCompletedAt`, `currentImage`)
-plus two independently decoded hints (`storageFingerprints` and
-[`sessionSource`](session-archive-format.md#7-pressure-eviction)). A missing
-or invalid `sessionSource` disables automatic backup for that generation without
-affecting Home reuse. Classify every cache change before modifying
-`CACHE_FORMAT_VERSION`:
+and one optional `business` object. Keep all business-specific hints inside
+this object. The seven core fields alone determine whether the metadata can
+identify a reusable image. Classify each change before modifying
+`CACHE_FORMAT_VERSION`.
 
 | Change type                                                             | Bump `formatVersion`? | Required transition pattern                                                                                                                                    |
 | ----------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `storageFingerprints` internal schema or semantics change               | **No**                | Rely on fault-tolerant hint decoding, or use additive reader-first rollout when avoiding a single degraded re-sync.                                            |
+| Optional `business` hints or their schemas                              | **No**                | Tolerate missing or invalid hints. Deploy readers first if a degraded re-sync is unacceptable.                                                                 |
 | Non-business `metadata.json` field addition/removal (ext4 unchanged)    | **No**                | Two-release metadata cutover: Release 1 tolerant reader (legacy write preserved) -> drain + `.github/rollback-floors/` -> Release 2 writer cutover/clean.      |
 | Incompatible Home ext4 filesystem layout, path, symlink, or permissions | **Yes (`N -> N+1`)**  | Follow the [On-Demand In-Guest Upgrade Contract](#on-demand-in-guest-upgrade-contract) and [Two-Release Rollout SOP](#two-release-rollout-and-retirement-sop). |
 
-### `storageFingerprints` Changes
+### Optional business data
 
-`RawHomeCacheMetadata` reads `storageFingerprints` as an optional JSON value.
-Missing hints, decode errors and out-of-scope mount paths degrade to
-`StorageFingerprints::default()` without deleting the cached Home entry.
+Within a valid, size-bounded metadata document, a missing, null or
+unrecognized `business` value means no hints are available. Decode each
+known hint independently and ignore unknown keys. A bad hint must never
+invalidate the Home or discard a valid sibling.
+
+- `business.storageFingerprints` tracks the last known mount versions.
+  Missing, malformed or out-of-scope fingerprints yield an empty set.
+- [`business.sessionSource`](session-archive-format.md#7-pressure-eviction)
+  identifies the native Session for pressure eviction. Missing or invalid
+  identity skips automatic backup for this generation.
+
+Readers and writers use a single v4 shape. Across a rollout or rollback
+between the top-level and nested fingerprint layouts, each reader can
+reuse the other's Home with empty fingerprints. Publication records the
+new mount state in the writer's layout.
+
+### `storageFingerprints` Changes
 
 Inventory and inspection scans emit one warning with `reason="missing"` and
 the affected entry `count` when the first pass encounters missing hints.
-Watcher classification, refill and startup reconciliation do not repeat this
-warning. Direct entry reads retain the path in their missing-hint warning.
+Watcher classification, refill, startup reconciliation and GC rechecks do
+not repeat this warning. Direct entry reads retain the path when the
+fingerprints or the entire `business` object are missing.
 Decode errors and unsafe paths retain per-file warnings in all reads.
 
 Keep two semantic boundaries in mind when changing `storageFingerprints`

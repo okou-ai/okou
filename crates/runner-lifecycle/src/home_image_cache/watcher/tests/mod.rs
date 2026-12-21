@@ -7,7 +7,6 @@ use tokio::sync::Notify;
 use super::super::CACHE_FORMAT_VERSION;
 use super::super::metadata::{HomeCacheMetadata, HomeImageFileIdentity};
 use super::*;
-use crate::storage_fingerprints::StorageFingerprints;
 use runner_host::paths::{HomePaths, RunnerPaths};
 use runner_types::ids::RunId;
 
@@ -102,7 +101,6 @@ async fn commit_entry(cache: &HomeImageCache, reuse_key: &str) -> String {
             &cache_key,
             run_id,
             HomeCacheMetadata {
-                session_source: None,
                 format_version: CACHE_FORMAT_VERSION,
                 cache_scope: cache.inner.cache_scope.clone(),
                 profile_name: TEST_PROFILE_NAME.into(),
@@ -110,7 +108,7 @@ async fn commit_entry(cache: &HomeImageCache, reuse_key: &str) -> String {
                 reuse_key: reuse_key.into(),
                 last_completed_at: "2026-05-01T00:00:00.000Z".into(),
                 current_image: HomeImageFileIdentity::from_metadata(&current_metadata),
-                storage_fingerprints: StorageFingerprints::default(),
+                business: Default::default(),
             },
         )
         .await

@@ -20,7 +20,7 @@ use super::archive::extract_pinned_session;
 use super::fs::{PinnedImage, remove_home_cache_path_if_exists};
 use super::gc::GcCandidate;
 use super::metadata::HomeCacheMetadata;
-use super::metadata::{MetadataReader, parse_home_cache_metadata};
+use super::metadata::MetadataReader;
 use super::{GIB, HomeImageCache};
 
 const BACKOFF: Duration = Duration::from_secs(60);
@@ -104,9 +104,10 @@ impl BackupJob {
         bytes: &[u8],
     ) -> Option<Self> {
         let key = &candidate.cache_key;
-        let metadata =
-            parse_home_cache_metadata(bytes, &cache.home_image_cache_metadata(key), &mut MetadataReader::Recheck).ok()?;
-        metadata.session_source.as_ref()?;
+        let metadata = MetadataReader::Recheck
+            .parse(bytes, &cache.home_image_cache_metadata(key))
+            .ok()?;
+        metadata.business.session_source.as_ref()?;
         if metadata.cache_scope != cache.inner.cache_scope
             || !cache.metadata_matches_cache_key(key, &metadata)
         {
@@ -125,7 +126,8 @@ impl BackupJob {
     /// GC has already checked the image against these bytes under the entry lock.
     pub(super) fn matches_commit(&self, cache: &HomeImageCache, key: &str, bytes: &[u8]) -> bool {
         self.key == key
-            && parse_home_cache_metadata(bytes, &cache.home_image_cache_metadata(key), &mut MetadataReader::Recheck)
+            && MetadataReader::Recheck
+                .parse(bytes, &cache.home_image_cache_metadata(key))
                 .is_ok_and(|m| m == self.metadata)
     }
 
@@ -181,7 +183,7 @@ impl BackupJob {
         started: Instant,
         transfer: &mut Transfer,
     ) -> BackupResult {
-        let Some(source) = self.metadata.session_source.clone() else {
+        let Some(source) = self.metadata.business.session_source.clone() else {
             return BackupResult::Skipped;
         };
         // Extraction and verification each stage bounded files (including a

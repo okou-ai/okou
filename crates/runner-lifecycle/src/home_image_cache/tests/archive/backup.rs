@@ -84,7 +84,7 @@ async fn parked_home_uses_the_terminal_report_without_a_separate_guest_read() {
             .read(&cache.entry_paths(&key).metadata())
             .await
             .unwrap();
-        assert_eq!(metadata.session_source, valid.then_some(source));
+        assert_eq!(metadata.business.session_source, valid.then_some(source));
         let lease = cache
             .prepare(prepare_req(THREAD, TEST_HOME_IMAGE_SIZE_BYTES))
             .await;
@@ -110,15 +110,21 @@ async fn only_real_pressure_on_an_eligible_v4_home_can_request_a_grant() {
     let path = entry(&cache).metadata();
     let mut metadata: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(metadata["formatVersion"], 4);
-    assert_eq!(metadata["sessionSource"], json!({"ClaudeCode":CLAUDE_ID}));
+    assert_eq!(
+        metadata["business"]["sessionSource"],
+        json!({"ClaudeCode":CLAUDE_ID})
+    );
     space(&cache, 65);
     assert!(cache.gc(true).await.unwrap() > 0);
     assert!(path.exists());
     for hint in [Some(json!({"ClaudeCode":"../../escape"})), None] {
         if let Some(value) = hint {
-            metadata["sessionSource"] = value;
+            metadata["business"]["sessionSource"] = value;
         } else {
-            metadata.as_object_mut().unwrap().remove("sessionSource");
+            metadata["business"]
+                .as_object_mut()
+                .unwrap()
+                .remove("sessionSource");
         }
         fs::write(&path, serde_json::to_vec(&metadata).unwrap()).unwrap();
         assert!(
@@ -126,6 +132,7 @@ async fn only_real_pressure_on_an_eligible_v4_home_can_request_a_grant() {
                 .read(&path)
                 .await
                 .unwrap()
+                .business
                 .session_source
                 .is_none()
         );
@@ -325,7 +332,7 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
             Change::ChangedSource => {
                 let mut metadata: Value =
                     serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                metadata["sessionSource"] = json!({"ClaudeCode":"different-session"});
+                metadata["business"]["sessionSource"] = json!({"ClaudeCode":"different-session"});
                 fs::write(&path, serde_json::to_vec(&metadata).unwrap()).unwrap();
             }
             Change::Relieved => space(&cache, 140),

@@ -162,9 +162,10 @@ The Guest keeps the current Run's native Session identity in its existing
 handoff need no extra Guest call. When saving a Home image, the existing
 `prepare-for-cache` helper reads at most 4 KiB, checks the Run ID and returns
 the validated identity in its private cleanup report. The official Runner
-records only the optional `sessionSource` hint in local v4 `metadata.json`
+records the native ID in `business.sessionSource` in local v4 `metadata.json`
 alongside the image. Pi also needs its exact filename. Older readers ignore
-the hint. Missing, stale or malformed observations leave Home reuse and
+the [optional business data](home-cache-format-version-upgrade.md#optional-business-data).
+Missing, stale or malformed observations leave Home reuse and
 physical collection intact. Run completion performs no archive or R2 I/O.
 
 The Supervisor uses the existing pressure and count policies. Dry runs

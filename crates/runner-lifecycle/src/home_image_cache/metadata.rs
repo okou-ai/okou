@@ -6,14 +6,14 @@ use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DI
 use guest_contracts::session_source::{SessionSource, pi_session_file_name};
 use runner_types::ids::RunId;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use tokio::fs;
 use tracing::warn;
 
 /// The only authority selecting an immutable generation image.
-/// Core identity fields are strictly validated; `storageFingerprints` and
-/// `sessionSource` are optional hints decoded independently.
+/// Only the seven core fields participate in cache eligibility.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct HomeCacheMetadata {
@@ -24,18 +24,24 @@ pub(super) struct HomeCacheMetadata {
     pub(super) image_generation: String,
     pub(super) last_completed_at: String,
     pub(super) current_image: HomeImageFileIdentity,
+    pub(super) business: HomeCacheBusiness,
+}
+
+/// Losing any or all of these hints must leave the Home reusable.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HomeCacheBusiness {
+    pub(super) storage_fingerprints: StorageFingerprints,
     #[serde(
-        default,
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_session_source"
     )]
     pub(super) session_source: Option<SessionSource>,
-    pub(super) storage_fingerprints: StorageFingerprints,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawHomeCacheMetadata {
+struct RawHomeCacheMetadata<'a> {
     format_version: u32,
     cache_scope: String,
     profile_name: String,
@@ -43,10 +49,8 @@ struct RawHomeCacheMetadata {
     image_generation: String,
     last_completed_at: String,
     current_image: HomeImageFileIdentity,
-    #[serde(default)]
-    storage_fingerprints: Option<serde_json::Value>,
-    #[serde(default)]
-    session_source: Option<serde_json::Value>,
+    #[serde(borrow)]
+    business: Option<&'a RawValue>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -276,31 +280,57 @@ impl MetadataReader {
             runner_host::state_file::OwnerCheck::None,
         )
         .await?;
-        parse_home_cache_metadata(&bytes, path, self)
+        self.parse(&bytes, path)
+    }
+
+    pub(super) fn parse(
+        &mut self,
+        bytes: &[u8],
+        path: &Path,
+    ) -> LifecycleResult<HomeCacheMetadata> {
+        let raw: RawHomeCacheMetadata = serde_json::from_slice(bytes)
+            .map_err(|e| LifecycleError::Internal(format!("parse {}: {e}", path.display())))?;
+        let metadata = HomeCacheMetadata {
+            format_version: raw.format_version,
+            cache_scope: raw.cache_scope,
+            profile_name: raw.profile_name,
+            reuse_key: raw.reuse_key,
+            image_generation: raw.image_generation,
+            last_completed_at: raw.last_completed_at,
+            current_image: raw.current_image,
+            business: HomeCacheBusiness::decode(raw.business, path, self),
+        };
+        validate_metadata_structure(&metadata)?;
+        Ok(metadata)
     }
 }
 
-pub(super) fn parse_home_cache_metadata(
-    bytes: &[u8],
-    path: &Path,
-    reader: &mut MetadataReader,
-) -> LifecycleResult<HomeCacheMetadata> {
-    let raw: RawHomeCacheMetadata = serde_json::from_slice(bytes)
-        .map_err(|e| LifecycleError::Internal(format!("parse {}: {e}", path.display())))?;
-    let metadata = HomeCacheMetadata {
-        format_version: raw.format_version,
-        cache_scope: raw.cache_scope,
-        profile_name: raw.profile_name,
-        reuse_key: raw.reuse_key,
-        image_generation: raw.image_generation,
-        last_completed_at: raw.last_completed_at,
-        current_image: raw.current_image,
-        // An absent or malformed backup hint cannot invalidate a usable Home.
-        session_source: raw.session_source.and_then(decode_session_source),
-        storage_fingerprints: decode_storage_fingerprints(raw.storage_fingerprints, path, reader),
-    };
-    validate_metadata_structure(&metadata)?;
-    Ok(metadata)
+impl HomeCacheBusiness {
+    fn decode(raw: Option<&RawValue>, path: &Path, reader: &mut MetadataReader) -> Self {
+        // Borrow the JSON fragments so an unknown schema or an out-of-range
+        // number in one hint cannot fail the core or a different hint.
+        #[derive(Default, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Hints<'a> {
+            #[serde(borrow)]
+            storage_fingerprints: Option<&'a RawValue>,
+            #[serde(borrow)]
+            session_source: Option<&'a RawValue>,
+        }
+
+        let hints = raw
+            .filter(|value| value.get().starts_with('{'))
+            .and_then(|value| serde_json::from_str::<Hints>(value.get()).ok())
+            .unwrap_or_default();
+        Self {
+            storage_fingerprints: decode_storage_fingerprints(
+                hints.storage_fingerprints,
+                path,
+                reader,
+            ),
+            session_source: hints.session_source.and_then(decode_session_source),
+        }
+    }
 }
 
 // Only Pi needs a filename in addition to its ID. The canonical directory
@@ -321,8 +351,8 @@ fn serialize_session_source<S: serde::Serializer>(
     source.serialize(serializer)
 }
 
-fn decode_session_source(raw: serde_json::Value) -> Option<SessionSource> {
-    let mut source = serde_json::from_value(raw).ok()?;
+fn decode_session_source(raw: &RawValue) -> Option<SessionSource> {
+    let mut source = serde_json::from_str(raw.get()).ok()?;
     if let SessionSource::Pi { file, .. } = &mut source {
         let name = file.file_name()?;
         if name != file.as_os_str() {
@@ -334,7 +364,7 @@ fn decode_session_source(raw: serde_json::Value) -> Option<SessionSource> {
 }
 
 fn decode_storage_fingerprints(
-    raw: Option<serde_json::Value>,
+    raw: Option<&RawValue>,
     path: &Path,
     reader: &mut MetadataReader,
 ) -> StorageFingerprints {
@@ -350,7 +380,7 @@ fn decode_storage_fingerprints(
         }
         return StorageFingerprints::default();
     };
-    let decoded: StorageFingerprints = match serde_json::from_value(raw) {
+    let decoded: StorageFingerprints = match serde_json::from_str(raw.get()) {
         Ok(value) => value,
         Err(error) => {
             warn!(
@@ -377,8 +407,6 @@ pub(super) fn validate_metadata_structure(metadata: &HomeCacheMetadata) -> Lifec
     if metadata.format_version != CACHE_FORMAT_VERSION
         || !super::entry::valid_generation(&metadata.image_generation)
         || metadata.current_image.len == 0
-        || super::path_safety::filter_storage_fingerprints_for_home(&metadata.storage_fingerprints)
-            != metadata.storage_fingerprints
     {
         return Err(LifecycleError::Internal(
             "invalid canonical home metadata".into(),

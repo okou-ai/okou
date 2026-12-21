@@ -161,11 +161,11 @@ impl HomeImageCache {
         result.temporary_allocated_bytes = temporary.allocated_bytes;
         result.storage_count = metadata
             .as_ref()
-            .map(|m| m.storage_fingerprints.storages.len())
+            .map(|m| m.business.storage_fingerprints.storages.len())
             .unwrap_or(0);
         result.artifact_count = metadata
             .as_ref()
-            .map(|m| m.storage_fingerprints.artifacts.len())
+            .map(|m| m.business.storage_fingerprints.artifacts.len())
             .unwrap_or(0);
         drop(guard);
         Ok(Some(result))
