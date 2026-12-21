@@ -23,6 +23,7 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -471,6 +472,12 @@ internal fun ChatListScreen(
             expansionChanged -> projectPlacement
             else -> immediatePlacement
         }
+    val iconMotion =
+        when {
+            reducedMotion -> null
+            expansionChanged -> projectExpansionTween
+            else -> snap<Float>()
+        }
     SideEffect { previousExpansion.ids = savedExpansion }
     val sections =
         remember(groups, expandedProjectIds, pendingByProject, hasConfirmedChatList) {
@@ -909,7 +916,7 @@ internal fun ChatListScreen(
                                 organizationFocus =
                                     undoRowFocus.takeIf { undoFocus?.rowKey == key },
                                 activity = activity,
-                                animateExpansion = !reducedMotion && savedExpansion != null,
+                                iconMotion = iconMotion,
                                 runningFrame = runningFrame,
                                 row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
@@ -1786,7 +1793,7 @@ private fun ProjectRow(
     organizationActions: List<WorkspaceMenuItem>,
     organizationFocus: FocusRequester?,
     activity: ProjectActivity?,
-    animateExpansion: Boolean,
+    iconMotion: FiniteAnimationSpec<Float>?,
     runningFrame: LongState,
     row: Int,
     toggle: () -> Unit,
@@ -1885,7 +1892,7 @@ private fun ProjectRow(
                             }
                         },
             ) {
-                ProjectRowContent(name, archived, activity, runningFrame, row, animateExpansion)
+                ProjectRowContent(name, archived, activity, runningFrame, row, iconMotion)
             }
         }
         val showMenu = menuOpen && canOpenMenu
@@ -1949,13 +1956,13 @@ private fun ProjectRowContent(
     activity: ProjectActivity?,
     runningFrame: LongState,
     row: Int,
-    animateExpansion: Boolean = false,
+    iconMotion: FiniteAnimationSpec<Float>? = null,
 ) {
     val collapsed = activity != null
     val target = if (collapsed) 0f else 1f
     val expansion =
-        if (animateExpansion) animateFloatAsState(target, projectExpansionTween, label = "Project")
-        else rememberUpdatedState(target)
+        if (iconMotion == null) rememberUpdatedState(target)
+        else animateFloatAsState(target, iconMotion, label = "Project")
     val turn = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -90f else 90f
     val status = activity?.status ?: ChatRowStatus.None
     val colors = MaterialTheme.colorScheme

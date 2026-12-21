@@ -84,6 +84,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
@@ -1899,13 +1900,15 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun projectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
+    fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
         chatApp.fixture.indicators = { unreadIndicatorsResponse(null) }
         startList()
         val expansion = readySession().projectExpansion
         waitFor { expansion.state.value.expandedIds != null }
         val project = text("Research")
+        assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
         val header = project.bounds()
         val title = text("Research", useUnmergedTree = true).bounds()
 
@@ -1920,8 +1923,8 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                     }
                 }
                 listOf(
-                    slot((title.left - header.left - 26.dp).roundToPx(), 18.dp.roundToPx()),
-                    slot((title.right - header.left + 6.dp).roundToPx(), 16.dp.roundToPx()),
+                    slot((title.right - header.left + 8.dp).roundToPx(), 18.dp.roundToPx()),
+                    slot((title.left - header.left - 22.dp).roundToPx(), 16.dp.roundToPx()),
                 )
             }
 
