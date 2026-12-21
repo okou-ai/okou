@@ -1166,14 +1166,25 @@ Each transfer and installer action stays bound to its presented package; a click
 during preparation is not queued against a later version or recovery result.
 
 Users initiate credential-free APK downloads inside Okou. The app streams into
-private files, validates byte count, SHA-256, package/version and signer, then
-continues automatically through a narrowly scoped FileProvider and Android's
-installer once the Activity is resumed. Android may require installation-source
-authorization. A cancellation leaves the verified package available to retry.
-Activity recreation retains work; OS process termination can interrupt it. A later launch
-discards partial files and offers explicit retry, or revalidates a completed APK.
-No resident service, DownloadManager, silent installation or range resumption is
-implied. Installation handoff does not establish package replacement.
+private files and validates byte count, SHA-256, package/version and signer.
+After installation-source authorization, the app stages the verified APK in a
+`PackageInstaller.Session`. A resumed Activity triggers the commit on the I/O
+dispatcher. The app closes the session handle as soon as commit returns and
+listens for the result across Activity lifetimes. Android 12
+and later can grant [self-updates without another prompt](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
+If Android requests confirmation, a resumed Activity opens the system prompt
+once. If the prompt disappears without a final status, `Continue installation`
+reopens the same request without staging or committing another package.
+The app opens the verified APK before Android reserves session space. The open
+stream stays readable if Android removes the cache entry during allocation.
+After cancellation or failure, a retry revalidates the cached APK or offers
+another download if needed.
+Activity recreation retains work. OS process termination can interrupt it.
+A later launch checks the installed version, discards partial files and offers
+explicit retry or revalidates a completed APK. Before the first APK recovery
+or download, the new process releases uncommitted self-update sessions so
+their staged copies do not consume space needed for a replacement download.
+Android retains control of submitted sessions.
 
 After validating the release tag against the checked-out source,
 `publish-android-update.py` publishes the verified APK bytes and a conditional,
