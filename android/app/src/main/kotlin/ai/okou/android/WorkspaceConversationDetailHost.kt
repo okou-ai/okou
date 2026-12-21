@@ -1286,6 +1286,7 @@ private fun WorkspaceConversationTranscriptHost(
                     usageAuthorized = frame.workspaceReady,
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
+                    chatFormsEnabled = models.chatFormsEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     onPickAttachment = onPickAttachment,
                     artifactActions = artifactActions,
