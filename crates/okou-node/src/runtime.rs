@@ -110,8 +110,8 @@ pub async fn run_node_service(
     let mut published_transport = None;
     let registration = register_once(
         &api,
-        || {
-            let iroh_transport = Some(iroh_runtime.registration(&options.installation_id));
+        async || {
+            let iroh_transport = Some(iroh_runtime.registration(&options.installation_id).await);
             published_transport.clone_from(&iroh_transport);
             HostRegisterBody {
                 installation_id: options.installation_id.clone(),
@@ -265,7 +265,7 @@ pub async fn run_node_service(
             if event.is_none() && !unpublished && !permissions_changed {
                 continue;
             }
-            let transport = iroh_runtime.registration(&options.installation_id);
+            let transport = iroh_runtime.registration(&options.installation_id).await;
             let same_addresses = published_transport.as_ref().is_some_and(|old| {
                 old.relay_urls == transport.relay_urls && old.direct_addrs == transport.direct_addrs
             });
@@ -375,14 +375,14 @@ pub fn supported_capabilities() -> Vec<String> {
 
 async fn register_once(
     api: &ApiClient,
-    build_body: impl FnOnce() -> HostRegisterBody,
+    build_body: impl AsyncFnOnce() -> HostRegisterBody,
     shutdown: &CancellationToken,
     service: Option<&std::path::Path>,
 ) -> Result<Option<HostRegisterResponse>, String> {
     if shutdown.is_cancelled() {
         return Ok(None);
     }
-    let body = build_body();
+    let body = build_body().await;
     match api.register_host(&body).await {
         Ok(resp) => Ok(Some(resp)),
         Err(err) if is_fatal_authority(&err) => {

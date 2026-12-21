@@ -152,18 +152,24 @@ impl NodeConfig {
     }
 
     pub fn resolved_host_name(&self, override_name: Option<&str>) -> String {
-        override_name
+        let mut name = [override_name, self.host_name.as_deref()]
+            .into_iter()
+            .flatten()
             .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                self.host_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(default_host_name)
+            .find(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(default_host_name);
+        // The API validates 253 characters and slices the display name in UTF-16 units.
+        let mut units = 0;
+        for (offset, ch) in name.char_indices() {
+            units += ch.len_utf16();
+            if units > 253 {
+                name.truncate(offset);
+                name.truncate(name.trim_end().len());
+                break;
+            }
+        }
+        name
     }
 
     pub fn resolved_credential(&self) -> Option<String> {

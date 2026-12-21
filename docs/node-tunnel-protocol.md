@@ -14,6 +14,17 @@ requires version 3 and the expected endpoint ID. A missing capability, failed
 dial, rejected grant or expired authorization fails that operation. There is
 no protocol downgrade. Upgrade the API, host, Web, CLI and Guest together.
 
+Node advertises at most 16 unique direct socket addresses. When the list
+overflows on Linux, Node uses local interface and route information to prefer
+possible public mappings and default-route addresses. It omits addresses
+owned only by non-default veth links. If interface information is unavailable,
+Node takes the first 16 addresses in string order. Selection affects only the
+advertised hints. The endpoint keeps its existing sockets and relay settings.
+
+Standalone Node trims the resolved host name and limits it to 253 UTF-16
+code units at a character boundary, matching the API's display-name handling.
+This leaves the configured name and installation ID intact.
+
 Flow control, FIN, STOP_SENDING and RESET_STREAM belong to QUIC. A full stdin
 queue suspends reads until there is space. The local process and Guest socket
 adapters use local socket protocol 4. The adapter starts each data socket with
