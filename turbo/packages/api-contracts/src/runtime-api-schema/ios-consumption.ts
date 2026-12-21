@@ -197,7 +197,9 @@ function matchesPath(declared: unknown, consumed: string): boolean {
     expected.every((segment, index) => {
       const value = actual[index]!;
       return segment.startsWith(":")
-        ? value.length > 0 && !value.includes("?") && !value.includes("#")
+        ? value.includes(parameter) &&
+            !value.includes("?") &&
+            !value.includes("#")
         : segment === value;
     })
   );
