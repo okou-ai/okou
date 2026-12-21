@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import java.text.Collator
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.math.abs
 
@@ -82,10 +83,15 @@ fun timezoneLabel(id: String): String {
 fun timezoneLabel(option: TimezoneOption): String {
     val name = option.name ?: return option.id
     val offsetMinutes = option.offsetMinutes ?: return option.id
+    return stringResource(UiR.string.settings_timezone_format, name, timezoneOffset(offsetMinutes))
+}
+
+fun timezoneOffsetLabel(offset: ZoneOffset): String =
+    "UTC" + timezoneOffset(offset.totalSeconds / 60)
+
+private fun timezoneOffset(offsetMinutes: Int): String {
     val hours = abs(offsetMinutes) / 60
     val minutes = abs(offsetMinutes) % 60
     val sign = if (offsetMinutes < 0) "-" else "+"
-    val offset =
-        if (minutes == 0) "$sign$hours" else "$sign$hours:${minutes.toString().padStart(2, '0')}"
-    return stringResource(UiR.string.settings_timezone_format, name, offset)
+    return if (minutes == 0) "$sign$hours" else "$sign$hours:${minutes.toString().padStart(2, '0')}"
 }

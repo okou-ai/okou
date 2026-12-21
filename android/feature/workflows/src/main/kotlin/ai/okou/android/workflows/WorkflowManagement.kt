@@ -36,6 +36,7 @@ import ai.okou.android.formatShortDateTime
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
+import ai.okou.android.preferences.timezoneOffsetLabel
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
@@ -1051,7 +1052,7 @@ private fun WorkflowScheduleFields(
                             OkouFilterChip(
                                 selected = offset == fields.offset,
                                 enabled = enabled,
-                                label = { Text("UTC" + offset.id) },
+                                label = { Text(timezoneOffsetLabel(offset)) },
                                 onClick = { edit { it.copy(offset = offset) } },
                             )
                         }

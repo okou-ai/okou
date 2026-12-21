@@ -25,6 +25,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
 import ai.okou.android.jsonResponse
+import ai.okou.android.preferences.timezoneOffsetLabel
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.time.Instant
@@ -408,6 +409,9 @@ class WorkflowServiceTest {
                 time = "02:15",
             )
         assertNull(gap.onceInstant)
+        val london =
+            gap.copy(timezone = "Europe/London", date = LocalDate.of(2030, 10, 27), time = "01:15")
+        assertEquals(listOf("UTC+1", "UTC+0"), london.offsets.map(::timezoneOffsetLabel))
         val shanghai = gap.copy(timezone = "asia/shanghai")
         assertEquals(Instant.parse("2030-03-09T18:15:00Z"), shanghai.onceInstant)
         assertNull(shanghai.copy(timezone = "Unknown/Region").onceInstant)
