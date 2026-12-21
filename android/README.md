@@ -724,6 +724,17 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
+On hosted CI, `bash android/scripts/test-instrumentation.sh --install-emulator`
+installs `emulator` and `system-images;android-35;default;x86_64` in a temporary
+SDK and restores a clean R2 Quick Boot snapshot for `pixel2Api35` (`dev35_default_x86_64_Pixel_2`
+under `$ANDROID_AVD_HOME/gradle-managed/`) in parallel with Debug and AndroidTest
+APK assembly, moves the SDK packages into `ANDROID_HOME` once both finish, and
+reuses the warm Gradle daemon for `:app:pixel2Api35DebugAndroidTest`. A separate
+`instrumentation-avd` job on clean `main` pushes builds and publishes the snapshot
+via `:app:pixel2Api35Setup` (`android-gradle-dependencies/gmd-avd-v1/<sha256>.tar.zst`,
+14-day expiry, 7-day refresh) without installing Okou. Fork and Dependabot PRs, or
+any incompatible/missing snapshot, fall back cleanly to AGP's standard cold setup.
+
 The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
