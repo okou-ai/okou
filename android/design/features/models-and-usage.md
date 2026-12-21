@@ -74,11 +74,12 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
   on open, foreground return and confirmed changes. After a confirmed change,
   refresh the available models and default selection together. When returning
-  from Model accounts, reflect changes made on another device in both the
-  list of choices and the confirmed default. Keep the last authorized selection
-  through a failed refresh, even after reopening the app, until a successful refresh
-  updates it. A newer account change still triggers a refresh if an earlier
-  read fails. Never infer the default from the list of available models.
+  from Model accounts to Settings or directly to Chat, refresh both values
+  even if the app missed a change notification from another device. Keep
+  the last authorized selection through a failed refresh, even after reopening
+  the app, until a successful refresh updates it. A newer account change still
+  triggers a refresh if an earlier read fails. Never infer the default from
+  the list of available models.
   In the illustrated empty state, offer `Connect account` with a provider picker.
   In a populated list, show a provider action below its accounts (`Connect account`
   when empty, `Add account` otherwise) when adding is allowed.

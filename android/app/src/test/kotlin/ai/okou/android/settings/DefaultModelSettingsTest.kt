@@ -743,6 +743,55 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
 
 internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture() {
     @Test
+    fun returningDirectlyToChatRefreshesBothModelsAndDefaultWithoutANotice() =
+        withDefaultModel { api, fixture ->
+            var catalog = api.service.userModels()
+            fixture.onlyAuto = true
+            fixture.selectAutoElsewhere()
+            val disconnected = api.service.userModels()
+            var reads = 0
+            val service = api.service.onModels { catalog.also { reads++ } }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = service)
+            m.showSettings(null)
+            m.foreground(true)
+            m.showConversation(true)
+            assertEquals(GPT, m.await { it.options != null }.selected?.id)
+            assertEquals(1, reads)
+
+            m.showConversation(false)
+            m.showSettings(Dest.ModelAccounts)
+            m.foreground(false)
+            catalog = disconnected
+            m.foreground(true)
+            m.showConversation(true)
+            m.showSettings(null)
+            runCurrent()
+
+            assertEquals(2, reads)
+            assertEquals("auto", m.ui.selectedModel)
+            assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
+            assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
+            assertTrue(fixture.writes.isEmpty())
+        }
+
+    @Test
+    fun chatVisibilityBeforeAccountPageExitDoesNotDuplicateTheFirstRead() =
+        withDefaultModel { api, _ ->
+            val catalog = api.service.userModels()
+            var reads = 0
+            val m = model(api, service = api.service.onModels { catalog.also { reads++ } })
+            m.showSettings(Dest.ModelAccounts)
+            m.foreground(true)
+            m.showConversation(true)
+            runCurrent()
+            m.showSettings(null)
+            runCurrent()
+            assertEquals(GPT, m.ui.selected?.id)
+            assertEquals(1, reads)
+        }
+
+    @Test
     fun returnFromAccountsRefreshesAChoiceSavedOnFirstVisit() = withDefaultModel { api, fixture ->
         val store = temporary.modelStore(backgroundScope)
         val m = model(api, store)

@@ -168,6 +168,8 @@ class DefaultModelSettings(
 
     fun showSettings(page: SettingsDestination?) {
         val changed = destination != page
+        // Recovery returns directly to Chat. Either exit can miss a change on another device.
+        if (changed && destination == SettingsDestination.ModelAccounts) refreshPending = true
         if ((destination == null) != (page == null)) {
             mutable.value = mutable.value.copy(saveFeedback = null)
         }
@@ -278,11 +280,8 @@ class DefaultModelSettings(
         when {
             controlsVisible || conversationVisible || (presented && destination == null) ->
                 accountsChanged()
-            // A notice can arrive before the server repairs the selection. Read on return.
-            destination == SettingsDestination.ModelAccounts -> {
-                refreshPending = true
-                replaceRead(null)
-            }
+            // Discard the stale response. Leaving Model accounts will request a fresh one.
+            destination == SettingsDestination.ModelAccounts -> replaceRead(null)
         }
     }
 
@@ -299,6 +298,8 @@ class DefaultModelSettings(
                 running == ReadSource.AccountChange -> return
                 refreshPending -> ReadSource.AccountChange
                 running == ReadSource.Page && (page || periodicEnabled) -> return
+                // Chat can report visibility before navigation reports the account page exit.
+                destination == SettingsDestination.ModelAccounts -> null
                 refreshPage || (page && current.options == null && !current.catalogUnavailable) ->
                     ReadSource.Page
                 periodicEnabled -> ReadSource.Scheduled
