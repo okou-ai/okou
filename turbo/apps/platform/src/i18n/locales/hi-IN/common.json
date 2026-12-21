@@ -1849,6 +1849,14 @@
       "decline": "अस्वीकार करें",
       "declineAnswer": "जवाब देने से मना करें",
       "defaultTitle": "कार्रवाई आवश्यक है",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।",
+        "readConversation": "ईमेल की बातचीत पढ़ें",
+        "readEmail": "ईमेल पढ़ें",
+        "reviewRequest": "Gmail के इस अनुरोध की समीक्षा करें",
+        "searchEmails": "अपने ईमेल खोजें"
+      },
       "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
       "nextQuestion": "अगला प्रश्न",
       "no": "नहीं",

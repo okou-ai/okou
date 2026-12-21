@@ -46,9 +46,12 @@ interface ElicitationForm extends ElicitationActionDescriptor {
 
 export interface ElicitationActionSignals {
   readonly questionDescriptor?: ElicitationActionDescriptor;
-  readonly form$: Computed<ElicitationFormSignals | null | undefined>;
+  readonly form$: Computed<
+    ElicitationFormSignals | null | Promise<ElicitationFormSignals | null>
+  >;
+  readonly memberConfirmation: boolean;
   readonly answeredInTranscript$: Computed<boolean>;
-  readonly load$: Command<Promise<boolean>, [AbortSignal]>;
+  readonly reload$: Command<void, []>;
 }
 
 export type ElicitationCardReceiptState =
@@ -303,7 +306,7 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
 }
 
 export const WORKSPACE_SOURCE =
-  /^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
 
 function isChatQuestion(
   payload: ElicitationActionDescriptor["payload"],
@@ -328,50 +331,49 @@ export function createElicitationActionSignals(
   const answeredInTranscript$ = computed((get): boolean => {
     return receipts$ ? get(receipts$).has(requestId) : false;
   });
+  const memberConfirmation = descriptor.payload.confirmation === "member";
+  const ordinaryForm = memberConfirmation
+    ? null
+    : createElicitationFormSignals(descriptor, answeredInTranscript$);
+  const revision$ = state(0);
   // Member links are references. Never build an editable form from their URL.
-  const formState$ = state<ElicitationFormSignals | null | undefined>(
-    descriptor.payload.confirmation === "member"
-      ? undefined
-      : createElicitationFormSignals(descriptor, answeredInTranscript$),
-  );
-  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
-    if (get(formState$) === undefined) {
-      const response = await accept(
-        get(apiClient$)(mcpConnectorsContract).toolForm({
-          query: { threadId, requestId },
-          fetchOptions: { signal },
-        }),
-        [200, 404],
-        signal,
-      );
-      signal.throwIfAborted();
-      if (get(formState$) === undefined) {
-        set(
-          formState$,
-          response.status === 404
-            ? null
-            : createElicitationFormSignals(
-                {
-                  ...descriptor,
-                  payload: response.body.payload,
-                  confirmation: response.body,
-                },
-                answeredInTranscript$,
-              ),
+  const memberForm$ = computed(async (get) => {
+    get(revision$);
+    const response = await accept(
+      get(apiClient$)(mcpConnectorsContract).toolForm({
+        query: { threadId, requestId },
+      }),
+      [200, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+    return response.status === 404
+      ? null
+      : createElicitationFormSignals(
+          {
+            ...descriptor,
+            payload: response.body.payload,
+            confirmation: response.body,
+          },
+          answeredInTranscript$,
         );
-      }
-    }
-    return get(formState$) !== null;
+  });
+  const form$ = computed((get) => {
+    return memberConfirmation ? get(memberForm$) : ordinaryForm;
+  });
+  const reload$ = command(({ set }) => {
+    set(revision$, (revision) => {
+      return revision + 1;
+    });
   });
   return {
     questionDescriptor: isChatQuestion(descriptor.payload)
       ? descriptor
       : undefined,
-    form$: computed((get) => {
-      return get(formState$);
-    }),
+    form$,
+    memberConfirmation,
     answeredInTranscript$,
-    load$,
+    reload$,
   };
 }
 
