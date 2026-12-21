@@ -6,7 +6,7 @@
  * Usage: pnpm --dir turbo/apps/api env:validate <env-file>
  *
  * The file holds the literal KEY=value records rendered by
- * .github/actions/api-env, including multiline PEM values. Validation uses
+ * .github/actions/web-api-env, including multiline PEM values. Validation uses
  * the API schema and appends its decoded result as one API_VALIDATED_ENV
  * record, which deployed runtimes read instead of constructing the schema at
  * startup. Diagnostics name invalid keys, never their values. On failure the

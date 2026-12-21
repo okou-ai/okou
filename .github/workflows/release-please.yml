@@ -1825,7 +1825,7 @@ jobs:
 
       - name: Resolve API production environment
         id: api-production-env
-        uses: ./.github/actions/api-env
+        uses: ./.github/actions/web-api-env
         with:
           environment: production
           database-url: ${{ steps.get-db-url.outputs.database-url }}

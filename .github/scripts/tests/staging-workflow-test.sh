@@ -165,7 +165,7 @@ assert required_secrets <= set(passed_secrets), 'retain deployment and cleanup c
 # Comparing its output catches indirect secrets selected through toJSON(secrets),
 # including provider suffixes, without mocking the renderer's own accessors.
 action = json.loads(subprocess.check_output([
-    'yq', '-o=json', '.', str(root / '.github/actions/api-env/action.yml'),
+    'yq', '-o=json', '.', str(root / '.github/actions/web-api-env/action.yml'),
 ], text=True))
 renderer = action['runs']['steps'][0]['run']
 names = set(re.findall(r'\b[A-Z][A-Z_0-9]*\b', renderer))

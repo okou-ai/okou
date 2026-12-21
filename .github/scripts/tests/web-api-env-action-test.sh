@@ -3,7 +3,7 @@ set -euo pipefail
 set +x
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-ACTION="${REPO_ROOT}/.github/actions/api-env/action.yml"
+ACTION="${REPO_ROOT}/.github/actions/web-api-env/action.yml"
 BROWSER_EXTENSION_ID="11111111-1111-4111-8111-111111111111"
 EXPECTED_BUILD_COMMIT_SHA="$(git -C "$REPO_ROOT" rev-parse --verify HEAD)"
 TEMP_DIRS=()
@@ -229,7 +229,7 @@ build_doppler_secrets_json() {
 
 CACHED_WORK_DIR="$(mktemp -d)"
 TEMP_DIRS+=("$CACHED_WORK_DIR")
-CACHED_ACTION_SCRIPT="${CACHED_WORK_DIR}/api-env-action.sh"
+CACHED_ACTION_SCRIPT="${CACHED_WORK_DIR}/web-api-env-action.sh"
 extract_action_script > "$CACHED_ACTION_SCRIPT"
 
 BASE_DOPPLER_SECRETS_JSON="$(build_doppler_secrets_json)"
@@ -939,4 +939,4 @@ done
 
 wait_all_bg
 
-echo "api-env-action-test: ok"
+echo "web-api-env-action-test: ok"

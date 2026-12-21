@@ -389,7 +389,7 @@ class SelectionTests(unittest.TestCase):
             extra_paths=(
                 ".github/scripts/release/resolve-production-rollback-target.sh",
                 ".github/workflows/security.yml",
-                ".github/actions/api-env/action.yml",
+                ".github/actions/web-api-env/action.yml",
             ),
         )
         self.assertEqual(self.evaluate(), "child=76\n")

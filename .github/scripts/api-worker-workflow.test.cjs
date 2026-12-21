@@ -558,7 +558,7 @@ test("Worker reuses API setup, environment and sole shared database owner", () =
     );
   }
   const resolvers = deploySteps.filter((step) =>
-    step.includes("uses: ./.github/actions/api-env"),
+    step.includes("uses: ./.github/actions/web-api-env"),
   );
   assert.deepEqual(
     resolvers.map((step) => field(step, "id", 8)),
