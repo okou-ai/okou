@@ -96,7 +96,8 @@ internal class UpdateInstaller(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         try {
-            session.commit(callback.intentSender)
+            // Android 9 and 10 verify the staged APK during this synchronous Binder call.
+            withContext(io) { session.commit(callback.intentSender) }
             while (true) {
                 val event = events.receive()
                 val status =

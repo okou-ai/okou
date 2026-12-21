@@ -123,6 +123,7 @@ class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
 
     @Implementation
     public override fun commit(statusReceiver: IntentSender) {
+        assertFalse("Session.commit on main thread", Looper.getMainLooper().isCurrentThread)
         val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
         app.installs.add(CommittedUpdate(apk.toString("UTF-8"), statusReceiver))
     }
