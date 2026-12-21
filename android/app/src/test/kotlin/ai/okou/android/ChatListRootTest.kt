@@ -180,6 +180,158 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         chatApp.fixture.interceptThread("rename", handler = handler)
 
     @Test
+    fun chatStatusRetriesFromTheListAndClearsFromTheConversation() = withKeyboardMode {
+        val events = chatApp.fixture.rowEventTail()
+        val writes = AtomicInteger()
+        val release = CountDownLatch(1)
+        interceptPersonalRename { request ->
+            val body = request.jsonCommandBody()
+            if (writes.incrementAndGet() == 1) {
+                release.await()
+                httpStatusResponse(400)
+            } else {
+                events +=
+                    renamedChatEvent(24L + events.size, body.str("title"), body.str("eventId"))
+                httpStatusResponse(204)
+            }
+        }
+        startList()
+        chatRow().focusAndPress(Key.Menu)
+        text("Chat status").performClick()
+        val urgent = text("Urgent")
+        val choiceBounds = urgent.bounds()
+        val failure = str(R.string.chat_status_failed)
+        text(failure).assertDoesNotExist()
+        releaseLatches(release) {
+            urgent.performClick()
+            waitFor { writes.get() == 1 }
+            urgent.assertIsNotEnabled()
+            assertEquals(choiceBounds, urgent.bounds())
+            text("Done").assertIsNotEnabled()
+            assertEquals("Personal chat", thread()?.title)
+            events += renamedChatEvent(24, "Updated chat")
+            refreshWorkspaceChats()
+            awaitConfirmedTitle("Updated chat")
+            desc(UiR.string.settings_saving).assertIsDisplayed()
+            urgent.assertIsNotEnabled()
+        }
+        waitText(failure)
+        assertEquals(choiceBounds, urgent.bounds())
+        urgent.assertIsEnabled().performClick()
+        waitOne(hasChatRow() and hasText("🔥 Updated chat") and isFocused())
+        assertMissing(urgent, text(failure))
+
+        chatRow().performClick()
+        openChatAction("Chat status")
+        urgent.assertIsSelected().performClick()
+        urgent.assertDoesNotExist()
+        openChatAction("Chat status")
+        node(keyDefined(SemanticsProperties.SelectableGroup))
+            .performScrollToNode(hasText("Clear status"))
+        text("Clear status").performClick()
+        waitText("Updated chat")
+        text("Clear status").assertDoesNotExist()
+        assertEquals(3, writes.get())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp")
+    fun chatStatusKeepsTheFailureAndRetryWhenNarrowingHidesTheList() {
+        val events = chatApp.fixture.rowEventTail()
+        val writes = AtomicInteger()
+        interceptPersonalRename { request ->
+            if (writes.incrementAndGet() == 1) httpStatusResponse(400)
+            else {
+                val body = request.jsonCommandBody()
+                events += renamedChatEvent(24, body.str("title"), body.str("eventId"))
+                httpStatusResponse(204)
+            }
+        }
+        startList()
+        chatRow().performClick()
+        chooseRowAction("Chat status")
+        text("Urgent").performClick()
+        val failure = str(R.string.chat_status_failed)
+        waitText(failure)
+
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h800dp")
+            recreate()
+            tag("chat_list").assertDoesNotExist()
+            text(failure).assertIsDisplayed()
+            advance(FEEDBACK_TIMEOUT_MILLIS)
+            text(failure).assertDoesNotExist()
+            assertEquals(1, writes.get())
+            text("Urgent").assertIsDisplayed().assertIsEnabled().performClick()
+            waitText("🔥 Personal chat")
+            assertMissing(text("Urgent"), text(failure))
+            assertEquals(2, writes.get())
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
+    }
+
+    @Test
+    fun clearingStatusKeepsItsProgressRowWhenSyncRemovesTheEmoji() {
+        val events = chatApp.fixture.rowEventTail()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        interceptPersonalRename {
+            started.countDown()
+            awaitLatch(release)
+            httpStatusResponse(400)
+        }
+        startList()
+        events += renamedChatEvent(24, "🔥 Personal chat")
+        refreshWorkspaceChats()
+        awaitConfirmedTitle("🔥 Personal chat")
+        chooseRowAction("Chat status")
+        node(keyDefined(SemanticsProperties.SelectableGroup))
+            .performScrollToNode(hasText("Clear status"))
+        val clear = text("Clear status")
+        val bounds = clear.bounds()
+        releaseLatches(release) {
+            clear.performClick()
+            waitLatch(started)
+            events += renamedChatEvent(25, "Synced chat")
+            refreshWorkspaceChats()
+            awaitConfirmedTitle("Synced chat")
+            clear.assertIsDisplayed().assertIsNotEnabled()
+            assertEquals(bounds, clear.bounds())
+            desc(UiR.string.settings_saving).assertIsDisplayed()
+        }
+        waitText(str(R.string.chat_status_failed))
+        clear.assertDoesNotExist()
+        text("Shipped").assertIsEnabled()
+        assertEquals("Synced chat", thread()?.title)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun chatStatusUsesTheLatestTitleAndKeepsTheLastChoiceReachable() {
+        val events = chatApp.fixture.rowEventTail()
+        interceptPersonalRename { request ->
+            val body = request.jsonCommandBody()
+            events += renamedChatEvent(25, body.str("title"), body.str("eventId"))
+            httpStatusResponse(204)
+        }
+        startList()
+        chooseRowAction("Chat status")
+        events += renamedChatEvent(24, "🇯🇵 ✅ New 👩🏽‍💻 title")
+        refreshWorkspaceChats()
+        awaitConfirmedTitle("🇯🇵 ✅ New 👩🏽‍💻 title")
+        val list = node(keyDefined(SemanticsProperties.SelectableGroup))
+        list.performScrollToNode(hasText("Current status"))
+        text("Current status").assertIsSelected()
+        list.performScrollToNode(hasText("Remove first emoji"))
+        text("Remove first emoji").assertIsDisplayed()
+        text("Shipped").assertIsDisplayed().performClick()
+        waitOne(hasChatRow() and hasText("🚀 ✅ New 👩🏽‍💻 title"))
+        text("Shipped").assertDoesNotExist()
+    }
+
+    @Test
     fun rejectedChatRenameKeepsEditingStateFromTheListAndConversation() = withKeyboardMode {
         val requests = AtomicInteger()
         interceptPersonalRename {

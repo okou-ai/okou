@@ -11,9 +11,4 @@
     <string name="chat_resources_wechat">微信</string>
     <string name="chat_resources_feishu">飞书</string>
     <string name="chat_resources_messages">信息</string>
-    <string name="artifact_zip_entry_encrypted">此文件已加密，无法预览</string>
-    <string name="artifact_zip_entry_too_large">此文件过大，无法预览</string>
-    <string name="artifact_zip_entry_unsafe">无法安全预览此文件</string>
-    <string name="artifact_zip_entry_load_failed">无法打开此文件</string>
-    <string name="artifact_zip_back">返回压缩包</string>
 </resources>

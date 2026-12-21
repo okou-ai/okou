@@ -58,6 +58,10 @@
         <item quantity="one">%d email</item>
         <item quantity="other">%d emails</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="one">Review %d draft</item>
+        <item quantity="other">Review %d drafts</item>
+    </plurals>
     <string name="mail_review_delete_title">Delete email draft?</string>
     <string name="mail_review_delete_description">This removes the draft from your mail account.</string>
     <string name="mail_review_detail_unavailable">Draft details are unavailable.</string>

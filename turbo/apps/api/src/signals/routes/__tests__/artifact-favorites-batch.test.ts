@@ -383,7 +383,6 @@ describe("artifact favorites page batching", () => {
       return item.artifactId === imageArtifactId;
     });
     expect(warmRow).toBeDefined();
-    expect(warmRow?.artifact).not.toBeNull();
     expect(warmRow?.artifact?.kind).toBe("image");
     expect(warmRow?.artifact?.thumbnail?.url).toBeTruthy();
     expect(getSignedGetKeys()).toHaveLength(0);
@@ -603,7 +602,6 @@ describe("artifact favorites page batching", () => {
     );
     const versionedRow = byId.get(versionedDoc.artifactId);
     expect(versionedRow).toBeDefined();
-    expect(versionedRow?.artifact).not.toBeNull();
     expect(versionedRow?.artifact?.title).toBe("release-notes.md");
 
     const deletedRow = byId.get(deletedDoc.artifactId);
@@ -775,7 +773,6 @@ describe("artifact favorites page batching", () => {
     );
     const sharedRow = byId.get(sharedByOther.artifactId);
     expect(sharedRow).toBeDefined();
-    expect(sharedRow?.artifact).not.toBeNull();
     expect(sharedRow?.artifact?.title).toBe("other-secret.pdf");
     expect(sharedRow?.artifact).not.toHaveProperty("sourceChatThreadId");
     expect(sharedRow?.artifact).not.toHaveProperty("aliasUrl");

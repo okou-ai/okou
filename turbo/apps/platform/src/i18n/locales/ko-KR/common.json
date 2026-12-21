@@ -865,24 +865,16 @@
     },
     "concurrency": {
       "activeUntil": "{{date}}까지 활성",
-      "addSlots": "클라우드 컴퓨터 추가",
       "billedMonthly": "월별 청구",
       "buyAmount": "{{amount}} 구매",
-      "buyButton": "클라우드 컴퓨터 추가",
-      "buyTitle": "클라우드 컴퓨터 추가",
       "cancelDescription": "현재 청구 기간 종료 시 갱신이 중지됩니다. 기존 클라우드 컴퓨터는 그때까지 활성 상태입니다.",
       "cancelEntireOption": "전체 구독 취소",
       "cancellationScheduled": "취소 예정",
       "changeButton": "변경",
       "changeQuantityOptionDescription": "증가는 즉시 적용됩니다. 감소는 다음 결제일부터 시작됩니다.",
-      "changeTitle": "클라우드 컴퓨터 관리",
-      "concurrentRun_one": "클라우드 컴퓨터 {{value}}대",
-      "concurrentRun_other": "클라우드 컴퓨터 {{value}}대",
       "decreaseAria": "클라우드 컴퓨터 수 줄이기",
       "dueNow": "지금 결제",
       "dueToday": "오늘 결제",
-      "emptyDescription": "이 워크스페이스에 클라우드 컴퓨터를 추가합니다. 매월 요금이 청구됩니다.",
-      "emptyTitle": "클라우드 컴퓨터 구독 없음",
       "includedWithPlan": "요금제에 포함",
       "increaseAria": "클라우드 컴퓨터 수 늘리기",
       "monthlyTotal": "월 합계",
@@ -901,10 +893,7 @@
       "scheduleChange": "변경 예약",
       "scheduledChange": "{{date}}에 {{quantity}}(으)로 변경",
       "scheduledReviewDescription": "현재 클라우드 컴퓨터는 이번 결제 기간이 끝날 때까지 유지됩니다. 더 적은 수량은 갱신 시 적용되며 환불이나 계정 크레딧은 제공되지 않습니다.",
-      "slot_one": "클라우드 컴퓨터 {{value}}대",
-      "slot_other": "클라우드 컴퓨터 {{value}}대",
       "slots": "클라우드 컴퓨터",
-      "title": "클라우드 컴퓨터",
       "updateSlots": "클라우드 컴퓨터 업데이트"
     },
     "credits": {
@@ -988,10 +977,8 @@
         "name": "무료"
       },
       "highlights": {
-        "addOnConcurrency": "클라우드 컴퓨터 추가",
         "advancedTools": "수십 가지 고급 도구 내장",
         "browserAndComputer": "브라우저 및 컴퓨터 사용",
-        "cloudComputers": "나를 위한 클라우드 컴퓨터 {{slots}}대",
         "connectedAutomations": "앱 연동 및 예약 자동화",
         "connectedComputers": "멤버당 최대 {{limit}}대의 컴퓨터 연결",
         "create": "슬라이드, 문서, 이미지, 사이트 및 차트 · 다운로드 및 내보내기",
@@ -1003,7 +990,6 @@
         "research": "인물 검색 및 리서치",
         "sharedWorkflows": "팀 공유 워크플로 및 Webhook 트리거",
         "supportPriority": "우선 지원",
-        "teamCloudComputers": "클라우드 컴퓨터 {{slots}}대",
         "teamCompliance": "SOC 2 Type II 진행 중 · GDPR 및 CCPA/CPRA 준수",
         "templates": "기본 및 맞춤 템플릿",
         "voiceInput": "음성: 하루 {{requests}}회, {{minutes}}분"
@@ -1719,7 +1705,6 @@
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
       "mentionComputersHint": "채팅, 프로젝트 및 컴퓨터 검색…",
-      "mentionHint": "채팅과 프로젝트 검색…",
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
       "presentationFormat": {
@@ -1736,8 +1721,6 @@
         "actions": "작업",
         "archive": "채팅 보관",
         "back": "뒤로",
-        "connect": "도구 연결",
-        "connectHint": "Gmail, Slack, Notion 등",
         "effort": "추론 강도",
         "effortHint": "답하기 전에 얼마나 깊이 생각할지",
         "model": "모델",
@@ -1776,21 +1759,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "호환성 확인 중",
-      "connectMyComputer": "내 컴퓨터 연결",
       "downloadMacos": "macOS용 다운로드",
-      "macosRequirement": "Apple 실리콘 Mac과 macOS 14 이상 필요합니다. 인텔 Mac은 지원하지 않습니다.",
-      "setupSteps": {
-        "chatDescription": "채팅 입력창에서 커넥터를 열고 원격 기기에서 컴퓨터에 대한 접근을 허용하세요.",
-        "chatTitle": "채팅에서 활성화",
-        "done": "완료",
-        "installDescription": "{{desktopProductName}}를 설치하고 여세요. 웹과 같은 계정과 워크스페이스를 사용하세요.",
-        "installTitle": "설치하고 로그인",
-        "permissionsDescription": "손쉬운 사용과 화면 기록을 허용하고 데스크톱 앱을 온라인으로 유지하세요.",
-        "permissionsTitle": "권한을 허용하고 온라인 유지",
-        "thisMac": "이 Mac"
-      },
-      "unsupportedIntelMac": "Apple 실리콘 Mac 필요",
-      "yourComputer": "내 컴퓨터"
+      "unsupportedIntelMac": "Apple 실리콘 Mac 필요"
     },
     "connectorAccountApproval": {
       "accountFallback": "커넥터 계정",
@@ -1808,40 +1778,17 @@
       "unavailableTitle": "계정을 사용할 수 없음"
     },
     "connectors": {
-      "addConnectors": "커넥터 추가",
-      "back": "뒤로",
       "directory": {
-        "allCategories": "전체",
         "askAdmin": "관리자에게 활성화를 요청하세요",
-        "configure": "설정",
-        "connected": "연결됨",
-        "createCustom": "커스텀 만들기",
-        "customBadge": "커스텀",
-        "detailAccounts": "계정",
-        "detailCategory": "카테고리",
-        "detailConnection": "연결",
-        "detailMethod": "인증 방식",
-        "detailPermissions": "권한",
-        "emptyCustomBody": "HTTP API나 MCP 서버로 만들면 Okou가 다른 커넥터와 똑같이 사용할 수 있습니다.",
-        "emptyCustomTitle": "아직 커스텀 커넥터가 없습니다",
-        "matchCount_other": "{{count}}개 일치",
-        "nextCategories": "다음 카테고리",
-        "noResultsBody": "제품 이름으로 검색하거나 API 또는 MCP 서버로 직접 만들어 보세요.",
-        "noResultsTitle": "“{{query}}”와 일치하는 커넥터가 없습니다",
-        "openDetailAria": "{{connector}} 세부 정보 열기",
-        "otherCategory": "기타",
-        "permissionCount_other": "권한 {{count}}개",
-        "previousCategories": "이전 카테고리",
-        "tabCustom": "커스텀",
-        "tabDiscover": "탐색"
-      },
-      "find": "커넥터 찾기...",
-      "title": "커넥터"
+        "openDetailAria": "{{connector}} 세부 정보 열기"
+      }
     },
     "documentTitle": "채팅",
     "elicitation": {
+      "addAnswer": "다른 답변 추가",
       "allowAndContinue": "허용하고 계속",
       "cancelRequest": "요청 취소",
+      "clear": "답변 지우기",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "거절",
       "declineAnswer": "응답 거부",
@@ -1857,17 +1804,20 @@
       "grantTitle": "{{slug}}에서 {{toolName}} 사용을 허용할까요?",
       "loadFailed": "이 요청을 불러올 수 없습니다.",
       "loading": "요청을 불러오는 중…",
-      "nextQuestion": "다음 질문",
+      "more": "더 보기",
+      "multi": "복수 선택 가능",
+      "nextQuestion": "다음",
       "no": "아니요",
       "notifyApproval": "저장된 승인 결정을 채팅으로 보내기",
       "notifyRefusal": "저장된 거절 결정을 채팅으로 보내기",
       "openConversation": "대화 열기",
-      "previous": "이전 질문",
+      "previous": "이전",
       "selectPlaceholder": "옵션 선택",
-      "skip": "건너뛰기",
-      "skipForm": "이 양식 건너뛰기",
+      "skip": "이 질문 건너뛰기",
+      "skipForm": "모두 건너뛰기",
       "skipped": "건너뜀",
       "submit": "제출",
+      "submitAnswers": "답변 제출",
       "submitFailed": "응답을 제출할 수 없습니다. 다시 시도해 주세요.",
       "submitted": "응답을 제출했습니다",
       "submitting": "제출 중…",
@@ -1889,6 +1839,7 @@
         "required": "필수 입력 항목입니다",
         "selectAtLeastOne": "하나 이상 선택하세요"
       },
+      "writeIn": "또는 직접 답변 입력",
       "yes": "예"
     },
     "errors": {
@@ -2368,7 +2319,6 @@
       "keepGoing": "계속 진행",
       "keepGoingAt": "계속 진행 · {{timestamp}}",
       "modelChangedTo": "모델을 {{model}}로 변경했습니다",
-      "queueEllipsis": "대기 중...",
       "relatedArtifactCount_one": "{{formattedCount}}개의 아티팩트",
       "relatedArtifactCount_other": "{{formattedCount}}개의 아티팩트",
       "relatedArtifacts": "관련 아티팩트",
@@ -2379,7 +2329,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "실행 로그 보기",
-      "waitingIn": "대기 중",
       "workedFor": "{{duration}} 동안 작업 완료",
       "workingFor": "{{duration}} 동안 작업 중"
     },
@@ -3011,12 +2960,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 접근",
-    "manageAccounts": "계정 관리",
     "memberPolicyLoadFailed": "계정 액세스 설정을 불러오지 못했습니다.",
     "memberSettingsDescription": "Okou가 모든 채팅에서 사용할 수 있는 {{connector}} 계정을 선택하세요.",
     "permissions": "권한",
-    "permissionsDescription": "이 규칙은 모든 채팅과 계정에서 이 커넥터에 적용됩니다.",
-    "totalAccounts": "계정 {{value}}개"
+    "permissionsDescription": "이 규칙은 모든 채팅과 계정에서 이 커넥터에 적용됩니다."
   },
   "connectors": {
     "accounts": {
@@ -3207,7 +3154,6 @@
       "myOkouDescriptionWithCount": "내 Okou가 사용할 {{value}}개 서비스를 연결하세요.",
       "noConnectorsAlt": "커넥터 없음",
       "otherCategory": "기타",
-      "remoteAccess": "원격 액세스",
       "scope": {
         "aria": "커넥터 범위",
         "connected": "연결됨",
@@ -3219,7 +3165,6 @@
       "search": "커넥터 찾기",
       "shelf": {
         "moreCategories": "다른 카테고리",
-        "popular": "인기",
         "seeMore_one": "{{names}} 외 {{count}}개 보기",
         "seeMore_other": "{{names}} 외 {{count}}개 보기",
         "top": "인기 커넥터"
@@ -5123,9 +5068,6 @@
     "fromChat": "Create a Project from this chat",
     "hidePath": "경로 숨기기",
     "localFolder": "로컬 폴더(선택 사항)",
-    "localFolderAccessActive": "액세스 활성",
-    "localFolderNeedsAccess": "액세스 필요",
-    "localFolderUnavailable": "컴퓨터를 사용할 수 없음",
     "move": "Move to Project",
     "moveError": "Could not move chat",
     "moveTitle": "Move chat",
@@ -5139,7 +5081,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "Remove from Project",
-    "removeFromNewChat": "{{name}} 제거",
     "rename": "Rename",
     "renameProject": "Rename Project",
     "save": "Save",
@@ -5157,36 +5098,26 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "클라우드 컴퓨터 {{count}}대",
-    "concurrentRuns_other": "클라우드 컴퓨터 {{count}}대",
-    "description": "작업이 대기열에 있습니다. 클라우드 컴퓨터가 비는 대로 자동으로 시작됩니다.",
     "perMonth": "/월",
     "pricePerMonth": "{{price}}/월",
     "purchase": {
       "addOn": "애드온",
       "addsToLimit": "현재 한도에 추가됨",
       "appliedAfterCheckout": "결제 완료 후 적용됨",
-      "buy": "추가 · 월 {{price}}",
       "decreaseQuantity": "클라우드 컴퓨터 수 줄이기",
-      "description": "이 워크스페이스에 클라우드 컴퓨터를 추가합니다. 매월 요금이 청구됩니다.",
       "increaseQuantity": "클라우드 컴퓨터 수 늘리기",
       "quantity": "수량",
-      "subscription_one": "클라우드 컴퓨터 {{count}}대, 월별 결제",
-      "subscription_other": "클라우드 컴퓨터 {{count}}대, 월별 결제",
       "title": "클라우드 컴퓨터 추가"
     },
     "redirecting": "리디렉션 중...",
     "status": {
-      "availableNow": "현재 사용 가능",
-      "inUse_one": "클라우드 컴퓨터 {{limit}}대 중 {{active}}대 사용 중",
-      "inUse_other": "클라우드 컴퓨터 {{limit}}대 중 {{active}}대 사용 중"
+      "availableNow": "현재 사용 가능"
     },
     "tiers": {
       "free": "무료",
       "pro": "프로",
       "team": "팀"
     },
-    "title": "모든 클라우드 컴퓨터가 사용 중입니다",
     "upgrade": {
       "action": "{{plan}}으로 업그레이드",
       "features": {
@@ -5198,18 +5129,13 @@
       "proDescription": "{{price}} 멤버 사용량 팩이 포함된 Pro 요금제입니다.",
       "recommended": "추천",
       "teamDescription": "Team으로 더 많은 작업을 동시에 실행하세요."
-    },
-    "usageDescription": "클라우드 컴퓨터 한 대는 한 번에 하나의 작업을 처리합니다.",
-    "usageTitle": "클라우드 컴퓨터 사용 현황"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "원격 액세스 사용 방법"
   },
   "remoteControlSetup": {
-    "back": "뒤로",
-    "catalogDescription": "앱과 기기를 연결하세요.",
     "computerUse": "Computer use",
-    "next": "계속",
     "resourceUnavailable": "이 설정을 사용할 수 없거나 더 이상 접근 권한이 없습니다."
   },
   "remoteDesktop": {
@@ -5263,7 +5189,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "accessOff": "접근 꺼짐",
-    "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "accessStillActive": "아직 접근 가능",
     "accessUntil": "{{time}}까지",
     "addNode": "노드 추가",
@@ -5276,7 +5201,6 @@
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",
-    "authorizedCount": "{{value}}대 허용됨",
     "batchDevices_other": "기기 {{count}}대",
     "batchScope": "모든 채팅에 적용됩니다. 기존 권한의 만료일은 변경되지 않습니다.",
     "blockAccess": "접근 차단",
@@ -5302,7 +5226,6 @@
     "linux": "Linux",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
     "mac": "Mac",
-    "manage": "기기 관리",
     "minutesLeft": "{{minutes}}분 남음",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
@@ -5313,7 +5236,6 @@
     "offline": "오프라인",
     "online": "온라인",
     "onlyMe": "나만",
-    "policy": "{{device}} 액세스, {{status}}",
     "quickAccess": "에이전트 접근 권한",
     "removeReference": "참조 삭제",
     "rename": "이름 변경",
@@ -5765,9 +5687,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "관리"
-      },
       "appearance": {
         "colorTheme": {
           "description": "밝고 은은한 팔레트를 인터페이스의 모든 계층에 적용합니다.",

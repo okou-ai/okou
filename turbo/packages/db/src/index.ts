@@ -111,7 +111,6 @@ import * as exportJobSchema from "./schema/export-job";
 import * as backgroundJobSchema from "./schema/background-job";
 import * as userExportEntrySchema from "./schema/user-export-entry";
 import * as emailSuppressionSchema from "./schema/email-suppression";
-import * as builtInSkillSchema from "./schema/built-in-skill";
 import * as usagePricingSchema from "./runtime/usage-pricing";
 import * as composerDraftSchema from "./schema/composer-draft";
 import * as chatThreadDraftSchema from "./schema/chat-thread-draft";
@@ -279,7 +278,6 @@ export const schema = {
   ...backgroundJobSchema,
   ...userExportEntrySchema,
   ...emailSuppressionSchema,
-  ...builtInSkillSchema,
   ...usagePricingSchema,
   ...composerDraftSchema,
   ...chatThreadDraftSchema,

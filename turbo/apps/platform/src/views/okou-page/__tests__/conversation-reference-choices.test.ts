@@ -120,7 +120,8 @@ test("chat-composer-mentions-011 Tab inserts the second highlighted chat and clo
   await user.keyboard("{Tab}");
   await inserted(editor, "Zeta launch notes");
 });
-const hint = '[data-composer-query-hint*="Search chats and projects"]';
+const hint =
+  '[data-composer-query-hint*="Search chats, projects and computers"]';
 test.each([
   ["chat-composer-mentions-004", false],
   ["chat-composer-mentions-005", true],
@@ -211,7 +212,6 @@ test("Same-named chats show their projects and insert only the chosen chat", asy
   const coffee = project("☕ Coffee");
   const target = chatListThread(42, "Manager", { projectId: coffee.id });
   await projectEditor(context, [quic, coffee], {
-    computers: true,
     path: "/?compose=1",
     threads: [
       chatListThread(43, "Manager", { projectId: quic.id }),

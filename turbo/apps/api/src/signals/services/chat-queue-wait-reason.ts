@@ -8,7 +8,3 @@
  * - `org-full`: neither; the input waits for an organization concurrency slot.
  */
 export type ChatQueueWaitReason = "handled" | "running" | "org-full";
-
-export interface ChatQueuePickResult {
-  readonly reason: ChatQueueWaitReason;
-}

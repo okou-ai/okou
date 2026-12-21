@@ -92,8 +92,6 @@ on:
         required: false
       SECRETS_ENCRYPTION_KEY:
         required: false
-      SENTRY_AUTH_TOKEN:
-        required: false
       SENTRY_DSN:
         required: false
       SENTRY_DSN_API:
@@ -1363,7 +1361,6 @@ jobs:
         id: api-seed-env
         uses: ./.github/actions/web-api-env
         with:
-          app: api
           environment: preview
           job-ref: ${{ needs.prepare.outputs.job-ref }}
           app-url: ${{ needs.prepare.outputs.app-preview-url }}
@@ -1433,7 +1430,6 @@ jobs:
         id: api-deploy-env
         uses: ./.github/actions/web-api-env
         with:
-          app: api
           environment: preview
           database-url: ${{ steps.neon.outputs.database-url }}
           job-ref: ${{ needs.prepare.outputs.job-ref }}
@@ -1528,7 +1524,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
 
-      - name: Verify API Worker health and serving revision
+      - name: Verify API Worker serving revision
         env:
           JOB_REF: ${{ needs.prepare.outputs.job-ref }}
           API_PREVIEW_URL: ${{ needs.prepare.outputs.api-preview-url }}
@@ -1558,7 +1554,7 @@ jobs:
             fi
           done
 
-  # Build the canonical app artifact independently of Vercel, publish its
+  # Build the canonical app artifact, publish its
   # immutable resources to R2, and upload the small application shell with a
   # standalone Cloudflare Worker version behind the public omby preview gateway.
   deploy-app:

@@ -171,13 +171,8 @@ internal fun WorkspaceChatListPane(
             onRequestMove,
             moveFocus = moveFocus,
             onMoveFocusFinished = onMoveFocusFinished,
-            renameThread = { id, restore ->
-                namePresentation?.openChat(
-                    id,
-                    fromConversation = false,
-                    restoreFocus = restore,
-                    list = listState.value,
-                )
+            renameThread = { target, restore ->
+                namePresentation?.openChat(target, restore, listState.value)
             },
             renameProject = { id, restore ->
                 namePresentation?.openProject(id, restore, listState.value)

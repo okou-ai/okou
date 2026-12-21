@@ -32,7 +32,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { buildArtifactKey } from "../../../lib/file-url";
 import { hostedLinkOrigin } from "../../../lib/link-layout";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
@@ -55,7 +55,11 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createHostBddApi } from "./helpers/api-bdd-host";
-import { hostedTextFile } from "./helpers/api-bdd-host-files";
+import {
+  hostedTextFile,
+  installHostedUploadTransport,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
@@ -761,6 +765,9 @@ describe("GET /api/artifacts/by-url", () => {
       spaFallback: false,
       files: [hostedTextFile("/index.html", "<h1>V1</h1>")],
     });
+    await uploadHostedTextFiles(firstPrepared, {
+      "/index.html": "<h1>V1</h1>",
+    });
     await host.completeHostedSite(owner, firstPrepared.deploymentId);
 
     const secondPrepared = await host.prepareHostedSite(owner, {
@@ -770,6 +777,9 @@ describe("GET /api/artifacts/by-url", () => {
       artifactKind: "hosted-site",
       spaFallback: false,
       files: [hostedTextFile("/index.html", "<h1>V2</h1>")],
+    });
+    await uploadHostedTextFiles(secondPrepared, {
+      "/index.html": "<h1>V2</h1>",
     });
     const secondCompleted = await host.completeHostedSite(
       owner,
@@ -872,6 +882,23 @@ describe("artifact catalog with dispatched Runs", () => {
         `https://r2.example.test/signed/${String(sig)}?X-Amz-Signature=bdd`,
       );
     });
+
+    installHostedUploadTransport(
+      context,
+      {
+        addObject({ bucket, key, body, contentType, metadata }) {
+          if (!body || !contentType) {
+            throw new Error("Expected a hosted file upload");
+          }
+          objects.set(objectKey(bucket, key), {
+            bytes: Buffer.from(body),
+            contentType,
+            metadata: metadata ?? {},
+          });
+        },
+      },
+      env("R2_HOSTED_SITES_BUCKET_NAME"),
+    );
 
     function handlePut(command: PutObjectCommand) {
       const bucket = command.input.Bucket ?? "";
@@ -1246,6 +1273,7 @@ describe("artifact catalog with dispatched Runs", () => {
   ) {
     mockMemberships([actor]);
     const tokenHeaders = bearerHeaders(okouToken);
+    const html = args.html ?? `<h1>${args.title}</h1>`;
     const prepared = await accept(
       hostApi().prepare({
         headers: tokenHeaders,
@@ -1255,16 +1283,12 @@ describe("artifact catalog with dispatched Runs", () => {
           visibility: args.visibility ?? "public",
           artifactKind: args.artifactKind ?? "hosted-site",
           spaFallback: false,
-          files: [
-            hostedTextFile(
-              "/index.html",
-              args.html ?? `<h1>${args.title}</h1>`,
-            ),
-          ],
+          files: [hostedTextFile("/index.html", html)],
         },
       }),
       [200],
     );
+    await uploadHostedTextFiles(prepared.body, { "/index.html": html });
     const completed = await accept(
       hostApi().complete({
         headers: tokenHeaders,
@@ -2070,6 +2094,9 @@ describe("artifact catalog with dispatched Runs", () => {
         }),
         [200],
       );
+      await uploadHostedTextFiles(dep1.body, {
+        "/index.html": "<h1>Version 1</h1>",
+      });
       await runsApi.grantProEntitlement(actor);
 
       const [thread1, thread2] = await Promise.all([
@@ -2124,6 +2151,9 @@ describe("artifact catalog with dispatched Runs", () => {
         }),
         [200],
       );
+      await uploadHostedTextFiles(dep2.body, {
+        "/index.html": "<h1>Version 2</h1>",
+      });
       expect(dep2.body).toMatchObject({
         siteId: dep1.body.siteId,
         publicSlug: dep1.body.publicSlug,
@@ -2163,6 +2193,9 @@ describe("artifact catalog with dispatched Runs", () => {
         }),
         [200],
       );
+      await uploadHostedTextFiles(dep3.body, {
+        "/index.html": "<h1>Version 3</h1>",
+      });
       expect(dep3.body).toMatchObject({
         siteId: dep1.body.siteId,
         publicSlug: dep1.body.publicSlug,
@@ -2243,6 +2276,9 @@ describe("artifact catalog with dispatched Runs", () => {
       }),
       [200],
     );
+    await uploadHostedTextFiles(dep1.body, {
+      "/index.html": "<h1>Owner Portal v1</h1>",
+    });
     await accept(
       hostApi().complete({
         headers,
@@ -2265,6 +2301,9 @@ describe("artifact catalog with dispatched Runs", () => {
       }),
       [200],
     );
+    await uploadHostedTextFiles(dep2.body, {
+      "/index.html": "<h1>Owner Portal v2</h1>",
+    });
     const completed2 = await accept(
       hostApi().complete({
         headers,
@@ -2332,6 +2371,9 @@ describe("artifact catalog with dispatched Runs", () => {
       }),
       [200],
     );
+    await uploadHostedTextFiles(dep.body, {
+      "/index.html": "<h1>Owner Portal</h1>",
+    });
     const completed = await accept(
       hostApi().complete({
         headers,

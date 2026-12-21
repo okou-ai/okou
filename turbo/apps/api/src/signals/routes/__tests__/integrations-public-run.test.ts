@@ -921,6 +921,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       await inbox.receive(
         inbox.mention("Occupy the only active run slot", 1, "C_OCCUPIED"),
       );
+      mockEnv("APP_URL", "https://app.okou.ai");
       const waiting = inbox.mention(
         "Queue this independent request",
         2,
@@ -933,28 +934,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         expect.objectContaining({
           channel: waiting.channel,
           thread_ts: waiting.ts,
-          text: expect.stringContaining("All cloud computers are busy"),
-        }),
-      );
-      mockEnv("APP_URL", "https://app.okou.ai");
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(
-        inbox.owner.actor,
-        {
-          [FeatureSwitchKey.Computers]: true,
-        },
-      );
-      const next = inbox.mention(
-        "Queue after enabling Computers",
-        3,
-        "C_COMPUTERS",
-      );
-      await inbox.owner.run(() => {
-        return slackDelivery(inbox.home.teamId, next);
-      });
-      expect(outboundSlack()).toContainEqual(
-        expect.objectContaining({
-          channel: next.channel,
-          thread_ts: next.ts,
           text: expect.stringContaining("https://app.okou.ai/computers"),
         }),
       );

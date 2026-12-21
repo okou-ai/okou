@@ -8,6 +8,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { hostRoutes } from "../host";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -111,7 +112,7 @@ async function decide(delivery: Delivery) {
 }
 
 async function prepare(owner: ApiTestUser, site: string, content: string) {
-  return await host.prepareHostedSite(owner, {
+  const prepared = await host.prepareHostedSite(owner, {
     site,
     title: "Delivery site",
     visibility: "public",
@@ -119,6 +120,8 @@ async function prepare(owner: ApiTestUser, site: string, content: string) {
     spaFallback: false,
     files: [htmlFile(content)],
   });
+  await uploadHostedTextFiles(prepared, { "/index.html": content });
+  return prepared;
 }
 
 /**

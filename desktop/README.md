@@ -116,8 +116,8 @@ time. `observedDurationMs` retains its original meaning: time since the first
 failure was captured, excluding that operation. The initial info event preserves
 correlation evidence when a process exits without delivering a terminal summary.
 Request diagnostics include client request/session IDs, HTTP status, response byte
-count, duration, and bounded response headers (`cf-ray`, `x-vercel-id`,
-`x-vercel-cache`, `x-request-id`, `server`, `content-type`, and `retry-after`).
+count, duration, and bounded response headers (`cf-ray`, `x-request-id`,
+`server`, `content-type`, and `retry-after`).
 A forced 401 refresh retains both wire attempts with distinct request IDs.
 HTTP metadata is recorded before JSON decoding, so HTML edge errors remain
 attributable. Non-2xx responses with non-JSON bodies retain their HTTP status,

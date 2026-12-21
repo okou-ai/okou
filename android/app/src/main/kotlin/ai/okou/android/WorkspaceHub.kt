@@ -464,6 +464,7 @@ internal fun WorkspaceHubPane(
                 }
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
+                model = computers,
                 state = computersState,
                 scope = computersDirectory.scope,
                 query = searchState.keyword,

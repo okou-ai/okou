@@ -2,6 +2,10 @@ import { workspaceMcpOnly } from "./google-workspace-access";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { command } from "ccstate";
 import {
+  isSingleSelectEnumField,
+  mcpElicitationFieldOptions,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
+import {
   productAllowsTool,
   toolNameSchema,
 } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
@@ -13,6 +17,7 @@ import { nowDate } from "../../lib/time";
 import { notFound, conflict, resourceUnavailable } from "../../lib/error";
 import {
   allowedMcpTools,
+  isGmailTrashTool,
   needsGmailAttachmentCheck,
   permitsToolArguments,
   type StoredToolRule,
@@ -57,6 +62,7 @@ function prepareCall(
   view: ToolView,
   grant: StoredToolRule | null,
   previous: ToolContinuation | null,
+  remediation: boolean,
 ) {
   const { slug, toolName } = request;
   if (request.action === "resume") {
@@ -99,6 +105,7 @@ function prepareCall(
     slug,
     target.toolPermissions,
     overrides,
+    remediation,
   ).includes(toolName);
   return {
     input,
@@ -114,6 +121,37 @@ function providerReplay(previous: ToolContinuation | null) {
   }
   const { key, state, payload } = previous.state.prompt;
   return { key, state, payload, answer: previous.answer };
+}
+
+function permitsRemediatedGmailRequest(request: ToolRequest) {
+  const { slug, toolName } = request;
+  if (needsGmailAttachmentCheck(slug, toolName)) {
+    return false;
+  }
+  if (request.action !== "confirm" || !isGmailTrashTool(slug, toolName)) {
+    return true;
+  }
+  const { prompt } = request;
+  const { properties, required } = prompt.payload.requestedSchema;
+  const field = properties.approval_choice;
+  if (
+    !prompt.state ||
+    prompt.key !== "approval_choice" ||
+    !required?.includes("approval_choice") ||
+    Object.keys(properties).length !== 1 ||
+    !field ||
+    !isSingleSelectEnumField(field)
+  ) {
+    return false;
+  }
+  const options = mcpElicitationFieldOptions(field)?.map(({ value }) => {
+    return value;
+  });
+  return (
+    options?.length === 2 &&
+    options.includes("ALLOW_ONCE") &&
+    options.includes("DENY_ONCE")
+  );
 }
 
 // Only approval requests and saved answers need the API. Recheck the grant
@@ -135,12 +173,17 @@ export const runConnectorTool$ = command(
     const { toolName } = request;
     if (
       !toolNameSchema.safeParse(toolName).success ||
-      !productAllowsTool(slug, toolName) ||
-      (needsGmailAttachmentCheck(slug, toolName) &&
-        workspaceMcpOnly(
-          await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
-        ))
+      !productAllowsTool(slug, toolName)
     ) {
+      return unavailable;
+    }
+    const remediation =
+      (needsGmailAttachmentCheck(slug, toolName) ||
+        isGmailTrashTool(slug, toolName)) &&
+      workspaceMcpOnly(
+        await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
+      );
+    if (remediation && !permitsRemediatedGmailRequest(request)) {
       return unavailable;
     }
     const chat = chatThreadId ? { orgId, userId, chatThreadId } : null;
@@ -148,7 +191,7 @@ export const runConnectorTool$ = command(
       request.action === "resume" && chat
         ? await set(consumeToolForm$, chat, request, undefined, signal)
         : null;
-    const call = prepareCall(request, view, grant, previous);
+    const call = prepareCall(request, view, grant, previous, remediation);
     if ("status" in call) {
       return call;
     }

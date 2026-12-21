@@ -114,7 +114,6 @@ struct ChatSettingsView: View {
         }
         StoreProvider(store.settingsResources.store) {
           SettingsConnectionsSection(
-            resources: store.settingsResources.remoteDevices,
             openConnectors: openConnectors, openRemoteDevices: openRemoteDevices)
           SettingsModelsSection(models: store.modelStore)
         }
@@ -213,8 +212,7 @@ struct ChatSettingsView: View {
       }
       .navigationDestination(isPresented: $showsRemoteDevices) {
         StoreProvider(store.settingsResources.store) {
-          ComputerDestination(
-            resources: store.settingsResources.remoteDevices, webURL: store.webURL)
+          ComputersView(resources: store.settingsResources.remoteDevices)
         }
       }
       .onChange(of: scenePhase) { _, current in

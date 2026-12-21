@@ -11,7 +11,6 @@ final class RemoteDeviceApprovalStore {
   struct Presentation: Equatable {
     var outcome: Outcome = .requested
     var duration: ChatRemoteDevices.Policy = .oneHour
-    var enabled = false
     var working = false
     var failed = false
   }
@@ -31,7 +30,7 @@ final class RemoteDeviceApprovalStore {
 
   init(
     action: ChatRemoteDeviceApprovalAction, resources: RemoteDeviceResources,
-    graph: CCState.Store, thread: ChatThread, batchEnabled: Computed<Bool>, commands: ChatCommands,
+    graph: CCState.Store, thread: ChatThread, commands: ChatCommands,
     didContinue: @escaping @MainActor () async -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didInteract: @escaping @MainActor (RemoteDeviceApprovalStore) -> Void
@@ -45,11 +44,7 @@ final class RemoteDeviceApprovalStore {
     self.didFail = didFail
     self.didInteract = didInteract
     let state = state
-    presentation = Computed { get in
-      var value = try get(state)
-      value.enabled = action.batch == nil ? true : try get(batchEnabled)
-      return value
-    }
+    presentation = Computed { get in try get(state) }
   }
 
   func activate() { active = true }
@@ -90,7 +85,6 @@ final class RemoteDeviceApprovalStore {
     defer { update { $0.working = false } }
     do {
       let current = try graph.get(presentation)
-      guard current.enabled else { return }
       let outcome = current.outcome
       if outcome == .requested {
         try await resources.approve(action, duration: current.duration)
@@ -159,17 +153,6 @@ private struct RemoteDeviceApprovalCardContent: View {
 
   var body: some View {
     let value = presentation ?? .init()
-    if value.enabled {
-      review(value)
-    } else {
-      ChatCardSummary(
-        title: String(localized: "Remote device access"), icon: "monitor",
-        subtitle: nil, status: String(localized: "This device is unavailable."),
-        showsDisclosure: false)
-    }
-  }
-
-  private func review(_ value: RemoteDeviceApprovalStore.Presentation) -> some View {
     Button {
       showsDetails = true
     } label: {

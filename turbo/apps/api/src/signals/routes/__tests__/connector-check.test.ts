@@ -349,6 +349,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
     const [
       alias,
       unknownAlias,
+      invalidName,
       githubAlias,
       githubMismatch,
       githubNotOwned,
@@ -363,6 +364,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
         mode: "environment",
         environmentName: "NOT_A_KNOWN_ALIAS",
       }),
+      checkBody(member, { mode: "environment", environmentName: "GH_TOKEN\0" }),
       checkBody(member, { ...get(userUrl), environmentName: "GH_TOKEN" }),
       checkBody(member, { ...get(userUrl), connectorSlug: "slack" }),
       checkBody(member, {
@@ -394,6 +396,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
       permission: null,
     });
     expect(unknownAlias).toStrictEqual({ outcome: "unknown-environment" });
+    expect(invalidName).toStrictEqual({ outcome: "unknown-environment" });
     expect(githubAlias).toMatchObject({
       outcome: "resolved",
       connector: { target: github },

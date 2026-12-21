@@ -133,9 +133,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut pending = std::collections::HashMap::new();
     let mut chrome = super::chrome::Host::default();
     let mut chrome_status = ctx.chrome.changed();
-    let mut preparing = false;
-    let mut update_ready = false;
-    let mut retry = tokio::time::interval(Duration::from_secs(1));
     loop {
         let line = tokio::select! {
             Ok(()) = chrome_status.changed() => {
@@ -180,13 +177,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 Ok(Some(line)) => line,
                 _ => break,
             },
-            _ = retry.tick(), if preparing => {
-                if !ctx.has_active_sessions() && ctx.terminals.is_empty() && super::exec_job::idle() {
-                    update_ready = true;
-                    preparing = false;
-                    stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
-                    stdout.flush().await.map_err(|e| e.to_string())?;
-                }
+            _ = ctx.updates.ready.notified() => {
+                stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
             }
         };
@@ -283,7 +276,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             ControlMessage::ChromeManage { profile, name } => ctx.chrome.manage(profile, name),
             ControlMessage::PrepareUpdate => {
                 chrome.stop(&ctx);
-                preparing = !update_ready;
+                ctx.updates.prepare();
             }
             ControlMessage::DevAgentAccessRevoked => {
                 if interop {

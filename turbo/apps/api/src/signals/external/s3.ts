@@ -15,12 +15,12 @@ import {
   ListObjectsV2Command,
   ListPartsCommand,
   PutObjectCommand,
-  type PutObjectCommandOutput,
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type { R2Bucket } from "@cloudflare/workers-types";
 import {
   CURRENT_LINK_LAYOUT,
   linkLayoutSegment,
@@ -454,7 +454,38 @@ const hostedSitesPublicS3Client$ = computed((get): S3Client => {
     : get(hostedSitesS3Client$);
 });
 
-/** SDK calls, including failures and each LIST page; excludes SDK-internal retries. */
+// A bucket name alone must never upgrade the caller's storage authority.
+// Match the existing credential scope as well as the configured bucket.
+function boundBucket(client$: Computed<S3Client>, bucket: string) {
+  const storage = currentRequestRuntime()?.storage;
+  if (!storage) {
+    return undefined;
+  }
+  if (client$ === s3Client$ && bucket === env("R2_USER_STORAGES_BUCKET_NAME")) {
+    return storage.USER_STORAGES_BUCKET;
+  }
+  if (
+    client$ === userArtifactsS3Client$ &&
+    bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
+  ) {
+    return storage.PUBLIC_ARTIFACTS_BUCKET;
+  }
+  if (
+    client$ === privateArtifactsS3Client$ &&
+    bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
+  ) {
+    return storage.PRIVATE_ARTIFACTS_BUCKET;
+  }
+  if (
+    client$ === hostedSitesS3Client$ &&
+    bucket === env("R2_HOSTED_SITES_BUCKET_NAME")
+  ) {
+    return storage.HOSTED_SITES_BUCKET;
+  }
+  return undefined;
+}
+
+/** Storage operations, including failures and each LIST page. */
 export interface S3ObjectReadCounts {
   head: number;
   list: number;
@@ -486,6 +517,28 @@ export const listS3Objects$ = command(
       prefix,
       undefined,
       signal,
+    );
+  },
+);
+
+export const listHostedDeploymentSizes$ = command(
+  async (
+    { get },
+    bucket: string,
+    deploymentPrefix: string,
+    signal: AbortSignal,
+  ) => {
+    const objects = await listS3ObjectsWithClient(
+      get(hostedSitesS3Client$),
+      bucket,
+      `${deploymentPrefix}/`,
+      undefined,
+      signal,
+    );
+    return new Map(
+      objects.map(({ key, size }) => {
+        return [key, size] as const;
+      }),
     );
   },
 );
@@ -525,7 +578,14 @@ async function listS3ObjectsWithClient(
       }
     }
 
-    continuationToken = response.NextContinuationToken;
+    const next = response.NextContinuationToken;
+    if (
+      (response.IsTruncated && !next) ||
+      (next && next === continuationToken)
+    ) {
+      throw new Error("S3 object listing did not advance");
+    }
+    continuationToken = next;
   } while (continuationToken);
 
   return objects;
@@ -651,12 +711,17 @@ function deleteS3ObjectsWithClient(
     if (keys.length === 0) {
       return;
     }
-    await deleteS3ObjectBatches(get(client$), bucket, keys, signal);
+    await deleteS3ObjectBatches(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      keys,
+      signal,
+    );
   });
 }
 
 async function deleteS3ObjectBatches(
-  client: S3Client,
+  client: S3Client | R2Bucket,
   bucket: string,
   keys: readonly string[],
   signal?: AbortSignal,
@@ -667,15 +732,20 @@ async function deleteS3ObjectBatches(
     offset < keys.length;
     offset += S3_DELETE_OBJECTS_LIMIT
   ) {
+    signal?.throwIfAborted();
+    const batch = keys.slice(offset, offset + S3_DELETE_OBJECTS_LIMIT);
+    if (!("send" in client)) {
+      await client.delete(batch);
+      signal?.throwIfAborted();
+      continue;
+    }
     const response = await client.send(
       new DeleteObjectsCommand({
         Bucket: bucket,
         Delete: {
-          Objects: keys
-            .slice(offset, offset + S3_DELETE_OBJECTS_LIMIT)
-            .map((Key) => {
-              return { Key };
-            }),
+          Objects: batch.map((Key) => {
+            return { Key };
+          }),
         },
       }),
       signal ? { abortSignal: signal } : undefined,
@@ -733,15 +803,37 @@ interface BoundedS3Read {
   readonly maxBytes: number;
 }
 
+async function getObject(
+  client: S3Client | R2Bucket,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if ("send" in client) {
+    return await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: signal },
+    );
+  }
+  const object = await client.get(key);
+  if (!object) {
+    signal?.throwIfAborted();
+    throw Object.assign(new Error("Object not found"), { name: "NoSuchKey" });
+  }
+  return {
+    Body: object.body,
+    ContentLength: object.size,
+    ETag: object.httpEtag,
+  };
+}
+
 async function readBoundedS3Object(
-  client: S3Client,
+  client: S3Client | R2Bucket,
   args: BoundedS3Read,
   signal: AbortSignal,
 ): Promise<Buffer> {
-  const response = await client.send(
-    new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
-    { abortSignal: signal },
-  );
+  const response = await getObject(client, args.bucket, args.key, signal);
   return readS3ObjectBody(
     response,
     args.key,
@@ -757,8 +849,9 @@ export const downloadS3BufferWithMaxBytes$ = command(
     args: BoundedS3Read,
     signal: AbortSignal,
   ): Promise<Buffer> => {
+    const client$ = s3ClientForBucket(args.bucket);
     return await readBoundedS3Object(
-      get(s3ClientForBucket(args.bucket)),
+      boundBucket(client$, args.bucket) ?? get(client$),
       args,
       signal,
     );
@@ -896,12 +989,14 @@ function downloadS3BufferWithClient(
   signal?: AbortSignal,
 ): Computed<Promise<Buffer>> {
   return computed(async (get): Promise<Buffer> => {
-    const client = get(client$);
     const startedAt = performance.now();
     const downloaded = await settle(
-      client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
-        abortSignal: signal,
-      }),
+      getObject(
+        boundBucket(client$, bucket) ?? get(client$),
+        bucket,
+        key,
+        signal,
+      ),
     );
     if (!downloaded.ok) {
       options.onFailure?.({
@@ -1024,12 +1119,12 @@ export const readArtifactPreviewBytes$ = command(
     signal: AbortSignal,
   ) => {
     const hostedHtml = operation === "read_hosted_preview_html";
-    const client = get(
-      hostedHtml ? hostedSitesS3Client$ : s3ClientForBucket(source.bucket),
-    );
+    const client$ = hostedHtml
+      ? hostedSitesS3Client$
+      : s3ClientForBucket(source.bucket);
     const result = await settle(
       readBoundedS3Object(
-        client,
+        boundBucket(client$, source.bucket) ?? get(client$),
         { ...source, maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024 },
         signal,
       ),
@@ -1044,9 +1139,7 @@ export const readArtifactPreviewBytes$ = command(
 
 /**
  * Generate a presigned PUT URL so the browser/CLI can upload a file body
- * directly to R2. The body never passes through the api runtime, which
- * bypasses the Vercel ~4.5 MB body cap. Callers materialize the URL once
- * per upload; the signature is short-lived and not persistable.
+ * directly to R2. Generate one short-lived signature per upload.
  */
 export function generatePresignedPutUrl(
   bucket: string,
@@ -1620,17 +1713,39 @@ interface PutS3ObjectArgs {
   readonly ifNoneMatch?: "*";
 }
 
-function createPutS3ObjectCommand(args: PutS3ObjectArgs): PutObjectCommand {
-  return new PutObjectCommand({
-    Bucket: args.bucket,
-    Key: args.key,
-    Body: args.body,
-    ContentType: args.contentType,
-    Metadata: args.metadata,
-    ...(args.ifNoneMatch === undefined
-      ? {}
-      : { IfNoneMatch: args.ifNoneMatch }),
-  });
+// Conditional writes use S3's existing atomic 412 contract.
+function writableBucket(client$: Computed<S3Client>, args: PutS3ObjectArgs) {
+  return args.ifNoneMatch ? undefined : boundBucket(client$, args.bucket);
+}
+
+async function writeObject(
+  client: S3Client | R2Bucket,
+  args: PutS3ObjectArgs,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  signal?.throwIfAborted();
+  if (!("send" in client)) {
+    const result = await client.put(args.key, args.body, {
+      httpMetadata: { contentType: args.contentType },
+      customMetadata: args.metadata,
+    });
+    signal?.throwIfAborted();
+    return result.httpEtag;
+  }
+  const result = await client.send(
+    new PutObjectCommand({
+      Bucket: args.bucket,
+      Key: args.key,
+      Body: args.body,
+      ContentType: args.contentType,
+      Metadata: args.metadata,
+      ...(args.ifNoneMatch === undefined
+        ? {}
+        : { IfNoneMatch: args.ifNoneMatch }),
+    }),
+    signal ? { abortSignal: signal } : undefined,
+  );
+  return result.ETag;
 }
 
 /** Write plain request data using the adapter's existing bucket clients. */
@@ -1640,7 +1755,6 @@ export const putS3Object$ = command(
     args: PutS3ObjectArgs,
     signal?: AbortSignal,
   ): Promise<void> => {
-    const client = get(s3ClientForBucket(args.bucket));
     const registryBucket = publicArtifactWriteRegistrationBucket(
       args.bucket,
       args,
@@ -1653,9 +1767,11 @@ export const putS3Object$ = command(
         signal,
       );
     }
-    await client.send(
-      createPutS3ObjectCommand(args),
-      signal ? { abortSignal: signal } : undefined,
+    const client$ = s3ClientForBucket(args.bucket);
+    await writeObject(
+      writableBucket(client$, args) ?? get(client$),
+      args,
+      signal,
     );
   },
 );
@@ -1683,13 +1799,13 @@ function sendPutS3Object(
   client$: Computed<S3Client>,
   args: PutS3ObjectArgs,
   signal?: AbortSignal,
-): Computed<Promise<PutObjectCommandOutput>> {
-  return computed(async (get): Promise<PutObjectCommandOutput> => {
-    const client = get(client$);
+): Computed<Promise<string | undefined>> {
+  return computed(async (get) => {
     await get(publicArtifactWriteRegistration(args.bucket, args, signal));
-    return await client.send(
-      createPutS3ObjectCommand(args),
-      signal ? { abortSignal: signal } : undefined,
+    return await writeObject(
+      writableBucket(client$, args) ?? get(client$),
+      args,
+      signal,
     );
   });
 }
@@ -1714,10 +1830,10 @@ export function putS3ObjectReturningEtag(
         signal,
       ),
     );
-    if (!stored.ETag) {
+    if (!stored) {
       throw new Error(`S3 put returned no revision for ${key}`);
     }
-    return stored.ETag;
+    return stored;
   });
 }
 
@@ -1981,9 +2097,11 @@ export function readHostedSiteSnapshotSource(
   signal: AbortSignal,
 ) {
   return computed(async (get) => {
-    const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key }),
-      { abortSignal: signal },
+    const response = await getObject(
+      boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
     );
     const buffer = await readS3ObjectBody(
       response,
@@ -2064,9 +2182,11 @@ export function readArtifactSharePolicyObject(
   signal: AbortSignal,
 ) {
   return computed(async (get) => {
-    const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key }),
-      { abortSignal: signal },
+    const response = await getObject(
+      boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
     );
     const buffer = await readS3ObjectBody(response, key, {}, signal);
     if (!response.ETag) {
@@ -2083,11 +2203,13 @@ export const readArtifactSharePolicyObject$ = command(
     args: { readonly bucket: string; readonly key: string },
     signal: AbortSignal,
   ) => {
-    const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
-      { abortSignal: signal },
+    const response = await getObject(
+      boundBucket(hostedSitesS3Client$, args.bucket) ??
+        get(hostedSitesS3Client$),
+      args.bucket,
+      args.key,
+      signal,
     );
-    signal.throwIfAborted();
     const buffer = await readS3ObjectBody(response, args.key, {}, signal);
     if (!response.ETag) {
       throw new Error("Artifact sharing policy has no storage revision");
@@ -2221,13 +2343,15 @@ export function s3ObjectHead(
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<S3ObjectHead>> {
-  const client$ = s3ClientForBucket(bucket);
-  return computed(async (get) => {
-    return await s3ObjectHeadWithClient(
-      get(client$),
+  return computed(async (get): Promise<S3ObjectHead> => {
+    if (counts) {
+      counts.head += 1;
+    }
+    const client$ = s3ClientForBucket(bucket);
+    return await objectHead(
+      boundBucket(client$, bucket) ?? get(client$),
       bucket,
       key,
-      counts,
       signal,
     );
   });
@@ -2235,45 +2359,70 @@ export function s3ObjectHead(
 
 export const s3ObjectHead$ = command(
   async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
-    return await s3ObjectHeadWithClient(
-      get(s3ClientForBucket(bucket)),
+    const client$ = s3ClientForBucket(bucket);
+    return await objectHead(
+      boundBucket(client$, bucket) ?? get(client$),
       bucket,
       key,
-      undefined,
       signal,
     );
   },
 );
 
-async function s3ObjectHeadWithClient(
-  client: S3Client,
+async function lookupObject(
+  client: S3Client | R2Bucket,
   bucket: string,
   key: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
-): Promise<S3ObjectHead> {
-  if (counts) {
-    counts.head += 1;
+) {
+  signal?.throwIfAborted();
+  if (!("send" in client)) {
+    const object = await client.head(key);
+    signal?.throwIfAborted();
+    return object ?? undefined;
   }
   const result = await settle(
     client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
       abortSignal: signal,
     }),
   );
-  if (!result.ok) {
-    if (isS3NotFoundError(result.error)) {
-      return { kind: "missing" };
-    }
-    throw result.error;
+  signal?.throwIfAborted();
+  if (result.ok) {
+    return result.value;
   }
+  if (isS3NotFoundError(result.error)) {
+    return undefined;
+  }
+  throw result.error;
+}
 
+async function objectHead(
+  client: S3Client | R2Bucket,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+): Promise<S3ObjectHead> {
+  const object = await lookupObject(client, bucket, key, signal);
+  if (!object) {
+    return { kind: "missing" };
+  }
+  if ("httpEtag" in object) {
+    return {
+      kind: "found",
+      contentLength: object.size,
+      contentType: object.httpMetadata?.contentType,
+      lastModified: object.uploaded,
+      metadata: object.customMetadata ?? {},
+      etag: object.httpEtag,
+    };
+  }
   return {
     kind: "found",
-    contentLength: result.value.ContentLength,
-    contentType: result.value.ContentType,
-    lastModified: result.value.LastModified,
-    metadata: result.value.Metadata ?? {},
-    etag: result.value.ETag,
+    contentLength: object.ContentLength,
+    contentType: object.ContentType,
+    lastModified: object.LastModified,
+    metadata: object.Metadata ?? {},
+    etag: object.ETag,
   };
 }
 
@@ -2281,7 +2430,15 @@ export function s3ObjectExists(
   bucket: string,
   key: string,
 ): Computed<Promise<boolean>> {
-  return s3ObjectExistsWithClient(s3ClientForBucket(bucket), bucket, key);
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    const object = await lookupObject(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+    );
+    return object !== undefined;
+  });
 }
 
 export const checkS3ObjectExists$ = command(
@@ -2291,53 +2448,34 @@ export const checkS3ObjectExists$ = command(
     key: string,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    return await headObjectExists(
-      get(s3ClientForBucket(bucket)),
+    const client$ = s3ClientForBucket(bucket);
+    const object = await lookupObject(
+      boundBucket(client$, bucket) ?? get(client$),
       bucket,
       key,
       signal,
     );
+    return object !== undefined;
   },
 );
 
-function s3ObjectExistsWithClient(
-  client$: Computed<S3Client>,
-  bucket: string,
-  key: string,
-): Computed<Promise<boolean>> {
-  return computed((get): Promise<boolean> => {
-    return headObjectExists(get(client$), bucket, key);
-  });
-}
-
-async function headObjectExists(
-  client: S3Client,
-  bucket: string,
-  key: string,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  signal?.throwIfAborted();
-  const result = await settle(
-    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
-      abortSignal: signal,
-    }),
-  );
-  signal?.throwIfAborted();
-  if (result.ok) {
-    return true;
-  }
-  if (isS3NotFoundError(result.error)) {
-    return false;
-  }
-  throw result.error;
-}
-
-export function hostedSitesS3ObjectExists(
-  bucket: string,
-  key: string,
-): Computed<Promise<boolean>> {
-  return s3ObjectExistsWithClient(hostedSitesS3Client$, bucket, key);
-}
+export const headHostedSiteFileSize$ = command(
+  async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
+    const head = await objectHead(
+      boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
+    );
+    if (head.kind === "missing") {
+      return undefined;
+    }
+    if (head.contentLength === undefined) {
+      throw new Error("Hosted file metadata is missing the content length");
+    }
+    return head.contentLength;
+  },
+);
 
 /** One small page, including uploads whose creation receipt was never saved. */
 export function listMultipartS3UploadsPage(

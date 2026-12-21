@@ -38,29 +38,6 @@ internal typealias RemoteWireAction = RemoteDevicePolicyAction
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     @Test
-    fun batchSwitchDoesNotDisableSingleApprovals() = runFixture { fixture ->
-        fixture.batchesEnabled = false
-        fixture.servicePolicies =
-            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-        val single = serviceRequest(RemoteDeviceService.CONTROL)
-        val item =
-            RemoteBatchItem(
-                single.deviceId,
-                RemoteDeviceService.CONTROL,
-                single.reason,
-                listOf(RemoteDeviceService.EXEC),
-            )
-        val batch = single.copy(actionId = "other", batch = RemoteBatch("[]", listOf(item)))
-        fixture.activate(single)
-        fixture.activate(batch)
-        assertTrue(fixture.state(single).canAllow)
-        assertEquals(Status.Unavailable, fixture.status(batch))
-        fixture.batchesEnabled = true
-        fixture.emitDirectoryChange()
-        assertTrue(fixture.state(batch).canAllow)
-    }
-
-    @Test
     fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runFixture { fixture ->
         val model = fixture.model
         val holdGrant = CompletableDeferred<Unit>()
@@ -612,7 +589,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun batchCapabilitySurvivesUnrelatedSingleCardAndFailedRefreshes() = runFixture { fixture ->
+    fun batchAvailabilitySurvivesUnrelatedSingleCardAndFailedRefreshes() = runFixture { fixture ->
         fixture.servicePolicies =
             listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
         val single = serviceRequest(RemoteDeviceService.CONTROL)
@@ -621,14 +598,10 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.activate(single, batch)
         assertTrue(fixture.state(batch).canAllow)
 
-        // Deactivating the batch card while the single card refreshes must not clobber
-        // batchesEnabled.
         fixture.model.deactivate(batch)
         fixture.emitDirectoryChange()
         fixture.activate(batch)
         assertTrue(fixture.state(batch).canAllow)
-
-        // A failing refresh must also retain the last confirmed batch capability.
         var failRead = true
         val original = fixture.readDirectory
         fixture.readDirectory = {
@@ -645,83 +618,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.emitDirectoryChange()
         assertTrue(fixture.state(batch).canAllow)
     }
-
-    @Test
-    fun batchSwitchCheckUsesBoundedRetryOnTransientFailure() = runFixture { fixture ->
-        fixture.servicePolicies =
-            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-        val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
-        var attempts = 0
-        fixture.readBatchesEnabled = {
-            attempts++
-            if (attempts < 3) throw httpError(503, retryAfterSeconds = 0)
-            true
-        }
-
-        fixture.model.activate(batch)
-        fixture.advance(10.seconds)
-
-        assertEquals(3, attempts)
-        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-        assertTrue(fixture.state(batch).canAllow)
-    }
-
-    @Test
-    fun batchCardAfterSingleCardLoadWaitsForBatchSwitchBeforeProjectingAvailability() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-            val single = serviceRequest(RemoteDeviceService.CONTROL)
-            val batch = batchRequest(single)
-            val switchGate = CompletableDeferred<Boolean>()
-            fixture.readBatchesEnabled = { switchGate.await() }
-
-            fixture.activate(single)
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertTrue(fixture.state(single).canAllow)
-
-            // Even before activate(batch) completes, an unresolved batch switch does not flash
-            // Unavailable.
-            val beforeSwitch = fixture.state(batch)
-            assertEquals(Status.Ready, beforeSwitch.status)
-            assertFalse(beforeSwitch.hasLoadedDirectory)
-
-            fixture.model.activate(batch)
-            fixture.run()
-            assertEquals(Status.Ready, fixture.status(batch))
-            assertFalse(fixture.state(batch).hasLoadedDirectory)
-
-            switchGate.complete(true)
-            fixture.run()
-            assertTrue(fixture.state(batch).hasLoadedDirectory)
-            assertTrue(fixture.state(batch).canAllow)
-        }
-
-    @Test
-    fun batchCardWithAlreadyActiveGrantWaitsForBatchSwitchBeforeProjectingAllowed() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW))
-            val single = serviceRequest(RemoteDeviceService.CONTROL)
-            val batch = batchRequest(single)
-            val switchGate = CompletableDeferred<Boolean>()
-            fixture.readBatchesEnabled = { switchGate.await() }
-
-            fixture.activate(single)
-            assertEquals(Status.Allowed, fixture.status(single))
-
-            val beforeSwitch = fixture.state(batch)
-            assertEquals(Status.Ready, beforeSwitch.status)
-            assertFalse(beforeSwitch.canContinue)
-
-            fixture.model.activate(batch)
-            fixture.run()
-            assertEquals(Status.Ready, fixture.status(batch))
-
-            switchGate.complete(false)
-            fixture.run()
-            assertEquals(Status.Unavailable, fixture.status(batch))
-        }
 
     @Test
     fun selectedDurationPersistsAcrossOffscreenDeactivateAndResetsOnClearOrGrant() =
@@ -753,7 +649,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         }
 
     @Test
-    fun permanentlyUnavailableBatchDoesNotBlockNextBatchCapabilityCheck() = runFixture { fixture ->
+    fun permanentlyUnavailableBatchDoesNotBlockNextBatch() = runFixture { fixture ->
         fixture.servicePolicies =
             listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
         val single = serviceRequest(RemoteDeviceService.CONTROL)
@@ -801,95 +697,36 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun batchSwitchFailureDoesNotBreakSiblingSingleCardAndResolvesIndependentlyOfDirectoryEpoch() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-            val single = serviceRequest(RemoteDeviceService.EXEC, callbackPrompt = null)
-            val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+    fun forbidden403EvictsCachedDirectoryAndStopsPendingRefreshes() = runFixture { fixture ->
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        val single = serviceRequest(RemoteDeviceService.CONTROL)
+        val batch = batchRequest(single)
+        fixture.activate(single, batch)
+        assertTrue(fixture.state(single).canAllow)
+        assertTrue(fixture.state(batch).canAllow)
 
-            // A failing batch switch check must leave sibling single cards ready and usable.
-            fixture.readBatchesEnabled = { throw httpError(503, retryAfterSeconds = 0) }
-            fixture.model.activate(single)
-            fixture.model.activate(batch)
-            fixture.advance(10.seconds)
-
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertTrue(fixture.state(single).canAllow)
-            assertFalse(fixture.state(single).directoryFailed)
-            assertTrue(fixture.state(batch).directoryFailed)
-            assertFalse(fixture.state(batch).hasLoadedDirectory)
-            assertFalse(fixture.state(batch).canAllow)
-
-            // Recovering the batch switch while a sibling single-card approval advances
-            // directoryEpoch still publishes batch capability cleanly.
-            val approvalGate = CompletableDeferred<Unit>()
-            val switchStarted = CompletableDeferred<Unit>()
-            val switchGate = CompletableDeferred<Boolean>()
-            fixture.beforeServiceGrant = { approvalGate.await() }
-            fixture.readBatchesEnabled = {
-                switchStarted.complete(Unit)
-                switchGate.await()
-            }
-
-            fixture.model.allow(single, RemoteDeviceDuration.HOUR_1)
-            fixture.run()
-            fixture.emitDirectoryChange()
-            switchStarted.await()
-
-            approvalGate.complete(Unit)
-            fixture.run()
-
-            switchGate.complete(true)
-            fixture.run()
-
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertTrue(fixture.state(batch).hasLoadedDirectory)
-            assertEquals(Status.Allowed, fixture.status(batch))
-            assertTrue(fixture.state(batch).canContinue)
+        val directoryGate = CompletableDeferred<Unit>()
+        var directoryCalls = 0
+        fixture.readDirectory = {
+            directoryCalls++
+            directoryGate.await()
+            throw httpError(403)
         }
+        fixture.emitDirectoryChange()
+        fixture.run()
+        // Overlapping invalidation during in-flight 403 must be dropped once 403 settles.
+        fixture.emitDirectoryChange()
+        directoryGate.complete(Unit)
+        fixture.run()
 
-    @Test
-    fun forbidden403EvictsCachedDirectoryAndBatchSwitchAndStopsPendingRefreshes() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-            val single = serviceRequest(RemoteDeviceService.CONTROL)
-            val batch = batchRequest(single)
-            fixture.activate(single, batch)
-            assertTrue(fixture.state(single).canAllow)
-            assertTrue(fixture.state(batch).canAllow)
-
-            val directoryGate = CompletableDeferred<Unit>()
-            val switchGate = CompletableDeferred<Unit>()
-            var directoryCalls = 0
-            var switchCalls = 0
-            fixture.readDirectory = {
-                directoryCalls++
-                directoryGate.await()
-                throw httpError(403)
-            }
-            fixture.readBatchesEnabled = {
-                switchCalls++
-                switchGate.await()
-                throw httpError(403)
-            }
-            fixture.emitDirectoryChange()
-            fixture.run()
-            // Overlapping invalidation during in-flight 403 must be dropped once 403 settles.
-            fixture.emitDirectoryChange()
-            directoryGate.complete(Unit)
-            switchGate.complete(Unit)
-            fixture.run()
-
-            assertEquals(1, directoryCalls)
-            assertEquals(1, switchCalls)
-            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
-            assertFalse(fixture.state(single).hasLoadedDirectory)
-            assertFalse(fixture.state(single).canAllow)
-            assertFalse(fixture.state(batch).hasLoadedDirectory)
-            assertFalse(fixture.state(batch).canAllow)
-        }
+        assertEquals(1, directoryCalls)
+        assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+        assertFalse(fixture.state(single).hasLoadedDirectory)
+        assertFalse(fixture.state(single).canAllow)
+        assertFalse(fixture.state(batch).hasLoadedDirectory)
+        assertFalse(fixture.state(batch).canAllow)
+    }
 
     @Test
     fun emptyDurationIntersectionResolvesToUnavailableUnlessAlreadyActive() =
@@ -1033,8 +870,6 @@ internal abstract class RemoteDeviceActionFixture {
                 unifiedAccess = unifiedAccess,
             )
         }
-        var batchesEnabled = true
-        var readBatchesEnabled: suspend () -> Boolean = { batchesEnabled }
         var directoryReads = 0
         var directoryChangedCallbacks = 0
         val model = newOwner()
@@ -1049,7 +884,6 @@ internal abstract class RemoteDeviceActionFixture {
                     ownerScope,
                     { refreshedChats += it },
                     { onSessionFailure(it) },
-                    batchEnabled = { readBatchesEnabled() },
                     clock = clock,
                     onDirectoryChanged = { directoryChangedCallbacks++ },
                 )

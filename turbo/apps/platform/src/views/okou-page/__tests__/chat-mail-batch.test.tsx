@@ -628,7 +628,6 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
       await findBatchStatus(panel, id, "Queued");
     }
     const resultFooter = panel.querySelector("footer");
-    expect(resultFooter).not.toBeNull();
     expect(within(resultFooter!).getByRole("status")).toHaveTextContent(
       "1 sent · 5 queued",
     );

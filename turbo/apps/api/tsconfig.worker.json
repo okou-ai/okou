@@ -13,8 +13,11 @@
     }
   },
   "include": [
+    "src/apns-worker.ts",
     "src/worker.ts",
     "src/__tests__/worker-lifecycle.test.ts",
+    "src/__tests__/worker-host.ts",
+    "src/signals/routes/__tests__/android-push-delivery.test.ts",
     "src/worker-runtime.d.ts",
     "src/worker-unsupported-*.ts"
   ],

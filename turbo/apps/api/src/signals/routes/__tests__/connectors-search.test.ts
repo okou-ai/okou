@@ -61,32 +61,8 @@ describe("GET /api/connectors/search", () => {
     expect(connectors.length).toBeLessThanOrEqual(100);
   });
 
-  it("keeps slug and label search with the original response when disabled", async () => {
-    const member = newMember();
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-    });
-    const matches = await search(member, "GitHub");
-    expect(matches.length).toBeGreaterThan(0);
-    for (const match of matches) {
-      expect(match).toStrictEqual({
-        slug: expect.any(String),
-        label: expect.any(String),
-        description: expect.any(String),
-        authMethods: expect.any(Array),
-      });
-      expect(`${match.slug} ${match.label}`.toLowerCase()).toContain("github");
-    }
-    await expect(search(member, "permission behavior")).resolves.toStrictEqual(
-      [],
-    );
-  });
-
   it("connectors-search-003 ranks exact names and finds descriptions and tags", async () => {
     const member = newMember();
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
     expect((await search(member, "GitHub"))[0]?.slug).toBe("github");
     expect((await search(member, "LLM"))[0]?.slug).toBe("openai");
     await expect(search(member, "permission behavior")).resolves.toContainEqual(
@@ -98,9 +74,6 @@ describe("GET /api/connectors/search", () => {
     "does not find GitHub by the private identifier %s",
     async (keyword) => {
       const member = newMember();
-      await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-      });
       const matches = await search(member, keyword);
       expect(authMethodsOf(matches, "github")).toBeUndefined();
     },
@@ -108,9 +81,6 @@ describe("GET /api/connectors/search", () => {
 
   it("limits matches after ranking and reports the visible total", async () => {
     const member = newMember();
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
     const matches = await search(member, "google");
     const client = setupApp({ context, routes: builtinConnectorsRoutes })(
       builtinConnectorsSearchContract,

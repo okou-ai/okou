@@ -201,7 +201,12 @@ test("chat-header-loading-005 the previous header keeps all actions focusable wh
         return el.getAttribute("aria-label");
       })
       .sort(),
-  ).toStrictEqual(["Artifacts and chats", "More actions", "Share messages"]);
+  ).toStrictEqual([
+    "Artifacts and chats",
+    "More actions",
+    "Remote devices",
+    "Share messages",
+  ]);
   for (const action of actions) {
     expect(action).toHaveAttribute("aria-busy", "false");
   }
@@ -443,7 +448,15 @@ test.each(["mobile", "desktop"] as const)(
     expect(labels).toStrictEqual(
       layout === "desktop"
         ? ["Automations", "Manage emails", "Open browser"]
-        : ["Pin", "Rename", "Mute", "Archive", "Automations", "Open browser"],
+        : [
+            "Pin",
+            "Rename",
+            "Mute",
+            "Archive",
+            "Automations",
+            "Open browser",
+            "Remote devices",
+          ],
     );
     let origin = more;
     if (layout === "desktop") {

@@ -22,6 +22,7 @@ import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -130,7 +131,7 @@ function siteFile(path: string, content: string) {
 /** Publishes a public hosted site whose uploaded index.html has the title. */
 async function publishPublicSite(owner: ApiTestUser, title: string) {
   const host = createHostBddApi(context);
-  const storage = host.captureHostedSitesS3();
+  host.captureHostedSitesS3();
   const html = `<!doctype html><html><head><title>${escapeText(title)}</title></head><body></body></html>`;
   const prepared = await host.prepareHostedSite(owner, {
     site: `site-${randomUUID().slice(0, 8)}`,
@@ -140,11 +141,7 @@ async function publishPublicSite(owner: ApiTestUser, title: string) {
     spaFallback: false,
     files: [siteFile("/index.html", html)],
   });
-  for (const key of storage.objects.keys()) {
-    if (key.endsWith("/index.html")) {
-      storage.objects.set(key, html);
-    }
-  }
+  await uploadHostedTextFiles(prepared, { "/index.html": html });
   await host.completeHostedSite(owner, prepared.deploymentId);
   const aliasUrl = prepared.aliasUrl ?? prepared.url;
   const artifactUrl = prepared.artifactUrl ?? prepared.url;

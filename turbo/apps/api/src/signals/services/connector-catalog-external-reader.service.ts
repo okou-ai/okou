@@ -2,6 +2,7 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorScorer, type SearchableConnector } from "./connector-search";
 import {
   CONNECTOR_SEARCH_LIMIT,
@@ -147,7 +148,7 @@ interface CatalogSearchSnapshotArgs {
   readonly catalog: AcceptedSearchCatalogSnapshot;
   readonly custom: readonly SearchableConnector[];
   readonly limit: number | undefined;
-  readonly skillSlugs: ReadonlySet<string> | null;
+  readonly skillSlugs: ReadonlySet<string>;
   readonly featureStates: ConnectorFeatureStates;
   readonly keyword: string | undefined;
 }
@@ -799,22 +800,6 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  if (skillSlugs === null) {
-    return {
-      connectors: searchEffectiveConnectors(effective, args.keyword).map(
-        ({ connector, authMethods }) => {
-          return {
-            slug: connector.slug,
-            label: connector.label,
-            description: connector.description,
-            authMethods: authMethods.map((method) => {
-              return method.id;
-            }),
-          };
-        },
-      ),
-    };
-  }
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -978,6 +963,7 @@ export function publicConnectorCatalogPermissionDetailsFromSource(
     const detail = permissionDetail(
       entry,
       args.toolsBySlug.get(entry.connector.slug) ?? [],
+      args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
     );
     return detail ? [detail] : [];
   });
@@ -986,6 +972,7 @@ export function publicConnectorCatalogPermissionDetailsFromSource(
 function permissionDetail(
   entry: EffectiveConnector<CatalogPermissionConnector>,
   grantsByName: readonly { name: string }[],
+  remediation: boolean,
 ): PublicConnectorCatalogPermissionDetail | null {
   if (
     onlyServiceRoutes(entry.connector.mcp) &&
@@ -1008,6 +995,7 @@ function permissionDetail(
       firewall,
       grantsByName,
       !onlyServiceRoutes(entry.connector.mcp),
+      remediation,
     );
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(

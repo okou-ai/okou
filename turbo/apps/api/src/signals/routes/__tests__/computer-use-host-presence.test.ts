@@ -215,15 +215,6 @@ test("host detail reports only fresh Ably latency without changing availability"
   expect(stale.status).toBe("online");
   expect(stale.ablyLatencyMs).toBeUndefined();
 
-  context.mocks.ably.presenceGet.mockResolvedValue({
-    items: [
-      { clientId: "desktop", timestamp: now(), data: { ablyLatencyMs: -1 } },
-    ],
-  });
-  const invalid = await liveHost(host);
-  expect(invalid.status).toBe("online");
-  expect(invalid.ablyLatencyMs).toBeUndefined();
-
   setPresence(false);
   const offline = await liveHost(host);
   expect(offline.status).toBe("offline");

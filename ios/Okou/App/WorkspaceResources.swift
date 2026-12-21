@@ -67,7 +67,7 @@ final class WorkspaceResources {
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
     remoteDevices = RemoteDeviceResources(
-      client: client, graph: store, features: featureSnapshot,
+      client: client, graph: store,
       lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -212,7 +212,6 @@ final class RemoteDeviceResources {
   }
 
   let viewer = ComputerViewer()
-  let computersEnabled: Computed<Bool>
   let computers: Computed<Task<ChatComputerDirectory, Error>>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
@@ -224,7 +223,7 @@ final class RemoteDeviceResources {
   private var closed = false
 
   init(
-    client: APIClient, graph: CCState.Store, features: WorkspaceFeatureSwitches? = nil,
+    client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
     sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
@@ -238,13 +237,7 @@ final class RemoteDeviceResources {
     self.read = read
     let directory = read.value
     self.directory = directory
-    let enabled = Computed<Bool> { get in
-      guard let features else { return false }
-      return try get(features.confirmedValue).switches?.isEnabled("computers") == true
-    }
-    computersEnabled = enabled
     computers = Computed { get, options in
-      guard try get(enabled) else { throw CancellationError() }
       let devices = try get(directory)
       let signal = options.signal
       let task = Task {
@@ -280,10 +273,10 @@ final class RemoteDeviceResources {
   }
 
   func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
-    guard !closed, try graph.get(computersEnabled) else { throw CancellationError() }
+    guard !closed else { throw CancellationError() }
     let snapshot = try await graph.get(computers).value
     try Task.checkCancellation()
-    guard !closed, try graph.get(computersEnabled),
+    guard !closed,
       snapshot.computers.contains(where: { $0.session(session.mode) == session })
     else { throw CancellationError() }
     switch request {

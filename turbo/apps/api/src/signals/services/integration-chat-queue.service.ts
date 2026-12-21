@@ -34,7 +34,7 @@ import { waitUntil } from "../context/wait-until";
 import { publishThreadListChanged } from "../external/realtime";
 import { settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
   notifyRunningChatRunOfPendingInput$,
@@ -461,22 +461,15 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
       await set(publishCommittedChannelChatThread$, args, signal);
       const noticed = await settle(
         (async () => {
-          const pick = await set(
+          const reason = await set(
             enqueuedChatQueueWaitReason$,
             {
-              orgId: args.orgId,
               chatThreadId: args.chatThreadId,
               eventId: args.eventId,
             },
             signal,
           );
-          const notice = await set(
-            chatQueueWaitNotice$,
-            pick.reason,
-            pick.orgId,
-            args.userId,
-            signal,
-          );
+          const notice = chatQueueWaitNotice(reason);
           await set(onWaitNotice$, args.waitPayload, notice, signal);
         })(),
       );

@@ -190,11 +190,16 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val promptOrigins = timeline.promptOrigins
     val inputReceipts = mutableMapOf<String, FollowupDelivery>()
     val optionsSelections = mutableMapOf<String, ChatOptionsSelection>()
+    // A replacement can confirm an earlier request, but only its own text belongs to its bubble.
+    val optionsContexts = mutableMapOf<String, ChatOptionsSelection>()
     for (row in checkpoint.rows) {
         if (row.type == "input.prompt") {
             inputReceipts[row.id.lowercase(Locale.ROOT)] = FollowupDelivery.Sent
-            extractOptionsSelection(row, promptOrigins[row.id])?.let { selection ->
+            val first = row.userMessage.messageParts()?.firstOrNull() as? JsonObject
+            first?.optionsSelection(row, promptOrigins[row.id])?.let { selection ->
                 optionsSelections[selection.requestId] = selection
+                if (first.stringField("type") == "additional_info")
+                    optionsContexts[row.id] = selection
             }
         }
         // Even when the original input is outside the page, its replacement
@@ -269,7 +274,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                         (value as? JsonObject)?.takeIf { it.text("type") == "automation" }
                     }
                     if (!automation || (document != null && document !== JsonNull))
-                        blocks.addAll(userBlocks(document, parts))
+                        blocks.addAll(userBlocks(document, parts, optionsContexts[row.id]))
                     if (row.id in queued)
                         queuedWorkflow =
                             QueuedWorkflow(
@@ -381,19 +386,13 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     )
 }
 
-private fun extractOptionsSelection(
+private fun JsonObject.optionsSelection(
     row: HistoryEvent,
     origin: HistoryEvent?,
 ): ChatOptionsSelection? {
-    val text =
-        row.userMessage
-            .messageParts()
-            ?.mapNotNull { part ->
-                val obj = part as? JsonObject ?: return@mapNotNull null
-                if (obj.stringField("type") == "text") obj.stringField("text") else null
-            }
-            ?.joinToString("\n")
-            ?.takeIf { it.isNotEmpty() } ?: return null
+    val type = stringField("type")
+    if (type != "additional_info" && type != "text") return null
+    val text = stringField("text") ?: return null
     if ("```json\n" !in text || "\"optionId\"" !in text) return null
     val candidates = listOfNotNull(row.id, row.revokesId, origin?.id)
     return candidates.firstNotNullOfOrNull { candidate ->
@@ -478,7 +477,11 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
     return segments.joinToString("\n")
 }
 
-private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBlock> {
+private fun userBlocks(
+    value: JsonElement?,
+    parts: JsonArray?,
+    optionsContext: ChatOptionsSelection? = null,
+): List<HistoryBlock> {
     if (parts.isNullOrEmpty())
         return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value.toString()))
     val forwardedChatTitle = parts.firstNotNullOfOrNull { element ->
@@ -514,7 +517,9 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                     "text" -> {
                         val text = objectPart.stringField("text")
                         val answer = text?.let {
-                            readChatQuestionAnswer(parts.getOrNull(index - 1), it)
+                            if (index == 1 && optionsContext != null)
+                                optionsContext.asQuestionAnswer(it)
+                            else readChatQuestionAnswer(parts.getOrNull(index - 1), it)
                         }
                         if (answer != null) {
                             HistoryBlock(
@@ -701,6 +706,7 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
         "artifact" -> fields.artifactReference()
         "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
+        "remote_device",
         "project" -> fields.inlineReference("nameSnapshot")
         "template" -> fields.inlineReference("titleSnapshot")
         "workspace_file",

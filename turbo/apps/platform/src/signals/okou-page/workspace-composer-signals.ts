@@ -16,7 +16,6 @@ import {
 } from "./composer-signals.ts";
 import type { ChatEvent } from "../chat-page/chat-event-types.ts";
 import { createChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
-import { createComposerConnectorSignals } from "./connectors.ts";
 import { createComposerProjectSignals } from "../projects/composer-project.ts";
 import {
   chatPageModelSelection$,
@@ -119,7 +118,6 @@ function createComposerSignalsWithDraft(
   workspaceDraft: WorkspaceDraftEntry,
   options: WorkspaceComposerOptions = {},
 ) {
-  const connector = createComposerConnectorSignals();
   const submitMessage$ = createSubmitMessage(workspaceDraft.draft, options);
 
   // The Project picker navigates, so an in-place composer only uses its
@@ -129,7 +127,6 @@ function createComposerSignalsWithDraft(
     : createComposerProjectSignals(options.projectId ?? null);
   const composer = createComposerSignals({
     ...(project ? { project } : {}),
-    connector,
     draft: {
       signals: workspaceDraft.draft,
       load$: options.dialog ? noOpAction$ : workspaceDraft.load$,

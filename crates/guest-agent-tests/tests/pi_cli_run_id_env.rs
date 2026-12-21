@@ -176,8 +176,7 @@ fi
         Some(guest_agent::cli::JsonlResultStatus::Success)
     );
     let requests = server.into_requests()?;
-    for request in &requests {
-        assert_eq!(request.path, "/api/webhooks/run/events");
+    for request in common::webhook_event_requests(&requests) {
         assert_eq!(request.authorization.as_deref(), Some("Bearer test-token"));
     }
     assert_eq!(

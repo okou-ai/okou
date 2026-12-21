@@ -107,15 +107,8 @@ async fn api_mode_execute_cli_captures_session_metadata_and_sends_events()
         stdout.contains(CHILD_COMPLETE),
         "API-mode child did not complete its assertions; stdout:\n{stdout}\nstderr:\n{stderr}"
     );
-    let requests = server.requests()?;
-    assert!(
-        (1..=2).contains(&requests.len()),
-        "init and result should use one batch or two singleton requests, got {}",
-        requests.len()
-    );
     let mut delivered_events = Vec::new();
-    for request in requests {
-        assert_eq!(request.path, "/api/webhooks/run/events");
+    for request in common::webhook_event_requests(&server.into_requests()?) {
         assert_eq!(request.authorization.as_deref(), Some("Bearer test-token"));
         assert_eq!(request.content_type.as_deref(), Some("application/json"));
         let body: Value = serde_json::from_str(&request.body)?;

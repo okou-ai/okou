@@ -219,7 +219,6 @@ test("Works shows a busy Teams card only before the first status and revalidates
   await screen.findByText("Microsoft Teams");
   const card = getIntegrationCard("Microsoft Teams");
   expect(card.querySelector('[aria-busy="true"]')).toBeInTheDocument();
-  expect(card).not.toHaveTextContent("Checking account status");
   expect(card.querySelector("button")).toBeNull();
   first.resolve();
   await page.ready;

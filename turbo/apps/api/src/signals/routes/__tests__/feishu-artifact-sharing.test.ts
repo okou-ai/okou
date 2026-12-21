@@ -19,7 +19,10 @@ import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
-import { hostedTextFile } from "./helpers/api-bdd-host-files";
+import {
+  hostedTextFile,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createArtifactFeishuInstaller } from "./helpers/feishu-artifact-install";
 import { createRouteMocks } from "./helpers/route-test";
@@ -188,11 +191,7 @@ async function fixture(
           [200],
         )
       ).body;
-      for (const key of stored.objects.keys()) {
-        if (key.endsWith("/index.html")) {
-          stored.objects.set(key, html);
-        }
-      }
+      await uploadHostedTextFiles(deployment, { "/index.html": html });
       const completed = (
         await accept(
           appClient(hostContract).complete({

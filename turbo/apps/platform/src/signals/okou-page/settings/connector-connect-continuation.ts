@@ -32,10 +32,6 @@ import {
   googleCalendarRecoveryTarget$,
 } from "../../workflows-page/google-calendar-recovery.ts";
 import {
-  composerConnectHosts$,
-  type ComposerConnectHost,
-} from "../composer-connect-hosts.ts";
-import {
   closeBuiltinAccountConnectDialog$,
   closeCustomAccountConnectDialog$,
   closeCustomAccountManager$,
@@ -44,14 +40,12 @@ import {
 } from "./connector-account-dialogs.ts";
 import {
   cancelCustomConnectorConnection$,
-  cancelCustomConnectorDirectoryConnection$,
   connectCustomConnectorAuthorization$,
   submitCustomConnectorConnection$,
   resetCustomConnectorConnectInput$,
 } from "./custom-connectors.ts";
 import {
   type ConfirmedConnectorConnection,
-  cancelBuiltinConnectorConnection$,
   clearBuiltinConnectorExternalCode$,
   clearBuiltinConnectorOAuthDeviceAuth$,
   completeBuiltinConnectorExternalCode$,
@@ -69,9 +63,7 @@ export type CustomConnectorConnectOrigin =
   /** The action card that owns this dialog, in Chat or on its exact reconnect route. */
   | { readonly kind: "chat-action" }
   /** The standalone connect route that a chat action linked to. */
-  | { readonly kind: "directed-connect" }
-  /** The composer registered under this key. */
-  | { readonly kind: "composer"; readonly hostKey: string };
+  | { readonly kind: "directed-connect" };
 
 /**
  * Where a built-in connector connection was started. The connect command
@@ -156,11 +148,7 @@ type ConnectorConnectPlan =
   | ({ readonly kind: "artifact-drive-sync" } & ArtifactDriveSyncTarget)
   | ({
       readonly kind: "artifact-drive-reconnect";
-    } & ArtifactDriveReconnectTarget)
-  | {
-      readonly kind: "composer";
-      readonly host: ComposerConnectHost;
-    };
+    } & ArtifactDriveReconnectTarget);
 
 /**
  * Resolves the origin when the connection starts, so the continuation follows
@@ -216,10 +204,6 @@ const resolveConnectorConnectPlan$ = command(
       case "artifact-drive-sync":
       case "artifact-drive-reconnect": {
         return origin;
-      }
-      case "composer": {
-        const host = get(composerConnectHosts$).get(origin.hostKey);
-        return host ? { kind: "composer", host } : { kind: "none" };
       }
     }
   },
@@ -289,14 +273,6 @@ const continueConnectorConnectPlan$ = command(
         await set(completeDirectedConnectorAction$, plan.callback, signal);
         return;
       }
-      case "composer": {
-        signal.throwIfAborted();
-        set(plan.host.refreshConnectors$);
-        set(plan.host.connector.updateConnectorUiState$, {
-          showAddDialog: false,
-        });
-        return;
-      }
       case "artifact-drive-reconnect": {
         set(finishArtifactDriveReconnect$, { ...plan, connectionId }, signal);
         return;
@@ -344,13 +320,6 @@ const closeConnectorConnectModal$ = command(
       }
       case "directed-connect": {
         set(setDirectedConnectModalKey$, null, signal);
-        return;
-      }
-      case "composer": {
-        set(plan.host.connector.updateConnectorUiState$, {
-          selectedConnectorSlug: null,
-          selectedConnector: null,
-        });
         return;
       }
       case "none":
@@ -457,7 +426,7 @@ interface ConnectedCustomConnector {
 /** Closes the connect dialog of the surface that started the connection. */
 const closeCustomConnectorConnectSurface$ = command(
   (
-    { get, set },
+    { set },
     origin: CustomConnectorConnectOrigin,
     signal: AbortSignal,
   ): void => {
@@ -472,15 +441,6 @@ const closeCustomConnectorConnectSurface$ = command(
       }
       case "directed-connect": {
         set(setDirectedConnectCustomDialogKey$, null, signal);
-        return;
-      }
-      case "composer": {
-        const host = get(composerConnectHosts$).get(origin.hostKey);
-        if (host) {
-          set(host.connector.updateConnectorUiState$, {
-            selectedCustomConnectorId: null,
-          });
-        }
         return;
       }
     }
@@ -526,11 +486,6 @@ export const submitCustomConnectorConnectionAndContinue$ = command(
     set(closeCustomConnectorConnectSurface$, args.origin, parentSignal);
   },
 );
-
-export const cancelConnectorDirectoryConnection$ = command(({ set }) => {
-  set(cancelBuiltinConnectorConnection$);
-  set(cancelCustomConnectorDirectoryConnection$);
-});
 
 export const cancelCustomConnectorConnectionFrom$ = command(
   ({ set }, origin: CustomConnectorConnectOrigin, signal: AbortSignal) => {

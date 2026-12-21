@@ -5,6 +5,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
@@ -17,7 +18,9 @@ import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.FullCodePage
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.chat.rememberFullCodePageState
+import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
@@ -247,13 +250,23 @@ internal fun PreviewOverlayHost(
                     canExport = entry.canExport && allowed(),
                 )
             }
-            is ZipEntryOverlay ->
+            is ZipEntryOverlay -> {
+                val context = LocalContext.current
                 ZipEntrySequenceScreen(
                     overlays = overlays,
                     overlay = entry,
                     wide = wide,
                     canExportArchive = exportAccess(entry.openerArtifactId),
+                    parseMarkdown = { text ->
+                        ArtifactMarkdownDocument(text, inlineImages = false) {
+                            markdownTimeFormat(context)
+                        }
+                    },
+                    markdownActions = { active, feedback ->
+                        rememberReadOnlyMarkdownActions(active, feedback)
+                    },
                 )
+            }
             else -> base(entry as? ArtifactDocumentOverlay)
         }
     }

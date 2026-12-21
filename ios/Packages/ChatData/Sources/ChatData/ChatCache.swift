@@ -170,10 +170,8 @@ public actor ChatCache {
     try updateIndicatorState { $0.beginRead() }
   }
 
-  func saveIndicators(
-    _ indicators: Indicators, threads: [ChatThread], request: ChatIndicatorsRead
-  ) throws -> Bool {
-    try updateIndicatorState { $0.save(indicators, threads: threads, request: request) }
+  func saveIndicators(_ indicators: Indicators, request: ChatIndicatorsRead) throws -> Bool {
+    try updateIndicatorState { $0.save(indicators, request: request) }
   }
 
   func changeReadState(_ change: ChatReadStateChange, threads: [ChatThread]) throws {
@@ -340,24 +338,23 @@ extension ChatCache {
       try database.transaction { try database.forgetThreadAbsences(ids, confirmed: true) }
     }
   }
-
-  /// Warming needs only the durable cursor, not a replay of every cached message.
 }
 
 extension ChatCache {
   public func loadHistoryCursor(threadID: String, schemaVersion: Int) throws -> ChatCacheCursor? {
+    try withDatabase { try $0.historyCursor(threadID: threadID, schemaVersion: schemaVersion) }
+  }
+
+  func loadHistoryCursorBatch(threadIDs: ArraySlice<String>, schemaVersion: Int) throws
+    -> [String: ChatCacheCursor]
+  {
+    try Task.checkCancellation()
+    // Keep the validated prefix if a later corrupt cursor triggers a database reset and retry.
+    var cursors = [String: ChatCacheCursor](minimumCapacity: threadIDs.count)
     try withDatabase { database in
-      let query = try database.prepare(
-        "SELECT cursor_event_id, cursor_seq_id FROM histories WHERE thread_id = ? AND schema_version = ?"
-      )
-      try query.bind(threadID, at: 1)
-      try query.bind(schemaVersion, at: 2)
-      guard try query.step() else { return nil }
-      let cursor = ChatCacheCursor(
-        eventID: query.optionalText(at: 0), seqID: try query.integer(at: 1))
-      guard ChatCacheValidation.validHistoryCursor(cursor) else { throw ChatCacheError.corrupt }
-      return cursor
+      try database.readHistoryCursors(threadIDs, schemaVersion: schemaVersion, into: &cursors)
     }
+    return cursors
   }
 
   /// Inspect a terminal marker without loading an entire conversation into the NSE.

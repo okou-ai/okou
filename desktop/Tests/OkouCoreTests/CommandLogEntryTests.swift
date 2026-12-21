@@ -31,7 +31,7 @@ final class CommandLogEntryTests: XCTestCase, @unchecked Sendable {
       }
     }
     defer { watcher.stop() }
-    watcher.refreshIfUnwatched()
+    watcher.refresh()
     await fulfillment(of: [missing], timeout: 3)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     func record(_ id: String, second: Int) -> Data {
@@ -39,7 +39,6 @@ final class CommandLogEntryTests: XCTestCase, @unchecked Sendable {
         + "\"startedAt\":\"2026-12-10T07:00:0\(second)Z\"}\n").utf8)
     }
     try record("first", second: 1).write(to: log)
-    watcher.refreshIfUnwatched()
     await fulfillment(of: [initial], timeout: 3)
     try record("second", second: 2).write(to: log, options: .atomic)
     await fulfillment(of: [rotated], timeout: 3)

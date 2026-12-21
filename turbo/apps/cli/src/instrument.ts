@@ -59,16 +59,11 @@ try {
       object,
       ErrorEvent & { event_id: string }
     >();
-    const environment = [
-      "production",
-      "preview",
-      "development",
-      "test",
-      "vercel-preview",
-      "vercel-production",
-    ].find((stage) => {
-      return stage === (process.env.SENTRY_ENVIRONMENT ?? "production");
-    });
+    const environment = ["production", "preview", "development", "test"].find(
+      (stage) => {
+        return stage === (process.env.SENTRY_ENVIRONMENT ?? "production");
+      },
+    );
     const errorTypes = [
       "Error",
       "TypeError",

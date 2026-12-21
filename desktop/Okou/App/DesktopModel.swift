@@ -108,7 +108,8 @@ final class DesktopModel: ObservableObject {
   private var sessionStarted = false
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
-  private var localStateTask: Task<Void, Never>?
+  private var permissionEvents: PermissionEvents?
+  private var permissionRevision = 0
   private var subscriptionSyncTask: Task<Void, Never>?
   private var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
@@ -231,8 +232,12 @@ final class DesktopModel: ObservableObject {
           self.beginRequiredUpgrade()
         }
         self.didChange?()
-        if !self.preparing && !self.busy {
-          Task { await self.startHostIfSupported() }
+        let recheck = self.startupComplete && identityChanged && self.signedIn
+        if recheck || (!self.preparing && !self.busy) {
+          Task {
+            if recheck { await self.refreshPermissions() }
+            if !self.busy { await self.startHostIfSupported() }
+          }
         }
       })
   }
@@ -257,6 +262,10 @@ final class DesktopModel: ObservableObject {
   func start() {
     applyKeepAwake()
     remoteActivityWatcher.refresh()
+    permissionEvents = PermissionEvents { [weak self] in
+      guard let self, self.startupComplete, self.signedIn else { return }
+      Task { await self.refreshPermissions() }
+    }
     authTask = Task {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
@@ -271,15 +280,6 @@ final class DesktopModel: ObservableObject {
       preparing = sessionCoordinator.state.preparing
       didChange?()
       if ready { Task { await startHostIfSupported() } }
-      localStateTask = Task {
-        while !Task.isCancelled {
-          do {
-            try await Task.sleep(for: .seconds(5))
-            if !busy { await refreshPermissions() }
-            remoteActivityWatcher.refreshIfUnwatched()
-          } catch { return }
-        }
-      }
     }
   }
   func checkCompatibility() async {
@@ -458,6 +458,7 @@ final class DesktopModel: ObservableObject {
   func goOnline() {
     perform {
       await self.sessionCoordinator.synchronize()
+      await self.refreshPermissions()
       guard self.ready else {
         throw DesktopFailure(
           "permission_denied", "Complete account and permissions setup before going online")
@@ -471,9 +472,16 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     perform { await self.host.stop() }
   }
-  private func refreshPermissions() async {
+  func refreshPermissions() async {
+    guard permissionEvents != nil else {
+      error = "Could not observe macOS privacy changes. Restart Okou to enable remote access."
+      return
+    }
+    permissionRevision += 1
+    let revision = permissionRevision
     let value = await permissionsProvider.state()
-    guard !Task.isCancelled, permissions != value else { return }
+    guard !Task.isCancelled, revision == permissionRevision else { return }
+    guard permissions != value else { return }
     let wasReady = permissionsReady
     permissions = value
     await host.updatePermissions(value)
@@ -695,8 +703,11 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
-    localStateTask?.cancel()
     chromeTask?.cancel()
+    startupComplete = false
+    permissionRevision += 1
+    permissionEvents?.stop()
+    permissionEvents = nil
     subscriptionSyncTask?.cancel()
     subscriptionSyncTask = nil
     accessTickerTask?.cancel()

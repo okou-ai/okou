@@ -115,7 +115,6 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
-    expect(enabled.body.enabled).toContain("threadNodes");
     expect(enabled.body.enabled).not.toContain("remoteDevices");
     const iosEnabled = await accept(
       api().enabled({

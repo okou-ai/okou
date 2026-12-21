@@ -33,14 +33,18 @@ export function installHostedUploadTransport(
     >,
     "addObject"
   >,
+  bucket?: string,
 ) {
   const uploads = new Map<string, PutObjectCommand["input"]>();
   const previous = context.mocks.s3.getSignedUrl.getMockImplementation();
   context.mocks.s3.getSignedUrl.mockImplementation(
     (client, command, options) => {
-      if (!(command instanceof PutObjectCommand)) {
+      if (
+        !(command instanceof PutObjectCommand) ||
+        (bucket !== undefined && command.input.Bucket !== bucket)
+      ) {
         if (!previous) {
-          throw new Error("Expected a storage download transport");
+          throw new Error("Expected a storage transport for the other request");
         }
         return previous(client, command, options);
       }

@@ -1,6 +1,7 @@
 import { command, computed } from "ccstate";
 import { delay } from "signal-timers";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
+import { IN_VITEST } from "../../env.ts";
 import { accept } from "../../lib/accept.ts";
 import { automationEventDestination } from "../../lib/automation-event-location.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -14,7 +15,7 @@ import { currentWorkflowDetail$ } from "./workflows-signals.ts";
 export const revealAutomationEventLoadingRef$ = onRef(
   command(async (_context, element: HTMLElement, signal: AbortSignal) => {
     element.hidden = true;
-    await delay(200, { signal });
+    await delay(IN_VITEST ? 0 : 200, { signal });
     signal.throwIfAborted();
     element.hidden = false;
   }),

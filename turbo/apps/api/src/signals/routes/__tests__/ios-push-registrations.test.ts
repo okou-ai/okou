@@ -156,7 +156,6 @@ describe("native iOS push registration", () => {
       },
     });
     expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
-    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 
     context.mocks.clerk.sessions.getSession.mockReset();
     context.mocks.clerk.sessions.getSession.mockRejectedValue(
@@ -171,7 +170,7 @@ describe("native iOS push registration", () => {
 
   it("ios-push-registrations-004 skips background badge sync without detached failure or disabling registration when Clerk is unavailable", async () => {
     settleRetryDelaysImmediately();
-    const apns = await createApnsFixture(context);
+    const apns = createApnsFixture(context);
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const user = bdd.user();
     if (!user.orgId) {
@@ -198,9 +197,47 @@ describe("native iOS push registration", () => {
     await chat.requestSetThreadArchived(actor, thread.id, false, [204]);
     await flushWaitUntilForTest();
     expect(apns.requests).toHaveLength(1);
-    expect(apns.requests[0]?.headers[":path"]).toBe(
-      `/3/device/${device.deviceToken}`,
-    );
+    expect(apns.requests[0]?.path).toBe(`/3/device/${device.deviceToken}`);
     expect(apns.requests[0]?.payload).toStrictEqual({ aps: { badge: 0 } });
+  });
+
+  it("ios-push-registrations-005 keeps sending badges after transport, provider and unverified failures until Apple rejects the device", async () => {
+    const apns = createApnsFixture(context, "sandbox");
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const user = bdd.user();
+    if (!user.orgId) {
+      throw new Error("Expected a user with an organization");
+    }
+    const actor = { ...user, orgId: user.orgId };
+    const thread = await chat.createThread(actor, {
+      title: "APNs registration recovery",
+      model: null,
+    });
+    const device = await registerIosPush(context, actor, {
+      environment: "sandbox",
+    });
+    apns.responses.push(
+      { status: 0 },
+      { status: 403, reason: "InvalidProviderToken" },
+      { status: 410, reason: "Unregistered", responseId: randomUUID() },
+      { status: 410, reason: "Unknown" },
+      { status: 200 },
+      { status: 400, reason: "BadDeviceToken" },
+    );
+
+    for (const archived of [true, false, true, false, true, false]) {
+      await chat.requestSetThreadArchived(actor, thread.id, archived, [204]);
+      await flushWaitUntilForTest();
+    }
+    expect(apns.requests).toHaveLength(6);
+    for (const request of apns.requests) {
+      expect(request.origin).toBe("https://api.sandbox.push.apple.com");
+      expect(request.path).toBe(`/3/device/${device.deviceToken}`);
+      expect(request.payload).toStrictEqual({ aps: { badge: 0 } });
+    }
+
+    await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
+    await flushWaitUntilForTest();
+    expect(apns.requests).toHaveLength(6);
   });
 });

@@ -1,10 +1,15 @@
-import { computerDirectoryPath$ } from "../../signals/computers.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
-import { useGet, useSet, useLastResolved } from "ccstate-react";
-import { ChevronDown, ChevronRight, Laptop, Monitor } from "lucide-react";
+import { useGet, useSet } from "ccstate-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Laptop,
+  Monitor,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import {
@@ -14,7 +19,7 @@ import {
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
-import { PermissionsAction } from "./chat-connector-menu.tsx";
+
 import {
   NodeShortcut,
   useComposerDevices,
@@ -35,13 +40,11 @@ function DeviceDetails({
   readonly device: RemoteDeviceDirectoryItem;
   readonly enabled: boolean;
 }) {
-  const directoryPath =
-    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
   return (
     <>
       <Link
-        pathname={directoryPath}
+        pathname="/computers"
         options={deviceLink(device.id)}
         className="block wrap-anywhere px-2 py-1 text-sm font-medium hover:underline"
       >
@@ -58,7 +61,7 @@ function DeviceDetails({
         return (
           <div key={connection.id} className="flex items-center gap-1">
             <Link
-              pathname={directoryPath}
+              pathname="/computers"
               options={{
                 searchParams: remoteResourceSearchParams(
                   deviceLink(device.id).searchParams,
@@ -112,6 +115,7 @@ function DeviceRow({
   readonly time: number;
   readonly toggle: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   const enabled = deviceAccessAllowed(device, time);
   return (
     <Collapsible.Root
@@ -153,7 +157,27 @@ function DeviceRow({
         {device.services && (
           <ServiceMenu
             device={device}
-            trigger={<PermissionsAction inline label={device.displayName} />}
+            trigger={
+              <Button
+                variant="quiet"
+                size="xs"
+                className="col-start-2 row-start-1 gap-1.5 px-2 text-xs font-normal"
+                aria-label={t(
+                  ($) => {
+                    return $.connectors.permissions.title;
+                  },
+                  { connector: device.displayName },
+                )}
+              >
+                <SlidersHorizontal
+                  aria-hidden
+                  className="text-muted-foreground hidden @[340px]:block"
+                />
+                {t(($) => {
+                  return $.connectorChatAccess.permissions;
+                })}
+              </Button>
+            }
           />
         )}
       </div>

@@ -898,6 +898,18 @@ class ChatListModel(
                 feedbackInSearch = feedbackInSearch,
             )
 
+    internal fun setChatStatus(
+        threadId: String,
+        emoji: String?,
+        fromConversation: Boolean,
+    ): RenameSubmission? {
+        // A sync may have replaced the title since the menu opened.
+        val title = mutable.value.threads.firstOrNull { it.id == threadId }?.title ?: return null
+        if (!title.canSetChatStatus()) return null
+        val next = chatStatusTitle(title).withStatus(emoji) ?: return null
+        return renameThread(threadId, next, fromConversation)
+    }
+
     internal fun renameThread(
         threadId: String,
         title: String,

@@ -65,6 +65,11 @@
         <item quantity="many">%d d’e-mails</item>
         <item quantity="other">%d e-mails</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="one">Vérifier %d brouillon</item>
+        <item quantity="many">Vérifier %d brouillons</item>
+        <item quantity="other">Vérifier %d brouillons</item>
+    </plurals>
     <string name="mail_review_sent_email">E-mail envoyé</string>
     <string name="mail_review_sent_detail_unavailable">Les détails de l’e-mail sont indisponibles.</string>
     <string name="mail_review_open_provider">Ouvrir dans %1$s</string>

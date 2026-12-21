@@ -2,7 +2,11 @@ import { command } from "ccstate";
 import { recordIosNotificationFact } from "./ios-notification-telemetry";
 import { androidPushRegistrations } from "@okouai/db/schema/android-push-registration";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
-import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
+import {
+  ApnsRequestError,
+  hasApnsConfiguration,
+  sendApnsNotification,
+} from "../external/apns";
 import { hasFcmConfiguration, sendFcmNotification } from "../external/fcm";
 import {
   isActiveNativePushSession$,
@@ -536,7 +540,8 @@ async function dispatchNativePushProvider(
       signal,
     );
     if (
-      status === 410 ||
+      (status === 410 &&
+        (reason === "Unregistered" || reason === "ExpiredToken")) ||
       (status === 400 &&
         (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"))
     ) {
@@ -610,7 +615,18 @@ const deliverNativePushRegistration$ = command(
     if (!result.ok) {
       log.warn(`${provider} provider request failed`, {
         runId: args.runId,
-        error: result.error,
+        ...(isIos
+          ? {
+              phase:
+                result.error instanceof ApnsRequestError
+                  ? result.error.phase
+                  : "send",
+              errorType:
+                result.error instanceof ApnsRequestError
+                  ? result.error.errorType
+                  : "Error",
+            }
+          : { error: result.error }),
         durationMs,
       });
       return;

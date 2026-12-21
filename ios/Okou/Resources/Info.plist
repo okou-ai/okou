@@ -36,6 +36,7 @@
     </dict></array>
     <key>NSMicrophoneUsageDescription</key><string>Okou uses the microphone when you dictate a message.</string>
     <key>NSPhotoLibraryUsageDescription</key><string>Okou shows your recent photos and videos so you can attach them to a message.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Okou connects directly to your computer on the local network when you open its remote desktop.</string>
     <key>NSCameraUsageDescription</key><string>Okou uses the camera when you take a photo or scan a document to attach to a message.</string>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
     <key>LSRequiresIPhoneOS</key><true/>

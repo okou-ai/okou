@@ -4,6 +4,7 @@
 pub mod chrome;
 pub mod context;
 pub mod control;
+pub mod embedded;
 pub mod exec;
 pub mod exec_codec;
 pub mod exec_job;

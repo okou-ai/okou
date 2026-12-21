@@ -1,11 +1,9 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
-import { readonlyConnectorSkills } from "./helpers/readonly-connector-skills";
 
 const context = testContext();
 
@@ -119,23 +117,14 @@ test(
 );
 
 test(
-  "run-reads.bdd-010 continues the saved Claude session with its previous skills and authorized memory",
+  "run-reads.bdd-010 continues the saved Claude session with authorized memory",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const memory = createPublicRunnerMemory(context);
     const chat = createChatEventsFixture(context);
     await memory.run(async () => {
       await memory.initializeNative();
-      await chat.connectors.updateFeatureSwitches(memory.actor, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-      });
       memory.installObjects();
-      const [skill] = await readonlyConnectorSkills(context, memory.actor, [
-        "Project review",
-      ]);
-      if (!skill) {
-        throw new Error("Expected the connected read-only skill");
-      }
       const original = await memory.startExecution(
         "Write the original project notes",
       );
@@ -144,17 +133,6 @@ test(
         missingRootPolicy: "preserveParentVersion",
       });
       expect(original.memory.archiveUrl).toBeUndefined();
-      expect(
-        original.execution.startupInputs.contentBundles.skills,
-      ).toContainEqual(
-        expect.objectContaining({
-          name: skill.name,
-          bundle: expect.objectContaining({
-            sha256: skill.sha256,
-            archiveBytes: skill.archiveBytes,
-          }),
-        }),
-      );
       const candidate = await memory.prepare(original, [
         { path: "notes.md", content: "Record a measured result." },
       ]);
@@ -225,15 +203,6 @@ test(
         storageId: original.memory.storageId,
         missingRootPolicy: "preserveParentVersion",
       });
-      expect(resumed.startupInputs.contentBundles.skills).toContainEqual(
-        expect.objectContaining({
-          name: skill.name,
-          bundle: expect.objectContaining({
-            sha256: skill.sha256,
-            archiveBytes: skill.archiveBytes,
-          }),
-        }),
-      );
     });
   },
 );

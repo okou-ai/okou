@@ -97,7 +97,7 @@ import {
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
 import { joinAll, safeSync, settle, tapError } from "../utils";
 import {
-  warmCapturedDirectRunCandidates,
+  rankCapturedDirectRunCandidates,
   prepareDirectRunInputs$,
   type DirectRunCandidateSnapshotRead,
   type DirectRunDispatchResult,
@@ -116,10 +116,7 @@ import type {
 import type { ExecutionRuntimeResources } from "./execution-runtime-context";
 import { prepareExecutionNetworkPolicy$ } from "./run-execution-publication.service";
 import { selectExecutionContentBundles } from "./execution-content-bundle";
-import {
-  prepareRunPackageMounts,
-  selectExecutionPackages,
-} from "./execution-workflow-selection";
+import { selectExecutionPackages } from "./execution-workflow-selection";
 import type {
   AgentRunContextSignals,
   BootstrapFeatureSwitchContext,
@@ -1960,19 +1957,16 @@ export function createThreadClaimRunObjects(
       return route;
     }
     const timing = get(threadContext.dispatchTiming$);
-    const [startupSources, packageSources, ordinaryAutomation] =
-      await Promise.all([
-        get(promptResources.packageSources$),
-        timing.measure(
-          "api_dispatch_prepare_execution_package_wait",
-          "nested",
-          () => {
-            return get(threadContext.executionPackageSources$);
-          },
-        ),
-        automation ? get(threadContext.automationTarget$) : null,
-      ]);
-    const mounts = prepareRunPackageMounts(startupSources);
+    const [packageSources, ordinaryAutomation] = await Promise.all([
+      timing.measure(
+        "api_dispatch_prepare_execution_package_wait",
+        "nested",
+        () => {
+          return get(threadContext.executionPackageSources$);
+        },
+      ),
+      automation ? get(threadContext.automationTarget$) : null,
+    ]);
     const selected = selectExecutionPackages(
       packageSources,
       ordinaryAutomation,
@@ -1980,7 +1974,7 @@ export function createThreadClaimRunObjects(
     if ("error" in selected) {
       return conflict(selected.error);
     }
-    return selectExecutionContentBundles(selected, mounts);
+    return selectExecutionContentBundles(selected);
   });
   const executionBundles$ = computed(async (get) => {
     const [automation, captureNetworkBodies] = await Promise.all([
@@ -2020,14 +2014,12 @@ export function createThreadClaimRunObjects(
         packagePlan,
         disabledPaidTools,
         presentationPlan,
-        onDemandConnectorSkills,
         { preferences },
       ] = await Promise.all([
         get(okouTokenInput$),
         get(runnerPackages$),
         get(bootstrap.disabledPaidTools$),
         get(bootstrap.plan$),
-        get(bootstrap.onDemandConnectorSkills$),
         get(bootstrap.memberMetadata$),
       ]);
       signal.throwIfAborted();
@@ -2037,7 +2029,6 @@ export function createThreadClaimRunObjects(
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
       return prepareRunnerLaunch({
         args,
-        onDemandConnectorSkills,
         debugRun: (preferences?.debugRunUntil?.getTime() ?? 0) > now(),
         nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
@@ -2719,7 +2710,7 @@ export function createThreadClaimRunObjects(
       if (!pickedEvent || runnerCandidates === null) {
         return null;
       }
-      return warmCapturedDirectRunCandidates(
+      return rankCapturedDirectRunCandidates(
         runnerCandidates,
         pickedEvent.thread.predecessorRunId,
       );
@@ -3259,7 +3250,6 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
-  readonly onDemandConnectorSkills: boolean;
   readonly debugRun: boolean;
   readonly nodeAccess: boolean;
   readonly okouToken: string;
@@ -3286,21 +3276,12 @@ function prepareRunnerLaunch(input: {
     realAgentInPreview: args.realAgentInPreview || undefined,
     apiStartTime: args.apiStartTime,
     featureFlags: {
-      [FeatureSwitchKey.SessionOutputRpc]: isFeatureEnabled(
-        FeatureSwitchKey.SessionOutputRpc,
-        args.featureSwitchContext,
-      ),
       [FeatureSwitchKey.SessionRestore]: isFeatureEnabled(
         FeatureSwitchKey.SessionRestore,
         args.featureSwitchContext,
       ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
-        args.featureSwitchContext,
-      ),
-      [FeatureSwitchKey.OnDemandConnectorSkills]: input.onDemandConnectorSkills,
-      [FeatureSwitchKey.ForYouInnerVoice]: isFeatureEnabled(
-        FeatureSwitchKey.ForYouInnerVoice,
         args.featureSwitchContext,
       ),
       agentLiveProgress: isFeatureEnabled(

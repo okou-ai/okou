@@ -236,7 +236,10 @@ private fun WorkspaceSearchDirectoryCard(
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
     ) {
-        Column(Modifier.fillMaxWidth().padding(cardPadding)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(cardPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(
                 Modifier.size(28.dp).background(colors.secondaryContainer, iconShape),
                 contentAlignment = Alignment.Center,

@@ -3,7 +3,7 @@ import {
   computerUseHostSchema,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { screen, waitForElementToBeRemoved } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -87,7 +87,6 @@ async function openComputer(
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const trigger = await findFastControl("button", "Update Studio?");
   expect(trigger).toHaveTextContent(/^v1\.9\.0$/u);

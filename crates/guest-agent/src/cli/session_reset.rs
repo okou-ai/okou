@@ -211,7 +211,7 @@ mod tests {
             openai_model: Cow::Borrowed(""),
             codex_runtime_config: None,
             codex_oauth_mode: false,
-            session_output: crate::cli::session_output::Transport::Webhook,
+            skip_session_output: false,
             claude_todo_list: false,
             codex_fast_mode: false,
             codex_ultrafast_mode: false,

@@ -3635,7 +3635,7 @@ describe("AgentPhone recovery and changed links", () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       const phone = await setupLinkedPhoneRun();
       const notice =
-        "All cloud computers are busy. Your task is queued and will start automatically when a cloud computer becomes available.";
+        "All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: https://app.okou.test/computers";
       await phone.deliver("Occupy the only run slot", undefined, phone.handle, {
         channel: "sms",
         conversationId: null,

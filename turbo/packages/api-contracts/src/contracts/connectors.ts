@@ -11,7 +11,6 @@ import {
   record,
   string,
   uuid,
-  union,
   type infer as zInfer,
 } from "zod";
 
@@ -325,25 +324,10 @@ const builtinConnectorSearchItemSchema = object({
   authMethods: array(connectorAuthMethodIdSchema),
 });
 
-const rankedSearchResponseSchema = object({
+const builtinConnectorSearchResponseSchema = object({
   connectors: array(builtinConnectorSearchItemSchema),
   total: number().int().nonnegative(),
 });
-
-// Both search modes are live. Only ranked results carry skill availability.
-const builtinConnectorSearchResponseSchema = union([
-  rankedSearchResponseSchema,
-  object({
-    connectors: array(
-      object({
-        slug: connectorSlugSchema,
-        label: string(),
-        description: string(),
-        authMethods: array(connectorAuthMethodIdSchema),
-      }).strict(),
-    ),
-  }).strict(),
-]);
 
 export type BuiltinConnectorSearchItem = zInfer<
   typeof builtinConnectorSearchItemSchema

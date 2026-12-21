@@ -11,10 +11,8 @@ import {
   not,
   or,
   sql,
-  type SQL,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { performance } from "node:perf_hooks";
 import { array, number, object, string, unknown as zUnknown } from "zod";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
@@ -23,16 +21,13 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { singleton } from "../../lib/singleton";
-import { now } from "../../lib/time";
 import { db$ } from "../external/db";
-import type { ApiDispatchTimingObservation } from "./api-dispatch-timing.service";
 import {
   connectorCatalogExecutableCapabilityState,
   evaluateConnectorCatalogCompatibility,
@@ -53,20 +48,13 @@ import {
   catalogIdentityColumns,
   connectorCatalogExecutionColumns,
   runCatalogEntrySchema,
-  connectorCatalogSkillSourceVersionId,
-  connectorCatalogSkillPublicationColumns,
-  hasPreparedConnectorCatalogSkill,
   type ConnectorCatalogExecutionConnector,
 } from "./connector-catalog-columns";
 import {
   readyRunCatalogSnapshot,
   type RunCatalogSnapshot,
 } from "./connector-catalog-run-snapshot.service";
-import {
-  contextJsonProjection,
-  contextJsonRows,
-  contextProjectionSchema,
-} from "./context-rowset";
+import { contextJsonRows } from "./context-rowset";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
 import type { ConnectorMember } from "./member-connector-selection";
 
@@ -113,9 +101,6 @@ const catalogIdentityDecoder = zodDriverValueDecoder(
 export const bootstrapCatalogEntriesSchema = array(
   object({
     entry: runCatalogEntrySchema,
-    skillPublication: contextProjectionSchema(
-      connectorCatalogSkillPublicationColumns,
-    ).nullable(),
   }),
 );
 const bootstrapCatalogEntriesDecoder = zodDriverValueDecoder(
@@ -212,15 +197,13 @@ export function bootstrapMemberCatalogSlugsCte(member: ConnectorMember) {
  * `connector_catalog_entries` keeps full cache hits at zero PK probes.
  */
 export function bootstrapConnectorCatalogEntriesColumn(args: {
-  readonly onDemandConnectorSkills: SQL.Aliased;
   readonly catalogIdentity: ReturnType<
     typeof bootstrapConnectorCatalogIdentityCte
   >;
   readonly candidateSlugs: ReturnType<typeof bootstrapMemberCatalogSlugsCte>;
   readonly capture: RunCatalogBootstrapCapture;
 }) {
-  const { catalogIdentity, candidateSlugs, capture, onDemandConnectorSkills } =
-    args;
+  const { catalogIdentity, candidateSlugs, capture } = args;
   const builder = new QueryBuilder();
   const baseQuery = builder
     .select({
@@ -231,11 +214,8 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
           'authMethods', ${connectorCatalogExecutionColumns.authMethods},
           'mcp', ${connectorCatalogExecutionColumns.mcp},
           'firewall', ${connectorCatalogExecutionColumns.firewall},
-          'skillSourceVersionId', CASE WHEN ${onDemandConnectorSkills} THEN NULL
-            ELSE ${connectorCatalogSkillSourceVersionId} END
-        ),
-        'skillPublication', CASE WHEN ${onDemandConnectorSkills} THEN NULL
-          ELSE ${contextJsonProjection(connectorCatalogSkillPublicationColumns)} END
+          'skillSourceVersionId', NULL
+        )
       )`
         .mapWith(zodDriverValueDecoder(zUnknown()))
         .as("payload"),
@@ -250,12 +230,6 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
   const { hint, snapshot } = capture;
   const cacheMiss = and(
     hint === null ? undefined : uncached(hint.hash, hint.cachedSlugs),
-    hint?.runtimeOnlySlugs.length
-      ? or(
-          sql`NOT ${onDemandConnectorSkills}`,
-          uncached(hint.hash, hint.runtimeOnlySlugs),
-        )
-      : undefined,
     snapshot === undefined || snapshot.hash === hint?.hash
       ? undefined
       : uncached(snapshot.hash, snapshot.coveredSlugs),
@@ -391,28 +365,19 @@ interface PrefetchedRunCatalog extends RunCatalogBootstrapCapture {
 }
 
 interface CatalogRequest {
-  readonly onDemandConnectorSkills: boolean;
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
   readonly capturedCatalog: ImmutableConnectorCatalogCapture | null;
   readonly prefetchedCatalog: PrefetchedRunCatalog;
 }
 
-interface CatalogSkillPublication {
-  readonly bundle: ContentBundle | null;
-  readonly sourceVersionId: string | null;
-}
-
 interface CachedRunCatalogEntry {
   readonly execution: ConnectorCatalogExecutionConnector;
   readonly runtimeConnector: ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>;
-  readonly skillPublication: CatalogSkillPublication | null;
 }
 
 interface RunCatalogGenerationCache {
   readonly entries: Map<ConnectorSlug, CachedRunCatalogEntry | null>;
-  // A cold beta read has no publication. Only another beta run can reuse it.
-  readonly runtimeOnly: Map<ConnectorSlug, CachedRunCatalogEntry>;
   absentCount: number;
 }
 
@@ -420,7 +385,6 @@ export interface RunCatalogBootstrapHint {
   readonly schemaVersion: number;
   readonly hash: string;
   readonly cachedSlugs: readonly ConnectorSlug[];
-  readonly runtimeOnlySlugs: readonly ConnectorSlug[];
   readonly generation: RunCatalogGenerationCache;
 }
 
@@ -449,7 +413,6 @@ const runCatalogEntryCache = singleton(
       capabilityDigest: undefined,
       generation: {
         entries: new Map(),
-        runtimeOnly: new Map(),
         absentCount: 0,
       },
     };
@@ -464,8 +427,7 @@ export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture 
     cache.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION ||
     cache.hash === undefined ||
     cache.capabilityDigest !== capability.digest ||
-    (cache.generation.entries.size === 0 &&
-      cache.generation.runtimeOnly.size === 0)
+    cache.generation.entries.size === 0
   ) {
     return { capability, hint: null, snapshot };
   }
@@ -488,7 +450,6 @@ export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture 
       schemaVersion: cache.schemaVersion,
       hash: cache.hash,
       cachedSlugs,
-      runtimeOnlySlugs: [...cache.generation.runtimeOnly.keys()],
       generation: cache.generation,
     },
   };
@@ -512,62 +473,36 @@ function generationCacheForCatalog(
     // In-flight captures retain their local generation map across rotations.
     cache.generation = {
       entries: new Map(),
-      runtimeOnly: new Map(),
       absentCount: 0,
     };
   }
   return cache.generation;
 }
 
-export interface RunConnectorCatalogCapture {
-  readonly catalog: ConnectorExecutionRuntimeSelection;
-  readonly skillPublications: ReadonlyMap<
-    string,
-    CatalogSkillPublication
-  > | null;
-  readonly query: ApiDispatchTimingObservation & {
-    readonly cacheOutcome: "hit" | "partial" | "miss";
-    readonly requestedSlugCount: number;
-    readonly returnedEntryCount: number;
-    readonly cacheHitSlugCount: number;
-    readonly cacheMissSlugCount: number;
-    readonly snapshotHitSlugCount: number;
-    readonly materializeMs: number;
-  };
-}
-
 interface FetchedRunCatalogRow {
   readonly entry: ConnectorCatalogExecutionConnector;
-  readonly skillPublication: CatalogSkillPublication | null;
 }
 
 function readGenerationCacheEntries(
   generation: RunCatalogGenerationCache,
   slugs: readonly ConnectorSlug[],
-  onDemandConnectorSkills: boolean,
 ): {
   readonly resolvedBySlug: Map<ConnectorSlug, CachedRunCatalogEntry>;
   readonly missingSlugs: ConnectorSlug[];
-  readonly cacheHitSlugCount: number;
 } {
   const resolvedBySlug = new Map<ConnectorSlug, CachedRunCatalogEntry>();
   const missingSlugs: ConnectorSlug[] = [];
-  let cacheHitSlugCount = 0;
   for (const slug of slugs) {
-    let cached = generation.entries.get(slug);
-    if (cached === undefined && onDemandConnectorSkills) {
-      cached = generation.runtimeOnly.get(slug);
-    }
+    const cached = generation.entries.get(slug);
     if (cached === undefined) {
       missingSlugs.push(slug);
       continue;
     }
-    cacheHitSlugCount += 1;
     if (cached !== null) {
       resolvedBySlug.set(slug, cached);
     }
   }
-  return { resolvedBySlug, missingSlugs, cacheHitSlugCount };
+  return { resolvedBySlug, missingSlugs };
 }
 
 function populateGenerationCacheFromRows(args: {
@@ -598,14 +533,7 @@ function populateGenerationCacheFromRows(args: {
       return `${method.connectorSlug}\0${method.authMethodId}`;
     }),
   );
-  for (const {
-    entry: execution,
-    skillPublication: publication,
-  } of fetchedRows) {
-    const skillPublication =
-      publication !== null && publication.sourceVersionId !== null
-        ? publication
-        : null;
+  for (const { entry: execution } of fetchedRows) {
     const cachedEntry: CachedRunCatalogEntry = {
       execution,
       runtimeConnector: runtimeConnector(
@@ -613,22 +541,9 @@ function populateGenerationCacheFromRows(args: {
         filteredMethodKeys,
         connectorRuntimeCatalogDetail(execution),
       ),
-      skillPublication,
     };
     resolvedBySlug.set(execution.slug, cachedEntry);
-    if (publication === null) {
-      if (!generation.entries.has(execution.slug)) {
-        generation.runtimeOnly.set(execution.slug, cachedEntry);
-      }
-    } else if (
-      hasPreparedConnectorCatalogSkill(
-        execution.skillSourceVersionId,
-        skillPublication,
-      )
-    ) {
-      generation.entries.set(execution.slug, cachedEntry);
-      generation.runtimeOnly.delete(execution.slug);
-    }
+    generation.entries.set(execution.slug, cachedEntry);
   }
   for (const slug of missingSlugs) {
     if (
@@ -643,26 +558,19 @@ function populateGenerationCacheFromRows(args: {
 }
 
 function assembleRunCatalogSelection(args: {
-  readonly onDemandConnectorSkills: boolean;
   readonly capturedCatalog: ImmutableConnectorCatalogCapture;
   readonly capabilityDigest: string;
   readonly slugs: readonly ConnectorSlug[];
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
   readonly resolvedBySlug: ReadonlyMap<ConnectorSlug, CachedRunCatalogEntry>;
-}): {
-  readonly catalog: ConnectorExecutionRuntimeSelection;
-  readonly skillPublications: RunConnectorCatalogCapture["skillPublications"];
-} {
+}): ConnectorExecutionRuntimeSelection {
   const runtimeSlugSet = new Set(args.runtimeConnectorSlugs);
   const entries: ConnectorCatalogExecutionConnector[] = [];
   const prematerializedRuntimeConnectors = new Map<
     ConnectorSlug,
     ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>
   >();
-  const skillPublications = args.onDemandConnectorSkills
-    ? null
-    : new Map<string, CatalogSkillPublication>();
   for (const slug of args.slugs) {
     const resolved = args.resolvedBySlug.get(slug);
     if (resolved === undefined) {
@@ -671,11 +579,6 @@ function assembleRunCatalogSelection(args: {
     entries.push(resolved.execution);
     if (runtimeSlugSet.has(slug)) {
       prematerializedRuntimeConnectors.set(slug, resolved.runtimeConnector);
-      // Metadata-only entries supply runtime metadata without exposing a
-      // skill publication.
-      if (skillPublications !== null && resolved.skillPublication !== null) {
-        skillPublications.set(slug, resolved.skillPublication);
-      }
     }
   }
   const catalogIdentity = catalogIdentityFromCapture(
@@ -694,17 +597,14 @@ function assembleRunCatalogSelection(args: {
     ),
   });
   return {
-    catalog: {
-      ...selection,
-      catalogIdentity,
-    },
-    skillPublications,
+    ...selection,
+    catalogIdentity,
   };
 }
 
 export function createRunConnectorCatalogCapture(
   requested$: Computed<Promise<CatalogRequest | null>>,
-): Computed<Promise<RunConnectorCatalogCapture | null>> {
+): Computed<Promise<ConnectorExecutionRuntimeSelection | null>> {
   return computed(async (get) => {
     const requested = await get(requested$);
     if (!requested) {
@@ -727,14 +627,10 @@ export function createRunConnectorCatalogCapture(
       hint.hash === capturedCatalog.hash
         ? hint.generation
         : generationCacheForCatalog(capturedCatalog, capability.digest);
-    const { resolvedBySlug, missingSlugs, cacheHitSlugCount } =
-      readGenerationCacheEntries(
-        generation,
-        slugs,
-        requested.onDemandConnectorSkills,
-      );
-    const materializeStartedAt = performance.now();
-    let snapshotHitSlugCount = 0;
+    const { resolvedBySlug, missingSlugs } = readGenerationCacheEntries(
+      generation,
+      slugs,
+    );
     if (missingSlugs.length > 0) {
       const missingSlugSet = new Set<string>(missingSlugs);
       const missingRows = rows.filter(({ entry }) => {
@@ -748,10 +644,6 @@ export function createRunConnectorCatalogCapture(
           const row = snapshot.rows.get(slug);
           if (row !== undefined) {
             missingRows.push(row);
-            snapshotHitSlugCount += 1;
-          } else if (snapshot.absentSlugs.has(slug)) {
-            // A verified absence resolved a cache miss without returning a row.
-            snapshotHitSlugCount += 1;
           }
         }
       }
@@ -763,8 +655,7 @@ export function createRunConnectorCatalogCapture(
         resolvedBySlug,
       });
     }
-    const { catalog, skillPublications } = assembleRunCatalogSelection({
-      onDemandConnectorSkills: requested.onDemandConnectorSkills,
+    return assembleRunCatalogSelection({
       capturedCatalog,
       capabilityDigest: capability.digest,
       slugs,
@@ -772,28 +663,6 @@ export function createRunConnectorCatalogCapture(
       metadataConnectorSlugs,
       resolvedBySlug,
     });
-    const materializeMs = performance.now() - materializeStartedAt;
-    const cacheOutcome: RunConnectorCatalogCapture["query"]["cacheOutcome"] =
-      missingSlugs.length === 0
-        ? "hit"
-        : cacheHitSlugCount === 0
-          ? "miss"
-          : "partial";
-    return {
-      catalog,
-      skillPublications,
-      query: {
-        durationMs: 0,
-        finishedAt: now(),
-        cacheOutcome,
-        requestedSlugCount: slugs.length,
-        returnedEntryCount: resolvedBySlug.size,
-        cacheHitSlugCount,
-        cacheMissSlugCount: missingSlugs.length,
-        snapshotHitSlugCount,
-        materializeMs,
-      },
-    };
   });
 }
 

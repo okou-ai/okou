@@ -7,22 +7,12 @@ import SwiftUI
 struct SettingsConnectionsSection: View {
   let openConnectors: () -> Void
   let openRemoteDevices: () -> Void
-  @ResolvedValue private var computers: Bool?
-
-  init(
-    resources: RemoteDeviceResources, openConnectors: @escaping () -> Void,
-    openRemoteDevices: @escaping () -> Void
-  ) {
-    self.openConnectors = openConnectors
-    self.openRemoteDevices = openRemoteDevices
-    _computers = ResolvedValue(resources.computersEnabled)
-  }
 
   var body: some View {
     Section {
       row(Text("Connectors"), icon: "plug", action: openConnectors)
       row(
-        computers == true ? Text("Computers", tableName: "Computers") : Text("Remote devices"),
+        Text("Computers", tableName: "Computers"),
         icon: "monitor", action: openRemoteDevices)
     } header: {
       Text("Connections").okouSectionHeader()

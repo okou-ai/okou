@@ -20,10 +20,8 @@ import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseAccessChangedEvent } from "@okouai/api-contracts/contracts/realtime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -1431,23 +1429,6 @@ describe("Native Computer Use session authentication", () => {
           }),
         ]),
       };
-      const flags = setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      );
-      const switchBatch = (enabled: boolean) => {
-        return accept(
-          flags.update({
-            headers: sessionHeaders,
-            body: {
-              switches: { [FeatureSwitchKey.RemoteBatchApproval]: enabled },
-            },
-          }),
-          [200],
-        );
-      };
-      await switchBatch(false);
-      await accept(client.requestBatch({ headers, body: request }), [404]);
-      await switchBatch(true);
       await accept(client.requestBatch({ headers, body: request }), [204]);
       const approve = () => {
         return client.approveBatch({
@@ -1466,10 +1447,7 @@ describe("Native Computer Use session authentication", () => {
         return (await accept(client.list({ headers: sessionHeaders }), [200]))
           .body.devices;
       };
-      await switchBatch(false);
-      await accept(approve(), [404]);
       await accept(change("deny"), [204]);
-      await switchBatch(true);
       await accept(approve(), [409]);
       expect(
         (await read()).find((d) => {

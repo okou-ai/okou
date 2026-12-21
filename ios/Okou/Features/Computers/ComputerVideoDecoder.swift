@@ -4,7 +4,7 @@ import Synchronization
 import VideoToolbox
 
 /// OKS2 sends one Annex B access unit per message. Decode off the UI actor,
-/// in order, before the shared client acknowledges the frame to the host.
+/// in order, before the native client acknowledges the frame to the host.
 actor ComputerVideoDecoder {
   enum Failure: Error { case invalidFrame, unavailable }
 
@@ -29,10 +29,9 @@ actor ComputerVideoDecoder {
   private var format: CMVideoFormatDescription?
   private var codec: Int?
 
-  func decode(_ base64: String, codec: Int, key: Bool) throws -> Picture {
+  func decode(_ data: Data, codec: Int, key: Bool) throws -> Picture {
     try Task.checkCancellation()
     guard codec == 1 || codec == 2, self.codec == nil || self.codec == codec,
-      base64.utf8.count <= 22_369_624, let data = Data(base64Encoded: base64),
       data.count <= 16 * 1024 * 1024
     else { throw Failure.invalidFrame }
     let unit = try AccessUnit(data: data, hevc: codec == 2)

@@ -1,11 +1,10 @@
 {
   "name": "api",
-  "version": "3.95.3",
+  "version": "3.96.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "build:worker": "node scripts/build-worker.mjs",
+    "build": "node scripts/build-worker.mjs",
     "test:worker-build": "node --test scripts/build-worker.node-test.mjs scripts/worker-contract-boundaries.node-test.mjs",
     "test:s3-client": "node --test scripts/s3-client.node-test.mjs scripts/content-bundle-url-signing.node-test.mjs",
     "check:prompt-budget": "node --import tsx scripts/prompt-budget.mjs",
@@ -42,7 +41,6 @@
     "@axiomhq/logging": "^0.1.6",
     "@clerk/backend": "^3.13.1",
     "@hono/node-server": "^2.1.6",
-    "@hono/otel": "^1.1.2",
     "@modelcontextprotocol/client": "^2.3.0",
     "@modelcontextprotocol/server": "^2.3.0",
     "@okouai/api-contracts": "workspace:*",
@@ -52,17 +50,11 @@
     "@okouai/db": "workspace:*",
     "@okouai/pi-agent-runtime": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
-    "@opentelemetry/semantic-conventions": "^1.43.0",
-    "@sentry/cloudflare": "^10.76.2",
     "@sentry/node": "^11.18.0",
     "@slack/web-api": "^7.13.0",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@stripe/link-sdk": "^0.13.2",
     "@t3-oss/env-core": "^0.13.11",
-    "@vercel/functions": "^3.4.4",
-    "@vercel/oidc": "^3.2.1",
-    "@vercel/otel": "^2.2.1",
     "ably": "^2.28.0",
     "agentkeepalive": "^4.6.0",
     "archiver": "^8.0.0",
@@ -89,7 +81,6 @@
     "svix": "^2.8.0",
     "tar": "^8.0.5",
     "tldts": "7.0.28",
-    "undici": "7.30.2",
     "uuid": "^14.0.0",
     "web-push": "^3.6.7",
     "zod": "^4.3.6"
@@ -97,11 +88,9 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260924.1",
     "@electric-sql/pglite": "^0.5.13",
-    "@hono/vite-build": "^1.11.1",
     "@okouai/eslint-config": "workspace:*",
     "@okouai/eslint-rules": "workspace:*",
     "@okouai/typescript-config": "workspace:*",
-    "@opentelemetry/sdk-trace-base": "2.12.0",
     "@types/archiver": "^8.0.0",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^24.3.0",
@@ -119,7 +108,6 @@
     "oxlint-tsgolint": "7.0.2001",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "^8.3.7",
     "vitest": "^5.1.2"
   }
 }

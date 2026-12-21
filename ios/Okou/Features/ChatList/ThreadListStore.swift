@@ -658,10 +658,6 @@ extension ThreadListStore {
 }
 
 extension ThreadListStore {
-  private func projectThreads(_ snapshot: [ChatThread]) {
-    publishThreads(actions.projected(snapshot))
-  }
-
   private func publishThreads(_ result: [ChatThread]) {
     hasLoadedThreads = true
     threads = result.filter { cleanedUnavailableThreads[$0.id] == nil }
@@ -675,7 +671,7 @@ extension ThreadListStore {
     appliedCursor = response.cursor
     appliedCursorIsDurable = response.isPersisted
     for id in response.deletedThreadIDs.union(additionalDeletes) { retireThread(id) }
-    projectThreads(threads)
+    publishThreads(actions.applyingPendingChanges(to: threads))
     await acknowledgeCleanup(response, confirming: additionalDeletes)
   }
 
