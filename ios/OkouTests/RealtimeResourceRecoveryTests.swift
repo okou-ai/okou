@@ -1,4 +1,3 @@
-import Ably
 import Ably.Private
 import ChatData
 import ChatDataTestSupport
@@ -467,7 +466,7 @@ private final class FixtureTransport: NSObject, RealtimeTransportFactory, WebSoc
   func execute(
     _ request: URLRequest, completion callback: ((HTTPURLResponse?, Data?, Error?) -> Void)?
   ) -> (ARTCancellable & NSObjectProtocol)? {
-    XCTFail("Unexpected Ably HTTP request: \(request.httpMethod ?? "") \(request.url?.path ?? "")")
+    XCTFail("Unexpected Ably HTTP request: \(fixtureRoute(request))")
     callback?(nil, nil, URLError(.unsupportedURL))
     return nil
   }
@@ -499,13 +498,17 @@ private final class FixtureSocket: NSObject, ARTWebSocket, RealtimeSocketPeer, @
   }
 
   func open() {
-    enqueue { socket in
-      do {
-        try socket.server.open(socket, request: socket.request)
-        socket.readyState = .open
-        socket.delegate?.webSocketDidOpen?(socket)
-      } catch {
-        XCTFail("Unexpected Ably socket request: \(socket.request.url?.path ?? "") \(error)")
+    // With a cached token, Ably opens the socket on its own queue during retry().
+    // Let that synchronous main-actor call request both reattachments before CONNECTED.
+    DispatchQueue.main.async { [weak self] in
+      self?.enqueue { socket in
+        do {
+          try socket.server.open(socket, request: socket.request)
+          socket.readyState = .open
+          socket.delegate?.webSocketDidOpen?(socket)
+        } catch {
+          XCTFail("Unexpected Ably socket request: \(fixtureRoute(socket.request)) \(error)")
+        }
       }
     }
   }
@@ -544,4 +547,11 @@ private final class FixtureSocket: NSObject, ARTWebSocket, RealtimeSocketPeer, @
       operation(self)
     }
   }
+}
+
+/// Include the failed route without printing the SDK's access token from the query.
+private func fixtureRoute(_ request: URLRequest) -> String {
+  let method = request.httpMethod ?? ""
+  guard let url = request.url else { return "\(method) <missing URL>" }
+  return "\(method) \(url.scheme ?? "")://\(url.host ?? "")\(url.path)"
 }
