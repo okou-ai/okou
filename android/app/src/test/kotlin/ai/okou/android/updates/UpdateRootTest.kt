@@ -803,10 +803,9 @@ class UpdateRootTest {
             waiting.assertIsDisplayed().assertIsNotEnabled()
             assertNoPlatformLaunch()
 
-            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            verification.complete(Unit)
-            assertNoPlatformLaunch(whileStopped = true)
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            assertDeferredUntilResume(UpdatesR.string.updates_waiting_to_install) {
+                verification.complete(Unit)
+            }
             val launched = nextInstall()
             assertEquals(waitingFill, actionFill("Installing…"))
             launched.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
@@ -869,24 +868,23 @@ class UpdateRootTest {
         compose.onNodeWithText("Download update").clickAction()
         finishDownload()
         val pending = nextInstall()
-        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         val confirm =
             Intent("android.content.pm.action.CONFIRM_INSTALL")
                 .putExtra(PackageInstaller.EXTRA_SESSION_ID, 42)
-        pending.status.sendIntent(
-            app,
-            0,
-            Intent()
-                .putExtra(
-                    PackageInstaller.EXTRA_STATUS,
-                    PackageInstaller.STATUS_PENDING_USER_ACTION,
-                )
-                .putExtra(Intent.EXTRA_INTENT, confirm),
-            null,
-            null,
-        )
-        assertNoPlatformLaunch(whileStopped = true)
-        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        assertDeferredUntilResume(UpdatesR.string.updates_installing) {
+            pending.status.sendIntent(
+                app,
+                0,
+                Intent()
+                    .putExtra(
+                        PackageInstaller.EXTRA_STATUS,
+                        PackageInstaller.STATUS_PENDING_USER_ACTION,
+                    )
+                    .putExtra(Intent.EXTRA_INTENT, confirm),
+                null,
+                null,
+            )
+        }
         assertEquals(confirm.action, nextLaunch().intent.action)
         compose.activityRule.scenario.recreate()
         assertNoPlatformLaunch()
@@ -944,7 +942,7 @@ class UpdateRootTest {
         compose.waitForIdle()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         val file = finishDownload()
-        assertNoPlatformLaunch(whileStopped = true)
+        assertNoPlatformLaunch(whilePaused = true)
         app.evictOnOpenWrite = file
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         val pending = nextInstall()
@@ -1079,8 +1077,29 @@ class UpdateRootTest {
         }
     }
 
-    private fun assertNoPlatformLaunch(whileStopped: Boolean = false) {
-        if (whileStopped) shadowOf(Looper.getMainLooper()).idle() else compose.waitForIdle()
+    private fun assertDeferredUntilResume(expectedProgress: Int, deliver: () -> Unit) {
+        val scenario = compose.activityRule.scenario
+        val updates = app.updates
+        val installation = updates.installation
+        // A paused, visible Activity can still recompose and exercise the foreground guard.
+        scenario.moveToState(Lifecycle.State.STARTED)
+        val previous = compose.runOnUiThread { checkNotNull(installation.attempt) }
+        deliver()
+        // Both staging and confirmation cross the IO dispatcher before the owner sees them.
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.runOnUiThread { installation.attempt !== previous }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        assertNoPlatformLaunch(whilePaused = true)
+        compose.runOnUiThread {
+            assertEquals(expectedProgress, installation.progressLabel(updates.state.value))
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    private fun assertNoPlatformLaunch(whilePaused: Boolean = false) {
+        if (whilePaused) shadowOf(Looper.getMainLooper()).idle() else compose.waitForIdle()
         compose.runOnUiThread {
             assertTrue(app.installs.isEmpty())
             assertNull(shadowOf(compose.activity).peekNextStartedActivityForResult())
