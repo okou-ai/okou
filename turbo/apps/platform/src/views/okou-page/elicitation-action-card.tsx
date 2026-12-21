@@ -31,7 +31,7 @@ import {
   Skeleton,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertCircle,
@@ -310,7 +310,7 @@ function GrantActions({
 }) {
   const { t } = useTranslation();
   const duration = useGet(grant.duration$);
-  const receipt = resolveReceiptViewState(useLastLoadable(form.receipt$));
+  const receipt = resolveReceiptViewState(useLoadable(form.receipt$));
   const {
     pageSignal,
     respond,
@@ -392,9 +392,7 @@ type ElicitationReceiptViewState =
   "loading" | "error" | ElicitationCardReceiptState;
 
 function resolveReceiptViewState(
-  receiptLoadable: ReturnType<
-    typeof useLastLoadable<ElicitationCardReceiptState>
-  >,
+  receiptLoadable: ReturnType<typeof useLoadable<ElicitationCardReceiptState>>,
 ): ElicitationReceiptViewState {
   if (receiptLoadable.state === "hasData") {
     return receiptLoadable.data;
@@ -410,9 +408,7 @@ function ElicitationActionCardBody({
   readonly variant: ElicitationActionCardVariant;
 }) {
   const { t } = useTranslation();
-  const receiptState = resolveReceiptViewState(
-    useLastLoadable(signals.receipt$),
-  );
+  const receiptState = resolveReceiptViewState(useLoadable(signals.receipt$));
   return (
     <>
       <ElicitationCardContent

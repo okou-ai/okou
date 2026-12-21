@@ -84,23 +84,11 @@ class MemberConfirmationElicitationCardTest {
 
     @Test
     fun grantShowsItsScopeWhileWaitingForTheVerifiedFormAndOnlySubmitsOnTap() {
-        val grant =
-            memberConfirmationFixtureRequest(
-                """{"v":1,"confirmation":"member","grant":{"slug":"gmail","toolName":"create_label"}}""",
-            )
+        val grant = memberGrantRequest()
         val gate = CompletableDeferred<Unit>()
         backend.onRead = { _, _ ->
             gate.await()
-            MemberConfirmationForm.Pending(
-                memberPayload(
-                        fields =
-                            """"duration":{"type":"string","enum":["1h","24h","7d","always"],"default":"1h"}""",
-                        required = """"duration"""",
-                    )
-                    .copy(grant = grant.payload.grant),
-                MemberConfirmationTestToken,
-                MemberConfirmationSource.Okou,
-            )
+            memberGrantForm()
         }
         render { ElicitationActionCard(grant) }
         try {
@@ -121,6 +109,7 @@ class MemberConfirmationElicitationCardTest {
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(grant.payload.grant, backend.answers.single().grant)
             assertEquals(JsonPrimitive("1h"), response.content["duration"])
         }
     }
@@ -215,7 +204,7 @@ class MemberConfirmationElicitationCardTest {
             MemberConfirmationForm.Pending(
                 payload = formPayload,
                 token = MemberConfirmationTestToken,
-                source = MemberConfirmationSource.Okou,
+                source = MemberConfirmationSource.Provider,
             )
         }
         backend.onAnswer = { _, _, _, _ ->
@@ -257,7 +246,7 @@ class MemberConfirmationElicitationCardTest {
         }
         await("Response submitted")
         compose.runOnIdle {
-            assertEquals(1, backend.reverifyCount)
+            assertEquals(0, backend.reverifyCount)
             assertEquals(1, backend.answers.size)
             assertEquals("Saved approval message", composer.writes.last().prompt)
         }
@@ -286,14 +275,17 @@ class MemberConfirmationElicitationCardTest {
 
     @Test
     fun reverificationCancelKeepsSelectionAndAllowsRetryWithoutError() {
+        backend.onRead = { _, _ -> memberGrantForm() }
         backend.onReverify = { throw CancellationException("cancelled") }
-        render { ElicitationActionCard(request) }
-        await("Allow once")
-        compose.onNodeWithText("Allow once").performClick()
-        compose.onNodeWithText("Submit").performClick()
+        val grant = memberGrantRequest()
+        render { ElicitationActionCard(grant) }
+        await("Allow and continue")
+        compose.onNodeWithText("1 hour").performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        compose.onNodeWithText("Allow and continue").performClick()
 
-        compose.waitUntilAtLeastOneExists(hasText("Submit") and isEnabled(), 5_000)
-        compose.onNodeWithText("Submit").assertIsEnabled()
+        compose.waitUntilAtLeastOneExists(hasText("Allow and continue") and isEnabled(), 5_000)
+        compose.onNodeWithText("24 hours").assertIsDisplayed()
         compose.onNodeWithText("Couldn’t submit your response. Try again.").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
@@ -301,11 +293,16 @@ class MemberConfirmationElicitationCardTest {
         }
 
         backend.onReverify = {}
-        compose.onNodeWithText("Submit").performClick()
+        compose.onNodeWithText("Allow and continue").performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(2, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            val answer = backend.answers.single()
+            assertEquals(grant.payload.grant, answer.grant)
+            assertEquals(
+                JsonPrimitive("24h"),
+                (answer.response as ElicitationResponse.Accept).content["duration"],
+            )
         }
     }
 
@@ -316,7 +313,7 @@ class MemberConfirmationElicitationCardTest {
             MemberConfirmationForm.Pending(
                 payload = payload,
                 token = MemberConfirmationTestToken,
-                source = MemberConfirmationSource.Okou,
+                source = MemberConfirmationSource.Provider,
             )
         }
         backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Network(IOException("response lost")) }

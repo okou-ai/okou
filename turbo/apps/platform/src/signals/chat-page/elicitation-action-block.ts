@@ -48,7 +48,12 @@ interface ElicitationForm {
   readonly threadId: string;
   readonly requestId: string;
   readonly payload: McpElicitationPayload;
-  readonly confirmation?: ToolConfirmation;
+  readonly confirmation?: ToolConfirmation & {
+    readonly reconcile$: Command<
+      Promise<boolean>,
+      [string | undefined, AbortSignal]
+    >;
+  };
 }
 
 function createGrant(target: ToolGrant) {
@@ -257,15 +262,17 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
 }
 
 function createElicitationCallbackSignals(descriptor: ElicitationForm) {
-  const { threadId, requestId, payload } = descriptor;
-  const confirmation$ = state(descriptor.confirmation);
+  const { threadId, requestId, payload, confirmation: form } = descriptor;
+  const callback$ = state(
+    form && "callback" in form ? form.callback : undefined,
+  );
   const answerUnconfirmed$ = state(false);
   const savedDecision$ = computed((get) => {
-    const form = get(confirmation$);
-    if (!form || !("callback" in form)) {
+    const callback = get(callback$);
+    if (!callback) {
       return null;
     }
-    return form.callback.refused ? ("refused" as const) : ("approved" as const);
+    return callback.refused ? ("refused" as const) : ("approved" as const);
   });
 
   const prepareCallback$ = command(
@@ -274,9 +281,8 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
       result: McpElicitationResult | "notify",
       signal: AbortSignal,
     ) => {
-      const form = get(confirmation$);
       if (result === "notify") {
-        return form && "callback" in form ? form.callback.message : null;
+        return get(callback$)?.message ?? null;
       }
       if (!form) {
         return formatElicitationIntentMessage({
@@ -292,20 +298,11 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
       }
       // A lost POST response can hide a committed answer. Reconcile it before
       // another attempt, and let the user explicitly notify Chat if it won.
-      if (get(answerUnconfirmed$)) {
-        const current = await accept(
-          get(apiClient$)(mcpConnectorsContract).toolForm({
-            query: { requestId, threadId },
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-        );
-        signal.throwIfAborted();
-        if ("callback" in current.body) {
-          set(confirmation$, current.body);
-          return null;
-        }
+      if (
+        get(answerUnconfirmed$) &&
+        !(await set(form.reconcile$, form.token, signal))
+      ) {
+        return null;
       }
       if (form.source === "okou" && result.action === "accept") {
         if (!(await set(reverify$, signal))) {
@@ -325,11 +322,15 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
           },
           fetchOptions: { signal },
         }),
-        [200],
+        [200, 404, 409],
         signal,
       );
       signal.throwIfAborted();
-      set(confirmation$, { payload, callback: response.body });
+      if (response.status !== 200) {
+        await set(form.reconcile$, undefined, signal);
+        return null;
+      }
+      set(callback$, response.body);
       return response.body.message;
     },
   );
@@ -372,8 +373,8 @@ export function createElicitationActionSignals(
           answeredInTranscript$,
         ),
   );
-  const read$ = command(
-    async ({ get }, signal: AbortSignal): Promise<FormResult> => {
+  const readConfirmation$ = command(
+    async ({ get }, signal: AbortSignal): Promise<ToolConfirmation | null> => {
       const response = await accept(
         get(apiClient$)(mcpConnectorsContract).toolForm({
           query: { threadId, requestId },
@@ -397,12 +398,49 @@ export function createElicitationActionSignals(
       ) {
         return null;
       }
-      return createElicitationFormSignals(
-        { threadId, requestId, payload: confirmation.payload, confirmation },
-        answeredInTranscript$,
-      );
+      return confirmation;
     },
   );
+  function memberForm(confirmation: ToolConfirmation | null): FormResult {
+    return (
+      confirmation &&
+      createElicitationFormSignals(
+        {
+          threadId,
+          requestId,
+          payload: confirmation.payload,
+          confirmation: { ...confirmation, reconcile$ },
+        },
+        answeredInTranscript$,
+      )
+    );
+  }
+  const reconcile$ = command(
+    async (
+      { get, set },
+      retryToken: string | undefined,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const current = await set(readConfirmation$, signal);
+      if (get(answeredInTranscript$)) {
+        return false;
+      }
+      // Only an ambiguous write with the same pending token can be retried.
+      // A rejected decision may have lost to another tab. Check its receipt
+      // through the same saved-form path as a newly opened card.
+      if (current && "token" in current && current.token === retryToken) {
+        return true;
+      }
+      set(
+        formState$,
+        current && "callback" in current ? memberForm(current) : null,
+      );
+      return false;
+    },
+  );
+  const read$ = command(async ({ set }, signal: AbortSignal) => {
+    return memberForm(await set(readConfirmation$, signal));
+  });
   // The thread starts one read per prepared resource. Keep retries on the
   // same signal so all occurrences observe the same request and draft.
   const load$ = command(({ get, set }, signal: AbortSignal) => {

@@ -120,22 +120,33 @@ function workspaceApprovalPayload(
   };
 }
 
-function mockElicitationReceipt(requestId: string, answered = false) {
-  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
-    expect(params.threadId).toBe(RUN_THREAD_ID);
-    expect(params.eventId).toBe(requestId);
-    return respond(200, {
-      threadId: params.threadId,
-      eventId: params.eventId,
-      status: answered ? "queued" : "unavailable",
-      input: answered
-        ? { eventId: requestId, seqId: 3, createdAt: new Date(0).toISOString() }
-        : null,
-      replacement: null,
-      runId: null,
-      terminal: null,
-    });
-  });
+function mockElicitationReceipt(
+  requestId: string,
+  result: boolean | Promise<boolean> = false,
+) {
+  context.mocks.api(
+    chatInputStatusContract.get,
+    async ({ params, respond }) => {
+      expect(params.threadId).toBe(RUN_THREAD_ID);
+      expect(params.eventId).toBe(requestId);
+      const answered = await result;
+      return respond(200, {
+        threadId: params.threadId,
+        eventId: params.eventId,
+        status: answered ? "queued" : "unavailable",
+        input: answered
+          ? {
+              eventId: requestId,
+              seqId: 3,
+              createdAt: new Date(0).toISOString(),
+            }
+          : null,
+        replacement: null,
+        runId: null,
+        terminal: null,
+      });
+    },
+  );
 }
 
 async function openChatWithAssistantText(
@@ -903,6 +914,40 @@ test("a missing member confirmation is unavailable on display", async () => {
   expect(queryButton("Submit", card)).toBeNull();
 });
 
+test("an expired grant becomes unavailable in place when the decision is rejected", async () => {
+  const requestId = crypto.randomUUID();
+  const expired = { error: { code: "NOT_FOUND", message: "Expired" } } as const;
+  let writes = 0;
+  const sends: CallbackReceipt[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return writes
+      ? respond(404, expired)
+      : respond(200, {
+          token: crypto.randomUUID(),
+          source: "okou",
+          payload: grantPayload(),
+        });
+  });
+  context.mocks.api(mcpConnectorsContract.answerToolForm, ({ respond }) => {
+    writes++;
+    return respond(404, expired);
+  });
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID, grantTarget()),
+    (body) => {
+      sends.push(body);
+    },
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  click(await findEnabledButton("Deny", card));
+  await within(card).findByText("Action unavailable");
+  expect(screen.getByTestId("elicitation-action-card")).toBe(card);
+  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Deny", card)).toBeNull();
+  expect(writes).toBe(1);
+  expect(sends).toHaveLength(0);
+});
+
 test("a failed automatic read retries inside the same card without a second status request", async () => {
   let reads = 0;
   let receipts = 0;
@@ -1369,6 +1414,52 @@ test("reopening a saved refusal can notify Chat without showing an editable form
     prompt: message,
   });
   await expectSubmitted(within(card));
+});
+
+test("a concurrent answer with a queued notification needs no second decision or message", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  const receipt = context.mocks.deferred<boolean>();
+  mockElicitationReceipt(requestId, receipt.promise);
+  let writes = 0;
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    const payload = googleApprovalPayload();
+    return writes
+      ? respond(200, {
+          payload,
+          callback: { message: "Resume", refused: false },
+        })
+      : respond(200, {
+          payload,
+          source: "provider",
+          token: crypto.randomUUID(),
+        });
+  });
+  context.mocks.api(mcpConnectorsContract.answerToolForm, ({ respond }) => {
+    writes++;
+    return respond(409, {
+      error: { code: "CONFLICT", message: "Confirmation was already answered" },
+    });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  click(await within(card).findByText("Allow once"));
+  click(await findEnabledButton("Submit", card));
+  try {
+    await expect(
+      within(card).findByText("Send saved approval to chat"),
+    ).resolves.toBeDisabled();
+  } finally {
+    receipt.resolve(true);
+  }
+  await expectSubmitted(within(card));
+  expect(writes).toBe(1);
+  expect(queryButton("Send saved approval to chat", card)).toBeNull();
 });
 
 test("reopening an already queued Chat notification keeps the tool decision submitted", async () => {
