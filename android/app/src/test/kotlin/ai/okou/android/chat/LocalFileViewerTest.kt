@@ -49,6 +49,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
@@ -57,7 +58,6 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -685,7 +685,7 @@ internal class LocalFileViewerTest {
     @Test
     fun localFileViewerReportsShareDeniedAndShareFailedViaSnackbarInsteadOfSaveBanner() {
         val docFile = tempTextFile("share-notes.txt", "Share body")
-        val remainingAllowed = AtomicInteger(1)
+        val allowed = mutableStateOf(true)
         setViewerContent {
             LocalFileViewer(
                 item =
@@ -697,7 +697,7 @@ internal class LocalFileViewerTest {
                     ),
                 wide = false,
                 onBack = {},
-                canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                canAccess = { allowed.value },
             )
         }
 
@@ -709,14 +709,20 @@ internal class LocalFileViewerTest {
         waitText("Share body")
 
         // Revoking access after the tap reports share-specific denial via snackbar.
-        clickOverflowAction(MediaR.string.artifact_share_file)
+        desc(str(UiR.string.chat_more_actions)).performClick()
+        text(str(MediaR.string.artifact_share_file)).performSemanticsAction(
+            SemanticsActions.OnClick,
+        ) { click ->
+            assertTrue(click())
+            allowed.value = false
+        }
         waitText(shareDenied)
         tag("artifact_action_feedback").assertIsDisplayed()
         text(saveDenied).assertDoesNotExist()
         text(saveFailed).assertDoesNotExist()
 
         // Removing the backing file before copy reports share-specific failure via snackbar.
-        remainingAllowed.set(10)
+        compose.runOnIdle { allowed.value = true }
         assertTrue(docFile.delete())
         clickOverflowAction(MediaR.string.artifact_share_file)
         waitText(shareFailed)
@@ -730,7 +736,7 @@ internal class LocalFileViewerTest {
     fun localFileViewerDoesNotReplayShareFailureAfterPagingAwayAndBack() {
         val firstFile = File(temporary.root, "first-share.png").also(::writeTestPng)
         val secondFile = File(temporary.root, "second-share.png").also(::writeTestPng)
-        val remainingAllowed = AtomicInteger(1)
+        val allowed = mutableStateOf(true)
         setViewerContent {
             LocalFileViewer(
                 items =
@@ -740,7 +746,7 @@ internal class LocalFileViewerTest {
                     ),
                 wide = false,
                 onBack = {},
-                canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                canAccess = { allowed.value },
             )
         }
 
@@ -749,10 +755,13 @@ internal class LocalFileViewerTest {
         val second = imageTransform("second-share.png")
 
         compose.waitUntilExactlyOneExists(first, 5_000)
-        clickOverflowAction(
-            MediaR.string.artifact_share_image,
-            MediaR.string.artifact_image_actions,
-        )
+        desc(str(MediaR.string.artifact_image_actions)).performClick()
+        text(str(MediaR.string.artifact_share_image)).performSemanticsAction(
+            SemanticsActions.OnClick,
+        ) { click ->
+            assertTrue(click())
+            allowed.value = false
+        }
         waitText(shareDenied)
 
         performCustomAction(first, str(MediaR.string.artifact_image_next_page))

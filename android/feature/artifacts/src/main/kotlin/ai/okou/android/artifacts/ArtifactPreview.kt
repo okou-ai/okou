@@ -673,6 +673,30 @@ fun ArtifactTextPreviewBody(
     selectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
     val selectionState = remember(selectionKey) { SelectionState() }
+    if (
+        interactiveActive &&
+            LocalPagerSettled.current &&
+            canExport &&
+            structured == null &&
+            text.isNotEmpty()
+    ) {
+        key(selectionKey, text) {
+            ViewerCopyAction(
+                label =
+                    stringResource(
+                        if (truncation == null) R.string.artifact_copy_content
+                        else R.string.artifact_copy_preview,
+                    ),
+                onCopy =
+                    rememberStructuredCopyAction(
+                        text = { text },
+                        copiedMessage = R.string.artifact_content_copied,
+                        failedMessage = R.string.artifact_content_copy_failed,
+                        onFeedback = onCopyFeedback,
+                    ),
+            )
+        }
+    }
     val content: @Composable (Modifier) -> Unit = { bodyModifier ->
         val contextMenuModifier = selectionModifier?.invoke(selectionState) ?: Modifier
         SelectionContainer(

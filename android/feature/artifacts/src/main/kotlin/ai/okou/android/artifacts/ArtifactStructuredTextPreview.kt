@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -27,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,8 +51,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -322,6 +327,7 @@ private fun ArtifactCodePreview(
             failedMessage = UiR.string.conversation_code_copy_failed,
             onFeedback = onCopyFeedback,
         )
+    var wrapLines by remember(language, displayText) { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
     val highlighted by
         produceState(
@@ -381,7 +387,7 @@ private fun ArtifactCodePreview(
             }
         }
     val bringIntoView = remember { BringIntoViewRequester() }
-    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textLayout by remember(wrapLines, displayText) { mutableStateOf<TextLayoutResult?>(null) }
     val activeRange =
         if (currentMatches.isNotEmpty()) {
             currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
@@ -390,7 +396,8 @@ private fun ArtifactCodePreview(
         bringIntoView = bringIntoView,
         textLayout = textLayout,
         activeRange = activeRange,
-        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
+        navigationKey =
+            Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0) to wrapLines,
     )
     Surface(
         modifier = modifier.fillMaxWidth().testTag(previewTag),
@@ -405,19 +412,38 @@ private fun ArtifactCodePreview(
                     label = label,
                     copyLabel = UiR.string.conversation_code_copy,
                     onCopy = copy,
+                    extraAction = {
+                        val interactive = active && LocalDestinationInteractive.current
+                        IconToggleButton(
+                            checked = wrapLines,
+                            onCheckedChange = { wrapLines = it },
+                            enabled = interactive,
+                            modifier =
+                                if (interactive) Modifier else Modifier.clearAndSetSemantics {},
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_wrap_text),
+                                stringResource(R.string.artifact_wrap_lines),
+                                Modifier.size(24.dp),
+                            )
+                        }
+                    },
                 )
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                val scrolling =
+                    if (wrapLines) Modifier
+                    else Modifier.pagerAwareHorizontalScroll(horizontalScroll)
                 Box(
                     Modifier.fillMaxWidth()
-                        .pagerAwareHorizontalScroll(horizontalScroll)
+                        .then(scrolling)
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .testTag(sourceTag),
                 ) {
                     Text(
                         text = shownText,
                         modifier = Modifier.bringIntoViewRequester(bringIntoView),
-                        softWrap = false,
+                        softWrap = wrapLines,
                         onTextLayout = { textLayout = it },
                         style =
                             MaterialTheme.typography.bodyMedium.copy(

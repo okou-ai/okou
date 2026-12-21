@@ -547,7 +547,7 @@ internal fun LocalFileViewer(
                             shareSnackbar = pageSnackbar,
                             sharing = pageSharing,
                             opening = pageOpening,
-                            canExport = pageFile is LocalFileState.Ready,
+                            canExport = canExport(item.accessKey),
                             onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
                             openWithEnabled = export.enabled,
                             onFeedback = export::reportFeedback,

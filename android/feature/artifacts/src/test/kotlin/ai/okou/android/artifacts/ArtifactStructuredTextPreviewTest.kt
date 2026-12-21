@@ -185,6 +185,8 @@ class ArtifactStructuredTextPreviewTest {
         // Verify off-thread syntax highlighting populates distinct spans on the rendered text.
         waitForSyntaxHighlight(sourceText)
 
+        compose.onNodeWithContentDescription("Wrap lines").performClick()
+        assertTrue(textLayoutOf(sourceText).layoutInput.softWrap)
         copyButton(UiR.string.conversation_code_copy).performClick()
         compose.waitUntil(5_000) { clipboard() == structured.formatted }
     }
@@ -696,6 +698,36 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h892dp-mdpi")
+    fun wrapReflowsLongCodeAndPreservesSourceOnANarrowScreen() {
+        val raw =
+            "message Request {\r\n\tstring long_field_name = 1; // " +
+                "word ".repeat(15) +
+                "\r\n}\r\n"
+        val code = parseStructured(ArtifactDocumentFormat.Code("proto"), raw)
+        showPreview("request.proto", raw, code)
+        val source = compose.onNodeWithTag("artifact_code_source")
+        val text = compose.onNodeWithText("long_field_name", substring = true)
+        val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
+        val copy = copyButton(UiR.string.conversation_code_copy).assertIsDisplayed()
+        assertTrue(toggle.getUnclippedBoundsInRoot().right <= copy.getUnclippedBoundsInRoot().left)
+        val original = textLayoutOf(text)
+        assertTrue(horizontalRange(source).maxValue() > 0f)
+        toggle.performClick()
+        val wrapped = textLayoutOf(text)
+        assertTrue(wrapped.lineCount > original.lineCount)
+        assertEquals(original.layoutInput.text.text, wrapped.layoutInput.text.text)
+        assertFalse(
+            SemanticsProperties.HorizontalScrollAxisRange in source.fetchSemanticsNode().config,
+        )
+        copy.performClick()
+        compose.waitUntil(5_000) { clipboard() == raw }
+        toggle.performClick()
+        assertEquals(original.lineCount, textLayoutOf(text).lineCount)
+        assertTrue(horizontalRange(source).maxValue() > 0f)
+    }
+
+    @Test
     fun codeCardUpdatesInPlaceWhenLanguageOrSourceChanges() {
         val yaml =
             parseStructured(
@@ -823,6 +855,8 @@ class ArtifactStructuredTextPreviewTest {
         withRemoteArtifacts({ name ->
             when (name) {
                 "deploy.yaml" -> MockResponse().setBody("\uFEFFname: okou\nreplicas: 2\n")
+                "network.har" -> MockResponse().setBody("""{"log":{}}""")
+                "options.jsonc" -> MockResponse().setBody("{\n// note\n\"flag\": true,\n}")
                 "Dockerfile" -> MockResponse().setBody("FROM alpine:3.20\nRUN echo ok\n")
                 "AndroidManifest.xml" ->
                     MockResponse()
@@ -841,6 +875,16 @@ class ArtifactStructuredTextPreviewTest {
                 ),
                 yaml.structured,
             )
+
+            val har = load("network.har", "application/octet-stream") as ArtifactContent.Text
+            assertEquals(
+                "{\n  \"log\": {}\n}",
+                (har.structured as ArtifactStructuredText.FormattedJson).formatted,
+            )
+            val options = load("options.jsonc", "application/json") as ArtifactContent.Text
+            val source = options.structured as ArtifactStructuredText.Code
+            assertEquals("JSONC", source.label)
+            assertEquals("{\n// note\n\"flag\": true,\n}", source.copyText)
 
             val docker = load("Dockerfile", "application/octet-stream") as ArtifactContent.Text
             assertEquals(
