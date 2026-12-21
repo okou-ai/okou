@@ -610,6 +610,9 @@ jobs:
       - name: Check generated client descriptors
         working-directory: turbo
         run: pnpm --filter @okouai/api-contracts generate:client --check
+      - name: Check Android official template previews
+        working-directory: turbo
+        run: pnpm generate:android-previews --check
       - name: Check client descriptor bundle guard
         working-directory: turbo/apps/platform
         run: pnpm exec tsx --test scripts/check-client-descriptors.node.ts
