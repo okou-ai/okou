@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** One main-thread transaction owner per attached origin/user/workspace, shared by Activities. */
@@ -38,7 +39,7 @@ internal class PersonalInstructionsOwner(
         var retired = false
             private set
 
-        fun current() = !retired && authorized()
+        fun current() = !retired && authorized() && scope.isActive
 
         fun retire() {
             retired = true
@@ -112,26 +113,17 @@ internal class PersonalInstructionsOwner(
             )
     }
 
-    private fun interrupt(op: Operation, preserveReadState: Boolean = false) {
-        finish(op, interrupted = true, preserveReadState = preserveReadState)
+    private fun interrupt(op: Operation) {
+        finish(op, interrupted = true)
         op.job?.cancel()
     }
 
     fun detach(connection: Connection): Boolean {
         closePanel(connection, clearFeedback = true)
         val active = operation?.takeIf { it.connection === connection }
-        val activeRead =
-            active != null &&
-                (mutable.value.request == InstructionsRequest.Reading ||
-                    mutable.value.request == InstructionsRequest.Refreshing)
-        val handoff = pendingRefresh?.takeIf { activeRead && it !== connection && it.current() }
-        if (handoff != null) pendingRefresh = null
-        active?.let { interrupt(it, preserveReadState = handoff != null) }
         connections -= connection
-        if (connections.isNotEmpty()) {
-            if (handoff != null) refresh(handoff)
-            return false
-        }
+        active?.let(::interrupt)
+        if (connections.isNotEmpty()) return false
         pendingRefresh = null
         localScope.cancel()
         return true
@@ -508,22 +500,21 @@ internal class PersonalInstructionsOwner(
         if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 
-    private fun finish(
-        op: Operation,
-        interrupted: Boolean = false,
-        preserveReadState: Boolean = false,
-    ) {
+    private fun finish(op: Operation, interrupted: Boolean = false) {
         if (operation !== op) return
         val state = mutable.value
         val reading =
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
         operation = null
+        val queued =
+            if (!reading) null
+            else if (interrupted)
+                pendingRefresh?.takeIf { it !== op.connection && it in connections && it.current() }
+            else pendingRefresh?.takeIf { it in connections && it.current() }
+        if (reading) pendingRefresh = null
         val interruptedRead =
-            interrupted &&
-                !preserveReadState &&
-                reading &&
-                state.read != InstructionsRead.Unavailable
+            interrupted && queued == null && reading && state.read != InstructionsRead.Unavailable
         val next =
             state.copy(
                 request = InstructionsRequest.None,
@@ -540,9 +531,7 @@ internal class PersonalInstructionsOwner(
             }
             else -> mutable.value = next
         }
-        val queued = if (!interrupted && reading) pendingRefresh else null
-        if (reading) pendingRefresh = null
-        if (queued != null && queued.current() && !mutable.value.busy) {
+        if (queued != null && !mutable.value.busy) {
             refresh(queued)
         }
     }

@@ -16,8 +16,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -149,13 +151,24 @@ internal abstract class PersonalInstructionsModelTestFixture {
 
         fun PersonalInstructionsModel.assertPhase(expected: InstructionsPhase) =
             assertEquals(expected, state.phase)
+
+        fun recordPhases(model: PersonalInstructionsModel): List<InstructionsPhase> {
+            val phases = mutableListOf<InstructionsPhase>()
+            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) {
+                model.uiState.collect { phases += it.phase }
+            }
+            return phases
+        }
     }
 
     protected fun check(
         directory: () -> File = { temporary.newFolder() },
+        immediateMain: Boolean = false,
         action: suspend InstructionsEnv.() -> Unit,
     ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dispatcher =
+            if (immediateMain) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
             val service = Service()
@@ -1297,4 +1310,36 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         held.completeNow(service.saved)
         assertNull(model.state.initialReadStartedAt)
     }
+
+    @Test
+    fun immediateDispatcherDetachHandsOffQueuedRefreshWithoutFailedFlash() =
+        check(immediateMain = true) {
+            val first = openModel()
+            val second = create()
+            val heldForDetach = CompletableDeferred<PersonalInstructions>()
+            val handoffRead = CompletableDeferred<PersonalInstructions>()
+            var detachAttempts = 0
+            service.read = {
+                if (++detachAttempts == 1) heldForDetach.await() else handoffRead.await()
+            }
+            second.open()
+            first.refresh()
+            assertEquals(2, service.reads)
+
+            val observedPhases = recordPhases(first)
+            // Under Dispatchers.Main.immediate, ViewModelStore.clear() cancels viewModelScope
+            // synchronously before onCleared() calls detach(); the queued refresh must still
+            // hand off to the surviving window without flashing InstructionsPhase.Failed.
+            val _ = create(clearPrevious = true)
+            assertFalse(InstructionsPhase.Failed in observedPhases)
+            assertEquals(InstructionsRequest.Refreshing, first.state.request)
+            assertEquals(InstructionsPhase.Ready, first.state.phase)
+            assertEquals(3, service.reads)
+
+            handoffRead.completeNow(
+                service.saved.copy(content = "Immediate handoff", version = "v2"),
+            )
+            assertEquals("Immediate handoff", first.state.saved?.content)
+            assertEquals(InstructionsPhase.Ready, first.state.phase)
+        }
 }
