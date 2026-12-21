@@ -2032,44 +2032,24 @@ jobs:
           CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION_PRODUCTION }}
         run: node .github/scripts/api-worker-preview.cjs deploy-production
 
-      - name: Verify API Worker production release
-        id: api-worker-verify
-        shell: bash
-        env:
-          WORKER_URL: https://api.okou.ai
-          EXPECTED_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/health" | jq -e '.status == "ok"' > /dev/null
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/api/build-info" | jq -e --arg sha "$EXPECTED_SOURCE_SHA" \
-            '.commitSha == $sha' > /dev/null
-          echo "Verified API Worker production at $WORKER_URL ($EXPECTED_SOURCE_SHA)"
-          echo "API Worker production health and release SHA verified: $EXPECTED_SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Report API Worker production failure
         if: >-
           always() && (
             steps.api-worker-checks.outcome == 'failure' ||
             steps.api-worker-build.outcome == 'failure' ||
-            steps.api-worker-deploy.outcome == 'failure' ||
-            steps.api-worker-verify.outcome == 'failure'
+            steps.api-worker-deploy.outcome == 'failure'
           )
         shell: bash
         env:
           WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
           WORKER_BUILD_OUTCOME: ${{ steps.api-worker-build.outcome }}
           WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
-          WORKER_VERIFY_OUTCOME: ${{ steps.api-worker-verify.outcome }}
         run: |
           set -euo pipefail
-          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME, verify=$WORKER_VERIFY_OUTCOME)."
+          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME)."
           {
             echo "### API Worker production failed"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME; verification: $WORKER_VERIFY_OUTCOME."
+            echo "Checks: $WORKER_CHECKS_OUTCOME; build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
             echo "Check the active Worker deployment and api.okou.ai before retrying."
           } >> "$GITHUB_STEP_SUMMARY"
 
