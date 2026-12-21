@@ -80,6 +80,7 @@ import org.robolectric.shadows.ShadowPackageInstaller
 class UpdateRootApplication : TestOkouApplication() {
     val installs = ConcurrentLinkedQueue<CommittedUpdate>()
     var requestedUserAction: Int? = null
+    var evictOnOpenWrite: File? = null
 
     internal val fixture =
         ControlledUpdates().apply {
@@ -112,6 +113,7 @@ class UpdateSessionParamsShadow {
 // The default Robolectric shadow immediately sends an empty success broadcast.
 @Implements(PackageInstaller.Session::class)
 class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
+    private val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
     private val apk = ByteArrayOutputStream()
 
     @Implementation
@@ -119,12 +121,14 @@ class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
         name: String,
         offsetBytes: Long,
         lengthBytes: Long,
-    ): OutputStream = apk
+    ): OutputStream {
+        app.evictOnOpenWrite?.let { check(it.delete()) }
+        return apk
+    }
 
     @Implementation
     public override fun commit(statusReceiver: IntentSender) {
         assertFalse("Session.commit on main thread", Looper.getMainLooper().isCurrentThread)
-        val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
         app.installs.add(CommittedUpdate(apk.toString("UTF-8"), statusReceiver))
     }
 }
@@ -866,10 +870,13 @@ class UpdateRootTest {
         compose.onNodeWithText("Close").clickAction()
         compose.waitForIdle()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        finishDownload()
+        val file = finishDownload()
         assertNoPlatformLaunch(whileStopped = true)
+        app.evictOnOpenWrite = file
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         val pending = nextInstall()
+        assertFalse(file.exists())
+        assertEquals(file.name, pending.payload)
         assertNoPlatformLaunch()
         updateSettingsRow().performScrollTo().performClick()
         updateDetailText("Installing…").assertIsDisplayed()
@@ -951,12 +958,13 @@ class UpdateRootTest {
         waitForState { it.canDownload }
     }
 
-    private fun finishDownload(name: String = "install.apk") {
+    private fun finishDownload(name: String = "install.apk"): File {
         val file = File(app.cacheDir, "updates/$name")
         file.parentFile!!.mkdirs()
         file.writeText(name)
         app.fixture.transfer.complete(file)
         waitForState { it.canInstall }
+        return file
     }
 
     private fun nextInstall(): CommittedUpdate {

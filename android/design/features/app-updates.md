@@ -88,8 +88,9 @@ and later, eligible updates can install without a second prompt. If Android
 requires confirmation, show its prompt when the app is in the foreground.
 
 Cancellation, denial, or failure returns to the user's prior task with
-`Continue installation` available. On first start after upgrade, clean up old
-APKs, show the new installed version, and start fresh check state.
+`Continue installation` available. If Android evicted the package, offer a
+download when revalidation finds it missing. On first start after upgrade,
+clean up old APKs, show the new installed version, and start fresh check state.
 
 ## Verification
 

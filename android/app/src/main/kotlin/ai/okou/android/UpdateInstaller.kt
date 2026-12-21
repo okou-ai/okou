@@ -53,9 +53,12 @@ internal class UpdateInstaller(
             var finished = false
             try {
                 installer.openSession(id).use { session ->
-                    session.openWrite("base.apk", 0, size).use { output ->
-                        apk.inputStream().use { it.copyTo(output) }
-                        session.fsync(output)
+                    // Allocating the session file can evict the source APK from cache.
+                    apk.inputStream().use { input ->
+                        session.openWrite("base.apk", 0, size).use { output ->
+                            input.copyTo(output)
+                            session.fsync(output)
+                        }
                     }
                     withContext(Dispatchers.Main.immediate) {
                         awaitForeground()

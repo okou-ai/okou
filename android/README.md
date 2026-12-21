@@ -1164,7 +1164,10 @@ After installation-source authorization, the app stages the verified APK in a
 `PackageInstaller.Session` and commits it from the resumed Activity. Android 12
 and later can grant [self-updates without another prompt](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
 If Android requests confirmation, the resumed Activity opens the system prompt.
-Cancellation or failure leaves the verified package available to retry.
+The app opens the verified APK before Android reserves session space. The open
+stream stays readable if Android removes the cache entry during allocation.
+After cancellation or failure, a retry revalidates the cached APK or offers
+another download if needed.
 Activity recreation retains work. OS process termination can interrupt it.
 A later launch checks the installed version, discards partial files and offers
 explicit retry or revalidates a completed APK. Before its first install, the new
