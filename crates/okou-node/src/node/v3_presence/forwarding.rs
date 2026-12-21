@@ -96,7 +96,7 @@ async fn endpoints(
     )
     .await
     .unwrap();
-    let addr = build_endpoint_addr(ep.id(), &[], &endpoint_direct_addrs(&ep)).unwrap();
+    let addr = build_endpoint_addr(ep.id(), &[], &endpoint_direct_addrs(&ep).await).unwrap();
     let server = spawn_server(ep.clone(), ctx, CancellationToken::new());
     (server, dialer, addr)
 }

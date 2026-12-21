@@ -215,7 +215,7 @@ impl Node {
                 host.next_event().await.ok_or("Thread endpoint stopped")?
             };
             loop {
-                let next = host.registration(binding);
+                let next = host.registration(binding).await;
                 if matches!(event, HostEvent::RefreshCredentials)
                     || next.direct_addrs != published.direct_addrs
                     || next.relay_urls != published.relay_urls
