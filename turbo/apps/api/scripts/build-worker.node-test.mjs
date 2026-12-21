@@ -270,6 +270,7 @@ test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) 
         import {
           putS3Object, downloadS3Buffer, deleteS3Objects, s3ObjectHead, s3ObjectHead$,
           putHostedSitesS3Object, downloadHostedSitesS3Buffer, headHostedSiteFileSize$,
+          checkS3ObjectExists$, s3ObjectExists,
         } from "./src/signals/external/s3";
         export default {
           fetch({ signal }, storage) {
@@ -289,6 +290,8 @@ test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) 
                 user: (await store.get(downloadS3Buffer("user", "file"))).toString(),
                 siteSize: await store.set(headHostedSiteFileSize$, "sites", "file", signal),
                 site: (await store.get(downloadHostedSitesS3Buffer("sites", "file"))).toString(),
+                privateExists: await store.set(checkS3ObjectExists$, "private", "file", signal),
+                publicExists: await store.get(s3ObjectExists("public", "file")),
                 removed: await store.get(s3ObjectHead("public", "file")),
               });
             });
@@ -332,8 +335,18 @@ test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) 
   });
   const response = await runtime.dispatchFetch("https://api.test/storage");
   assert.equal(response.status, 200);
-  const { head, contents, removed, user, site, siteSize } =
-    await response.json();
+  const {
+    head,
+    contents,
+    removed,
+    user,
+    site,
+    siteSize,
+    privateExists,
+    publicExists,
+  } = await response.json();
+  assert.equal(privateExists, true);
+  assert.equal(publicExists, false);
   assert.equal(user, "user data");
   assert.equal(site, "site data");
   assert.equal(siteSize, 9);

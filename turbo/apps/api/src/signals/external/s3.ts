@@ -2369,19 +2369,44 @@ export const s3ObjectHead$ = command(
   },
 );
 
+async function lookupObject(
+  client: S3Client | R2Bucket,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if (!("send" in client)) {
+    const object = await client.head(key);
+    signal?.throwIfAborted();
+    return object ?? undefined;
+  }
+  const result = await settle(
+    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: signal,
+    }),
+  );
+  signal?.throwIfAborted();
+  if (result.ok) {
+    return result.value;
+  }
+  if (isS3NotFoundError(result.error)) {
+    return undefined;
+  }
+  throw result.error;
+}
+
 async function objectHead(
   client: S3Client | R2Bucket,
   bucket: string,
   key: string,
   signal?: AbortSignal,
 ): Promise<S3ObjectHead> {
-  signal?.throwIfAborted();
-  if (!("send" in client)) {
-    const object = await client.head(key);
-    signal?.throwIfAborted();
-    if (!object) {
-      return { kind: "missing" };
-    }
+  const object = await lookupObject(client, bucket, key, signal);
+  if (!object) {
+    return { kind: "missing" };
+  }
+  if ("httpEtag" in object) {
     return {
       kind: "found",
       contentLength: object.size,
@@ -2391,26 +2416,13 @@ async function objectHead(
       etag: object.httpEtag,
     };
   }
-  const result = await settle(
-    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
-      abortSignal: signal,
-    }),
-  );
-  signal?.throwIfAborted();
-  if (!result.ok) {
-    if (isS3NotFoundError(result.error)) {
-      return { kind: "missing" };
-    }
-    throw result.error;
-  }
-
   return {
     kind: "found",
-    contentLength: result.value.ContentLength,
-    contentType: result.value.ContentType,
-    lastModified: result.value.LastModified,
-    metadata: result.value.Metadata ?? {},
-    etag: result.value.ETag,
+    contentLength: object.ContentLength,
+    contentType: object.ContentType,
+    lastModified: object.LastModified,
+    metadata: object.Metadata ?? {},
+    etag: object.ETag,
   };
 }
 
@@ -2418,9 +2430,14 @@ export function s3ObjectExists(
   bucket: string,
   key: string,
 ): Computed<Promise<boolean>> {
+  const client$ = s3ClientForBucket(bucket);
   return computed(async (get) => {
-    const head = await get(s3ObjectHead(bucket, key));
-    return head.kind === "found";
+    const object = await lookupObject(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+    );
+    return object !== undefined;
   });
 }
 
@@ -2432,13 +2449,13 @@ export const checkS3ObjectExists$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const client$ = s3ClientForBucket(bucket);
-    const result = await objectHead(
+    const object = await lookupObject(
       boundBucket(client$, bucket) ?? get(client$),
       bucket,
       key,
       signal,
     );
-    return result.kind === "found";
+    return object !== undefined;
   },
 );
 
