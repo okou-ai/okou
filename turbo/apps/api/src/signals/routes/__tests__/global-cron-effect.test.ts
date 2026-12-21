@@ -1536,42 +1536,12 @@ describe("Connector tool catalog promotion", () => {
     createWorkspaceToolsFixture(context);
   type ToolRun = Awaited<ReturnType<typeof startTools>>;
 
-  async function prepareAccountsBeforeKeyChange() {
-    const workspace = await prepareWorkspace();
-    const connectors = createConnectorBddApi(context);
-    await Promise.all([
-      connectors.requestManualGrant(
-        workspace.actor,
-        "jira",
-        "api-token",
-        {
-          apiToken: "jira-token",
-          domain: "acme.atlassian.net",
-          email: "jira@example.test",
-        },
-        { statuses: [200] },
-      ),
-      connectors.requestManualGrant(
-        workspace.actor,
-        "figma",
-        "api-token",
-        {
-          accessToken: "figma-token",
-        },
-        { statuses: [200] },
-      ),
-    ]);
-    return workspace;
-  }
-
   async function checkAccountIsolation(
     workspace: Awaited<ReturnType<typeof prepareWorkspace>>,
   ) {
     // The new catalog no longer accepts this account's region. The other
     // accounts predate its required field names.
-    const run = await startTools(workspace, {
-      datadogDomain: "us5.datadoghq.com",
-    });
+    const run = await startTools(workspace);
     const { execution } = run;
     const invalid = ["jira", "figma", "datadog"];
     for (const slug of invalid) {
@@ -1601,19 +1571,21 @@ describe("Connector tool catalog promotion", () => {
     expect(run.connectors).not.toContainEqual(
       expect.objectContaining({ slug: "datadog", runtimeAvailable: true }),
     );
-    const results = await workspace.owner.run(() => {
-      return createRunsApi(context).syncConnectorRuntime(run.runId, {
-        targets: [...invalid, "gmail"].map((connectorSlug) => {
-          return { kind: "builtin" as const, connectorSlug };
-        }),
-      });
-    });
+    const [results] = await joinAll([
+      workspace.owner.run(() => {
+        return workspace.runs.syncConnectorRuntime(run.runId, {
+          targets: [...invalid, "gmail"].map((connectorSlug) => {
+            return { kind: "builtin" as const, connectorSlug };
+          }),
+        });
+      }),
+      run.firewallGmail(undefined, [200]),
+    ]);
     expect(
       results.map((item) => {
         return item.state;
       }),
     ).toStrictEqual(["absent", "absent", "absent", "available"]);
-    await run.firewallGmail(undefined, [200]);
     await createWebhookCallbackApi(context).requestAgentComplete(
       { runId: run.runId, exitCode: 0, completion: { storageOutputs: [] } },
       { authorization: "Bearer " + execution.sandboxToken },
@@ -1621,7 +1593,7 @@ describe("Connector tool catalog promotion", () => {
     );
     await flushWaitUntilForTest();
     const outcome = await workspace.owner.run(() => {
-      return workspace.fixture.api.readThreadRunOutcome(
+      return workspace.runs.readThreadRunOutcome(
         run.actor,
         run.threadId,
         run.runId,
@@ -1682,7 +1654,54 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
   }
 
-  it("cron-connector-catalog-013a restores a pruned baseline, migrates permissions across promotion and isolates stale-key accounts", async () => {
+  it("cron-connector-catalog-013a restores a pruned baseline and isolates stale accounts after promotion", async () => {
+    const catalog = (
+      await setupApp({
+        context,
+        routes: connectorCatalogRoutes,
+        isolatePg: true,
+      })
+    )(connectorCatalogContract);
+    const setup = workspaceCatalog(context, {
+      slugs: ["gmail", "jira", "figma", "datadog"],
+    });
+    const workspace = await prepareWorkspace("legacy-accounts");
+    await restorePrunedBaseline(setup);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
+
+    setup.restoreCandidate();
+    await accept(setup.promote(), [200]);
+    await checkAccountIsolation(workspace);
+  });
+
+  async function grantHttpTools() {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
+    return (
+      await accept(
+        grants.apply({
+          headers,
+          body: {
+            target,
+            mode: "patch",
+            grants: [
+              { permission: "__unknown__", action: "allow" },
+              { permission: "create_filter", action: "allow" },
+              { permission: "messages.read", action: "allow" },
+            ],
+          },
+        }),
+        [200],
+      )
+    ).body.grants;
+  }
+
+  it("cron-connector-catalog-013a-permissions preserves member grants across failed, racing and successful promotions", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1690,36 +1709,32 @@ describe("Connector tool catalog promotion", () => {
         isolatePg: true,
       })
     )(connectorPermissionsContract);
-    const actor = {
-      ...createBddApi(context).user(),
-      orgId: "org_" + randomUUID(),
-    };
+    const bdd = createBddApi(context);
+    const actor = bdd.user();
     mockGmailConnectorOAuth();
     await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
+    const second = bdd.user({ orgId: actor.orgId });
     mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
     await createWorkflowsBddApi(context).connectConnector(second, "gmail");
     const sessions = createRouteMocks(context).clerk;
-    const accountsWithStaleKeys = await prepareAccountsBeforeKeyChange();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    const setup = workspaceCatalog(context);
+    const setup = workspaceCatalog(context, {
+      slugs: [
+        "gmail",
+        "google-drive",
+        "google-calendar",
+        "automatic-mcp-query",
+        "notion",
+      ],
+    });
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
     const read = async () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
-    await restorePrunedBaseline(setup);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    expect(restored.body.connector.slug).toBe("gmail");
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
     const httpGrants = await accept(
       grants.apply({
         headers,
@@ -1736,9 +1751,12 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(httpGrants.body.grants).toHaveLength(3);
-    // Workspaces with HTTP grants whose names match the new tools must migrate
-    // on the same promotion.
-    const httpGrantOwner = await prepareWorkspace({ httpGrant: true });
+
+    // Distinct HTTP grants in both workspaces must survive the same switch.
+    const other = bdd.user();
+    mockGmailConnectorOAuth({ subject: other.userId, email: other.email });
+    await createWorkflowsBddApi(context).connectConnector(other, "gmail");
+    const otherGrants = await grantHttpTools();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
@@ -2067,12 +2085,32 @@ describe("Connector tool catalog promotion", () => {
     ).toStrictEqual(permanent.body);
 
     clearMockNow();
-    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
-    clearMockNow();
-    await checkAccountIsolation(accountsWithStaleKeys);
 
+    sessions.session(other.userId, other.orgId, other.orgRole);
+    expect((await read()).grants).toStrictEqual(otherGrants);
+    await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [200],
+    );
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
+  });
+
+  it("cron-connector-catalog-013a-renewal renews credentials and applies approvals to a Run with migrated HTTP grants", async () => {
+    await setupApp({
+      context,
+      routes: connectorPermissionsRoutes,
+      isolatePg: true,
+    });
+    const setup = workspaceCatalog(context, { slugs: ["gmail"] });
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+    const httpGrantOwner = await prepareWorkspace();
+    await grantHttpTools();
+    setup.restoreCandidate();
+    await accept(setup.promote(), [200]);
+    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
+    clearMockNow();
   });
 
   it("cron-connector-catalog-013b switches workspaces in one promotion and keeps mixed-connector and Team approvals scoped to each member", async () => {
@@ -2087,8 +2125,8 @@ describe("Connector tool catalog promotion", () => {
     expect((await setup.sync()).body.outcome).toBe("accepted");
     await flushWaitUntilForTest();
     // All Runs must use the same promotion across mixed and Team workspaces.
-    const mixed = await prepareWorkspace();
-    const team = await prepareWorkspace({ tier: "team" });
+    const mixed = await prepareWorkspace("mixed");
+    const team = await prepareWorkspace("team");
     setup.restoreCandidate();
     expect((await accept(setup.promote(), [200])).body).toStrictEqual({
       success: true,
@@ -2109,7 +2147,7 @@ describe("Connector tool catalog promotion", () => {
       },
     });
 
-    const mixedRun = await startTools(mixed, { mixedConnectors: true });
+    const mixedRun = await startTools(mixed);
     await checkRegionalFirewall(mixedRun);
     await checkMixedConnectors(mixedRun);
     clearMockNow();
@@ -3036,27 +3074,28 @@ describe("Connector tool catalog promotion", () => {
         },
       ]);
     };
-    await checkGmailPolicy(initial);
-    await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
-        },
-        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
-        secretConnectorMetadataMap: {
-          GMAIL_TOKEN: {
-            sourceType: "connector",
-            sourceId: invoke.connectionId,
+    const [prior] = await joinAll([
+      accept(grants.get({ headers, query: target }), [200]),
+      checkGmailPolicy(initial),
+      createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+          },
+          secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+          secretConnectorMetadataMap: {
+            GMAIL_TOKEN: {
+              sourceType: "connector",
+              sourceId: invoke.connectionId,
+            },
           },
         },
-      },
-      [424],
-    );
-    const prior = await accept(grants.get({ headers, query: target }), [200]);
+        [424],
+      ),
+    ]);
     expect(prior.body.grants).toHaveLength(3);
-    const listed = await accept(api.list({ headers: agent }), [200]);
-    expect(listed.body.connectors).toContainEqual(
+    expect(run.connectors).toContainEqual(
       expect.objectContaining({
         slug: invoke.slug,
         server: "gmail",
@@ -3096,16 +3135,17 @@ describe("Connector tool catalog promotion", () => {
     expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
     await saveAnswer(local.body.requestId, { duration: "always" });
-    await checkGmailPolicy(initial);
-    const auth = await run.firewallGmail(undefined, [200]);
+    const [auth, approved] = await joinAll([
+      run.firewallGmail(undefined, [200]),
+      accept(grants.get({ headers, query: target }), [200]),
+      checkGmailPolicy(initial),
+    ]);
     expect(auth.body).toMatchObject({
       mcpAdmitted: true,
       headers: { Authorization: "Bearer gmail-access-token" },
     });
     expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([
+    expect(approved.body.grants).toStrictEqual([
       { permission: invoke.toolName, action: "allow", expiresAt: null },
     ]);
     await accept(
@@ -3141,8 +3181,10 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
-    await checkGmailPolicy(initial);
-    await run.firewallGmail(undefined, [200]);
+    await joinAll([
+      checkGmailPolicy(initial),
+      run.firewallGmail(undefined, [200]),
+    ]);
     // A matching digest and version need only the pointer, even if the release object is unavailable.
     setup.corruptCandidate();
     expect((await setup.sync()).body.outcome).toBe("unchanged");
