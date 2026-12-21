@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.52.1](https://github.com/okou-ai/okou/compare/cli-v11.52.0...cli-v11.52.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.89.0
+    * @okouai/core bumped to 8.1015.1
+    * @okouai/pi-agent-runtime bumped to 1.59.19
+
 ## [11.52.0](https://github.com/okou-ai/okou/compare/cli-v11.51.0...cli-v11.52.0) (2026-12-21)
 
 

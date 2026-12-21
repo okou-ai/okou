@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.115.2](https://github.com/okou-ai/okou/compare/ios-v0.115.1...ios-v0.115.2) (2026-12-21)
+
+
+### Performance Improvements
+
+* **ios:** group chats in one pass and defer collapsed project rows ([#58132](https://github.com/okou-ai/okou/issues/58132)) ([bec5055](https://github.com/okou-ai/okou/commit/bec5055e7995c092a49613ce4d3e2a8b9f77cf09)) [#58119](https://github.com/okou-ai/okou/issues/58119)
+* **ios:** overlap workspace draft reads with sidebar restoration ([#58151](https://github.com/okou-ai/okou/issues/58151)) ([a111967](https://github.com/okou-ai/okou/commit/a111967bb51be53ca0572b2a2a54c2c57351ca56)) [#58143](https://github.com/okou-ai/okou/issues/58143)
+
 ## [0.115.1](https://github.com/okou-ai/okou/compare/ios-v0.115.0...ios-v0.115.1) (2026-12-20)
 
 

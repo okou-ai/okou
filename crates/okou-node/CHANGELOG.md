@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.34.2](https://github.com/okou-ai/okou/compare/okou-node-v1.34.1...okou-node-v1.34.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep Thread Node Ably token exchanges out of connector auth ([#58157](https://github.com/okou-ai/okou/issues/58157)) ([2f3fbfb](https://github.com/okou-ai/okou/commit/2f3fbfb21909f6880d07b68897a772c2b9a3e147))
+* **okou-node:** bound direct addresses and host names during registration ([#58139](https://github.com/okou-ai/okou/issues/58139)) ([58fe3d8](https://github.com/okou-ai/okou/commit/58fe3d85fbb17a4a0a58221dba484517ce1cd1d0))
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
 ## [1.34.1](https://github.com/okou-ai/okou/compare/okou-node-v1.34.0...okou-node-v1.34.1) (2026-12-21)
 
 
