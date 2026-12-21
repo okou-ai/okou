@@ -136,22 +136,28 @@ class CaptureScenario {
             nav.await(app.pkgSelector().textContains("Interval · 3600 s"))
             select("Edit")
             val input = app.pkgSelector().clazz("android.widget.EditText")
-            val save = app.pkgText("Save")
+            fun awaitSave(enabled: Boolean) {
+                nav.await(app.pkgText("Save")) { label ->
+                    val button =
+                        generateSequence(label) { it.parent }.firstOrNull { it.isClickable }
+                    button?.isEnabled == enabled
+                }
+            }
             nav.await(input) { it.text == "1" }
-            nav.await(save) { !it.isEnabled }
+            awaitSave(false)
             capture("interval-initial.png", app.pkgText("Hours"))
             nav.await(input).setText("60")
             select("Hours")
             select("Minutes")
             nav.await(input) { it.text == "60" }
-            nav.await(save) { !it.isEnabled }
+            awaitSave(false)
             capture("interval-equal.png", app.pkgText("Minutes"))
             refreshInterval(7200)
-            nav.await(save) { it.isEnabled }
+            awaitSave(true)
             nav.await(input) { it.text == "60" }
             capture("interval-refreshed.png", app.pkgText("Minutes"))
             refreshInterval(3600)
-            nav.await(save) { !it.isEnabled }
+            awaitSave(false)
             nav.await(input) { it.text == "60" }
             select("Cancel")
             select("Add automation")
