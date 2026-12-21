@@ -262,11 +262,17 @@ internal sealed interface WorkflowEdit {
         // Equivalent input can still be an active edit during a background refresh.
         val hasRawInputChange: Boolean
             get() =
-                changed ||
-                    (value.trigger == EditableTrigger.Schedule &&
-                        original.frequency != value.frequency) ||
-                    (value.trigger.source == RuleSource.Calendar &&
-                        original.calendarId != value.calendarId)
+                when {
+                    changed -> true
+                    value.trigger.source == RuleSource.Calendar ->
+                        original.calendarId != value.calendarId
+                    value.trigger != EditableTrigger.Schedule -> false
+                    original.frequency != value.frequency -> true
+                    value.frequency == RuleFrequency.Interval ->
+                        original.interval != value.interval ||
+                            original.intervalUnit != value.intervalUnit
+                    else -> false
+                }
 
         val canSave
             get() = (id == null || changed) && value.valid

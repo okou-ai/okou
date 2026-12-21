@@ -165,7 +165,10 @@ preserves the chosen offset and any seconds in the original timestamp.
 Retain hidden frequency-specific edits while switching frequencies, comparing
 only the submitted schedule for `Save` eligibility. Switching from a preset
 to its identical custom cron or changing interval units without changing
-the duration leaves Save disabled. Preserve the active input on refresh.
+the duration leaves Save disabled. On refresh, keep the edited interval
+number and unit even if they describe the previous duration. Compare that
+input with the latest confirmed duration. Untouched fields follow the
+confirmed schedule.
 
 ## Verification
 

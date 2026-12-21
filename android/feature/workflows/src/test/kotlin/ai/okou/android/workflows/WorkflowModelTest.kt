@@ -22,6 +22,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Kind
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigEvent
@@ -2144,6 +2146,42 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(confirmed), automations)
         assertNull(ui.editor)
         assertNull(ui.toggles[active.id])
+    }
+
+    @Test
+    fun intervalRefreshKeepsEquivalentInputAndUpdatesTheSaveBaseline() = workflowTest {
+        fun rule(seconds: Long) =
+            service
+                .weeklyRule()
+                .copy(
+                    schedule =
+                        WorkflowAutomationVariant1ScheduleVariant2(
+                            WorkflowAutomationVariant1ScheduleVariant2Type.LOOP,
+                            seconds,
+                        ),
+                )
+
+        val initial = openRule(rule(3600))
+        model.edit(checkNotNull(initial.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.interval.edit { replace(0, length, "60") }
+        model.editRuleOptions(editing) {
+            it.copy(value = it.value.copy(intervalUnit = IntervalUnit.Minutes))
+        }
+        assertFalse(editing.draft.canSave)
+
+        service.setSingleRule(rule(7200))
+        reforeground()
+        val draft = ui.editor as WorkflowEdit.Rule
+        assertEquals("60", draft.value.interval)
+        assertEquals(IntervalUnit.Minutes, draft.value.intervalUnit)
+        assertEquals(7200L, draft.original.intervalSeconds)
+        assertTrue(draft.canSave)
+
+        service.setSingleRule(rule(3600))
+        reforeground()
+        assertEquals("60", editing.interval.text.toString())
+        assertFalse(editing.draft.canSave)
     }
 
     @Test
