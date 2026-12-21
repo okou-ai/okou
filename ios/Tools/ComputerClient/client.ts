@@ -21,6 +21,11 @@ export type Command = {
 };
 
 declare global {
+  // WebKit exposes this since Safari 18.2, including the entire iOS target.
+  interface Uint8Array {
+    toBase64(): string;
+  }
+
   interface Window {
     webkit: {
       messageHandlers: {
@@ -29,7 +34,7 @@ declare global {
         };
       };
     };
-    computerInput?: (command: Command) => void;
+    computerInput?: (command: Command) => void | Promise<string>;
     startComputer: (config: Config) => void;
     stopComputer: () => void;
   }
@@ -129,8 +134,27 @@ async function run(config: Config) {
   const opened = await openStream(config);
   signal.throwIfAborted();
   if (config.mode === "desktop") {
+    let published: Promise<string>;
     await runDesktopClient(
-      { ...opened, watching: config.watching, resolution: 1080 },
+      {
+        ...opened,
+        watching: config.watching,
+        resolution: 1080,
+        nativeVideo: {
+          // All supported iPhones decode both AVC and HEVC via VideoToolbox.
+          // WebCodecs availability in the isolated document is irrelevant.
+          codecs: 3,
+          async decode(data, codec, key) {
+            // Send compressed access units, never raw pixels. Await the native
+            // decoder before reading another frame from the existing stream.
+            await bridge.postMessage({
+              video: new Uint8Array(data).toBase64(),
+              codec,
+              key,
+            });
+          },
+        },
+      },
       viewport,
       { lifetime: signal, stop },
       (phase, client) => {
@@ -139,13 +163,14 @@ async function run(config: Config) {
           return;
         }
         const controlling = phase === "controlling";
-        window.computerInput = desktopControls(
-          viewport,
-          client,
-          controlling,
-          signal,
-        );
-        show(phase);
+        const input = desktopControls(viewport, client, controlling, signal);
+        published = bridge.postMessage({ phase });
+        window.computerInput = (command) => {
+          // control(false) synchronously publishes the new phase here.
+          // Wait for Swift to acknowledge that phase before starting PiP.
+          input(command);
+          return command.action === "watch" ? published : undefined;
+        };
       },
     );
     return;

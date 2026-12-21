@@ -13,6 +13,9 @@ struct OkouApp: App {
 
   private static var isDesignPreview: Bool {
     if isChatCardsPreview || isForYouDeck { return true }
+    #if DEBUG || STAGING
+      if ComputerPicturePreview.enabled { return true }
+    #endif
     #if DEBUG
       return ProcessInfo.processInfo.arguments.contains("--mobile-design-system") || isResultStyles
         || isChatSyncStatus || isComputerAuthorizationPreview
@@ -93,6 +96,8 @@ struct OkouApp: App {
         #if DEBUG || STAGING
           if Self.isChatCardsPreview {
             NavigationStack { ChatCardsGallery() }
+          } else if ComputerPicturePreview.enabled {
+            ComputerPicturePreview()
           } else if Self.isForYouDeck {
             ForYouDeckGallery()
           } else {
@@ -282,6 +287,7 @@ private struct WorkspaceRootView: View {
       widgets.clear()
     }
     .modifier(ChatListActionAlert(list: store.list))
+    .modifier(ComputerViewerPrivacy(resources: store.settingsResources.remoteDevices))
     .modifier(RequiredUpdateCover(store: store))
   }
 

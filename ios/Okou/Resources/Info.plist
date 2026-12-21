@@ -14,7 +14,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>UIAppFonts</key>
     <array><string>Geist.ttf</string><string>GeistMono.ttf</string></array>
-    <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
+    <key>UIBackgroundModes</key><array><string>audio</string><string>remote-notification</string></array>
     <key>APNsEnvironment</key><string>$(APS_ENVIRONMENT)</string>
     <key>NotificationAppGroup</key><string>group.ai.okou.ios</string>
     <key>ClerkKeychainAccessGroup</key><string>$(OKOU_CLERK_KEYCHAIN_ACCESS_GROUP)</string>

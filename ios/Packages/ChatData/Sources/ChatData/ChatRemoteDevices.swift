@@ -33,7 +33,6 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public let software: Software?
   public let sharedWithMe: Bool?
   public let sharing: Sharing?
-  public let unifiedAccess: Bool?
   public let supportsTunnelV3: Bool?
   public let serviceSessions: Bool?
 
@@ -49,6 +48,12 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
     var grants = (services ?? []).filter { $0.service != "forward" }
     if let resourcePolicy { grants.append(resourcePolicy) }
     return grants
+  }
+
+  public func hasNetworkAccess(at date: Date) -> Bool {
+    services?.contains {
+      $0.service == "forward" && $0.action == "allow" && ($0.expiresAt ?? .distantFuture) > date
+    } == true
   }
 
   public func permitsRequest(_ action: ChatRemoteDeviceApprovalAction) -> Bool {
@@ -108,12 +113,16 @@ public struct ChatRemoteDevices: Sendable {
       body: JSONEncoder().encode(body))
   }
 
-  public func setControl(_ policy: Policy?, deviceID: UUID, unified: Bool = false) async throws {
+  public func setControl(_ policy: Policy?, deviceID: UUID) async throws {
     let duration = policy == .denied ? nil : policy?.rawValue
     let action = policy == nil ? "ask" : (policy == .denied ? "deny" : "allow")
     try await change(
-      ServiceChange(service: unified ? "mac" : "control", action: action, expiresIn: duration),
+      ServiceChange(service: "control", action: action, expiresIn: duration),
       deviceID: deviceID)
+  }
+
+  public func stopNetworkAccess(deviceID: UUID) async throws {
+    try await change(ServiceChange(service: "forward", action: "ask"), deviceID: deviceID)
   }
 
   public func approveBatch(
