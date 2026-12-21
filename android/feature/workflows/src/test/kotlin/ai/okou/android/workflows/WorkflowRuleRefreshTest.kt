@@ -3,6 +3,7 @@ package ai.okou.android.workflows
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2Type
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
