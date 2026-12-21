@@ -21,6 +21,7 @@ import android.content.IntentSender
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.LocaleList
+import android.os.Looper
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.ui.graphics.toPixelMap
@@ -739,7 +740,7 @@ class UpdateRootTest {
 
             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             verification.complete(Unit)
-            assertNoPlatformLaunch()
+            assertNoPlatformLaunch(whileStopped = true)
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             val launched = nextInstall()
             assertEquals(waitingFill, actionFill("Installing…"))
@@ -817,9 +818,7 @@ class UpdateRootTest {
             null,
             null,
         )
-        compose.activityRule.scenario.onActivity {
-            assertNull(shadowOf(it).peekNextStartedActivityForResult())
-        }
+        assertNoPlatformLaunch(whileStopped = true)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertEquals(confirm.action, nextLaunch().intent.action)
         compose.activityRule.scenario.recreate()
@@ -867,10 +866,7 @@ class UpdateRootTest {
         compose.waitForIdle()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         finishDownload()
-        assertTrue(app.installs.isEmpty())
-        compose.activityRule.scenario.onActivity {
-            assertNull(shadowOf(it).peekNextStartedActivityForResult())
-        }
+        assertNoPlatformLaunch(whileStopped = true)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         val pending = nextInstall()
         assertNoPlatformLaunch()
@@ -1001,8 +997,9 @@ class UpdateRootTest {
         }
     }
 
-    private fun assertNoPlatformLaunch() {
-        compose.runOnIdle {
+    private fun assertNoPlatformLaunch(whileStopped: Boolean = false) {
+        if (whileStopped) shadowOf(Looper.getMainLooper()).idle() else compose.waitForIdle()
+        compose.runOnUiThread {
             assertTrue(app.installs.isEmpty())
             assertNull(shadowOf(compose.activity).peekNextStartedActivityForResult())
         }
