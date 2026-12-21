@@ -292,6 +292,10 @@ fn codex_other_terminal_signatures_keep_their_specific_public_causes() {
         ),
         ("request timed out", FailureReason::ProviderRequestTimeout),
         (
+            "workspace routing discovery unauthorized (401)",
+            FailureReason::InvalidCredentials,
+        ),
+        (
             "Incomplete response returned, reason: content_filter",
             FailureReason::SafetyPolicyRefusal,
         ),
@@ -427,6 +431,8 @@ fn codex_other_classification_requires_owned_terminal_evidence() {
     for message in [
         "Tool output: request timed out".to_string(),
         "request timed out while explaining an earlier failure".to_string(),
+        "workspace routing discovery failed".to_string(),
+        r#"Tool output: "workspace routing discovery unauthorized (401)""#.to_string(),
         "idle timeout waiting for SSE".to_string(),
         "Incomplete response returned, reason: content_filter_extra".to_string(),
         "This content was flagged for possible biological risk. See tool logs.".to_string(),
