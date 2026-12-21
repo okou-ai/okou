@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.141.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.2...guest-agent-v0.141.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **guest-agent:** recognize claude code oauth revocation with token setup instructions ([#58123](https://github.com/okou-ai/okou/issues/58123)) ([57d6896](https://github.com/okou-ai/okou/commit/57d68964c8634263db000ee50695c6ce4dbb2d1c))
+
 ## [0.141.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.1...guest-agent-v0.141.2) (2026-12-21)
 
 

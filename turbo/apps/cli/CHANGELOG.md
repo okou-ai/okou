@@ -1,5 +1,28 @@
 # Changelog
 
+## [11.52.0](https://github.com/okou-ai/okou/compare/cli-v11.51.0...cli-v11.52.0) (2026-12-21)
+
+
+### Features
+
+* **api:** support native gmail mcp forwarding with google approvals ([#58111](https://github.com/okou-ai/okou/issues/58111)) ([3db77d6](https://github.com/okou-ai/okou/commit/3db77d68dfb6d0f65493f5c745652b92304804a2))
+* **app:** add seven styles to the 3d & technical image category ([#57592](https://github.com/okou-ai/okou/issues/57592)) ([f0c7782](https://github.com/okou-ai/okou/commit/f0c7782edcd6499e1ca1bee60d3466d4bbb09f17))
+
+
+### Bug Fixes
+
+* remove global chat form guidance and preserve native codex choices ([#57926](https://github.com/okou-ai/okou/issues/57926)) ([f08113b](https://github.com/okou-ai/okou/commit/f08113bced7fa9992c0da53215c445aa9ae5367a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.88.0
+    * @okouai/connectors bumped to 3.37.0
+    * @okouai/core bumped to 8.1015.0
+    * @okouai/pi-agent-runtime bumped to 1.59.18
+
 ## [11.51.0](https://github.com/okou-ai/okou/compare/cli-v11.50.2...cli-v11.51.0) (2026-12-21)
 
 
