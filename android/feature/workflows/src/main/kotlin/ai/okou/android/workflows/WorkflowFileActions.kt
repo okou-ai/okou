@@ -85,7 +85,7 @@ internal fun WorkflowFileRow(
     enabled: Boolean,
 ) {
     val content = detail.fileContents?.firstOrNull { it.path == path }?.content
-    var deleting by remember { mutableStateOf(false) }
+    var deleting by remember(detail.id, path, content) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(
             enabled = enabled && content != null,

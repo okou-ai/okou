@@ -14,6 +14,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventCo
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
@@ -292,6 +294,42 @@ class WorkflowHostUiTest {
         compose.runOnIdle { state.value = state.value.copy(detail = privateDetail) }
         compose.onNodeWithText("Only me").assertIsSelected()
         save.assertIsNotEnabled()
+    }
+
+    @Test
+    fun deletingAFileRequiresNewConfirmationOnlyWhenItsOwnContentsChange() = withModel { model ->
+        val path = "notes.txt"
+        fun detail(notes: String, other: String) =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            WorkflowDetailFilesItem(path, 3.0),
+                            WorkflowDetailFilesItem("other.txt", 3.0),
+                        ),
+                    fileContents =
+                        listOf(
+                            WorkflowDetailFileContentsItem(path, notes),
+                            WorkflowDetailFileContentsItem("other.txt", other),
+                        ),
+                )
+        val current = mutableStateOf(detail("one", "one"))
+        compose.setContent {
+            OkouTheme {
+                val workflow = current.value
+                val state = WorkflowState().copy(detail = workflow)
+                WorkflowFileRow(model, state, workflow, path, enabled = true)
+            }
+        }
+        compose.onNodeWithContentDescription("Actions for $path").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        val dialog = compose.onNodeWithText("Delete file")
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("one", "two") }
+        dialog.assertExists()
+        compose.runOnIdle { current.value = detail("two", "two") }
+        dialog.assertDoesNotExist()
+        compose.onNodeWithText(path).assertIsEnabled()
     }
 
     @Test

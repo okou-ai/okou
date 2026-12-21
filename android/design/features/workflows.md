@@ -60,7 +60,11 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 - List supporting files by relative path under Instructions. Open a file
   to read it. Editors may edit text, add a document via the system picker,
   replace a path with confirmation, or confirm removal. Accept UTF-8 text,
-  up to 500 files and 5 MiB total. Reserve the root `SKILL.md`.
+  up to 500 files and 5 MiB total. Check the resulting set before enabling
+  Save, counting only the new contents of a replaced path. Reserve the root
+  `SKILL.md`, reject file/directory collisions and limit each path segment
+  to 255 UTF-8 bytes. Dismiss a pending removal or replacement confirmation
+  if the contents at that path change. Keep it open for unrelated changes.
   Require complete, current file contents for changes. Keep unsaved text
   under the same discard and failure rules as instructions. If the file
   disappears while being edited, keep modified text as an unsaved addition.

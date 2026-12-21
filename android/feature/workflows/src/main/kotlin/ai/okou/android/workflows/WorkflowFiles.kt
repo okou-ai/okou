@@ -4,21 +4,55 @@ import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequestFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
+import ai.okou.android.feature.workflows.R
+import androidx.annotation.StringRes
 import java.io.InputStream
+import okio.utf8Size
 
 internal const val MAX_WORKFLOW_FILES = 500
 internal const val MAX_WORKFLOW_BYTES = 5 * 1024 * 1024
 
 internal class WorkflowFileConflict : Exception()
 
-internal fun validWorkflowPath(path: String): Boolean =
-    path.length in 1..256 &&
-        path.isNotBlank() &&
-        path != "SKILL.md" &&
-        ".." !in path &&
-        '\\' !in path &&
-        '\u0000' !in path &&
-        path.split('/').none { it.isEmpty() || it == "." }
+private fun String.isChildOf(parent: String) = startsWith(parent) && getOrNull(parent.length) == '/'
+
+@StringRes
+internal fun workflowPathError(
+    path: String,
+    files: List<WorkflowDetailFilesItem> = emptyList(),
+): Int? {
+    if (
+        path.length !in 1..256 ||
+            path.isBlank() ||
+            path == "SKILL.md" ||
+            path.isChildOf("SKILL.md") ||
+            ".." in path ||
+            '\\' in path ||
+            '\u0000' in path
+    )
+        return R.string.workflow_invalid_path
+    for (part in path.split('/')) {
+        if (part.isEmpty() || part == ".") return R.string.workflow_invalid_path
+        if (part.utf8Size() > 255) return R.string.workflow_file_segment_limit
+    }
+    if (files.any { it.path.isChildOf(path) || path.isChildOf(it.path) })
+        return R.string.workflow_file_path_conflict
+    return null
+}
+
+// Metadata records UTF-8 bytes. A replacement frees its previous slot and bytes.
+internal fun WorkflowEdit.File.fitsFileLimits(files: List<WorkflowDetailFilesItem>): Boolean {
+    val bytes = byteCount ?: return false
+    var count = 1
+    var remaining = MAX_WORKFLOW_BYTES.toLong()
+    for (file in files) {
+        if (file.path == path) continue
+        count++
+        remaining -= file.size.toLong()
+    }
+    return count <= MAX_WORKFLOW_FILES && bytes <= remaining
+}
 
 // The API replaces all attachments. A metadata-only response must never empty a bundle.
 internal fun WorkflowDetail.completeFiles(): List<WorkflowDetailFileContentsItem>? {
@@ -42,13 +76,12 @@ internal fun WorkflowDetail.fileUpdate(
             .map { UpdateWorkflowRequestFilesItem(it.path, it.content) }
             .toMutableList()
     if (replacement != null) {
-        require(validWorkflowPath(path) && '\u0000' !in replacement)
-        require(files.none { it.path.startsWith("$path/") || path.startsWith(it.path + "/") })
+        require(workflowPathError(path, this.files.orEmpty()) == null && '\u0000' !in replacement)
         files.add(UpdateWorkflowRequestFilesItem(path, replacement))
     }
     require(
         files.size <= MAX_WORKFLOW_FILES &&
-            files.sumOf { it.content.encodeToByteArray().size.toLong() } <= MAX_WORKFLOW_BYTES,
+            files.sumOf { it.content.utf8Size() } <= MAX_WORKFLOW_BYTES,
     )
     return UpdateWorkflowRequest(files = files)
 }

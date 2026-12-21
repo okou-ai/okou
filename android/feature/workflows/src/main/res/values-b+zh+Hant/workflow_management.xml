@@ -36,6 +36,8 @@
     <string name="workflow_content">檔案內容</string>
     <string name="workflow_file_limit">僅支援 UTF-8 文字，最多 500 個檔案，合計不超過 5 MiB。</string>
     <string name="workflow_invalid_path">請使用相對路徑，不可含 .. 或空路徑段。根目錄的 SKILL.md 為保留檔案。</string>
+    <string name="workflow_file_segment_limit">每段路徑最多 255 位元組。</string>
+    <string name="workflow_file_path_conflict">檔案和資料夾不能使用同一路徑。</string>
     <string name="workflow_files_missing">部分檔案未載入，請重新開啟工作流程後再修改。</string>
     <string name="workflow_delete_file">刪除檔案</string>
     <string name="workflow_delete_file_note">從此工作流程中永久刪除「%1$s」？</string>

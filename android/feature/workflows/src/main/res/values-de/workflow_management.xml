@@ -36,6 +36,8 @@
     <string name="workflow_content">Dateiinhalt</string>
     <string name="workflow_file_limit">UTF-8-Text, bis zu 500 Dateien und insgesamt 5 MiB.</string>
     <string name="workflow_invalid_path">Relativen Pfad ohne .. oder leere Teile verwenden. SKILL.md ist reserviert.</string>
+    <string name="workflow_file_segment_limit">Maximal 255 Byte pro Name.</string>
+    <string name="workflow_file_path_conflict">Dateien und Ordner dürfen nicht denselben Pfad haben.</string>
     <string name="workflow_files_missing">Einige Dateien fehlen. Öffne den Workflow vor Änderungen erneut.</string>
     <string name="workflow_delete_file">Datei löschen</string>
     <string name="workflow_delete_file_note">„%1$s“ dauerhaft aus diesem Workflow entfernen?</string>

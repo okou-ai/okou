@@ -36,6 +36,8 @@
     <string name="workflow_content">파일 내용</string>
     <string name="workflow_file_limit">UTF-8 텍스트만 지원합니다. 최대 500개 파일, 총 5 MiB까지 가능합니다.</string>
     <string name="workflow_invalid_path">.. 또는 빈 부분이 없는 상대 경로를 사용하세요. SKILL.md는 예약되어 있습니다.</string>
+    <string name="workflow_file_segment_limit">각 이름은 255바이트 이내로 입력하세요.</string>
+    <string name="workflow_file_path_conflict">파일과 폴더에 같은 경로를 사용할 수 없습니다.</string>
     <string name="workflow_files_missing">일부 파일을 불러오지 못했습니다. 변경 전에 워크플로를 다시 여세요.</string>
     <string name="workflow_delete_file">파일 삭제</string>
     <string name="workflow_delete_file_note">이 워크플로에서 ‘%1$s’을 영구 삭제할까요?</string>

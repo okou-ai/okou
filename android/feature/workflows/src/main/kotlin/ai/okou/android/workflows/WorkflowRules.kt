@@ -74,6 +74,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
+import okio.utf8Size
 
 internal enum class RuleSource(
     @StringRes val label: Int,
@@ -184,15 +185,13 @@ internal sealed interface WorkflowEdit {
         val original: String? = null,
         val readOnly: Boolean = false,
     ) : WorkflowEdit {
+        val byteCount = text.takeUnless { '\u0000' in it }?.utf8Size()
+
         override val changed
             get() = !readOnly && text != original
 
         override val canSave
-            get() =
-                changed &&
-                    validWorkflowPath(path) &&
-                    '\u0000' !in text &&
-                    text.length <= MAX_WORKFLOW_BYTES
+            get() = changed && workflowPathError(path) == null && fitsFileLimits(emptyList())
 
         override fun toString() = "WorkflowFile(readOnly=$readOnly)"
     }

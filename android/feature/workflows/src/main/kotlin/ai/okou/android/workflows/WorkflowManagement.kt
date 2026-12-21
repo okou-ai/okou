@@ -27,7 +27,6 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
 import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
@@ -100,6 +99,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -496,23 +496,13 @@ internal fun WorkflowEditor(
     val available = !state.writing && detail.canEdit(editor, state.contentEditable)
     val file = editor as? WorkflowEdit.File
     val readOnly = file?.readOnly == true
-    var confirmReplacement by
-        remember(editing) { mutableStateOf<WorkflowDetailFileContentsItem?>(null) }
-    val replacement = confirmReplacement
-    if (replacement != null && file != null && available) {
-        OkouConfirmationDialog(
-            title = stringResource(R.string.workflow_replace_file),
-            confirm = stringResource(R.string.workflow_replace),
-            onDismiss = { confirmReplacement = null },
-            onConfirm = {
-                confirmReplacement = null
-                if (model.canEdit(editing)) model.save(file, replacing = replacement)
-            },
-            destructive = true,
-        ) {
-            Text(replacement.path)
-        }
-    }
+    val files = detail.files.orEmpty()
+    val pathError = file?.let { workflowPathError(it.path, files) }
+    val fitsLimits = file == null || file.fitsFileLimits(files)
+    val existing =
+        if (file != null && file.original == null)
+            detail.fileContents?.find { it.path == file.path }
+        else null
     val connectionRequired = activeRule?.blockingConnection(detail, state.connections)
     val connector = connectionRequired?.connector
     val showConnectionAction = connector != null && state.connections != null
@@ -524,8 +514,25 @@ internal fun WorkflowEditor(
         available &&
             !invalidOnce &&
             editor.canSave &&
+            fitsLimits &&
+            pathError == null &&
             connectionRequired == null &&
             state.issue?.failure != WorkflowWriteFailure.UncertainCreate
+    var confirmReplacement by remember(editing, existing, saveEnabled) { mutableStateOf(false) }
+    if (confirmReplacement && existing != null && file != null) {
+        OkouConfirmationDialog(
+            title = stringResource(R.string.workflow_replace_file),
+            confirm = stringResource(R.string.workflow_replace),
+            onDismiss = { confirmReplacement = false },
+            onConfirm = {
+                confirmReplacement = false
+                if (model.canEdit(editing)) model.save(file, replacing = existing)
+            },
+            destructive = true,
+        ) {
+            Text(existing.path)
+        }
+    }
     val inputMode = LocalInputModeManager.current
     val saveFocus = remember { FocusRequester() }
     val saveFocused = remember { mutableStateOf(false) }
@@ -616,8 +623,10 @@ internal fun WorkflowEditor(
                                         256,
                                         stringResource(UiR.string.okou_field_required),
                                         invalidMessage =
-                                            stringResource(R.string.workflow_invalid_path),
-                                        accepts = ::validWorkflowPath,
+                                            stringResource(
+                                                pathError ?: R.string.workflow_invalid_path,
+                                            ),
+                                        accepts = { workflowPathError(it, files) == null },
                                     ),
                             )
                         else Text(draft.path)
@@ -630,11 +639,14 @@ internal fun WorkflowEditor(
                                 inputGuard,
                                 fieldFocus,
                                 singleLine = false,
-                                validation = workflowValidation(MAX_WORKFLOW_BYTES),
+                                validation = workflowValidation(),
                             )
-                            WorkflowSecondary(
-                                stringResource(R.string.workflow_file_limit),
-                                small = true,
+                            val limit = stringResource(R.string.workflow_file_limit)
+                            Text(
+                                limit,
+                                modifier = Modifier.semantics { if (!fitsLimits) error(limit) },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (fitsLimits) colors.onSurfaceVariant else colors.error,
                             )
                             if (detail.completeFiles() == null)
                                 WorkflowNotice(R.string.workflow_files_missing)
@@ -740,13 +752,8 @@ internal fun WorkflowEditor(
                         if (state.writing) savingLabel else saveLabel,
                         onClick = {
                             if (model.canEdit(editing)) {
-                                val draft = editing.draft
-                                val existing =
-                                    if (draft is WorkflowEdit.File && draft.original == null)
-                                        detail.fileContents?.find { it.path == draft.path }
-                                    else null
-                                if (existing != null) confirmReplacement = existing
-                                else model.save(draft)
+                                if (existing != null) confirmReplacement = true
+                                else model.save(editing.draft)
                             }
                         },
                         enabled = saveEnabled,

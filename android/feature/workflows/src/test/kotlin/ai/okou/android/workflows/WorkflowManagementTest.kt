@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
 import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
+import ai.okou.android.feature.workflows.R
 import java.nio.charset.CharacterCodingException
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -175,6 +176,54 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun invalidAdditionStaysEditableWithoutAReadOrWrite() = workflowTest {
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem("notes", 3.0)),
+                fileContents = listOf(WorkflowDetailFileContentsItem("notes", "one")),
+            )
+        openWorkflow()
+        val initialReads = service.detailReads
+        val draft = WorkflowEdit.File("notes/child", "two")
+        model.edit(draft)
+        saveAndRun(draft)
+        assertEquals(draft, ui.editor)
+        assertEquals(initialReads, service.detailReads)
+        assertTrue(service.workflowUpdates.isEmpty())
+    }
+
+    @Test
+    fun fileLimitsUseUtf8BytesAndCreditOnlyThePathBeingReplaced() {
+        val files =
+            listOf(
+                WorkflowDetailFilesItem("notes", 3.0),
+                WorkflowDetailFilesItem("other", MAX_WORKFLOW_BYTES - 3.0),
+            )
+        val upload = WorkflowEdit.File("notes", "文")
+        assertTrue(upload.fitsFileLimits(files))
+        assertFalse(upload.copy(text = "文a").fitsFileLimits(files))
+        assertFalse(upload.copy(path = "new").fitsFileLimits(files))
+        val full = List(MAX_WORKFLOW_FILES) { WorkflowDetailFilesItem("file-$it", 0.0) }
+        assertFalse(upload.fitsFileLimits(full))
+        assertTrue(upload.copy(path = "file-0").fitsFileLimits(full))
+    }
+
+    @Test
+    fun filePathsRespectSegmentBytesReservedDirectoriesAndSiblingFiles() {
+        assertNull(workflowPathError("文".repeat(85)))
+        assertEquals(R.string.workflow_file_segment_limit, workflowPathError("文".repeat(86)))
+        assertEquals(R.string.workflow_invalid_path, workflowPathError("SKILL.md/notes"))
+        val files = listOf(WorkflowDetailFilesItem("docs/notes", 0.0))
+        assertEquals(R.string.workflow_file_path_conflict, workflowPathError("docs", files))
+        assertEquals(
+            R.string.workflow_file_path_conflict,
+            workflowPathError("docs/notes/child", files),
+        )
+        assertNull(workflowPathError("docs/notes", files))
+        assertNull(workflowPathError("docs/notes.txt", files))
+    }
+
+    @Test
     fun fileChangesRequireCompleteContentsAndKeepOtherFiles() {
         val file = WorkflowDetailFileContentsItem("src/example.txt", "one")
         val sibling = WorkflowDetailFileContentsItem("README.md", "newer")
@@ -210,8 +259,9 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                 .fileUpdate(file.path, "one", null)
                 .files,
         )
-        for (path in listOf("SKILL.md", "../note", "a//b", "/home", "a/./b", "a\\b")) assertFalse(
-            validWorkflowPath(path),
+        for (path in listOf("SKILL.md", "../note", "a//b", "/home", "a/./b", "a\\b")) assertEquals(
+            R.string.workflow_invalid_path,
+            workflowPathError(path),
         )
         assertEquals("测试", "测试".byteInputStream().readWorkflowText())
         assertThrows(CharacterCodingException::class.java) {

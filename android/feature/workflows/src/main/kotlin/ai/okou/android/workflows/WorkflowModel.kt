@@ -1234,6 +1234,9 @@ class WorkflowModel(
             return
         when (editor) {
             is WorkflowEdit.File -> {
+                val files = detail.files ?: return
+                if (workflowPathError(editor.path, files) != null || !editor.fitsFileLimits(files))
+                    return
                 val existing = detail.fileContents?.find { it.path == editor.path }
                 if (editor.original == null && existing != replacing) return
                 changeFile(detail, editor.path, editor.original ?: replacing?.content, editor.text)

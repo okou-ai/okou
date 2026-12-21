@@ -36,6 +36,8 @@
     <string name="workflow_content">Contenuto del file</string>
     <string name="workflow_file_limit">Usa testo UTF-8. Fino a 500 file e 5 MiB in totale.</string>
     <string name="workflow_invalid_path">Usa un percorso relativo senza .. o parti vuote. SKILL.md è riservato.</string>
+    <string name="workflow_file_segment_limit">Massimo 255 byte per nome.</string>
+    <string name="workflow_file_path_conflict">File e cartelle devono avere percorsi distinti.</string>
     <string name="workflow_files_missing">Alcuni file non sono stati caricati. Riapri il flusso prima di modificarlo.</string>
     <string name="workflow_delete_file">Elimina file</string>
     <string name="workflow_delete_file_note">Rimuovere definitivamente “%1$s” da questo flusso?</string>

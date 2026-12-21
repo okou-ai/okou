@@ -36,6 +36,8 @@
     <string name="workflow_content">फ़ाइल की सामग्री</string>
     <string name="workflow_file_limit">UTF-8 टेक्स्ट इस्तेमाल करें। अधिकतम 500 फ़ाइलें और कुल 5 MiB।</string>
     <string name="workflow_invalid_path">.. या खाली खंड के बिना सापेक्ष पथ दें। SKILL.md आरक्षित है।</string>
+    <string name="workflow_file_segment_limit">हर नाम अधिकतम 255 बाइट का हो।</string>
+    <string name="workflow_file_path_conflict">फ़ाइल और फ़ोल्डर का पथ अलग रखें।</string>
     <string name="workflow_files_missing">कुछ फ़ाइलें लोड नहीं हुईं। बदलाव से पहले वर्कफ़्लो फिर खोलें।</string>
     <string name="workflow_delete_file">फ़ाइल हटाएँ</string>
     <string name="workflow_delete_file_note">इस वर्कफ़्लो से “%1$s” हमेशा के लिए हटाएँ?</string>
