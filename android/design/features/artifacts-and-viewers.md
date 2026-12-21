@@ -311,7 +311,9 @@ only when original export is authorized (omitting export guidance when
   hunk when it fits in the reading area.
 - Use the [shared adaptive choice panel](../shared/components.md#switches-and-single-choices).
   Group hunks under their paths and show added and removed line counts per
-  file. Choose a file to reach its start or a hunk to reach its `@@` range.
+  file. Show readable filenames in navigation when Git quotes UTF-8 paths.
+  Keep the original spelling in the document, Find and copied text.
+  Choose a file to reach its start or a hunk to reach its `@@` range.
   A metadata-only change such as a rename has one destination at the file
   header. Keep controls and counts out of Find, selection, Quote and copy.
 

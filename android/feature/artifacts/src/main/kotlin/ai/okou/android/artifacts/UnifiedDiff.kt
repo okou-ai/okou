@@ -1,5 +1,7 @@
 package ai.okou.android.artifacts
 
+import java.nio.charset.CharacterCodingException
+
 /** All offsets point into the selectable display text, including after tab expansion. */
 internal class UnifiedDiff(val changes: List<DiffChange>, val bands: List<DiffBand>)
 
@@ -18,9 +20,40 @@ internal class DiffBand(val start: Int, val last: Int, val kind: DiffLine)
 
 private val hunkHeader = Regex("""@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?""")
 private val patchEnvelope = Regex("""From [0-9a-f]+ Mon Sep 17 00:00:00 2001""")
+private val gitPathEscape = Regex("""\\["\\]|(?:\\[23][0-7]{2})++""")
 
-private class FileSection(val start: Int) {
-    var path = ""
+// Git quotes non-ASCII bytes in octal. Keep control characters and non-UTF-8 bytes escaped.
+private fun String.gitPath(): String {
+    if (!startsWith('"') || !endsWith('"')) return this
+    return gitPathEscape.replace(removeSurrounding("\"")) { match ->
+        val raw = match.value
+        if (raw.length == 2) return@replace raw.drop(1)
+        val bytes =
+            ByteArray(raw.length / 4) { i ->
+                raw.substring(i * 4 + 1, i * 4 + 4).toInt(8).toByte()
+            }
+        try {
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        } catch (_: CharacterCodingException) {
+            raw
+        }
+    }
+}
+
+// Without file markers or rename/copy headers Git repeats the same path, even with spaces.
+private fun gitHeaderPath(paths: String): String {
+    val split = paths.length / 2
+    if (paths.getOrNull(split) != ' ') return ""
+    val old = paths.take(split).gitPath()
+    val new = paths.drop(split + 1).gitPath()
+    return when {
+        old == new -> new
+        old.startsWith("a/") && new == "b/" + old.drop(2) -> new.drop(2)
+        else -> ""
+    }
+}
+
+private class FileSection(val start: Int, var path: String = "") {
     var added = 0
     var removed = 0
     var metadataOnly = false
@@ -88,7 +121,7 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
             }
             line.startsWith("diff --git ") -> {
                 if (file != null && !file.appendTo(changes)) return null
-                section = FileSection(start).apply { path = line.substringAfter(" b/", "") }
+                section = FileSection(start, gitHeaderPath(line.removePrefix("diff --git ")))
                 mark(DiffLine.File)
             }
             line.startsWith("diff --cc ") || line.startsWith("diff --combined ") -> return null
@@ -104,13 +137,16 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
                 if (file == null) return null
                 val path = line.drop(4).substringBefore('\t')
                 if (previousPath.isBlank() || path.isBlank()) return null
-                file.path =
-                    when {
-                        path == "/dev/null" -> previousPath.removePrefix("a/")
-                        previousPath.startsWith("a/") || previousPath == "/dev/null" ->
-                            path.removePrefix("b/")
-                        else -> path
-                    }
+                if (file.path.isEmpty()) {
+                    val old = previousPath.gitPath()
+                    val new = path.gitPath()
+                    file.path =
+                        when {
+                            new == "/dev/null" -> old.removePrefix("a/")
+                            old.startsWith("a/") || old == "/dev/null" -> new.removePrefix("b/")
+                            else -> new
+                        }
+                }
                 previousPath = null
                 file.paired = true
                 mark(DiffLine.File)
@@ -135,7 +171,7 @@ internal fun indexUnifiedDiff(source: String, displayText: String): UnifiedDiff?
             !file.paired -> {
                 when {
                     line.startsWith("rename to ") || line.startsWith("copy to ") -> {
-                        file.path = line.substringAfter(" to ")
+                        file.path = line.substringAfter(" to ").gitPath()
                         file.metadataOnly = true
                     }
                     line.startsWith("new mode ") ||
