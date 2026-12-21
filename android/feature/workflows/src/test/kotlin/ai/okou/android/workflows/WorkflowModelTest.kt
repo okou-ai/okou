@@ -2467,33 +2467,78 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         }
 
     @Test
-    fun directoryRules403EvictsNonSystemRulesWhilePreservingSystemRules() = workflowTest {
-        val regular = service.boundRule()
-        val system = service.systemRule()
-        service.chatRead = { listOf(regular, system) }
-        service.rulesRead = { listOf(service.automationItem(regular)) }
-        model.showChatAutomations("one")
-        runCurrent()
-        assertEquals(
-            setOf(regular.id, system.id),
-            model.chatAutomations.value.rules?.map { it.id }?.toSet(),
-        )
-        model.showChatAutomations(null)
+    fun directoryRules403ClearsDirectoryProjectionWithoutCorruptingOpenDetailCachedDetailOrChats() =
+        workflowTest {
+            val regular = service.boundRule()
+            val otherId = "a2222222-2222-4222-8222-222222222222"
+            val otherSummary = service.summary.copy(id = otherId)
+            val otherRule =
+                service
+                    .weeklyRule()
+                    .copy(
+                        id = "rule-other",
+                        workflow = checkNotNull(regular.workflow).copy(id = otherId),
+                        chatThreadId = null,
+                    )
+            val otherDetail = service.detail.copy(id = otherId, automations = listOf(otherRule))
+            val directoryOnlyId = "a3333333-3333-4333-8333-333333333333"
+            val directoryOnlySummary = service.summary.copy(id = directoryOnlyId)
+            val directoryOnlyRule =
+                service
+                    .weeklyRule()
+                    .copy(
+                        id = "rule-dir-only",
+                        workflow = checkNotNull(regular.workflow).copy(id = directoryOnlyId),
+                        chatThreadId = null,
+                    )
+            service.catalogRead = { listOf(service.summary, otherSummary, directoryOnlySummary) }
+            service.detail = service.detail.copy(automations = listOf(regular))
+            service.detailRead = { id -> if (id == otherId) otherDetail else service.detail }
+            service.chatRead = { listOf(regular) }
+            service.rulesRead = {
+                listOf(
+                    service.automationItem(regular),
+                    service.automationItem(otherRule, otherSummary),
+                    service.automationItem(directoryOnlyRule, directoryOnlySummary),
+                )
+            }
 
-        showDirectory()
-        assertEquals(listOf(regular), rulesFor())
+            // Populate cached non-system-only chat, cached detail (otherId), open detail
+            // (workflowId) with an active rule editor, and directory-only rules.
+            model.showChatAutomations("one")
+            runCurrent()
+            assertEquals(listOf(regular), model.chatAutomations.value.rules)
+            model.showChatAutomations(null)
 
-        service.rulesRead = { throw httpError(403) }
-        reforeground()
-        assertEquals(WorkflowReadFailure.Unavailable, ui.rulesFailure)
-        assertNull(ui.rules)
-        showDirectory(false)
+            openWorkflow(id = otherId, tab = WorkflowTab.Automations)
+            assertEquals(listOf(otherRule), automations)
+            selectAndRun(workflowId, WorkflowTab.Automations)
+            assertEquals(listOf(regular), automations)
+            val editor = checkNotNull(regular.editableRule("UTC"))
+            model.edit(editor)
+            assertEquals(editor, ui.editor)
 
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
-        assertEquals(listOf(system), model.chatAutomations.value.rules)
-    }
+            // Directory rules 403 clears directory projection (rules == null) without stripping
+            // open detail automations, active editor, cached detail, or cached chat rules.
+            service.rulesRead = { throw httpError(403) }
+            reforeground()
+            assertEquals(WorkflowReadFailure.Unavailable, ui.rulesFailure)
+            assertNull(ui.rules)
+            assertEquals(listOf(regular), automations)
+            assertEquals(editor, ui.editor)
+
+            // Cached detail retains its confirmed rules when reselected offline.
+            service.detailRead = { throw networkError() }
+            selectAndRun(otherId, WorkflowTab.Automations)
+            assertEquals(listOf(otherRule), automations)
+
+            // Cached non-system-only chat retains its confirmed rules when reopened offline.
+            showDirectory(false)
+            service.chatRead = { throw networkError() }
+            model.showChatAutomations("one")
+            advance(6_001)
+            assertEquals(listOf(regular), model.chatAutomations.value.rules)
+        }
 
     @Test
     fun overlappingDetailRefreshCoalescesOneTrailingReadAndStopsOn403() = workflowTest {

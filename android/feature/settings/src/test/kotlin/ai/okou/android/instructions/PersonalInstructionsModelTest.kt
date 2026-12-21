@@ -1234,3 +1234,62 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
             )[key, PersonalInstructionsModel::class.java]
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTestFixture() {
+    @Test
+    fun closePanelClearsQueuedPendingRefreshSoClosingPanelNeverStartsTrailingRead() = check {
+        val model = openModel()
+        service.reads = 0
+        val inFlight = CompletableDeferred<PersonalInstructions>()
+        service.read = {
+            if (service.reads == 1) inFlight.await()
+            else service.saved.copy(content = "Should not fetch", version = "v2")
+        }
+
+        model.refresh()
+        runCurrent()
+        assertEquals(1, service.reads)
+
+        // Queue a coalesced refresh, then close the panel before the active read completes.
+        model.refresh()
+        model.closePanel()
+        inFlight.completeNow(service.saved)
+
+        assertEquals(1, service.reads)
+        assertEquals("Original", model.state.content)
+    }
+
+    @Test
+    fun detachingReadingWindowHandsOffQueuedRefreshToSurvivingWindowWithoutFailing() = check {
+        val survivor = openModel()
+        val detachingReader = create()
+        service.reads = 0
+        val firstGate = CompletableDeferred<PersonalInstructions>()
+        val handoffGate = CompletableDeferred<PersonalInstructions>()
+        service.read = {
+            if (service.reads == 1) firstGate.await() else handoffGate.await()
+        }
+
+        // detachingReader starts a refresh, survivor queues a refresh, then detachingReader
+        // detaches.
+        detachingReader.refreshNow()
+        assertEquals(1, service.reads)
+        survivor.refresh()
+        val _ = create(clearPrevious = true)
+        runCurrent()
+
+        // Survivor's queued refresh must start immediately instead of flashing Failed.
+        assertEquals(2, service.reads)
+        assertEquals(InstructionsRequest.Refreshing, survivor.state.request)
+        survivor.assertPhase(InstructionsPhase.Ready)
+
+        handoffGate.completeNow(service.saved.copy(content = "Handed off", version = "v2"))
+        firstGate.completeNow(service.saved)
+        assertEquals(2, service.reads)
+        survivor.assertPhase(InstructionsPhase.Ready)
+        assertEquals("Handed off", survivor.state.content)
+        assertEquals("v2", survivor.state.saved?.version)
+    }
+}

@@ -119,7 +119,6 @@ internal class PersonalInstructionsOwner(
 
     fun detach(connection: Connection): Boolean {
         closePanel(connection, clearFeedback = true)
-        if (pendingRefresh === connection) pendingRefresh = null
         operation?.takeIf { it.connection === connection }?.let(::interrupt)
         connections -= connection
         if (connections.isNotEmpty()) return false
@@ -224,6 +223,7 @@ internal class PersonalInstructionsOwner(
 
     fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
+        if (pendingRefresh === connection) pendingRefresh = null
         if (
             clearFeedback &&
                 openPanels.none { it.current() } &&
@@ -495,12 +495,15 @@ internal class PersonalInstructionsOwner(
                 state.request == InstructionsRequest.Refreshing
         operation = null
         val rerun =
-            if (!interrupted && reading) pendingRefresh.also { pendingRefresh = null }
+            if (!reading) null
+            else if (!interrupted) pendingRefresh.also { pendingRefresh = null }
             else {
-                if (interrupted) pendingRefresh = null
-                null
+                val handoff = pendingRefresh?.takeIf { it !== op.connection && it.current() }
+                pendingRefresh = null
+                handoff
             }
-        val interruptedRead = interrupted && reading && state.read != InstructionsRead.Unavailable
+        val interruptedRead =
+            interrupted && reading && rerun == null && state.read != InstructionsRead.Unavailable
         val next =
             state.copy(
                 request = InstructionsRequest.None,

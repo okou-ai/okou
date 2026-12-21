@@ -746,7 +746,6 @@ class WorkflowModel(
                 publishDirectoryRules(directory, catalog, updates)
             },
             denied = {
-                ruleStore.clearDirectory()
                 publishRules(
                     mutable.value.copy(
                         rules = null,
