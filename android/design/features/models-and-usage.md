@@ -10,7 +10,16 @@ needs repair remain selectable with `Reconnect required`. Hide the Model entry
 once `Okou` is confirmed as the sole selectable option and selected (keeping it
 visible when a specific model is saved so the user can switch back to `Okou`).
 Hold the entry disabled if the catalog is unknown (announcing failure status
-when terminal).
+when terminal). Show a cached, confirmed default when available. Otherwise
+keep the value placeholder until the first response instead of assuming `Okou`.
+
+Settings, Chat and the periodic sync share each successful models response.
+Publish the available choices and the member's default together, even on first
+load. A page that needs models can replace a slow periodic request. Other
+visible consumers share the page request, and its success starts the next
+ten-minute interval. A superseded response cannot change the selection or
+restore unavailable choices. Keep explicit draft and conversation settings
+independent of the member default.
 
 | Area             | Specification                                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -66,11 +75,10 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   on open, foreground return and confirmed changes. After a confirmed change,
   refresh the available models and default selection together. When returning
   from Model accounts, reflect changes made on another device in both the
-  list of choices and the confirmed default, including a choice saved before
-  the first periodic sync. Keep the last authorized selection through a
-  failed refresh, even after reopening the app, until a successful refresh
+  list of choices and the confirmed default. Keep the last authorized selection
+  through a failed refresh, even after reopening the app, until a successful refresh
   updates it. A newer account change still triggers a refresh if an earlier
-  read fails. On first load, showing choices alone does not establish a default.
+  read fails. Never infer the default from the list of available models.
   In the illustrated empty state, offer `Connect account` with a provider picker.
   In a populated list, show a provider action below its accounts (`Connect account`
   when empty, `Add account` otherwise) when adding is allowed.
@@ -266,6 +274,9 @@ to Settings Overview.
   to Settings and verify the new default, including after a failed save.
   Check that a late refresh cannot overwrite a newer confirmed edit or
   restore an unavailable model when the picker and periodic refresh overlap.
+  Also disconnect a different provider while keeping the same default.
+  On a cold start, open New chat before the initial sync completes and check
+  that the page response confirms the model without overriding an edited draft.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
 - Verify Credit balance and Credit usage are sibling entries on Settings

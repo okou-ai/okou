@@ -841,12 +841,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             app.modelFixture.beforeCatalogReturn = null
             text("New chat").performClick()
             tag("chat-options-button").performClick()
-            // Only Okou is selectable, but we don't yet know whether it is selected.
-            waitExists(model)
+            // The page confirms the saved, restricted model without waiting for startup.
+            waitExists(model and hasText("GPT 5.6 Sol"))
             node(model).shown()
-            tag("chat-model-selector").gone()
         }
-        waitExists(model and hasText("GPT 5.6 Sol"))
         node(model).assertTextContains("GPT 5.6 Sol").performClick()
         text("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
         text("Okou").performClick().assertIsSelected()

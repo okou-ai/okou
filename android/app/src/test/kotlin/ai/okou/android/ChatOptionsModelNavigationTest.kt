@@ -68,7 +68,7 @@ class CachedAutoModelApplication : DraftModelRootApplication() {
 
     override fun onCreate() {
         super.onCreate()
-        // A settings write can confirm Auto before the first periodic preference read.
+        // Earlier installations can have a saved Auto selection without a refresh time.
         defaultModelStore.save(
             WorkspaceIdentity(
                 BuildConfig.API_ORIGIN,
@@ -130,34 +130,43 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(application = HeldModelDefaultApplication::class)
-    fun unknownDefaultIsNotAutoAndAnExplicitAutoChoiceSurvivesTheLateDefault() {
+    fun newChatConfirmsTheDefaultFromItsOwnReadAndPreservesAnExplicitAutoChoice() {
         val app = startApp<HeldModelDefaultApplication>()
-        releaseLatches(app.releaseDefault) {
-            // The list reads the member default. Let New Chat load its choices independently.
+        val releasePage = CountDownLatch(1)
+        releaseLatches(app.releaseDefault, releasePage) {
             awaitConversation { app.defaultRequested.count == 0L }
-            app.modelFixture.beforeCatalogReturn = null
+            app.modelFixture.beforeCatalogReturn = { releasePage.await() }
             text("New chat").performClick()
             tag("message_input").assertIsDisplayed()
+            tag("chat-model-selector").assertDoesNotExist()
+            releasePage.countDown()
+            waitExists(
+                hasTestTag("chat-model-selector") and hasContentDescription("Model, GPT 5.6 Sol"),
+            )
             tag("chat-options-button").performClick()
             val row = hasTestTag("chat-options-model")
-            waitExists(row and isEnabled())
-            tag("chat-model-selector").assertDoesNotExist()
-            compose.onNode(row and hasText("Okou")).assertDoesNotExist()
+            waitExists(row and isEnabled() and hasText("GPT 5.6 Sol"))
             compose.onNode(row).performClick()
             val picker = hasTestTag("model-picker")
             waitExists(picker)
             val auto = compose.onNode(hasText("Okou") and hasAnyAncestor(picker))
             auto.assertIsNotSelected().performClick().assertIsSelected()
 
+            app.releaseDefault.countDown()
+            app.modelFixture.gptFastAvailable = false
             val defaults = compose.runOnIdle {
                 val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                checkNotNull(session.uiState.value.ready).settings.defaultModel
+                checkNotNull(session.uiState.value.ready).settings.defaultModel.also {
+                    it.invalidateRealtime()
+                }
             }
-            app.releaseDefault.countDown()
             awaitConversation {
-                defaults.state.value.record?.confirmed?.selectedModel == "gpt-test"
+                defaults.state.value.selected?.let {
+                    it.id == "gpt-test" && it.fastMultiplier == null
+                } == true
             }
             auto.assertIsSelected()
+            assertTrue(app.modelFixture.writes.isEmpty())
             modelPickerBack().performClick()
             compose.onNode(row).assertTextContains("Okou")
             compose

@@ -709,13 +709,13 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
                 it.options != null && it.record?.lastRefreshMillis != null
             }
         runCurrent()
-        val readsAfterOpen = modelReads
+        assertEquals(1, modelReads)
         assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
         catalog = updated
         invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
         runCurrent()
-        assertEquals(readsAfterOpen + 1, modelReads)
+        assertEquals(2, modelReads)
         assertEquals("auto", m.defaultModel.state.value.selectedModel)
     }
 
