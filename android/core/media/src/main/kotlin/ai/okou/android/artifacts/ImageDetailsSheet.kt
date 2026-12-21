@@ -41,21 +41,21 @@ internal fun ImageDetailsAction(
 
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val sections by
-        produceState<List<ImageDetailSection>?>(null, file, knownSize, locale, svgPreview) {
+    val details by
+        produceState<ImageDetails?>(null, file, knownSize, locale, svgPreview) {
             value =
                 withContext(Dispatchers.IO) {
                     readImageDetails(context, file, knownSize, svgPreview)
                 }
         }
-    val showLoading = rememberPreparationSkeleton(preparing = sections == null)
+    val showLoading = rememberPreparationSkeleton(preparing = details == null)
     SettingsSheet(
         title = title,
         onDismiss = { open.value = false },
         keyboardReadingBody = true,
     ) {
         filename?.takeIf { it.isNotBlank() }?.let { SettingsSheetDescription(it) }
-        val content = sections
+        val content = details
         if (content == null) {
             if (showLoading) {
                 if (rememberReducedMotion())
@@ -64,11 +64,11 @@ internal fun ImageDetailsAction(
             }
             return@SettingsSheet
         }
-        if ((file == null && !svgPreview) || content.isEmpty()) {
+        if (!content.hasImageMetadata) {
             SettingsSheetDescription(stringResource(R.string.image_details_unavailable))
         }
-        content.forEach { section ->
-            if (content.size == 1 && section.title == R.string.image_details_basic) {
+        content.sections.forEach { section ->
+            if (content.sections.size == 1 && section.title == R.string.image_details_basic) {
                 DetailCard(section)
             } else {
                 SettingsSection(stringResource(section.title)) { DetailCard(section) }

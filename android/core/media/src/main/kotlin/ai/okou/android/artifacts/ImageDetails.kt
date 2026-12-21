@@ -25,6 +25,11 @@ internal data class ImageDetail(@StringRes val label: Int, val value: String)
 
 internal data class ImageDetailSection(@StringRes val title: Int, val rows: List<ImageDetail>)
 
+internal data class ImageDetails(
+    val sections: List<ImageDetailSection>,
+    val hasImageMetadata: Boolean,
+)
+
 internal class ImageFileInfo(file: File) {
     private val bounds =
         BitmapFactory.Options().apply {
@@ -64,28 +69,28 @@ internal fun readImageDetails(
     file: File?,
     knownSize: Long?,
     svgPreview: Boolean = false,
-): List<ImageDetailSection> {
+): ImageDetails {
     val locale = context.resources.configuration.locales[0]
     val original = file?.takeIf { it.isFile && it.canRead() }
     val size = original?.length() ?: knownSize
     val info = original?.let(::ImageFileInfo)
+    val svg = if (original == null) svgPreview else info?.mime == null && isSvgDocument(original)
+    val raster = info?.takeIf { it.width > 0 && it.height > 0 }
     val basic = buildList {
-        if (info != null && info.width > 0 && info.height > 0) {
+        if (raster != null) {
             add(
                 ImageDetail(
                     R.string.image_details_dimensions,
-                    context.getString(R.string.image_details_pixels, info.width, info.height),
+                    context.getString(R.string.image_details_pixels, raster.width, raster.height),
                 ),
             )
-            val pixels = info.width.toLong() * info.height
+            val pixels = raster.width.toLong() * raster.height
             val count =
                 if (pixels >= 100_000) {
                     context.getString(R.string.image_details_mp, pixels / 1_000_000.0)
                 } else NumberFormat.getIntegerInstance(locale).format(pixels)
             add(ImageDetail(R.string.image_details_count, count))
         }
-        val svg =
-            if (original == null) svgPreview else info?.mime == null && isSvgDocument(original)
         if (svg)
             add(
                 ImageDetail(
@@ -130,10 +135,11 @@ internal fun readImageDetails(
         info?.colorSpace?.let { add(ImageDetail(R.string.image_details_color, it)) }
     }
 
-    return buildList {
+    val sections = buildList {
         if (basic.isNotEmpty()) add(ImageDetailSection(R.string.image_details_basic, basic))
         info?.exif?.let { addAll(it.sections(context, locale)) }
     }
+    return ImageDetails(sections, hasImageMetadata = svg || raster != null)
 }
 
 private fun ExifInterface.text(tag: String) = getAttribute(tag)?.trim()?.takeIf { it.isNotEmpty() }

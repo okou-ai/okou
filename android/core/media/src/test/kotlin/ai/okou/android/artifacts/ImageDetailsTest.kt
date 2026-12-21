@@ -31,7 +31,8 @@ class ImageDetailsTest {
         return file
     }
 
-    private fun details(file: File?) = readImageDetails(mediaTestContext(), file, knownSize = null)
+    private fun details(file: File?, knownSize: Long? = null) =
+        readImageDetails(mediaTestContext(), file, knownSize).sections
 
     @Test
     fun rotatedPhotoUsesViewingDimensionsAndOnlySelectedEmbeddedFields() {
@@ -189,7 +190,7 @@ class ImageDetailsTest {
     @Test
     fun missingOriginalNeverBorrowsThumbnailFactsAndVectorHasNoPixelCount() {
         assertTrue(details(null).isEmpty())
-        val sizeOnly = readImageDetails(mediaTestContext(), null, 12345).single().rows.single()
+        val sizeOnly = details(null, 12345).single().rows.single()
         assertEquals(R.string.image_details_size, sizeOnly.label)
         assertTrue(sizeOnly.value.endsWith("12,345 B"))
         val file = temporary.newFile("icon.png")
@@ -198,10 +199,7 @@ class ImageDetailsTest {
         file.writeText(
             """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"/>""".padEnd(997),
         )
-        val vector =
-            readImageDetails(mediaTestContext(), file, 12345).single().rows.associate {
-                it.label to it.value
-            }
+        val vector = details(file, 12345).single().rows.associate { it.label to it.value }
         assertEquals("997 B", vector[R.string.image_details_size])
         assertEquals("SVG", vector[R.string.image_details_format])
         assertEquals("No fixed resolution", vector[R.string.image_details_dimensions])

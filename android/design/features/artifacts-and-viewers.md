@@ -458,9 +458,11 @@ access revocation) and the
   - Omit missing optional values and empty groups. Omit the group heading
     when only basic information is available. Read details on demand from
     the current original. Keep known information if metadata is unreadable.
-    If only a thumbnail is available, explain that original image details
-    are unavailable. Never substitute preview measurements. For SVG, use
-    `No fixed resolution` even when the viewer renders a raster cover.
+    If only a thumbnail is available or the original cannot be identified
+    as an image, explain that original image details are unavailable and
+    keep the file size when known. Never substitute preview measurements.
+    For SVG, use `No fixed resolution` even when the viewer renders a raster
+    cover.
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses
   [200ms centered fade-and-scale](../shared/motion.md#in-place-transitions) on
