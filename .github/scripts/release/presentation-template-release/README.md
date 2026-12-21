@@ -2,8 +2,10 @@
 
 `publish-presentation-template-archives.mjs` builds, verifies and publishes the
 configured `Template-artifact/main` presentation runbooks. Build and publish
-tooling must come from the same dispatched Okou commit. The production workflow
-serializes publications; never rerun a publisher pinned to retired tooling.
+tooling must come from the same dispatched Okou commit. PPTX releases run in a
+dedicated queue because their registry HEADs are independent. HTML and website
+releases share the original queue. Production approval still applies to every
+release. Never rerun a publisher pinned to retired tooling.
 
 ## Formats and CI updates
 
@@ -52,11 +54,12 @@ those prerequisites and the bundle's source commit.
 Subsequent native updates leave initialization disabled. Missing HEADs then fail
 for reconciliation instead of being silently reconstructed.
 
-The native reader floor predates the Ambient and CMF download IDs. For their
-first publication, verify that both serving API revisions and the Runner CLI
-recognize all eight IDs. Keep the 15 styles on HTML authoring until each native
-archive can be pulled and older readers have drained. Check the shared Ambient
-archive with the Soundings scene (`depth`) before enabling native selection.
+The native reader floor includes the Ambient and CMF download IDs. The CI gate
+checks both serving API revisions. Before first publication, also verify that
+the deployed Runner CLI recognizes all eight IDs. Keep the 15 styles on HTML
+authoring until each native archive can be pulled and older readers have drained.
+Check the shared Ambient archive with the Soundings scene (`depth`) before
+enabling native selection.
 
 For example, after the publisher changes are merged to main:
 
