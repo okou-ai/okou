@@ -453,6 +453,109 @@
         }
       }
     },
+    "Review %lld drafts": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld Entwurf prüfen" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld Entwürfe prüfen" }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Review %lld draft" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Review %lld drafts" }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld borrador" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld borradores" }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Vérifier %lld brouillon" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Vérifier %lld brouillons" }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld ड्राफ़्ट की समीक्षा करें" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld ड्राफ़्ट की समीक्षा करें" }
+              }
+            }
+          }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau %lld draf" }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Rivedi %lld bozza" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Rivedi %lld bozze" }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書き %lld 件を確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "임시보관 메일 %lld개 검토" }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld rascunho" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld rascunhos" }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "审阅 %lld 封草稿" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檢閱 %lld 封草稿" }
+        }
+      }
+    },
     "Review and answer this form": {
       "localizations": {
         "de": {

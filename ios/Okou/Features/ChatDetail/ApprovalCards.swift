@@ -96,6 +96,8 @@ final class ApprovalCardRegistry {
   private let remoteBatchEnabled: Computed<Bool>
   let mailBatchEnabled: Computed<Bool>
   let mailBounceEnabled: Computed<Bool>
+  private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
+  private let outlookIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -137,6 +139,9 @@ final class ApprovalCardRegistry {
     self.remoteDevices = remoteDevices
     self.didFail = didFail
     self.client = commands.approvalClient
+    let catalog = ChatComposerAccess(client: commands.approvalClient)
+    gmailIcon = Self.mailIcon("gmail", catalog: catalog)
+    outlookIcon = Self.mailIcon("outlook-mail", catalog: catalog)
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
     remoteBatchEnabled = Computed { get in
@@ -186,6 +191,30 @@ final class ApprovalCardRegistry {
   private var lifecycleState: LifecycleState {
     if closed { return .closed }
     return active ? .active : .inactive
+  }
+
+  // Read the catalog only when a visible batch has one known provider. Cards in the same
+  // conversation share this read even as their delivery statuses change.
+  private static func mailIcon(_ slug: String, catalog: ChatComposerAccess)
+    -> Computed<Task<ChatConnectorIcon?, Error>>
+  {
+    computedTask { _, options in
+      let connector = try await catalog.catalogConnector(slug: slug)
+      try Task.checkCancellation()
+      try options.signal.checkCancellation()
+      return connector.icon
+    }
+  }
+
+  func mailBatchIcon(for batch: ChatMailDraftBatch?) -> Computed<Task<ChatConnectorIcon?, Error>>? {
+    guard let members = batch?.drafts, let provider = members.first?.provider,
+      members.allSatisfy({ $0.provider == provider })
+    else { return nil }
+    switch provider {
+    case "gmail": return gmailIcon
+    case "outlook": return outlookIcon
+    default: return nil
+    }
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {

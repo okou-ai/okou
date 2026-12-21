@@ -702,7 +702,9 @@ private fun ConversationMarkdownActionCard(
                         checkNotNull(mark as? ConnectorMailProviderMark) {
                             "Unexpected MailProviderMark: ${mark::class.qualifiedName}"
                         }
-                    ConnectorMark(providerMark.icon, size)
+                    ConnectorMark(providerMark.icon, size) {
+                        Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(size))
+                    }
                 },
                 unavailable = inlineText,
             )

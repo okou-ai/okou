@@ -28,6 +28,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -318,9 +320,24 @@ fun MailReviewCard(
             ConversationResourceCardHeader(
                 modifier = cardContent,
                 leading = {
-                    if (icon != null && renderProviderMark != null) renderProviderMark(icon, 20.dp)
-                    else
-                        Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(20.dp))
+                    val tile =
+                        if (batchLink != null) {
+                            val shape = RoundedCornerShape(8.dp)
+                            Modifier.size(40.dp)
+                                .background(colors.surfaceContainerLowest, shape)
+                                .border(1.dp, colors.outlineVariant, shape)
+                        } else Modifier
+                    Box(tile, contentAlignment = Alignment.Center) {
+                        if (icon != null && renderProviderMark != null) {
+                            renderProviderMark(icon, if (batchLink != null) 24.dp else 20.dp)
+                        } else {
+                            Icon(
+                                painterResource(UiR.drawable.okou_ic_mail),
+                                null,
+                                Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 },
                 trailing = {
                     if (enabled)
@@ -335,26 +352,11 @@ fun MailReviewCard(
                         topPadding = 0.dp,
                         lineStyle = MaterialTheme.typography.bodySmall,
                     )
+                } else if (batch != null) {
+                    MailBatchCardSummary(batch, showBounces)
                 } else {
                     ConversationResourceCardTitle(title)
-                    if (batch != null) {
-                        val count = batch.drafts.size
-                        Text(
-                            pluralStringResource(
-                                MailR.plurals.mail_review_email_count,
-                                count,
-                                count,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        MailBatchProgress(
-                            batch,
-                            MaterialTheme.typography.bodySmall,
-                            showBounces,
-                            onCard = true,
-                        )
-                    } else if (batchLink != null) {
+                    if (batchLink != null) {
                         Text(
                             stringResource(MailR.string.mail_review_batch_read_failed),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -410,6 +412,34 @@ fun MailReviewCard(
 }
 
 @Composable
+private fun MailBatchCardSummary(batch: MailDraftBatch, showBounces: Boolean) {
+    val count = batch.drafts.size
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.padding(end = 12.dp)) { ConversationResourceCardTitle(batch.title) }
+        val allDrafts =
+            count > 0 &&
+                batch.drafts.all {
+                    it.status == MailDraftStatus.DRAFT && (!showBounces || it.bounced != true)
+                }
+        if (allDrafts) {
+            Text(
+                pluralStringResource(MailR.plurals.mail_review_drafts_action, count, count),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            MailBatchProgress(batch, MaterialTheme.typography.bodySmall, showBounces, onCard = true)
+        }
+    }
+}
+
+@Composable
 private fun MailBatchProgress(
     batch: MailDraftBatch,
     style: TextStyle,
@@ -423,13 +453,19 @@ private fun MailBatchProgress(
     val colors = MaterialTheme.colorScheme
     if (count == 1 && bounced == 1) {
         // In the panel the sole row already carries this status.
-        if (onCard)
+        if (onCard) {
+            Text(
+                pluralStringResource(MailR.plurals.mail_review_email_count, count, count),
+                style = style,
+                color = colors.onSurfaceVariant,
+            )
             Text(
                 stringResource(MailR.string.mail_review_bounced),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = style,
                 color = colors.error,
             )
+        }
         return
     }
     FlowRow(

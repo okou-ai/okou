@@ -71,6 +71,54 @@ final class MailDraftBatchLinkTests: XCTestCase {
     XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0], "The card reads no email")
   }
 
+  func testBatchSummaryBeforeReviewReflectsRecordedProgress() async throws {
+    let fixture = Fixture()
+    let client = fixture.http.client
+    let initial = try await client.mailDraftBatch(id: Fixture.batchID)
+    let drafts = try XCTUnwrap(initial?.drafts)
+    XCTAssertEqual(
+      mailBatchSummaryStatus(items: [], stored: drafts, showsBounce: true),
+      String(localized: "Review \(drafts.count) drafts"))
+
+    fixture.state.withLock { $0.drafts[Fixture.ids[0]]?.status = "queued" }
+    let updated = try await client.mailDraftBatch(id: Fixture.batchID)
+    let members = try XCTUnwrap(updated?.drafts)
+    let queued = 1
+    XCTAssertEqual(
+      mailBatchSummaryStatus(items: [], stored: members, showsBounce: true),
+      [
+        String(localized: "\(queued) queued"),
+        String(localized: "\(members.count - queued) not sent")
+      ]
+      .joined(separator: " · "))
+  }
+
+  func testBatchLogoUsesOnlyTheSharedProviderAndDoesNotReadDrafts() async throws {
+    let fixture = Fixture()
+    let registry = activeRegistry(fixture)
+    let link = try registry.mailDraftBatchLink(action(fixture))
+    let mixed = try await registry.stateStore.get(link.batch).value
+    XCTAssertNil(registry.mailBatchIcon(for: mixed))
+
+    for (provider, slug) in [("gmail", "gmail"), ("outlook", "outlook-mail")] {
+      fixture.state.withLock { state in
+        for id in Fixture.ids { state.drafts[id]?.provider = provider }
+      }
+      link.refresh()
+      let batch = try await registry.stateStore.get(link.batch).value
+      let icon = try XCTUnwrap(registry.mailBatchIcon(for: batch))
+      let result = try await registry.stateStore.get(icon).value
+      XCTAssertEqual(result?.url.lastPathComponent, "\(slug).svg")
+    }
+
+    fixture.state.withLock { $0.drafts[Fixture.ids[0]] = nil }
+    link.refresh()
+    let missing = try await registry.stateStore.get(link.batch).value
+    XCTAssertNil(registry.mailBatchIcon(for: missing))
+    XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0])
+    XCTAssertEqual(fixture.batchReviewCount(), 0)
+  }
+
   private func action(
     _ fixture: Fixture, batch: String = Fixture.batchID
   ) throws -> ChatMailDraftBatchAction {

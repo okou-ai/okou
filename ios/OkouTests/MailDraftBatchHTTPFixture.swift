@@ -89,6 +89,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
     self.state = state
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let response = try state.withLock { value in
+        for slug in ["gmail", "outlook-mail"] {
+          if matchesChatRequest(request, method: "GET", path: "/api/connector-catalog/\(slug)") {
+            value.requests.append(request)
+            return ChatHTTPResponse(
+              body: """
+                {"connector":{"slug":"\(slug)","label":"Mail","description":"Email","category":"email",
+                "authMethods":[],"permissionSummary":{"hasPermissions":true},
+                "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
+                """)
+          }
+        }
         if let id = Self.requestedBatchReviewID(request) {
           value.requests.append(request)
           return Self.batchReviewResponse(id: id, &value)
