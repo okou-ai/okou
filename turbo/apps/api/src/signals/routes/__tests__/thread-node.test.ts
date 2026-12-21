@@ -148,6 +148,29 @@ describe("Thread node admission", () => {
     await accept(node.dial(), [404]);
   });
 
+  it("refreshes a stale browser only for its own enabled Thread publication", async () => {
+    const actor = await workspace();
+    const node = await start(actor);
+    const legacy = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    function claim() {
+      return legacy.openAgentContext({
+        headers: session,
+        body: { runId: node.runId },
+      });
+    }
+    await accept(claim(), [404]);
+    await accept(node.register(), [200]);
+    const upgrade = await accept(claim(), [426]);
+    expect(upgrade.body.error.code).toBe("CLIENT_UPGRADE_REQUIRED");
+    const other = bdd.user({ orgId: actor.orgId });
+    mocks.clerk.session(other.userId, other.orgId);
+    await accept(claim(), [404]);
+    await setThreadNodes(actor, false);
+    await accept(claim(), [404]);
+  });
+
   it("matches proof, presence, browser rights and assignment before issuing a ticket", async () => {
     const actor = await workspace();
     const node = await start(actor);

@@ -20,9 +20,12 @@ import type {
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
-import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  nodeTunnelContract,
+  threadNodeContract,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   fill,
@@ -528,6 +531,32 @@ function pendingDiagnostics() {
   );
   return { started, release };
 }
+
+test("a tab with stale Thread settings reloads when opening live statistics", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  const run = crypto.randomUUID();
+  context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
+    return respond(426, {
+      error: { code: "CLIENT_UPGRADE_REQUIRED", message: "Refresh" },
+    });
+  });
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [input(run, 1, "Read logs"), output(run, 2, "Reading logs")],
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ThreadNodes]: false },
+  });
+  const pane = transcript(await screen.findByText("Reading logs"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
 
 test.each(["close", "navigate"])(
   "cancel an on-demand statistics request on %s",
