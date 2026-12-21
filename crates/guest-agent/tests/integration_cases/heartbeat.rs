@@ -453,7 +453,9 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
     let integration_observer_for_mock = integration_observer.clone();
 
     let main_mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/heartbeat");
+        when.method(POST)
+            .path("/api/webhooks/run/heartbeat")
+            .json_body(json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": true}));
         then.respond_with(move |_req| {
             main_observer_for_mock.record();
             json_http_response(200, json!({"ok": true}))

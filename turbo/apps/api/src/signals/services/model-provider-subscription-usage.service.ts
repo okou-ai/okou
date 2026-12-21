@@ -12,6 +12,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { delay } from "signal-timers";
 
 import {
+  readInProgress,
   storedSubscription,
   subscriptionCacheUpdate,
   subscriptionResponse,
@@ -273,12 +274,6 @@ const readSubscriptionAccounts$ = command(
   },
 );
 
-function readInProgress(account: AccountRow, nowMs: number) {
-  return (
-    (account.subscriptionUsageCache?.pendingRead?.expiresAtMs ?? 0) > nowMs
-  );
-}
-
 function subscriptionReadStatus(
   account: AccountRow,
   previous: AccountRow | undefined,
@@ -319,6 +314,9 @@ const startSubscriptionReads$ = command(
     signal: AbortSignal,
   ) => {
     const { request, candidates, pendingRead } = args;
+    const claim = request.forceRefresh
+      ? { pendingRead }
+      : { pendingRead, lastUsageRequestAtMs: pendingRead.startedAtMs };
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
     const run = get(runSubscriptionQuery$);
@@ -328,7 +326,7 @@ const startSubscriptionReads$ = command(
       set(writeDb$)
         .update(modelProviderAccounts)
         .set({
-          subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
+          subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param(claim, cache)}::jsonb`,
         })
         .where(
           and(

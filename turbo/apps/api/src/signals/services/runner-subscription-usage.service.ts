@@ -6,7 +6,7 @@ import type {
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
@@ -22,7 +22,10 @@ import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import { usageAuthRetryAfterMs } from "./subscription-usage-backoff";
+import { connectedPersonalAccounts } from "./model-provider-account.service";
 import {
+  SUBSCRIPTION_USAGE_CACHE_TTL_MS,
+  readInProgress,
   storedSubscription,
   subscriptionCacheUpdate,
   type ObservedSubscription,
@@ -65,6 +68,46 @@ interface EligibleRunAccount {
   readonly scope: EligibleRunScope;
   readonly account: AccountRow;
 }
+
+// One statement per eligible heartbeat. Skip a busy account rather than
+// waiting for a credential rotation or another refresh on the liveness path.
+export const claimRunSubscriptionUsage$ = command(
+  async (
+    { set },
+    scope: EligibleRunScope,
+    nowMs: number,
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    const cache = modelProviderAccounts.subscriptionUsageCache;
+    const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+    const cutoff = nowMs - SUBSCRIPTION_USAGE_CACHE_TTL_MS;
+    const due = db
+      .select({ id: modelProviderAccounts.id })
+      .from(modelProviderAccounts)
+      .where(
+        and(
+          connectedPersonalAccounts(scope, scope.accountId),
+          eq(modelProviderAccounts.type, scope.providerType),
+          eq(modelProviderAccounts.needsReconnect, false),
+          or(isNull(cachedAt), lte(cachedAt, new Date(cutoff))),
+          sql`coalesce((${cache}->>'lastUsageRequestAtMs')::bigint, 0) <= ${cutoff}`,
+          sql`coalesce((${cache}->>'usageRetryAfterMs')::bigint, 0) <= ${nowMs}`,
+          sql`coalesce((${cache}->'pendingRead'->>'expiresAtMs')::bigint, 0) <= ${nowMs}`,
+        ),
+      )
+      .for("no key update", { skipLocked: true });
+    const [claimed] = await db
+      .update(modelProviderAccounts)
+      .set({
+        subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ lastUsageRequestAtMs: nowMs }, cache)}::jsonb`,
+      })
+      .where(inArray(modelProviderAccounts.id, due))
+      .returning({ id: modelProviderAccounts.id });
+    signal.throwIfAborted();
+    return claimed ? scope.providerType : undefined;
+  },
+);
 
 type ParsedUsageObservation =
   | {
@@ -346,9 +389,7 @@ function shouldIgnoreRunObservation(
   parsed: ParsedUsageObservation,
   nowMs: number,
 ): boolean {
-  const pendingExpiresAtMs =
-    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
-  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
+  if (readInProgress(account, nowMs)) {
     return true;
   }
   // Ignore observations captured before the latest account mutation

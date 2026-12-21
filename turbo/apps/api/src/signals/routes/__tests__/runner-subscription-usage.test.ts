@@ -25,7 +25,7 @@ import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
@@ -82,6 +82,18 @@ const routes = Object.freeze([
 
 function app() {
   return setupApp({ context, routes });
+}
+
+async function heartbeat(run: {
+  runId: string;
+  execution: { sandboxToken: string };
+}) {
+  const response = await webhooks.requestAgentHeartbeat(
+    { runId: run.runId, supportsSubscriptionUsage: true },
+    { authorization: `Bearer ${run.execution.sandboxToken}` },
+    [200],
+  );
+  return response.body;
 }
 
 async function publishUsage(
@@ -309,8 +321,34 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
         responseBody: JSON.stringify(usage),
       });
     };
-    return { actor, accountId: providerId, execution, publish };
+    return { actor, accountId: providerId, runId, execution, publish };
   }
+
+  it("reserves Claude usage only for capable Guests, then accepts their MITM reports", async () => {
+    const start = Date.UTC(2030, 6, 1);
+    mockNow(start);
+    const run = await startClaudeRun();
+    const legacy = await webhooks.requestAgentHeartbeat(
+      { runId: run.runId },
+      { authorization: `Bearer ${run.execution.sandboxToken}` },
+      [200],
+    );
+    expect(legacy.body).toStrictEqual({ ok: true });
+    const instruction = {
+      ok: true,
+      fetchSubscriptionUsage: "claude-code-oauth-token",
+    };
+    await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
+    mockNow(start + 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await expect(
+      run.publish({ five_hour: { utilization: 12 } }),
+    ).resolves.toStrictEqual({ status: "published" });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + FIVE_MINUTES_MS + 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
+  });
 
   it("reports only the running account's measured quotas and never queries Claude on refresh", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
@@ -538,6 +576,62 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     clearMockNow();
   });
 
+  it("shares a failed refresh cooldown across concurrent runs and automatic API reads", async () => {
+    const start = Date.UTC(2030, 6, 2);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    let calls = 0;
+    server.use(
+      http.get(DIRECT_USAGE_URL, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const account = await createCodexAccount(actor, "ws-shared");
+    const first = await launchCodexRun(actor, tokens, "Shared account first");
+    const second = await launchCodexRun(actor, tokens, "Shared account second");
+    calls = 0;
+    const results = await Promise.all([heartbeat(first), heartbeat(second)]);
+    expect(results).toStrictEqual(
+      expect.arrayContaining([
+        { ok: true, fetchSubscriptionUsage: "codex-oauth-token" },
+        { ok: true },
+      ]),
+    );
+    mockNow(start + FIVE_MINUTES_MS - 1);
+    await expect(heartbeat(first)).resolves.toStrictEqual({ ok: true });
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(0);
+    await listSubscription(actor, account.providerId, true);
+    expect(calls).toBe(1);
+    mockNow(start + FIVE_MINUTES_MS);
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(2);
+    await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
+    // The automatic cooldown has expired, but a manual read can still own
+    // this account. A failed manual read does not take a new automatic slot.
+    mockNow(start + 2 * FIVE_MINUTES_MS);
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.get(DIRECT_USAGE_URL, async () => {
+        entered.resolve();
+        await release.promise;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const manual = listSubscription(actor, account.providerId, true);
+    await entered.promise;
+    const duringRead = await heartbeat(first);
+    release.resolve();
+    await manual;
+    expect(duringRead).toStrictEqual({ ok: true });
+    await expect(heartbeat(second)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: "codex-oauth-token",
+    });
+  });
+
   it(
     "enforces host firewall-token auth, active Run status, and A->B switch isolation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -591,8 +685,18 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         [200],
       );
 
-      // Run bound to A cannot publish to B even though B is now default.
+      // A change of default does not move either Run's automatic slot.
       mockNow(start + 1000);
+      const onB = await launchCodexRun(actor, tokens, "Run on Codex Account B");
+      const instruction = {
+        ok: true,
+        fetchSubscriptionUsage: "codex-oauth-token",
+      };
+      await expect(heartbeat({ runId, execution })).resolves.toStrictEqual(
+        instruction,
+      );
+      await expect(heartbeat(onB)).resolves.toStrictEqual(instruction);
+      // Run bound to A cannot publish to B even though B is now default.
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: accountB.id,
@@ -735,6 +839,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       mockNow(start + 2 * FIVE_MINUTES_MS + 3000);
       directCalls = 0;
       const duringCooldown = await listSubscription(actor, account.providerId);
+      await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
       expect(directCalls).toBe(0);
       expect(duringCooldown?.subscriptionUsage).toBeNull();
 
@@ -1326,6 +1431,10 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       });
 
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
+      await expect(heartbeat(run1)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: "antigravity",
+      });
       let t = start + 1000;
       mockNow(t);
       await expect(
@@ -1343,6 +1452,9 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
 
       // A delayed load_code_assist 403 older than the published load_code_assist 200 is ignored
       // even when quota_summary has not landed yet.
+      await expect(heartbeat(run1)).resolves.toStrictEqual({ ok: true });
+      await listSubscription(actor, accountId);
+      expect(directCalls).toBe(0);
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
@@ -1559,6 +1671,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       t += FIVE_MINUTES_MS + 10_000;
       mockNow(t);
       const staleDuringCooldown = await listSubscription(actor, accountId);
+      await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
       expect(directCalls).toBe(0);
       expect(staleDuringCooldown).toMatchObject({
         planType: "ultra",

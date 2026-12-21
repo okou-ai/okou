@@ -229,6 +229,19 @@ When a failed control heartbeat wins termination, Guest reports
 Runner fallback. Attempt details stay in the diagnostic. A recovered probe or
 a heartbeat failure that loses to a terminal CLI result leaves that result intact.
 
+The control heartbeat can also request a subscription usage read for the
+personal account bound to the Run. The API grants at most one automatic
+attempt per account every five minutes across Runs and settings reads. A
+manual refresh can bypass the interval. Guests advertise support so older
+Guests leave the next attempt available.
+
+The heartbeat loop owns a single background task for these reads. It sends
+fixed HTTPS requests with placeholders through the host proxy, which injects
+credentials and reports responses through the subscription usage webhook.
+The whole read has an eight-second deadline, including both Antigravity
+requests. All reads run in process. Failures leave the control heartbeat
+result unchanged. Dropping the loop cancels the task.
+
 The task protocol is a separate bounded version-one endpoint derived from the
 existing canonical tool endpoint. Each task request/reply frame uses one overall
 read deadline; partial input cannot renew the budget or hold the task broker

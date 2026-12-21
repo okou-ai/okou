@@ -515,7 +515,10 @@ async fn stopping_heartbeat_monitor_closes_inflight_request() {
         .unwrap();
     let request = String::from_utf8(request).unwrap();
     assert!(request.starts_with("POST /api/webhooks/run/heartbeat HTTP/1.1\r\n"));
-    assert!(request.ends_with(r#"{"runId":"heartbeat-monitor-cancel"}"#));
+    assert!(
+        request
+            .ends_with(r#"{"runId":"heartbeat-monitor-cancel","supportsSubscriptionUsage":true}"#)
+    );
     assert!(status_rx.await.is_err());
 }
 

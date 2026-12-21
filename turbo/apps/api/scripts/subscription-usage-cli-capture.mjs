@@ -599,12 +599,7 @@ function createCodexRpcClient(child, signal) {
   };
 }
 
-async function captureCodexCliRequests(
-  proxy,
-  tlsMaterial,
-  codexCliVersion,
-  signal,
-) {
+async function captureCodexCliRequests(proxy, tlsMaterial, clientInfo, signal) {
   const home = await mkdtemp(join(tmpdir(), "usage-cli-parity-codex-"));
   const codexHome = join(home, ".codex");
   await mkdir(codexHome, { recursive: true });
@@ -644,16 +639,22 @@ async function captureCodexCliRequests(
   const client = createCodexRpcClient(child, signal);
 
   try {
+    const guest = clientInfo.name === "vm0-guest-agent";
     await client.rpc(1, "initialize", {
-      clientInfo: { name: "codex_cli_rs", version: codexCliVersion },
+      clientInfo,
+      ...(guest
+        ? { capabilities: { experimentalApi: true, requestAttestation: false } }
+        : {}),
     });
     child.stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "initialized", params: {} })}\n`,
     );
     await client.rpc(2, "account/rateLimits/read", {});
-    await client.rpc(3, "account/rateLimitResetCredit/consume", {
-      idempotencyKey: DUMMY_CODEX_IDEMPOTENCY_KEY,
-    });
+    if (!guest) {
+      await client.rpc(3, "account/rateLimitResetCredit/consume", {
+        idempotencyKey: DUMMY_CODEX_IDEMPOTENCY_KEY,
+      });
+    }
     child.stdin.end();
     await stopChild(child);
     return proxy.takeCaptured();
@@ -801,7 +802,15 @@ export async function captureShippedCliUsageRequests(signal) {
     const codexCliRaw = await captureCodexCliRequests(
       proxy,
       tlsMaterial,
-      pinned.codexCliVersion,
+      { name: "codex_cli_rs", version: pinned.codexCliVersion },
+      signal,
+    );
+    // app-server derives its User-Agent from the initializing client. Rust
+    // substitutes the current Guest package version in the shared fixture.
+    const codexGuestRaw = await captureCodexCliRequests(
+      proxy,
+      tlsMaterial,
+      { name: "vm0-guest-agent", title: null, version: "parity-guest-version" },
       signal,
     );
     const claudeCliRaw = await captureClaudeCliRequests(
@@ -814,7 +823,7 @@ export async function captureShippedCliUsageRequests(signal) {
       tlsMaterial,
       signal,
     );
-    return { codexCliRaw, claudeCliRaw, agyCliRaw };
+    return { codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw };
   } finally {
     await proxy.close();
     await tlsMaterial.cleanup();

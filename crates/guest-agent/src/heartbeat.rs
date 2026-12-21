@@ -4,6 +4,8 @@
 //! resolves with an error, which the caller races against CLI execution
 //! via `tokio::select!`.
 
+mod subscription_usage;
+
 use crate::constants;
 use crate::error::AgentError;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
@@ -18,6 +20,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 /// Static per-run options controlling main and integration typing heartbeats.
 #[derive(Clone, Debug, Default)]
@@ -176,8 +179,14 @@ pub async fn heartbeat_loop_for_run_with_options(
             Some((url, Duration::from_secs(cfg.interval_seconds)))
         });
 
-    let payload = json!({ "runId": run_id });
-    let control = control_heartbeat_loop(&http, heartbeat_url, &payload, interval);
+    let control_payload = json!({ "runId": run_id, "supportsSubscriptionUsage": true });
+    let control = control_heartbeat_loop(
+        &http,
+        heartbeat_url,
+        &control_payload,
+        interval,
+        subscription_usage::fetch,
+    );
 
     tokio::select! {
         biased;
@@ -186,6 +195,7 @@ pub async fn heartbeat_loop_for_run_with_options(
             let Some((url, period)) = integration_typing else {
                 return control.await;
             };
+            let payload = json!({ "runId": run_id });
             // Drive both HTTP cycles concurrently. A terminal control result
             // drops any in-flight typing request, while active=false only stops typing.
             tokio::pin!(control);
@@ -214,11 +224,12 @@ async fn integration_typing_loop(http: &HttpClient, url: &str, payload: &Value, 
     }
 }
 
-async fn control_heartbeat_loop(
+async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
     http: &HttpClient,
     heartbeat_url: &str,
     payload: &Value,
     interval: Duration,
+    fetch_usage: impl Fn(subscription_usage::Provider) -> F,
 ) -> Result<(), HeartbeatFailure> {
     let mut interval = tokio::time::interval(interval);
     // Drop timer debt after slow HTTP cycles and restore a full-period cadence.
@@ -226,6 +237,9 @@ async fn control_heartbeat_loop(
     let mut is_first = true;
     let mut consecutive_failures: u32 = 0;
     let mut failed_cycles = Vec::new();
+    // A probe belongs to this loop. Dropping the loop on shutdown, a terminal
+    // heartbeat failure or CLI completion cancels any outstanding I/O.
+    let mut usage: Option<AbortOnDropHandle<()>> = None;
 
     loop {
         let scheduled_at = interval.tick().await;
@@ -241,7 +255,12 @@ async fn control_heartbeat_loop(
             .await;
         let attempts = collector.into_attempts();
         match heartbeat_result {
-            Ok(_) => {
+            Ok(response) => {
+                if let Some(provider) = response.as_ref().and_then(subscription_usage::requested)
+                    && usage.as_ref().is_none_or(AbortOnDropHandle::is_finished)
+                {
+                    usage = Some(AbortOnDropHandle::new(tokio::spawn(fetch_usage(provider))));
+                }
                 if is_first {
                     log_info!(LOG_TAG, "Heartbeat sent (initial)");
                 } else if consecutive_failures > 0 {
