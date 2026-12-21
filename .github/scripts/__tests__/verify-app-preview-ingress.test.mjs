@@ -14,13 +14,15 @@ async function probe(handler) {
   const requests = [];
   const server = createServer((request, response) => {
     requests.push({ url: request.url, headers: request.headers });
-    handler(response);
+    handler(response, requests.length);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   try {
     const { port } = server.address();
     const child = spawn("bash", [
+      "-c",
+      'sleep() { :; }; source "$0"',
       script,
       `http://127.0.0.1:${port}`,
       artifactSha,
@@ -57,6 +59,18 @@ test("public preview serves the uploaded artifact through the gateway", async ()
   assert.equal(request.headers["sec-fetch-dest"], "document");
 });
 
+test("public preview waits for a stale alias to serve the uploaded artifact", async () => {
+  const result = await probe((response, attempt) => {
+    response.writeHead(200, {
+      "x-vm0-preview-gateway": "1",
+      "x-okou-preview-build-sha": attempt === 1 ? "b".repeat(40) : artifactSha,
+    });
+    response.end();
+  });
+  assert.equal(result.code, 0, result.output);
+  assert.equal(result.requests.length, 2);
+});
+
 test("public preview readiness fails when the gateway still serves another artifact", async () => {
   const result = await probe((response) => {
     response.writeHead(200, {
@@ -66,7 +80,9 @@ test("public preview readiness fails when the gateway still serves another artif
     response.end("old preview");
   });
   assert.equal(result.code, 1, result.output);
-  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests.length, 30);
+  assert.match(result.output, /b{40}/);
+  assert.doesNotMatch(result.output, /old preview/);
 });
 
 test("public preview readiness requires gateway traversal as well as artifact identity", async () => {
@@ -87,5 +103,5 @@ test("public preview readiness does not accept a redirect to the provider", asyn
     response.end();
   });
   assert.equal(result.code, 1, result.output);
-  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests.length, 30);
 });
