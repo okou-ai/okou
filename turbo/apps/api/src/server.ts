@@ -1,7 +1,4 @@
-// Long-lived Node server entry point. Used by `pnpm dev` (tsx watch) and
-// `pnpm start`. Distinct from `./index.ts`, which is the Vercel-function
-// entry built by `@hono/vite-build/vercel`.
-
+// Local Node server for pnpm dev and pnpm start.
 import "./instrument";
 
 import { logger } from "./lib/log";

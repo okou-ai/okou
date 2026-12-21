@@ -6,7 +6,7 @@
  * Usage: pnpm --dir turbo/apps/api env:validate <env-file>
  *
  * The file holds the literal KEY=value records rendered by
- * .github/actions/web-api-env, including multiline PEM values. Validation uses
+ * .github/actions/api-env, including multiline PEM values. Validation uses
  * the API schema and appends its decoded result as one API_VALIDATED_ENV
  * record, which deployed runtimes read instead of constructing the schema at
  * startup. Diagnostics name invalid keys, never their values. On failure the
@@ -50,15 +50,7 @@ export function validatedEnvironmentRecord(text: string): string {
   if (Object.hasOwn(values, VALIDATED_API_ENV)) {
     throw new Error(`Environment file already contains ${VALIDATED_API_ENV}`);
   }
-  // The Vercel deploy action trims trailing whitespace from each record line.
-  // Keep the values the canonical API runtime has always validated.
-  const decoded = decodeApiEnv(
-    Object.fromEntries(
-      Object.entries(values).map(([key, value]) => {
-        return [key, value.trimEnd()];
-      }),
-    ),
-  );
+  const decoded = decodeApiEnv(values);
   return `${VALIDATED_API_ENV}=${JSON.stringify(decoded)}\n`;
 }
 

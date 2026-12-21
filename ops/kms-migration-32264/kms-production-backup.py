@@ -21,8 +21,7 @@ SOURCE_KEY = (
     "arn:aws:kms:us-west-2:072707626411:key/a1b3922b-fab1-4ed3-aa9e-40f86f92a7a8"
 )
 PRINCIPAL = f"arn:aws:iam::{SOURCE_ACCOUNT}:user/vm0-kms-prod"
-VERCEL_PROJECT = "prj_6mw0CgYjECVrJV57VJ47VN03B4UR"
-VERCEL_TEAM = "team_WRqI0kCoX5KcRInRWgZ1nBF0"
+DEPLOYMENT_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 # GitHub keeps this numeric identity stable across owner and repository renames.
 OKOU_REPOSITORY_ID = "1096175506"
 
@@ -94,25 +93,19 @@ def aws(*arguments):
     return json.loads(result.stdout)
 
 
-def production_deployment(token, expected):
-    project = request_json(
-        f"https://api.vercel.com/v9/projects/{VERCEL_PROJECT}?teamId={VERCEL_TEAM}",
-        token,
+def production_deployment(expected):
+    root = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        ["bash", str(root / ".github/scripts/release/resolve-serving-api.sh")],
+        text=True,
+        capture_output=True,
+        timeout=100,
+        check=False,
     )
-    require(
-        project["id"] == VERCEL_PROJECT and project["accountId"] == VERCEL_TEAM,
-        "vercel_scope_mismatch",
-    )
-    deployment = project["targets"]["production"]
+    require(result.returncode == 0, "production_deployment_not_ready")
+    deployment = json.loads(result.stdout)
     require(deployment["id"] == expected, "production_deployment_changed")
-    require(
-        deployment["readyState"] == "READY" and deployment["target"] == "production",
-        "production_deployment_not_ready",
-    )
-    require("api.okou.ai" in deployment["alias"], "production_alias_missing")
-    commit = deployment["meta"]["githubCommitSha"]
-    require(re.fullmatch(r"[0-9a-f]{40}", commit), "invalid_deployment_commit")
-    return {"id": deployment["id"], "url": deployment["url"], "commit": commit}
+    return deployment
 
 
 def main():
@@ -136,7 +129,7 @@ def main():
         "production_oidc_identity_required",
     )
     expected = required_env("EXPECTED_DEPLOYMENT_ID")
-    require(re.fullmatch(r"dpl_[A-Za-z0-9]+", expected), "invalid_expected_deployment")
+    require(re.fullmatch(DEPLOYMENT_ID, expected), "invalid_expected_deployment")
     run_id = required_env("GITHUB_RUN_ID")
     commit = required_env("GITHUB_SHA")
     require(
@@ -185,8 +178,7 @@ def main():
         "KeyId",
     )
     require(resolved_key == SOURCE_KEY, "resolved_source_key_mismatch")
-    vercel_token = required_env("VERCEL_TOKEN")
-    deployment = production_deployment(vercel_token, expected)
+    deployment = production_deployment(expected)
     request_url = urllib.parse.urlsplit(required_env("ACTIONS_ID_TOKEN_REQUEST_URL"))
     require(
         request_url.scheme == "https"
@@ -211,7 +203,7 @@ def main():
         "backup_destination_not_empty",
     )
     require(
-        production_deployment(vercel_token, expected) == deployment,
+        production_deployment(expected) == deployment,
         "production_deployment_changed",
     )
     snapshot = json.dumps(

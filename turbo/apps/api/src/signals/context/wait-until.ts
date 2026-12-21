@@ -1,8 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-// oxlint-disable-next-line no-restricted-imports -- this file owns the wrapper around @vercel/functions waitUntil
-import { waitUntil as vercelWaitUntil } from "@vercel/functions";
-
 import { env } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
@@ -55,12 +52,7 @@ const waitUntilLifecycle = singleton(() => {
 });
 
 function registerWaitUntil(work: Promise<unknown>): void {
-  const runtime = currentRequestRuntime();
-  if (runtime) {
-    runtime.waitUntil(work);
-  } else {
-    vercelWaitUntil(work);
-  }
+  currentRequestRuntime()?.waitUntil(work);
   detach(work, Mechanism.WaitUntil);
   trackWaitUntilForTest(work);
 }

@@ -9,8 +9,7 @@ import { builtins } from "./worker-build-options.mjs";
 const apiRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outputDirectory = resolve(apiRoot, "dist-worker");
 
-// This is separate from Vite/Vercel: only the Worker artifact replaces
-// unsupported image/native PostgreSQL/React email rendering operations.
+// Replace image, native PostgreSQL and React email operations unsupported by Workers.
 // All routes still come from the production app imported by src/worker.ts.
 await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });

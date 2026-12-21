@@ -1,4 +1,3 @@
-import { setImmediate } from "node:timers/promises";
 import type { ClientResponseTransform } from "@okouai/api-contracts/client-transforms/types";
 import { selectClientResponseTransforms } from "@okouai/api-contracts/client-transforms/select";
 import {
@@ -9,40 +8,20 @@ import {
   type AppRoute,
   validateResponse,
 } from "@okouai/api-contracts/contracts/trpc-contract";
-import { command, createStore, type Command, type Computed } from "ccstate";
+import { createStore, type Command, type Computed } from "ccstate";
 import type { Context, Handler } from "hono";
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
-import { envSingleton, optionalEnv } from "../../lib/env";
-import { currentRequestRuntime } from "../../lib/request-runtime";
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
 import { initHono$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
-import { waitUntil } from "./wait-until";
-import { warmRunCatalogSnapshot$ } from "../services/connector-catalog-run-snapshot.service";
-import { safeSync, settleIncludingAbort } from "../utils";
+import { safeSync } from "../utils";
 
 export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
 
 const L = logger("SignalRoute");
-
-// Fluid shares a function across routes. Offer one early discovery attempt
-// per instance and leave retries to actual Run traffic.
-const runCatalogWarmup = envSingleton(() => {
-  return { pending: Boolean(optionalEnv("VERCEL_REGION")) };
-});
-
-const warmRunCatalogAfterResponse$ = command(async ({ set }) => {
-  await setImmediate();
-  const result = await settleIncludingAbort(() => {
-    return set(warmRunCatalogSnapshot$);
-  });
-  if (!result.ok) {
-    L.warn("Could not start Run catalog warmup");
-  }
-});
 
 export interface JsonResponseObservation {
   readonly byteLength: number;
@@ -174,21 +153,12 @@ export function honoSignalHandler(
       ? store.set(handler$, signal)
       : store.get(handler$));
 
-    const finish = (response: Response) => {
-      const warmup = runCatalogWarmup();
-      if (warmup.pending && response.ok && !currentRequestRuntime()) {
-        warmup.pending = false;
-        waitUntil(store.set(warmRunCatalogAfterResponse$));
-      }
-      return response;
-    };
-
     if (data instanceof Response) {
-      return finish(data);
+      return data;
     }
 
     if (isResponseLike(data)) {
-      return finish(toResponse(data));
+      return toResponse(data);
     }
 
     if (!isRouteResult(data)) {
@@ -205,7 +175,7 @@ export function honoSignalHandler(
       !("body" in response) ||
       response.body === undefined
     ) {
-      return finish(context.body(null, status));
+      return context.body(null, status);
     }
 
     // Older clients receive the response shape they were built against. The
@@ -233,7 +203,7 @@ export function honoSignalHandler(
       status < 200 ||
       status >= 300
     ) {
-      return finish(context.json(body, status as ContentfulStatusCode));
+      return context.json(body, status as ContentfulStatusCode);
     }
 
     const serializationStartedAt = monotonicNow();
@@ -282,6 +252,6 @@ export function honoSignalHandler(
       // An ordinary observation error must not fail a successful claim.
       L.warn("JSON response observation failed");
     }
-    return finish(jsonResponse);
+    return jsonResponse;
   };
 }

@@ -141,7 +141,7 @@
 6 runner-binary-download-test.sh
 6 check-release-please-component-releases-test.sh
 6 wait-runner-image-cancellation-test.sh
-6 web-api-env-action-test.sh
+6 api-env-action-test.sh
 6 runner-binary-transport-test.sh
 6 android-release-workflow-test.sh
 6 runner-attribution-ansible-test.sh

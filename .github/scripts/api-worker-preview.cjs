@@ -7,17 +7,16 @@
 // Google operations require GCP_MTLS_CERTIFICATE_ID, GCP_MTLS_CERTIFICATE_CHAIN
 // (JSON, base64 DER leaf first), and GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER from the
 // target's own certificate federation configuration. The shared API env file
-// supplies GCP_LLM_PROJECT_ID and
-// GCP_FCM_SERVICE_ACCOUNT_EMAIL, never its OIDC provider for a Worker. Certificate provisioning and rotation are operator-owned.
+// supplies GCP_LLM_PROJECT_ID and GCP_FCM_SERVICE_ACCOUNT_EMAIL.
 // Both native OTLP exports are required. Workflows supply the selected
 // environment's CF_API_{LOGS,TRACES}_DESTINATION slugs.
 // Account destination provisioning and credentials belong to their operator.
 // deploy reads the branch prepared by deploy-api; it never creates or migrates it.
-// deploy-production uses the existing production branch and requires ENV=production,
+// deploy-production uploads the Worker built before migrations on the production
+// branch and requires ENV=production,
 // live Clerk keys and production Google certificate federation inputs. It publishes
 // the API Worker and its Cron Triggers. Zone routes are managed separately.
-// Deploys validate their final runtime with the API's env:validate before
-// building, uploading its decoded record with the raw values.
+// Validate the exact runtime before uploading its decoded record.
 // list-previews reads only Cloudflare and emits PR numbers and config IDs.
 // cleanup needs only JOB_REF, Cloudflare and GitHub credentials; PR refs only.
 // Credentials stay in memory/environment or private temporary files, never argv.
@@ -118,7 +117,6 @@ function googleCertificateBinding(runtime) {
     provider,
     runtime.GCP_LLM_PROJECT_ID,
     runtime.GCP_FCM_SERVICE_ACCOUNT_EMAIL,
-    runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER,
   ].some(Boolean);
   if (!configured) return [];
   if (
@@ -137,10 +135,6 @@ function googleCertificateBinding(runtime) {
     throw new Error(
       "Google operations require complete GCP mTLS configuration for this Worker target",
     );
-  if (provider === runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER)
-    throw new Error(
-      "Worker certificate federation requires a distinct X.509 workload identity provider",
-    );
   let chain;
   try {
     chain = JSON.parse(certificateChain);
@@ -158,7 +152,7 @@ function googleCertificateBinding(runtime) {
     )
   )
     throw new Error("Invalid GCP_MTLS_CERTIFICATE_CHAIN");
-  runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER = provider;
+  runtime.GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER = provider;
   runtime.GCP_MTLS_CERTIFICATE_CHAIN = JSON.stringify(chain);
   return [{ binding: "GCP_MTLS", certificate_id: certificateId }];
 }
@@ -297,7 +291,7 @@ function validateRuntime(runtime, root) {
 
 // The existing API release/preview lane owns branch creation and migrations.
 // Workers uses a direct connection to that exact existing branch, never a second
-// compute/branch or a hostname derived by rewriting Vercel's pooled URL.
+// compute/branch or a hostname derived by rewriting the pooled database URL.
 async function sharedDatabase(neon, branchName) {
   const branches = (
     await neon(
@@ -560,12 +554,10 @@ async function main(mode) {
     throw new Error("Invalid Worker source revision");
   const root = process.cwd();
   const validated = validateRuntime(runtime, root);
-  command(
-    "Build API Worker",
-    ["--dir", "turbo/apps/api", "build:worker"],
-    {},
-    root,
-  );
+  // Production builds in the same checkout before running migrations.
+  if (!production) {
+    command("Build API Worker", ["--dir", "turbo/apps/api", "build"], {}, root);
+  }
 
   await assertCurrentPreview();
   const origin = {
@@ -659,7 +651,7 @@ async function main(mode) {
     const startupMs = await deployWorker(upload, async () => {
       if (!production) return assertCurrentPreview();
       // A failed Wrangler invocation can still create a version. Duplicate
-      // SHA tags would make the release ambiguous for paired rollback.
+      // SHA tags would make the release ambiguous for rollback.
       const versions = await cf(
         "GET",
         `/workers/scripts/${names.worker}/versions?deployable=true`,

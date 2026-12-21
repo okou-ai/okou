@@ -24,7 +24,8 @@ git -C "$work_dir/source" config user.name fixture
 mkdir -p "$work_dir/source/turbo/apps/platform/src/signals" \
   "$work_dir/source/turbo/packages/core/src" "$work_dir/source/turbo/apps/api/src/lib" \
   "$work_dir/source/.github/scripts/release" "$work_dir/source/.github/rollback-floors"
-cp "$repo_root/.github/scripts/release/resolve-app-rollback-target.sh" \
+cp "$repo_root/.github/scripts/release/resolve-serving-api.sh" \
+  "$repo_root/.github/scripts/release/resolve-app-rollback-target.sh" \
   "$repo_root/.github/scripts/release/rollback-app-production.sh" "$work_dir/source/.github/scripts/release/"
 printf '{"version":"0.1025.0"}\n' > "$work_dir/source/turbo/apps/platform/package.json"
 printf '{"minimumSupportedVersion":"0.1018.0"}\n' > "$work_dir/source/turbo/apps/api/src/lib/web-client-compatibility.json"
@@ -182,12 +183,15 @@ if "/workers/scripts/okou-app-production/" in url:
                 deployment["versions"].append({"version_id":"33333333-3333-3333-3333-333333333333","percentage":50})
         answer({"success":True,"result":{"deployments":[] if case == "no-cf-deployment" else [deployment]}})
     raise AssertionError(url)
-if "api.vercel.com" in url:
+if case == "api-floor-mismatch": api_sha = policy
+if "/workers/scripts/okou-api-production/" in url:
+    assert sys.stdin.read().strip() == "Authorization: Bearer fixture-secret-cf"
     if case == "api-lookup-failure": reject()
-    if "/aliases/api.okou.ai?" in url:
-        counts["alias"] = counts.get("alias",0)+1
+    api_version = "33333333-3333-3333-3333-333333333333"
+    if url.endswith("/deployments"):
+        counts["api_deployments"] = counts.get("api_deployments",0)+1
         counts_path.write_text(json.dumps(counts))
-        if case in ("policy-changed", "slack-policy-changed", "connector-policy-changed", "data-router-policy-changed") and counts["alias"] == 1:
+        if case in ("policy-changed", "slack-policy-changed", "connector-policy-changed", "data-router-policy-changed") and counts["api_deployments"] == 1:
             source = root / "source"
             provider = "slack" if case == "slack-policy-changed" else "telegram"
             floor_path = {
@@ -196,10 +200,16 @@ if "api.vercel.com" in url:
             }.get(case, f"{provider}-settings-app")
             (source / f".github/rollback-floors/{floor_path}").write_text(policy+"\n")
             subprocess.run(["git","-C",str(source),"commit","-qam","fixture policy changes during validation"],check=True,stdout=subprocess.DEVNULL)
-        answer({"alias":"api.okou.ai","projectId":"prj_fixture","deploymentId":"dpl_changed" if case == "api-changed" and counts["alias"] > 1 else "dpl_fixture"})
-    if "/deployments/dpl_fixture?" in url:
-        answer({"id":"dpl_fixture","projectId":"prj_other" if case == "wrong-api-project" else "prj_fixture", "readyState":"READY", "target":"production", "meta":{"githubCommitOrg":"okou-ai","githubCommitRepo":"okou","githubCommitSha":policy if case == "api-floor-mismatch" else api_sha}})
+        changed = case == "api-changed" and counts["api_deployments"] > 1
+        serving = {"id":"44444444-4444-4444-4444-444444444444" if changed else "55555555-5555-5555-5555-555555555555",
+                   "versions":[{"version_id":api_version,"percentage":50 if case == "api-split" else 100}]}
+        answer({"success":True,"result":{"deployments":[serving]}})
+    if url.endswith("/versions/"+api_version):
+        answer({"success":True,"result":{"id":api_version,"annotations":{"workers/tag":api_sha}}})
     raise AssertionError(url)
+if url == "https://api.okou.ai/api/build-info":
+    assert "@-" not in args
+    answer({"commitSha":policy if case == "api-stale" else api_sha})
 raise AssertionError(args)
 PY
 chmod +x "$work_dir/bin/provider"
@@ -209,7 +219,7 @@ export PATH="$work_dir/bin:$PATH" FIXTURE_ROOT="$work_dir" POLICY_SHA="$policy_s
 export TARGET_COMMIT="$target_sha" APP_VERSION_ID=11111111-1111-1111-1111-111111111111
 export CONFIRMED_COMPATIBLE=yes GITHUB_REPOSITORY=okou-ai/okou GH_TOKEN=fixture-secret-gh
 export CLOUDFLARE_ACCOUNT_ID=11111111111111111111111111111111 CLOUDFLARE_API_TOKEN=fixture-secret-cf
-export VERCEL_ORG_ID=team_fixture VERCEL_PROJECT_ID=prj_fixture VERCEL_TOKEN=fixture-secret-vercel API_SHA="$target_sha"
+export API_SHA="$target_sha"
 
 run_case() {
   local name=$1 expected=$2 expected_mutations=$3
@@ -321,7 +331,7 @@ queue_ro_case telegram-only-0.1029 fail 0 '' TARGET_COMMIT="$telegram_only_sha"
 queue_ro_case non-main-release fail 0 '' TARGET_COMMIT="$branch_sha"
 for scenario in missing-annotation bad-annotation annotation-mismatch unknown-release release-mismatch \
   moving-main-only failed-only no-cf-deployment cf-lookup-failure github-lookup-failure \
-  api-lookup-failure wrong-api-project api-changed version-disappeared success-for-other-deployment missing-success-time; do
+  api-lookup-failure api-split api-stale api-changed version-disappeared success-for-other-deployment missing-success-time; do
   queue_ro_case "$scenario" fail 0 ''
 done
 queue_ro_case unconfirmed fail 0 '' CONFIRMED_COMPATIBLE=no

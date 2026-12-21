@@ -253,10 +253,7 @@ for name in \
   GITHUB_OUTPUT \
   GITHUB_REPOSITORY \
   METAL_USER \
-  TARGET_COMMIT \
-  VERCEL_ORG_ID \
-  VERCEL_PROJECT_ID \
-  VERCEL_TOKEN; do
+  TARGET_COMMIT; do
   require_env "$name"
 done
 
@@ -1986,27 +1983,6 @@ if ! git merge-base --is-ancestor "$chat_instant_retirement" "$TARGET_COMMIT"; t
   fail "Rollback API target predates chat_instant retirement: ${chat_instant_retirement}."
 fi
 
-deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
-  -H "Authorization: Bearer ${VERCEL_TOKEN}" \
-  --data-urlencode "teamId=${VERCEL_ORG_ID}" \
-  --data-urlencode "projectId=${VERCEL_PROJECT_ID}" \
-  --data-urlencode "target=production" \
-  --data-urlencode "state=READY" \
-  --data-urlencode "meta-githubCommitSha=${TARGET_COMMIT}" \
-  --data-urlencode "limit=100")
-
-matches=$(jq -c --arg sha "$TARGET_COMMIT" '[
-  (.deployments // [])[]
-  | select(.meta.githubCommitSha == $sha)
-  | select(.state == "READY")
-  | select(.target == "production")
-]' <<<"$deployments")
-match_count=$(jq -r 'length' <<<"$matches")
-if [ "$match_count" -ne 1 ]; then
-  fail "Expected exactly one READY production API deployment for ${TARGET_COMMIT}, found ${match_count}."
-fi
-api_deployment_url="https://$(jq -r '.[0].url' <<<"$matches")"
-
 . "${script_dir}/../runner/runner-image-target.sh"
 runner_version=$(git show "${TARGET_COMMIT}:crates/runner/Cargo.toml" \
   | sed -nE 's/^version = "([^"]+)"/\1/p' \
@@ -2186,7 +2162,6 @@ while IFS= read -r target; do
 done <<<"$runner_targets"
 
 {
-  echo "api_deployment_url=$api_deployment_url"
   echo "runner_matrix=$runner_matrix"
   echo "runner_tag=$runner_tag"
   echo "runner_version=$runner_version"
@@ -2195,6 +2170,5 @@ done <<<"$runner_targets"
 
 echo "Release target: ${TARGET_COMMIT}"
 printf '%s\n' "$release_tags"
-echo "API target: ${api_deployment_url}"
 echo "Runner target: ${runner_tag}"
 jq . <<<"$runner_matrix"

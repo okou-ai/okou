@@ -1024,9 +1024,7 @@ export const readArtifactPreviewBytes$ = command(
 
 /**
  * Generate a presigned PUT URL so the browser/CLI can upload a file body
- * directly to R2. The body never passes through the api runtime, which
- * bypasses the Vercel ~4.5 MB body cap. Callers materialize the URL once
- * per upload; the signature is short-lived and not persistable.
+ * directly to R2. Generate one short-lived signature per upload.
  */
 export function generatePresignedPutUrl(
   bucket: string,

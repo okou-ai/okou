@@ -15,7 +15,7 @@ root = Path(sys.argv[1])
 relative = '.github/scripts/checks/crates-coverage-needed.sh'
 exempt = [
     '.github/scripts/tests/staging-workflow-test.sh',
-    '.github/scripts/tests/web-api-env-action-test.sh',
+    '.github/scripts/tests/api-env-action-test.sh',
 ]
 manifest = (root / '.github/scripts/workflow-script-test-shards.txt').read_text()
 for script in exempt:

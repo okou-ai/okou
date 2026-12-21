@@ -41,11 +41,11 @@ redirect itself.
 
 ## FCM authentication on Workers
 
-Vercel uses its request OIDC identity. Workers use a Cloudflare `GCP_MTLS`
-certificate binding to exchange an X.509 identity at Google STS, then impersonate
+Workers use a Cloudflare `GCP_MTLS` certificate binding to exchange an X.509
+identity at Google STS, then impersonate
 the configured service account for a short-lived access token. Keep the private
 key in Cloudflare's mTLS certificate store; runtime configuration contains only
-the public certificate chain. Neither runtime needs a Google service-account
+the public certificate chain. The Worker needs no Google service-account
 private key.
 
 Before deploying a Worker with Google operations enabled, provision a separate
@@ -68,10 +68,10 @@ CI selects variables named `CF_API_GCP_MTLS_<field>_PREVIEW` for PRs,
 `CF_API_GCP_MTLS_<field>_PRODUCTION` for production, where `<field>` is
 `CERTIFICATE_ID`, `CERTIFICATE_CHAIN`, or `WORKLOAD_IDENTITY_PROVIDER`. Selection
 has no fallback between targets. The existing `GCP_LLM_PROJECT_ID` and
-`GCP_FCM_SERVICE_ACCOUNT_EMAIL` select the Google project and FCM service account. Deployment replaces `GCP_LLM_WORKLOAD_IDENTITY_PROVIDER` only in the
-Worker's packed runtime configuration and adds `GCP_MTLS_CERTIFICATE_CHAIN`; the
-shared Vercel environment retains its OIDC provider. Incomplete certificate
-configuration fails before a build or resource mutation.
+`GCP_FCM_SERVICE_ACCOUNT_EMAIL` select the Google project and FCM service account.
+Deployment adds the provider and public certificate chain to the Worker's
+runtime configuration. Incomplete certificate configuration fails before
+resource mutation.
 
 ## Preview API deployment
 
@@ -85,13 +85,11 @@ reports the checkout SHA. Closing a PR releases that PR's Worker and Hyperdrive.
 
 ## Production Worker deployment
 
-After the canonical Vercel API release succeeds, `release-please` deploys the
-same `release_target` to `okou-api-production` on the account's `workers.dev`
-subdomain. It reuses the resolved production runtime configuration and reads the
-existing Neon `production` branch's direct connection for a separate Hyperdrive
-with query caching disabled. The existing API release remains the only owner of
-database migrations; the Worker deployer never creates, migrates, or seeds a
-Neon branch.
+`pnpm -F api build` bundles the Worker into `dist-worker/`. The production
+release builds `release_target` once, validates the environment, runs migration
+checks and applies the migrations before deploying to `okou-api-production`.
+The deployer uses the existing Neon `production` branch's direct connection for
+Hyperdrive with query caching disabled. It never creates or seeds a Neon branch.
 
 Hyperdrive discovery reads every inventory page before reconciling the exact
 Worker name. Deployments reuse the existing configuration ID even when preview
@@ -109,18 +107,15 @@ provisioning, private-key backup, and rotation remain operator-owned.
 Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
-The `workers.dev` origin uses production authentication and data. Worker checks,
-deployment and verification are required. Verification checks `/health` and the
-release SHA at `/api/build-info`. It does not run production jobs.
+Release verification checks `/health` and the exact release SHA at
+`/api/build-info` on `https://api.okou.ai`. The `workers.dev` origin also uses
+production authentication and data.
 
 ## Production API routing and schedules
 
 The zone route `api.okou.ai/*` points directly to `okou-api-production`.
-Manage it outside the deployer. When retiring the split router, update that
-route first, verify the release SHA and HTTP and SQL telemetry, then remove the
-old indicators and chat events routes and check both paths again. Keep the DNS
-record and the independent OpenAI verification route. An old App tab can still
-preflight its routing header until reload. It has no effect on the backend.
+The zone route, DNS and independent OpenAI verification route are managed
+outside the deployer.
 
 [cron-schedules.json](cron-schedules.json) lists each job's UTC schedule. Only
 production installs Cloudflare Cron Triggers, one per distinct expression.
@@ -129,27 +124,23 @@ The scheduled handler calls each due GET endpoint through
 with the usual cron authentication and a separate request runtime per job.
 Each request contributes its own result to the scheduled event. A failed job
 does not cause the whole group to retry. Development runs the local subset.
-Vercel builds contain no cron definitions.
 
-For the first cutover, check the last successful runs before promoting the
-Vercel artifact. The release checks that Vercel has no remaining cron
-definitions before deploying the Worker, then verifies the installed triggers
-against the manifest.
+After upload, the release verifies the installed triggers against the manifest.
 [Trigger propagation](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 can take up to 15 minutes. Compare due jobs with Worker request logs by path
 and minute, investigate misses and check job state before any replay.
-If deployment fails, check both schedulers before restoring service.
 
-The rollback workflow selects an immutable Worker version by release SHA.
-Triggers are separate from versions. Before restoring an older Vercel release
-with its own schedules, disable the Cloudflare triggers and verify that
-dispatch has stopped. For a Worker-only schedule change, restore the target
-release's triggers as well as its code.
+Rollback selects one deployable Worker version tagged with the exact release
+SHA. Cron triggers are configured separately from Worker versions. The workflow
+checks the target's schedules against the installed triggers before either
+Runner or API rollback starts and again before deploying the pinned version.
+If they differ, roll forward with a compatible schedule. After rollback the
+workflow verifies 100% deployment, public health and the serving commit.
 
 ## Worker observability
 
 Cloudflare exports logs and traces [directly to Axiom](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/).
-Vercel retains its SDK transport. Provision the managed destinations outside CI.
+Provision the managed destinations outside CI.
 Use Axiom's OTLP `/v1/logs` and `/v1/traces` endpoints with a separate ingest-only
 credential and `X-Axiom-Dataset` for each destination.
 
@@ -184,7 +175,7 @@ spans can still contain URL paths. Keep credentials out of URLs.
 - For **SQL RED**, group sampled PostgreSQL spans by operation. Calculate
   error rates from known `okou.outcome` values. Report the sample size and
   missing outcomes. Multiply observed counts by ten only for production
-  Worker traces collected at 10%. Keep Vercel and historical data separate.
+  Worker traces collected at 10%.
   Calculate latency percentiles directly from the sampled durations.
 - For **Run latency**, combine operation records across the native and
   existing datasets before computing percentiles. Include both log sources

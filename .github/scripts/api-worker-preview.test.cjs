@@ -386,7 +386,7 @@ test("a superseded merge group cannot republish a PR preview after building", as
   );
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) validateEnvironment(args);
-    else if (args.includes("build:worker")) built = true;
+    else if (args.includes("build")) built = true;
     else assert.fail("Unexpected upload");
     return { status: 0 };
   });
@@ -404,7 +404,7 @@ function failUploads(t, failures) {
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) {
       validateEnvironment(args);
-    } else if (args.includes("build:worker")) {
+    } else if (args.includes("build")) {
       calls.builds++;
     } else {
       assert.ok(args.includes("deploy"));
@@ -463,7 +463,7 @@ async function captureDeployment(t, mode) {
     if (args.includes("env:validate")) {
       validated = validateEnvironment(args);
       commands.push("validate");
-    } else if (args.includes("build:worker")) {
+    } else if (args.includes("build")) {
       commands.push("build");
     } else {
       assert.ok(args.includes("deploy"));
@@ -489,7 +489,12 @@ async function captureDeployment(t, mode) {
     return { status: 0 };
   });
   await main(mode);
-  assert.deepEqual(commands, ["validate", "build", "upload"]);
+  assert.deepEqual(
+    commands,
+    mode === "deploy-production"
+      ? ["validate", "upload"]
+      : ["validate", "build", "upload"],
+  );
   assert.equal(fs.existsSync(configPath), false);
   assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
   assert.equal(fs.existsSync(path.dirname(validated.file)), false);
@@ -537,7 +542,7 @@ test("preview binds native exports without a destination credential in the Worke
   );
 });
 
-test("staging keeps its private credential and Google identity separate from the shared Vercel environment", async (t) => {
+test("staging deploys its private credential and Google certificate identity", async (t) => {
   const provider =
     "projects/123456789/locations/global/workloadIdentityPools/api-staging/providers/x509";
   const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
@@ -555,8 +560,7 @@ test("staging keeps its private credential and Google identity separate from the
         "AXIOM_TOKEN_TELEMETRY=private-product-token\n",
       ) +
     "GCP_LLM_PROJECT_ID=test-project\n" +
-    "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n" +
-    "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/vercel/providers/oidc\n";
+    "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n";
   fs.writeFileSync(envFile, sharedEnvironment);
   const { config, runtime } = await captureDeployment(t, "deploy");
   assert.equal(config.name, "okou-api-preview-staging");
@@ -567,7 +571,7 @@ test("staging keeps its private credential and Google identity separate from the
     { binding: "GCP_MTLS", certificate_id: "c".repeat(32) },
   ]);
   assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "private-product-token");
-  assert.equal(runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER, provider);
+  assert.equal(runtime.GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER, provider);
   assert.equal(runtime.GCP_MTLS_CERTIFICATE_CHAIN, certificateChain);
   assert.equal(runtime.GCP_LLM_PROJECT_ID, "test-project");
   assert.equal(
@@ -625,8 +629,6 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
     GCP_LLM_PROJECT_ID: "test-project",
     GCP_FCM_SERVICE_ACCOUNT_EMAIL:
       "fcm-production@test-project.iam.gserviceaccount.com",
-    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER:
-      "projects/123456789/locations/global/workloadIdentityPools/vercel-production/providers/oidc",
   };
   const sharedEnvironment = `${Object.entries(releaseRuntime)
     .map(([key, value]) => `${key}=${value}\n`)
@@ -638,7 +640,7 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
     ...releaseRuntime,
     DATABASE_URL:
       "postgresql://production:password@ep-production.example.neon.tech/neondb?sslmode=verify-full",
-    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: provider,
+    GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
     GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
   };
   return {
@@ -654,7 +656,7 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
 
 const versionsUrl = `${cfBase}/workers/scripts/okou-api-production/versions`;
 
-test("production succeeds on the third retry with a single build and Hyperdrive mutation", async (t) => {
+test("production reuses the prebuilt Worker and updates Hyperdrive once across upload retries", async (t) => {
   const { mutations, outputFile, releaseRuntime } = productionFixture(t);
   server.use(
     http.get(versionsUrl, () =>
@@ -663,7 +665,7 @@ test("production succeeds on the third retry with a single build and Hyperdrive 
   );
   const calls = failUploads(t, 3);
   await main("deploy-production");
-  assert.deepEqual(calls, { builds: 1, uploads: 4 });
+  assert.deepEqual(calls, { builds: 0, uploads: 4 });
   assert.deepEqual(mutations, [
     ["POST", `/client/v4/accounts/${"a".repeat(32)}/hyperdrive/configs`],
   ]);
@@ -683,7 +685,7 @@ test("missing production Cron Triggers fail verification without repeating the u
   );
   const calls = failUploads(t, 0);
   await assert.rejects(main("deploy-production"), /Cron Triggers/);
-  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.deepEqual(calls, { builds: 0, uploads: 1 });
   assert.equal(fs.existsSync(outputFile), false);
 });
 
@@ -703,7 +705,7 @@ test("a failed upload that created the production tag cannot duplicate rollback 
   );
   const calls = failUploads(t, 1);
   await assert.rejects(main("deploy-production"), /release tag already exists/);
-  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.deepEqual(calls, { builds: 0, uploads: 1 });
   assert.equal(fs.existsSync(outputFile), false);
 });
 
