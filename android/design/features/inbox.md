@@ -161,8 +161,9 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   `Couldn’t confirm the change to chat status.` once in the reserved feedback
   space and let the user retry against the latest title. Keep the error
   visible in the open panel if resizing hides the originating pane. Allow
-  keyboard scrolling for long errors. The reserved space takes no focus
-  while the message is hidden.
+  keyboard scrolling for long errors. Reserve up to two measured lines
+  with the focus outline outside the text. The reserved space takes no
+  focus while the message is hidden.
 
 ## New chat action and list bottom
 

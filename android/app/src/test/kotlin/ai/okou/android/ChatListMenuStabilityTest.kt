@@ -1106,9 +1106,13 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             failed.setOnIdle(true)
             assertEquals(bounds, last.displayedBounds())
             last.performKeyInput { pressKey(Key.DirectionDown) }
-            text("Couldn’t confirm the change to chat status.")
-                .assertIsDisplayed()
-                .assertIsFocused()
+            val error = text("Couldn’t confirm the change to chat status.")
+            error.assertIsDisplayed().assertIsFocused()
+            val layout = error.textLayoutResult()
+            val viewport = error.fetchSemanticsNode().boundsInRoot
+            assertTrue(layout.lineCount > 2)
+            assertTrue(viewport.height > layout.getLineBottom(1))
+            assertTrue(viewport.width > layout.size.width)
         }
     }
 

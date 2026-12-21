@@ -8,9 +8,9 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.keyboardReadingScroll
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -132,20 +131,24 @@ internal fun ChatStatusSheet(
 
 @Composable
 private fun StatusFeedback(failed: Boolean) {
+    val message = stringResource(R.string.chat_status_failed)
     val style = MaterialTheme.typography.bodyMedium
-    val twoLines = with(LocalDensity.current) { style.lineHeight.toDp() * 2 }
-    // Reserve the same height without leaving a focusable scroll area below the choices.
-    val feedback = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = twoLines)
-    Text(
-        stringResource(R.string.chat_status_failed),
+    val inset = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    Box(Modifier.fillMaxWidth()) {
+        // Measure real lines at the current font scale without creating a hidden scroll target.
+        Text(message, inset.clearAndSetSemantics {}.alpha(0f), maxLines = 2, style = style)
         if (failed) {
-            feedback.keyboardReadingScroll(rememberScrollState()).semantics {
-                liveRegion = LiveRegionMode.Polite
-            }
-        } else feedback.clearAndSetSemantics {}.alpha(0f),
-        color = MaterialTheme.colorScheme.error,
-        style = style,
-    )
+            Text(
+                message,
+                Modifier.matchParentSize()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .keyboardReadingScroll(rememberScrollState())
+                    .then(inset),
+                color = MaterialTheme.colorScheme.error,
+                style = style,
+            )
+        }
+    }
 }
 
 @Composable
