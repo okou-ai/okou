@@ -168,12 +168,26 @@ the [optional business data](home-cache-format-version-upgrade.md#optional-busin
 Missing, stale or malformed observations leave Home reuse and
 physical collection intact. Run completion performs no archive or R2 I/O.
 
-The Supervisor uses the existing pressure and count policies. Dry runs
-never export. A collector carries one victim between turns and attempts
-at most four backups per pass. If all four fail or conflict, the process
-remembers the first deferred generation. The next background pass resumes
-there if it still appears in the freshly ranked inventory. Foreground demand
-always starts at the top of the ranking.
+The Supervisor separates [space recovery from count maintenance](runner-reactor-progress.md#routine-gc-and-promotion-capacity).
+Dry runs never export. Each backup result travels with the exact selected
+Home and its observed generation. A worker carries only one such selection
+between turns.
+
+One background space sweep can run multiple batches of up to four backup
+attempts. After a batch, the worker continues from the same ordered inventory
+if observed free space increased. Otherwise it waits one probe period (five
+seconds) before trying the next eligible backup. File removal alone does
+not establish progress. A busy shared writer leaves that Home in place and
+pauses the sweep before it moves on. The pause holds no locks, image descriptor
+or staging files. Drain invalidates the sweep, including during the pause.
+The worker rechecks demand and the candidate on wake. It never restarts an
+exhausted inventory to reach the high watermark.
+
+Count-only routine maintenance attempts at most four backups per pass. If
+the batch removes nothing, the process remembers the first deferred generation
+and resumes there if it remains in the next ranked inventory. This position
+never affects space recovery or foreground demand. No sweep state persists
+across process restarts.
 
 Routine GC inventories clean Homes without taking their entry locks. It
 locks and rescans an entry before cleaning up staging files, orphan images

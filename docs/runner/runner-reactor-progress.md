@@ -212,11 +212,22 @@ maintenance never advances the marker.
 
 Publishers can overlap collection while exclusive entry flocks protect each
 mutation. No entry flock survives inventory. Victim operations revalidate
-generation, inode and last-use; cooperative continuations try the collector owner
-again. Count limits and observed free-space targets are independent. When an
-over-limit collection releases the collector lock, it recounts committed Homes
-on reacquisition, even if no backup ran. Foreground allocations that only
-require free space skip this recount.
+generation, inode and last use. Each cooperative turn tries the collector lock
+again. A turn attempts at most 16 victims with a soft one-second time budget.
+
+The five-second probe and routine maintenance can both detect low free space.
+Within one Runner they share a single background pressure task. Routine
+maintenance releases the collector lock before joining the task and can supply
+its completed inventory when starting one. A running task keeps its original
+order and high watermark. With the usual thresholds, a sweep started below
+75 GiB continues through 94 GiB toward 100 GiB. A new probe at 94 GiB does
+no work. A sweep ends when space recovers, candidates run out, or the task
+loses authority. Each deletion depends on a fresh space observation.
+
+Space recovery skips all count corrections, even when the initial inventory
+exceeds 4,096 Homes. A subsequent routine pass checks the cap against a fresh
+inventory. Count-only collection recounts committed Homes on reacquiring the
+collector lock, even if no backup ran. It yields to active space recovery.
 
 Checkout can revoke a commit while GC still owns the collector lock. Each
 inventory samples the Runner's local count of successful checkout revocations
@@ -229,9 +240,9 @@ candidates alone never authorize eviction.
 
 Cheap pressure probes and completed invalid/temp maintenance have independent
 cadences. A probe or cooperative reclaim turn never advances the maintenance
-completion marker. Pressure discovery retains the collector owner; each bounded
-mutation turn reacquires that owner and tries entries, revalidates generation,
-inode and last-use authority, and retains the same eviction order between turns.
+completion marker. After joining a pressure task, routine maintenance must
+reacquire the collector lock and verify cadence and lifecycle before marking
+completion.
 When the inventory exceeds the entry cap, evict least recently used entries
 first. Within the cap, only space pressure can evict an entry. Rank images with
 at least 1 GiB of allocated blocks at twice their idle age, using one clock
@@ -250,10 +261,12 @@ Interrupted maintenance does not advance its completion marker, and teardown
 still joins accepted work.
 
 Shared pressure work retains foreground demand separately from background
-watermarks. With Session backups enabled, the foreground worker and background
-probe take turns using the collector within one Runner. They release the turn
-before extraction or network I/O. Checkout never waits for this turn.
-The host collector and entry locks remain try-only for GC.
+watermarks. With Session backups enabled, the foreground worker runs separately
+from the background sweep. Both workers and routine maintenance take turns
+using the collector within one Runner. They release the turn before extraction,
+network I/O or [a stalled backup batch's pause](session-archive-format.md#7-pressure-eviction).
+Checkout never waits for this turn. The host collector and entry locks remain
+try-only for GC.
 
 An interrupted pressure inventory is discarded. Later accepted demand restarts
 complete discovery. Expiring a background request removes only that target.

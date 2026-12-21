@@ -10,6 +10,20 @@ pub(super) enum BackgroundGcActivity {
 }
 
 impl BackgroundGcActivity {
+    pub(super) async fn wait_for_probe(&self) {
+        let pause = tokio::time::sleep(super::HOME_CACHE_PRESSURE_PERIOD);
+        match self {
+            Self::Unrestricted => pause.await,
+            Self::Running(mode) => {
+                let mut mode = mode.clone();
+                tokio::select! {
+                    _ = pause => {}
+                    _ = mode.changed() => {}
+                }
+            }
+        }
+    }
+
     pub(super) fn is_active(&self) -> bool {
         match self {
             Self::Unrestricted => true,

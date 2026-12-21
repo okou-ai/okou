@@ -74,6 +74,8 @@ pub use watcher::{HomeCacheChange, HomeCacheWatcher};
 const CACHE_FORMAT_VERSION: u32 = 4;
 const GIB: u64 = 1024 * 1024 * 1024;
 const MIN_FREE_BYTES_FLOOR: u64 = 50 * GIB;
+/// Cadence for pressure probes and stalled background backup batches.
+pub const HOME_CACHE_PRESSURE_PERIOD: std::time::Duration = std::time::Duration::from_secs(5);
 /// Fixed free-space reserve shared by cache publication and runtime allocation.
 pub const HOME_IMAGE_SPACE_RESERVE: sandbox::HomeDriveSpaceReserve =
     sandbox::HomeDriveSpaceReserve::new(MIN_FREE_BYTES_FLOOR, 0);
@@ -190,6 +192,7 @@ struct HomeImageCacheInner {
     lock_dir: PathBuf,
     cache_scope: String,
     checkout_revocations: AtomicUsize,
+    count_gc_resume_generation: Mutex<Option<String>>,
     entry_lock_owners: Mutex<HashMap<String, HomeCacheLockRegistration>>,
     publication_admission: Semaphore,
     checkout_io: TaskTracker,
@@ -197,6 +200,8 @@ struct HomeImageCacheInner {
     pressure_reclamation: PressureReclamation,
     #[cfg(test)]
     pressure_demand_accepted: tokio::sync::Notify,
+    #[cfg(test)]
+    pressure_batch_stalled: tokio::sync::Notify,
     #[cfg(test)]
     publication_admission_entered: Semaphore,
     #[cfg(any(test, feature = "test-support"))]
@@ -280,6 +285,7 @@ impl HomeImageCache {
                 lock_dir,
                 cache_scope: scope.to_owned(),
                 checkout_revocations: AtomicUsize::new(0),
+                count_gc_resume_generation: Mutex::default(),
                 entry_lock_owners: Mutex::new(HashMap::new()),
                 publication_admission: Semaphore::new(HOME_PUBLICATION_IO_SLOTS),
                 checkout_io: TaskTracker::new(),
@@ -287,6 +293,8 @@ impl HomeImageCache {
                 pressure_reclamation: PressureReclamation::new(),
                 #[cfg(test)]
                 pressure_demand_accepted: tokio::sync::Notify::new(),
+                #[cfg(test)]
+                pressure_batch_stalled: tokio::sync::Notify::new(),
                 #[cfg(test)]
                 publication_admission_entered: Semaphore::new(0),
                 #[cfg(any(test, feature = "test-support"))]

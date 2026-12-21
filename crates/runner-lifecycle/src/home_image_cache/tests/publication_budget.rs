@@ -177,7 +177,7 @@ async fn byte_pressure_prefers_cold_large_images_but_keeps_recent_ones() {
     }
     let mut batch = GcContinuation::new(inventory, 0);
     for victim in [&cold, &small] {
-        let outcome = f
+        let (outcome, _) = f
             .cache
             .reclaim_gc_turn(
                 &mut batch,

@@ -21,7 +21,7 @@ use super::fs::{
     remove_home_cache_path_if_exists,
 };
 use super::gc_metadata::read_gc_metadata_file;
-use super::gc_pressure::{GcContinuation, GcTarget, HomeCacheReclaimStatus};
+use super::gc_pressure::{GcContinuation, GcTarget, HomeCacheReclaimStatus, MAX_BACKUP_ATTEMPTS};
 use super::io_context::with_path;
 
 /// The image allocation is a ranking hint. Only selected entries are measured in full.
@@ -125,6 +125,12 @@ pub(super) struct GcInventoryTestGate {
     release: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
+// Release the host lock before handing the local turn to a waiting allocator.
+struct RoutineTurn<'a> {
+    lock: Flock<File>,
+    _local: tokio::sync::MutexGuard<'a, ()>,
+}
+
 fn routine_gc_is_due(
     completion_marker: &File,
     minimum_interval: Duration,
@@ -205,54 +211,26 @@ impl HomeImageCache {
     }
 
     pub async fn gc(&self, dry_run: bool) -> LifecycleResult<u64> {
-        self.accept_collection(dry_run, 0).await.map_err(|error| {
-            crate::error::LifecycleError::Internal(format!("home collection task failed: {error}"))
-        })?
-    }
-
-    fn accept_collection(
-        &self,
-        dry_run: bool,
-        additional_peak_bytes: u64,
-    ) -> tokio::task::JoinHandle<LifecycleResult<u64>> {
         let cache = self.clone();
-        self.inner.checkout_io.spawn(async move {
-            let result = cache
-                .collect_home_cache(dry_run, additional_peak_bytes)
-                .await;
-            if let Err(error) = &result {
-                tracing::warn!(%error, dry_run, "accepted home cache collection failed");
-            }
-            result
-        })
-    }
-
-    async fn collect_home_cache(
-        &self,
-        dry_run: bool,
-        additional_peak_bytes: u64,
-    ) -> LifecycleResult<u64> {
-        let routine =
-            match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await? {
-                runner_host::lock::TryLock::Acquired(lock) => lock,
-                runner_host::lock::TryLock::Busy => return Ok(0),
-            };
-        self.gc_locked(routine, dry_run, additional_peak_bytes)
+        self.inner
+            .checkout_io
+            .spawn(async move {
+                let result = cache.collect_home_cache(dry_run).await;
+                if let Err(error) = &result {
+                    tracing::warn!(%error, dry_run, "accepted home cache collection failed");
+                }
+                result
+            })
             .await
+            .map_err(|error| {
+                LifecycleError::Internal(format!("home collection task failed: {error}"))
+            })?
     }
 
     pub async fn try_routine_gc(&self, minimum_interval: Duration) -> LifecycleResult<Option<u64>> {
-        if !self.background_gc.is_active() {
+        let Some(mut turn) = self.routine_turn(minimum_interval).await? else {
             return Ok(None);
-        }
-        let mut routine_lock =
-            match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await? {
-                runner_host::lock::TryLock::Acquired(lock) => lock,
-                runner_host::lock::TryLock::Busy => return Ok(None),
-            };
-        if !routine_gc_is_due(&routine_lock, minimum_interval)? {
-            return Ok(None);
-        }
+        };
 
         #[cfg(any(test, feature = "test-support"))]
         if let Some((entered, release)) = &self.routine_gc_test_gate {
@@ -274,86 +252,163 @@ impl HomeImageCache {
         let entry_count = inventory.candidates.len();
         let mut freed_bytes = inventory.pre_cleanup_freed_bytes;
 
-        // No entry lock survives inventory. Revalidate every candidate under
-        // its entry owner before evicting an observation publication can replace.
         let stats = self.fs_stats().await?;
         let pressure = self.pressure_thresholds(stats);
-        let required = (pressure.reserve_feasible
-            && stats.available_bytes < pressure.low_free_bytes)
-            .then_some(pressure.high_free_bytes);
-        let budget_gc = entry_count > MAX_HELD_HOME_STATES || required.is_some();
-        if budget_gc {
-            let mut continuation = GcContinuation::background(self, inventory);
-            let reason = if required.is_some() {
-                "filesystem_pressure"
-            } else {
-                "entry_count"
-            };
-            loop {
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(gate) = &self.pressure_turn_test_gate {
-                    gate.enter_and_wait().await;
-                }
-                // Inventory remains a hint. Every mutation revalidates current
-                // generation/inode/last-use after try-only entry acquisition.
-                let outcome = self
-                    .reclaim_gc_turn(
-                        &mut continuation,
-                        || {
-                            if self.background_gc.is_active() {
-                                required.map_or(GcTarget::CountOnly, GcTarget::FreeBytes)
-                            } else {
-                                GcTarget::Inactive
-                            }
-                        },
-                        false,
-                        reason,
-                    )
-                    .await?;
-                if outcome.status == HomeCacheReclaimStatus::BackgroundStopped {
-                    return Ok(None);
-                }
-                freed_bytes = freed_bytes.saturating_add(outcome.removed_allocated_bytes);
-                info!(reason, status = ?outcome.status,
-                    available_before = outcome.available_before, available_after = outcome.available_after,
-                    victim_attempts = outcome.victim_attempts, "home cache routine reclaim turn completed");
-                if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
-                    break;
-                }
-                drop(routine_lock);
-                continuation.after_collector_release(self).await;
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(gate) = &self.pressure_turn_test_gate {
-                    gate.enter_and_wait().await;
-                }
-                tokio::task::yield_now().await;
-                if !self.background_gc.is_active() {
-                    return Ok(None);
-                }
-                routine_lock =
-                    match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path())
-                        .await?
-                    {
-                        runner_host::lock::TryLock::Acquired(lock) => lock,
-                        runner_host::lock::TryLock::Busy => return Ok(None),
-                    };
-                if !routine_gc_is_due(&routine_lock, minimum_interval)? {
-                    return Ok(None);
-                }
+        let low = pressure.reserve_feasible && stats.available_bytes < pressure.low_free_bytes;
+        let over_limit = entry_count > MAX_HELD_HOME_STATES;
+        if low {
+            // Share the probe's byte target and single ordered inventory. Leave
+            // any surplus count to a fresh routine inventory after recovery.
+            drop(turn);
+            let outcome = self
+                .reclaim_routine_pressure(pressure.high_free_bytes, inventory, minimum_interval)
+                .await?;
+            if matches!(
+                outcome.status,
+                HomeCacheReclaimStatus::BackgroundStopped | HomeCacheReclaimStatus::Contended
+            ) {
+                return Ok(None);
             }
+            freed_bytes = freed_bytes.saturating_add(outcome.removed_allocated_bytes);
+            let Some(resumed) = self.routine_turn(minimum_interval).await? else {
+                return Ok(None);
+            };
+            turn = resumed;
+        } else if over_limit && !self.inner.pressure_reclamation.recovering_space() {
+            let Some((resumed, removed)) = self
+                .reclaim_surplus(turn, inventory, minimum_interval)
+                .await?
+            else {
+                return Ok(None);
+            };
+            turn = resumed;
+            freed_bytes = freed_bytes.saturating_add(removed);
         }
         if !self.background_gc.is_active() {
             return Ok(None);
         }
-        routine_lock.write_all(b"\0")?;
+        turn.lock.write_all(b"\0")?;
         info!(
             entry_count,
             inventory_us = inventory_duration.as_micros() as u64,
-            budget_gc,
+            budget_gc = low || over_limit,
             freed_bytes,
             "home image cache routine GC completed"
         );
         Ok(Some(freed_bytes))
+    }
+
+    async fn reclaim_surplus<'a>(
+        &'a self,
+        mut turn: RoutineTurn<'a>,
+        inventory: GcInventory,
+        minimum_interval: Duration,
+    ) -> LifecycleResult<Option<(RoutineTurn<'a>, u64)>> {
+        let mut continuation = GcContinuation::count_only(self, inventory);
+        let mut attempts = 0;
+        let mut removed = 0_u64;
+        loop {
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(gate) = &self.pressure_turn_test_gate {
+                gate.enter_and_wait().await;
+            }
+            let (outcome, backup) = self
+                .reclaim_gc_turn(
+                    &mut continuation,
+                    || {
+                        if self.background_gc.is_active() {
+                            GcTarget::CountOnly
+                        } else {
+                            GcTarget::Inactive
+                        }
+                    },
+                    false,
+                    "entry_count",
+                )
+                .await?;
+            if outcome.status == HomeCacheReclaimStatus::BackgroundStopped {
+                return Ok(None);
+            }
+            removed = removed.saturating_add(outcome.removed_allocated_bytes);
+            info!(reason = "entry_count", status = ?outcome.status,
+                    available_before = outcome.available_before, available_after = outcome.available_after,
+                    victim_attempts = outcome.victim_attempts, "home cache routine reclaim turn completed");
+            if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
+                break;
+            }
+            if attempts == MAX_BACKUP_ATTEMPTS
+                && let Some(next) = backup.as_ref()
+            {
+                if removed == 0 {
+                    *self
+                        .inner
+                        .count_gc_resume_generation
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(next.candidate.image_generation.clone());
+                }
+                break;
+            }
+            drop(turn);
+            if let Some(selected) = backup {
+                attempts += 1;
+                continuation.back_up(self, selected).await;
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(gate) = &self.pressure_turn_test_gate {
+                gate.enter_and_wait().await;
+            }
+            tokio::task::yield_now().await;
+            let Some(resumed) = self.routine_turn(minimum_interval).await? else {
+                return Ok(None);
+            };
+            turn = resumed;
+            if self.inner.pressure_reclamation.recovering_space() {
+                break;
+            }
+            // Another collector can satisfy the quota during any yield.
+            let Some(live) = self
+                .gc_candidates(|| self.background_gc.is_active())
+                .await?
+            else {
+                return Ok(None);
+            };
+            continuation.refresh_count(live);
+        }
+        Ok(Some((turn, removed)))
+    }
+
+    async fn routine_turn(
+        &self,
+        minimum_interval: Duration,
+    ) -> LifecycleResult<Option<RoutineTurn<'_>>> {
+        if !self.background_gc.is_active() {
+            return Ok(None);
+        }
+        let Ok(turn) = self.inner.pressure_reclamation.turn.try_lock() else {
+            return Ok(None);
+        };
+        Ok(self
+            .try_gc_lock(Some(minimum_interval))
+            .await?
+            .map(|lock| RoutineTurn { lock, _local: turn }))
+    }
+
+    pub(super) async fn try_gc_lock(
+        &self,
+        minimum_interval: Option<Duration>,
+    ) -> LifecycleResult<Option<Flock<File>>> {
+        let runner_host::lock::TryLock::Acquired(lock) =
+            runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await?
+        else {
+            return Ok(None);
+        };
+        if let Some(interval) = minimum_interval
+            && !routine_gc_is_due(&lock, interval)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(lock))
     }
 
     #[cfg(test)]
@@ -372,12 +427,10 @@ impl HomeImageCache {
         self
     }
 
-    async fn gc_locked(
-        &self,
-        mut routine: Flock<File>,
-        dry_run: bool,
-        additional_peak_bytes: u64,
-    ) -> LifecycleResult<u64> {
+    async fn collect_home_cache(&self, dry_run: bool) -> LifecycleResult<u64> {
+        let Some(mut routine) = self.try_gc_lock(None).await? else {
+            return Ok(0);
+        };
         let inventory = self.gc_inventory(dry_run, || true).await?;
         let stats = self.fs_stats().await?;
         let pressure = self.pressure_thresholds(stats);
@@ -392,24 +445,18 @@ impl HomeImageCache {
             .available_bytes
             .saturating_add(prospective)
             .min(stats.total_bytes);
-        let required = if additional_peak_bytes > 0 {
-            Some(pressure.reserve_bytes.saturating_add(additional_peak_bytes))
-        } else if pressure.reserve_feasible && decision_available < pressure.low_free_bytes {
-            Some(pressure.high_free_bytes)
-        } else {
-            None
-        };
-        let reason = if additional_peak_bytes > 0 {
-            "foreground_demand"
-        } else if required.is_some() {
+        let required = (pressure.reserve_feasible && decision_available < pressure.low_free_bytes)
+            .then_some(pressure.high_free_bytes);
+        let reason = if required.is_some() {
             "filesystem_pressure"
         } else {
             "entry_count"
         };
         let mut removed = inventory.pre_cleanup_freed_bytes;
         let mut continuation = GcContinuation::new(inventory, prospective);
+        let mut attempts = 0;
         loop {
-            let outcome = self
+            let (outcome, backup) = self
                 .reclaim_gc_turn(
                     &mut continuation,
                     || required.map_or(GcTarget::CountOnly, GcTarget::FreeBytes),
@@ -426,15 +473,22 @@ impl HomeImageCache {
             if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
                 return Ok(removed);
             }
-            if continuation.has_pending_backup() {
+            if let Some(selected) = backup {
+                if attempts == MAX_BACKUP_ATTEMPTS {
+                    return Ok(removed);
+                }
+                attempts += 1;
                 drop(routine);
-                continuation.after_collector_release(self).await;
-                let runner_host::lock::TryLock::Acquired(guard) =
-                    runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await?
-                else {
+                continuation.back_up(self, selected).await;
+                let Some(guard) = self.try_gc_lock(None).await? else {
                     return Ok(removed);
                 };
                 routine = guard;
+                if required.is_none()
+                    && let Some(live) = self.gc_candidates(|| true).await?
+                {
+                    continuation.refresh_count(live);
+                }
             }
             tokio::task::yield_now().await;
         }

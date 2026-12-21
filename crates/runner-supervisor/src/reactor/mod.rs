@@ -107,6 +107,7 @@ use job_activation::{AcceptanceContext, LocalJob};
 use job_spawn::{JobResult, SpawnContext, handle_job_result};
 use maintenance::{MaintenanceCompletion, MaintenanceTasks};
 use runner_lifecycle::active_runs::ActiveRuns;
+use runner_lifecycle::home_image_cache::HOME_CACHE_PRESSURE_PERIOD;
 use runner_lifecycle::home_image_cache::snapshot::HomeCacheStateSnapshot;
 use runner_network::proxy::MitmRecovery;
 pub use signals::EarlySignals;
@@ -116,7 +117,6 @@ use signals::{SignalController, SignalHandlerTask, handle_stopping_signal, recv_
 const HOME_CACHE_GC_PERIOD: Duration = Duration::from_secs(60);
 /// Bounds authoritative state recovery from missed home-cache observations.
 const HOME_CACHE_RECONCILIATION_PERIOD: Duration = Duration::from_secs(60);
-const HOME_CACHE_PRESSURE_PERIOD: Duration = Duration::from_secs(5);
 /// Staggers the first state inventory from the first routine cache GC.
 const HOME_CACHE_RECONCILIATION_INITIAL_DELAY: Duration = Duration::from_secs(30);
 

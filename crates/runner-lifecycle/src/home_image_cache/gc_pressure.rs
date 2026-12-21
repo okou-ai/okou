@@ -9,13 +9,13 @@ use runner_host::home_observation::HomeObservationOutcome;
 use runner_host::lock::{TryLock, try_acquire_or_busy, try_acquire_or_busy_blocking};
 use runner_types::types::MAX_HELD_HOME_STATES;
 
-use super::backup::{BackupJob, BackupPolicy, BackupResult};
+use super::backup::{BackupJob, BackupResult};
 use super::gc::{GcCandidate, GcInventory};
 use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
 
 const MAX_VICTIM_ATTEMPTS: usize = 16;
-const MAX_BACKUP_ATTEMPTS: usize = 4;
+pub(super) const MAX_BACKUP_ATTEMPTS: usize = 4;
 const MUTATION_TURN: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy)]
@@ -75,15 +75,18 @@ impl HomeCacheReclaimOutcome {
     }
 }
 
+/// Selection is advisory. Keep the result paired with the exact observation
+/// that was exported, independent of the position in the remaining inventory.
+pub(super) struct SelectedBackup {
+    pub(super) candidate: GcCandidate,
+    job: BackupJob,
+}
+
 pub(super) struct GcContinuation {
     candidates: VecDeque<GcCandidate>,
-    pending: Option<BackupJob>,
-    completed: Option<(BackupJob, BackupResult)>,
-    backup_attempts: usize,
-    backup_failures: usize,
+    completed: Option<(SelectedBackup, BackupResult)>,
     entry_count: usize,
     revocations_at_start: usize,
-    recheck_count: bool,
     prospective_released_bytes: u64,
 }
 
@@ -114,26 +117,22 @@ impl GcContinuation {
         Self {
             entry_count: candidates.len(),
             revocations_at_start: inventory.revocations_at_start,
-            recheck_count: false,
             candidates: candidates.into(),
-            pending: None,
             completed: None,
-            backup_attempts: 0,
-            backup_failures: 0,
             prospective_released_bytes,
         }
     }
 
-    pub(super) fn background(cache: &HomeImageCache, inventory: GcInventory) -> Self {
+    pub(super) fn count_only(cache: &HomeImageCache, inventory: GcInventory) -> Self {
         let mut batch = Self::new(inventory, 0);
         // Routine GC can run less often than the retry backoff. Resume a
         // stalled sweep only if its first deferred generation is still present.
-        if let Some(policy) = &cache.session_backup
-            && let Some(generation) = policy
-                .resume_at
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
+        if let Some(generation) = cache
+            .inner
+            .count_gc_resume_generation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
             && let Some(index) = batch
                 .candidates
                 .iter()
@@ -144,43 +143,23 @@ impl GcContinuation {
         batch
     }
 
-    pub(super) fn has_pending_backup(&self) -> bool {
-        self.pending.is_some()
+    pub(super) fn refresh_count(&mut self, inventory: GcInventory) {
+        self.entry_count = inventory.candidates.len();
+        self.revocations_at_start = inventory.revocations_at_start;
     }
 
-    fn schedule_backup(
+    pub(super) async fn back_up(
         &mut self,
-        policy: &BackupPolicy,
-        candidate: GcCandidate,
-        job: BackupJob,
-    ) -> HomeCacheReclaimStatus {
-        if self.backup_attempts >= MAX_BACKUP_ATTEMPTS {
-            if self.backup_failures == MAX_BACKUP_ATTEMPTS {
-                *policy
-                    .resume_at
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                    Some(candidate.image_generation);
-            }
-            return HomeCacheReclaimStatus::NoEligibleProgress;
-        }
-        self.backup_attempts += 1;
-        self.pending = Some(job);
-        self.candidates.push_front(candidate);
-        HomeCacheReclaimStatus::BudgetExhausted
+        cache: &HomeImageCache,
+        selected: SelectedBackup,
+    ) -> BackupResult {
+        let result = selected.job.run(cache).await;
+        self.completed = Some((selected, result));
+        result
     }
 
-    /// Another collector can satisfy count pressure during any yield,
-    /// including a turn that exhausted its budget without a backup.
-    pub(super) async fn after_collector_release(&mut self, cache: &HomeImageCache) {
-        self.recheck_count = self.entry_count > MAX_HELD_HOME_STATES;
-        if let Some(job) = self.pending.take() {
-            let result = job.run(cache).await;
-            if matches!(result, BackupResult::Failed | BackupResult::Conflict) {
-                self.backup_failures += 1;
-            }
-            self.completed = Some((job, result));
-        }
+    pub(super) fn defer(&mut self, selected: SelectedBackup) {
+        self.candidates.push_front(selected.candidate);
     }
 
     fn stop_status(
@@ -190,19 +169,15 @@ impl GcContinuation {
         available: u64,
         capacity: u64,
     ) -> Option<HomeCacheReclaimStatus> {
-        let required = match target {
+        match target {
             GcTarget::Inactive => return Some(HomeCacheReclaimStatus::BackgroundStopped),
-            GcTarget::CountOnly => None,
-            GcTarget::Urgent(required) | GcTarget::FreeBytes(required) if required > capacity => {
-                return Some(HomeCacheReclaimStatus::Infeasible);
-            }
-            GcTarget::Urgent(required) => {
+            GcTarget::Urgent(required) | GcTarget::FreeBytes(required) => {
+                if required > capacity {
+                    return Some(HomeCacheReclaimStatus::Infeasible);
+                }
                 return (available >= required).then_some(HomeCacheReclaimStatus::TargetSatisfied);
             }
-            GcTarget::FreeBytes(required) => Some(required),
-        };
-        if required.is_some_and(|required| available < required) {
-            return None;
+            GcTarget::CountOnly => {}
         }
         // Checkout can revoke a different commit without taking the collector.
         // Discount local handoffs conservatively. A revocation already missed by
@@ -243,17 +218,7 @@ impl HomeImageCache {
         target: impl Fn() -> GcTarget,
         dry_run: bool,
         reason: &'static str,
-    ) -> LifecycleResult<HomeCacheReclaimOutcome> {
-        if continuation.recheck_count
-            && !matches!(target(), GcTarget::Urgent(_))
-            && let Some(live) = self
-                .gc_candidates(|| !matches!(target(), GcTarget::Inactive))
-                .await?
-        {
-            continuation.entry_count = live.candidates.len();
-            continuation.revocations_at_start = live.revocations_at_start;
-            continuation.recheck_count = false;
-        }
+    ) -> LifecycleResult<(HomeCacheReclaimOutcome, Option<SelectedBackup>)> {
         let started = Instant::now();
         let stats = self.fs_stats().await?;
         let mut outcome = HomeCacheReclaimOutcome::observed(
@@ -271,30 +236,39 @@ impl HomeImageCache {
                 continuation.stop_status(self, turn_target, available, stats.total_bytes)
             {
                 outcome.status = status;
-                return Ok(outcome);
+                return Ok((outcome, None));
             }
-            if !continuation.candidates.is_empty()
+            if (continuation.completed.is_some() || !continuation.candidates.is_empty())
                 && (outcome.victim_attempts == MAX_VICTIM_ATTEMPTS
                     || started.elapsed() >= MUTATION_TURN)
             {
-                return Ok(outcome);
+                return Ok((outcome, None));
             }
-            let Some(candidate) = continuation.candidates.pop_front() else {
-                outcome.status = if authority_changed {
-                    HomeCacheReclaimStatus::AuthorityChanged
+            let (candidate, completed) =
+                if let Some((selected, result)) = continuation.completed.take() {
+                    (selected.candidate, Some((selected.job, result)))
+                } else if let Some(candidate) = continuation.candidates.pop_front() {
+                    (candidate, None)
                 } else {
-                    HomeCacheReclaimStatus::NoEligibleProgress
+                    outcome.status = if authority_changed {
+                        HomeCacheReclaimStatus::AuthorityChanged
+                    } else {
+                        HomeCacheReclaimStatus::NoEligibleProgress
+                    };
+                    return Ok((outcome, None));
                 };
-                return Ok(outcome);
-            };
             outcome.victim_attempts += 1;
-            let completed = continuation.completed.take();
             let reserve = self.pressure_thresholds(stats).reserve_bytes;
             let mut unprotected = match completed.as_ref().map(|(_, result)| result) {
                 None | Some(BackupResult::Committed) => false,
                 Some(BackupResult::Failed) if available < reserve => true,
                 // No deletion is possible. Leave the entry lock to checkout.
-                Some(BackupResult::Failed | BackupResult::Conflict | BackupResult::Skipped) => {
+                Some(
+                    BackupResult::Failed
+                    | BackupResult::Conflict
+                    | BackupResult::Skipped
+                    | BackupResult::WriterBusy,
+                ) => {
                     continue;
                 }
             };
@@ -318,8 +292,7 @@ impl HomeImageCache {
                         if !self.backup_entry_available(&candidate).await {
                             continue;
                         }
-                        outcome.status = continuation.schedule_backup(policy, candidate, job);
-                        return Ok(outcome);
+                        return Ok((outcome, Some(SelectedBackup { candidate, job })));
                     }
                 }
                 Some(metadata)
@@ -374,7 +347,7 @@ impl HomeImageCache {
                 continuation.stop_status(self, live_target, final_available, stats.total_bytes)
             {
                 outcome.status = status;
-                return Ok(outcome);
+                return Ok((outcome, None));
             }
             if unprotected
                 && !matches!(live_target, GcTarget::Urgent(_))
@@ -431,7 +404,9 @@ impl HomeImageCache {
                 available_after = self.fs_stats().await?.available_bytes;
                 outcome.available_after = Some(available_after);
             }
-            continuation.entry_count = continuation.entry_count.saturating_sub(1);
+            if matches!(live_target, GcTarget::CountOnly) {
+                continuation.entry_count = continuation.entry_count.saturating_sub(1);
+            }
             outcome.removed_allocated_bytes =
                 outcome.removed_allocated_bytes.saturating_add(victim_bytes);
         }

@@ -29,7 +29,6 @@ const BACKUP_BUDGET: Duration = Duration::from_secs(45);
 pub(super) struct BackupPolicy {
     writer: SessionBackupWriter,
     failed: Mutex<VecDeque<(RunId, Instant, BackupResult)>>,
-    pub(super) resume_at: Mutex<Option<String>>,
 }
 
 impl HomeImageCache {
@@ -39,7 +38,6 @@ impl HomeImageCache {
         self.session_backup = Some(Arc::new(BackupPolicy {
             writer,
             failed: Mutex::default(),
-            resume_at: Mutex::default(),
         }));
         self
     }
@@ -81,6 +79,7 @@ pub(super) enum BackupResult {
     Committed,
     Conflict,
     Failed,
+    WriterBusy,
     Skipped,
 }
 
@@ -154,10 +153,12 @@ impl BackupJob {
         }
         // One scratch allocation and transfer per shared cache, including
         // overlapping Runner process generations. Never wait for another writer.
-        let Ok(TryLock::Acquired(_slot)) =
-            try_acquire_or_busy(cache.inner.lock_dir.join("home-session-backup.lock")).await
-        else {
-            return BackupResult::Skipped;
+        let _slot = match try_acquire_or_busy(cache.inner.lock_dir.join("home-session-backup.lock"))
+            .await
+        {
+            Ok(TryLock::Acquired(slot)) => slot,
+            Ok(TryLock::Busy) => return BackupResult::WriterBusy,
+            Err(_) => return BackupResult::Skipped,
         };
         let started = Instant::now();
         let mut transfer = Transfer::default();

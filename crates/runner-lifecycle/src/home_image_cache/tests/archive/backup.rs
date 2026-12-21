@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
+mod batches;
+
 const THREAD: &str = "thread:41ccddda-2c9d-401c-98a8-333a83bbc5ef";
 const COLLECTOR: &str = "b503a0ca-0b2c-44cb-b545-b42950b45cdf";
 const ROUTE: &str = "/api/runners/session-backups";
@@ -275,50 +277,67 @@ async fn foreground_demand_survives_a_background_scan_with_backups_enabled() {
     use std::os::unix::fs::MetadataExt;
     use std::time::Duration;
 
-    let fixture = Fixture::new().await;
-    let active = format!("thread:{}", Uuid::new_v4());
-    promote_real_ext4_at(&fixture, &active, "active", 0).await;
-    promote_real_ext4_at(&fixture, THREAD, "available", 1).await;
-    let server = MockServer::start();
-    let cache = collector(&fixture.cache, server.base_url());
-    space(&cache, 65);
-    let gate = HomeImagePrepareLockTestGate::default();
-    let (mode, rx) = watch::channel(RunnerMode::Running);
-    let background = cache
-        .clone()
-        .with_background_gc_lifecycle(rx)
-        .with_pressure_turn_test_gate(gate.clone());
-    let worker = tokio::spawn(async move { background.probe_home_cache_pressure().await });
-    gate.wait_entered(Duration::from_secs(5)).await;
-
-    let device = fs::metadata(cache.home_image_cache_dir()).unwrap().dev();
-    let foreground = cache.clone();
-    let demand = tokio::spawn(async move {
-        foreground
-            .reclaim_home_image_headroom(device, 66 * GIB, reclamation_deadline())
+    for routine in [false, true] {
+        let fixture = Fixture::new().await;
+        let active = format!("thread:{}", Uuid::new_v4());
+        promote_real_ext4_at(&fixture, &active, "active", 0).await;
+        promote_real_ext4_at(&fixture, THREAD, "available", 1).await;
+        let server = MockServer::start();
+        let cache = collector(&fixture.cache, server.base_url());
+        space(&cache, 65);
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        let (mode, rx) = watch::channel(RunnerMode::Running);
+        let background = cache
+            .clone()
+            .with_background_gc_lifecycle(rx)
+            .with_gc_inventory_test_gate(2, entered.clone(), release.clone());
+        let worker = tokio::spawn(async move {
+            if routine {
+                assert!(
+                    background
+                        .try_routine_gc(Duration::ZERO)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+            } else {
+                background.probe_home_cache_pressure().await.unwrap();
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(5), entered.notified())
             .await
-    });
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        cache.inner.pressure_demand_accepted.notified(),
-    )
-    .await
-    .unwrap();
-    let lease = cache
-        .prepare_with_policy(
-            prepare_req(&active, EXT4_SIZE),
-            HomeImagePreparePolicy::TryCacheWithoutLockWait,
-            None,
+            .unwrap();
+
+        let device = fs::metadata(cache.home_image_cache_dir()).unwrap().dev();
+        let foreground = cache.clone();
+        let demand = tokio::spawn(async move {
+            foreground
+                .reclaim_home_image_headroom(device, 66 * GIB, reclamation_deadline())
+                .await
+        });
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            cache.inner.pressure_demand_accepted.notified(),
         )
-        .await;
-    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
-    mode.send(RunnerMode::Draining).unwrap();
-    gate.release();
-    worker.await.unwrap().unwrap();
-    let outcome = demand.await.unwrap().unwrap();
-    cache.drain_pressure_reclamation().await;
-    assert_ne!(outcome.status, HomeCacheReclaimStatus::Contended);
-    assert!(!entry(&cache).metadata().exists());
+        .await
+        .unwrap();
+        let lease = cache
+            .prepare_with_policy(
+                prepare_req(&active, EXT4_SIZE),
+                HomeImagePreparePolicy::TryCacheWithoutLockWait,
+                None,
+            )
+            .await;
+        assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+        mode.send(RunnerMode::Draining).unwrap();
+        release.add_permits(1);
+        worker.await.unwrap();
+        let outcome = demand.await.unwrap().unwrap();
+        cache.drain_pressure_reclamation().await;
+        assert_ne!(outcome.status, HomeCacheReclaimStatus::Contended);
+        assert!(!entry(&cache).metadata().exists());
+    }
 }
 
 #[tokio::test]
@@ -515,52 +534,6 @@ async fn checkout_wins_while_export_holds_a_pinned_descriptor() {
 }
 
 #[tokio::test]
-async fn routine_collection_reaches_later_homes_after_a_full_batch_of_failures() {
-    let fixture = Fixture::new().await;
-    let server = MockServer::start();
-    let cache = collector(&fixture.cache, server.base_url());
-    let valid = server.mock(|when, then| {
-        when.path(ROUTE).body_includes(&THREAD[7..]);
-        then.status(200).json_body(json!({"action":"exists"}));
-    });
-    let rejected = server.mock(|when, then| {
-        when.path(ROUTE);
-        then.status(404);
-    });
-    let mut retained = Vec::new();
-    for second in 0..8 {
-        let reuse = format!("thread:{}", Uuid::new_v4());
-        promote_real_ext4_at(&fixture, &reuse, "superseded", second).await;
-        retained.push(
-            cache
-                .entry_paths(&cache.scoped_cache_key(PROFILE, &reuse, EXT4_SIZE))
-                .metadata(),
-        );
-    }
-    promote_real_ext4_at(&fixture, THREAD, "current", 8).await;
-    space(&cache, 65);
-    for _ in 0..2 {
-        cache
-            .try_routine_gc(std::time::Duration::ZERO)
-            .await
-            .unwrap();
-        assert!(entry(&cache).metadata().exists());
-        // Routine passes can be farther apart than the failure backoff.
-        tokio::time::pause();
-        tokio::time::advance(std::time::Duration::from_secs(61)).await;
-        tokio::time::resume();
-    }
-    cache
-        .try_routine_gc(std::time::Duration::ZERO)
-        .await
-        .unwrap();
-    assert!(!entry(&cache).metadata().exists());
-    assert!(retained.iter().all(|path| path.exists()));
-    rejected.assert_calls(8);
-    valid.assert_calls(1);
-}
-
-#[tokio::test]
 async fn busy_homes_do_not_consume_the_backup_budget() {
     let fixture = Fixture::new().await;
     let server = MockServer::start();
@@ -585,42 +558,4 @@ async fn busy_homes_do_not_consume_the_backup_budget() {
     assert!(held.iter().all(|(_, path)| path.exists()));
     assert!(!entry(&cache).metadata().exists());
     grants.assert_calls(1);
-}
-
-#[tokio::test]
-async fn burst_limits_backup_attempts_in_victim_order_and_continues_past_failures() {
-    let fixture = Fixture::new().await;
-    let server = MockServer::start();
-    let cache = collector(&fixture.cache, server.base_url());
-    let outage = server.mock(|when, then| {
-        when.path(ROUTE).body_includes(&THREAD[7..]);
-        then.status(500);
-    });
-    let commits = server.mock(|when, then| {
-        when.path(ROUTE);
-        then.status(200).json_body(json!({"action":"exists"}));
-    });
-    promote_real_ext4(&fixture, THREAD, "oldest").await;
-    let mut paths = Vec::new();
-    for second in 1..=4 {
-        let reuse = format!("thread:{}", Uuid::new_v4());
-        promote_real_ext4_at(&fixture, &reuse, "burst", second).await;
-        paths.push(
-            cache
-                .entry_paths(&cache.scoped_cache_key(PROFILE, &reuse, EXT4_SIZE))
-                .metadata(),
-        );
-    }
-    space(&cache, 65);
-    cache.probe_home_cache_pressure().await.unwrap();
-    assert!(entry(&cache).metadata().exists());
-    assert_eq!(
-        paths.iter().map(|path| path.exists()).collect::<Vec<_>>(),
-        [false, false, false, true]
-    );
-    commits.assert_calls(3);
-    cache.probe_home_cache_pressure().await.unwrap();
-    assert!(paths.iter().all(|path| !path.exists()));
-    outage.assert_calls(1);
-    commits.assert_calls(4);
 }
