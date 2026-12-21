@@ -222,15 +222,13 @@ extension ChatSync {
     }
     let result: Indicators = try await client.request("/api/indicators")
     try Task.checkCancellation()
-    let threads = await cachedThreads() ?? []
-    try Task.checkCancellation()
     guard indicatorState.accepts(localRequest) else {
       guard let current = await cachedIndicators() else { throw CancellationError() }
       return current.indicators
     }
     if let request, let cache {
       do {
-        let saved = try await cache.saveIndicators(result, threads: threads, request: request)
+        let saved = try await cache.saveIndicators(result, request: request)
         if !saved {
           // A newer request or confirmed mutation won in the other process.
           guard let current = try await cache.loadIndicators() else { throw CancellationError() }
@@ -242,7 +240,7 @@ extension ChatSync {
       } catch { logIndicatorCacheFailure(error) }
     }
     try Task.checkCancellation()
-    guard indicatorState.save(result, threads: threads, request: localRequest) else {
+    guard indicatorState.save(result, request: localRequest) else {
       guard let current = await cachedIndicators() else { throw CancellationError() }
       return current.indicators
     }
