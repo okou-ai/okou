@@ -5,7 +5,11 @@ import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
+import {
+  hostedSiteOwnerDownloadGrantSchema,
+  type HostedSiteVisibility,
+} from "@okouai/api-contracts/contracts/hosted-site-access";
+import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { describe, expect, it } from "vitest";
 
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -16,6 +20,7 @@ import { artifactAccessRoutes } from "../artifact-access";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { hostRoutes } from "../host";
+import { artifactDownloadRoutes } from "../artifact-downloads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -994,6 +999,148 @@ describe("hosted site access", () => {
       favoritedInWorkspace(owner, openWorkspace, site),
     ).resolves.toBeFalsy();
   });
+
+  it("issues a thirty-minute owner capability bound to the listing and a server-owned deployment prefix", async () => {
+    const storage = installArtifactStorageHttp(context);
+    const owner = await proOwner();
+    const site = await publishSite(owner);
+    const start = now();
+    mockNow(start);
+    const listed = await host.readHostedSiteFiles(
+      owner,
+      `dpl-${site.deploymentId}`,
+    );
+    expect(Date.parse(listed.downloadExpiresAt) - start).toBe(30 * 60 * 1000);
+    const written = storage.puts
+      .filter((put) => {
+        return put.key.includes("site-downloads/");
+      })
+      .at(-1);
+    if (!written) {
+      throw new Error("Expected an emitted download grant");
+    }
+    const grant = hostedSiteOwnerDownloadGrantSchema.parse(
+      JSON.parse(written.body),
+    );
+    expect(grant).toMatchObject({
+      deploymentId: site.deploymentId,
+      siteId: site.siteId,
+      prefix: deliveryPointer(storage, site.deploymentId).prefix,
+      manifestHash: listed.manifestHash,
+      expiresAt: listed.downloadExpiresAt,
+      viewerId: owner.userId,
+    });
+    mockNow(start + 6 * 60 * 1000);
+    const url = new URL(listed.files[0]!.downloadUrl);
+    await expect(
+      redeemDownload(url, site.deploymentId),
+    ).resolves.not.toBeNull();
+    mockNow(start + 30 * 60 * 1000);
+    await expect(redeemDownload(url, site.deploymentId)).resolves.toBeNull();
+  });
+
+  it("keeps public readers on five-minute, live-revocable download grants", async () => {
+    installArtifactStorageHttp(context);
+    const owner = await proOwner();
+    const reader = await proOwner();
+    const site = await publishSite(owner, { visibility: "public" });
+    const start = now();
+    mockNow(start);
+    const listed = await host.readHostedSiteFiles(
+      reader,
+      `dpl-${site.deploymentId}`,
+    );
+    expect(Date.parse(listed.downloadExpiresAt) - start).toBe(5 * 60 * 1000);
+    const url = new URL(listed.files[0]!.downloadUrl);
+    await expect(
+      redeemDownload(url, site.deploymentId),
+    ).resolves.not.toBeNull();
+    await setVisibility(owner, site.siteId, "private");
+    await expect(redeemDownload(url, site.deploymentId)).resolves.toBeNull();
+  });
+
+  it("renews the same deployment and manifest and rejects changed selectors", async () => {
+    installArtifactStorageHttp(context);
+    const owner = await proOwner();
+    const site = await publishSite(owner);
+    const listed = await host.readHostedSiteFiles(
+      owner,
+      `dpl-${site.deploymentId}`,
+    );
+    const read = (
+      expectedDeploymentId: string,
+      expectedManifestHash: string | undefined,
+    ) => {
+      return hostApi().files({
+        headers: signIn(owner),
+        params: { publicSlug: `dpl-${site.deploymentId}` },
+        query: { expectedDeploymentId, expectedManifestHash },
+      });
+    };
+    mockNow(now() + 29 * 60 * 1000);
+    const renewed = await accept(
+      read(site.deploymentId, listed.manifestHash),
+      [200],
+    );
+    expect(renewed.body.manifestHash).toBe(listed.manifestHash);
+    expect(renewed.body.downloadExpiresAt).not.toBe(listed.downloadExpiresAt);
+    await accept(read(randomUUID(), listed.manifestHash), [409]);
+    await accept(read(site.deploymentId, "f".repeat(64)), [409]);
+    await host.deleteHostedSite(owner, site.publicSlug);
+    await accept(read(site.deploymentId, listed.manifestHash), [409]);
+  });
+
+  it.each(["files", "download"] as const)(
+    "pins artifact %s renewal to its original manifest",
+    async (operation) => {
+      installArtifactStorageHttp(context);
+      const owner = await proOwner();
+      const site = await publishSite(owner);
+      const client = setupApp({ context, routes: artifactDownloadRoutes })(
+        artifactDownloadsContract,
+      );
+      const params = {
+        reference: site.deploymentId.replaceAll("-", "") + ".html",
+      };
+      const listed = await client[operation]({
+        headers: signIn(owner),
+        params,
+        query: {},
+      });
+      expect(listed.status).toBe(200);
+      if (listed.status !== 200) {
+        throw new Error("Expected hosted artifact listing");
+      }
+      const body =
+        "kind" in listed.body
+          ? listed.body.kind === "html"
+            ? listed.body.site
+            : null
+          : listed.body;
+      if (!body) {
+        throw new Error("Expected hosted artifact files");
+      }
+      expect(body.deploymentId).toBe(site.deploymentId);
+      const renewed = await client[operation]({
+        headers: signIn(owner),
+        params,
+        query: {
+          expectedDeploymentId: site.deploymentId,
+          expectedManifestHash: body.manifestHash,
+        },
+      });
+      expect(renewed.status).toBe(200);
+      const changed = await client[operation]({
+        headers: signIn(owner),
+        params,
+        query: {
+          expectedDeploymentId: site.deploymentId,
+          expectedManifestHash: "f".repeat(64),
+        },
+      });
+      expect(changed.status).toBe(409);
+    },
+  );
 
   it("hosted-site-access-013 stops honoring an issued download grant after the policy revision changes", async () => {
     installArtifactStorageHttp(context);

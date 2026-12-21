@@ -247,11 +247,24 @@ export async function downloadWebFile(
   outPath: string,
 ): Promise<DownloadWebFileResult> {
   const reference = parseArtifactReference(fileId, await getPlatformOrigin());
-  const artifact = reference
-    ? await readArtifactDownload(`${reference.hash}${reference.extension}`)
+  const artifactReference = reference
+    ? `${reference.hash}${reference.extension}`
     : undefined;
-  if (artifact?.kind === "html") {
-    await downloadHostedSiteFiles(artifact.site, outPath);
+  const artifact = artifactReference
+    ? await readArtifactDownload(artifactReference)
+    : undefined;
+  if (artifact?.kind === "html" && artifactReference) {
+    await downloadHostedSiteFiles(
+      artifact.site,
+      outPath,
+      undefined,
+      async (expected) => {
+        const renewed = await readArtifactDownload(artifactReference, expected);
+        if (renewed.kind !== "html")
+          throw new Error("Hosted artifact changed during download");
+        return renewed.site;
+      },
+    );
     return {
       path: outPath,
       mimetype: "text/html",

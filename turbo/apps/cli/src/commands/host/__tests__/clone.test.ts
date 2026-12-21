@@ -12,7 +12,15 @@ import { tmpdir } from "node:os";
 
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { server } from "../../../mocks/server";
 import { hostCommand } from "../index";
@@ -294,4 +302,137 @@ describe("okou host clone command", () => {
     );
     expect(mockExit).toHaveBeenCalledWith(1);
   });
+
+  it.each([
+    { source: ARTIFACT_URL, renewal: "allow" },
+    { source: "/artifacts/abcxyz1234.html", renewal: "allow" },
+    { source: ARTIFACT_URL, renewal: "mid-request" },
+    { source: ARTIFACT_URL, renewal: "deny" },
+    { source: ARTIFACT_URL, renewal: "deployment" },
+    { source: ARTIFACT_URL, renewal: "manifest" },
+    { source: ARTIFACT_URL, renewal: "legacy-manifest" },
+  ])(
+    "renews $source without restarting completed files ($renewal)",
+    async ({ source, renewal }) => {
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      onTestFinished(() => {
+        return clock.mockRestore();
+      });
+      const contents = [
+        Buffer.from("<h1>Original</h1>"),
+        Buffer.from("window.original = true;"),
+      ];
+      const paths = ["/index.html", "/assets/app.js"];
+      const originalId = "00000000-0000-4000-8000-000000000002";
+      let listings = 0;
+      let firstFileDownloads = 0;
+      const destination = join(tempDir, "renewed");
+      const listing = ({ request }: { request: Request }) => {
+        listings++;
+        if (listings > 1) {
+          const url = new URL(request.url);
+          expect(url.searchParams.get("expectedDeploymentId")).toBe(originalId);
+          expect(url.searchParams.get("expectedManifestHash")).toBe(
+            renewal === "legacy-manifest" ? null : "a".repeat(64),
+          );
+          if (renewal === "deny")
+            return HttpResponse.json(
+              {
+                error: {
+                  code: "NOT_FOUND",
+                  message: "Hosted site unavailable",
+                },
+              },
+              { status: 404 },
+            );
+        }
+        return HttpResponse.json({
+          siteId: "00000000-0000-4000-8000-000000000001",
+          deploymentId:
+            listings > 1 && renewal === "deployment"
+              ? "00000000-0000-4000-8000-000000000003"
+              : originalId,
+          publicSlug: "demo-site-a1b2c3d4-release-01",
+          url: HOSTED_SITE_URL,
+          ...(renewal === "legacy-manifest"
+            ? {}
+            : { manifestHash: "a".repeat(64) }),
+          downloadExpiresAt: new Date(
+            start + listings * 30 * 60 * 1000,
+          ).toISOString(),
+          fileCount: 2,
+          size: contents[0]!.length + contents[1]!.length,
+          files: paths.map((path, index) => {
+            return {
+              path,
+              size: contents[index]!.length,
+              sha256:
+                listings > 1 && index === 1 && renewal.endsWith("manifest")
+                  ? "f".repeat(64)
+                  : sha256(contents[index]!),
+              contentType: index === 0 ? "text/html" : "application/javascript",
+              downloadUrl: `${R2_DOWNLOAD_URL}${path}?grant=${listings}`,
+            };
+          }),
+        });
+      };
+      server.use(
+        http.get(FILES_URL, listing),
+        http.get(
+          "http://localhost:3000/api/artifact-references/:reference/files",
+          listing,
+        ),
+        http.get(`${R2_DOWNLOAD_URL}/index.html`, ({ request }) => {
+          expect(request.headers.get("Authorization")).toBeNull();
+          firstFileDownloads++;
+          clock.mockReturnValue(
+            start +
+              (renewal === "mid-request"
+                ? 29 * 60 * 1000
+                : 30 * 60 * 1000 - 1000),
+          );
+          return new HttpResponse(contents[0]);
+        }),
+        http.get(`${R2_DOWNLOAD_URL}/assets/app.js`, ({ request }) => {
+          if (
+            renewal === "mid-request" &&
+            new URL(request.url).searchParams.get("grant") === "1"
+          ) {
+            clock.mockReturnValue(start + 30 * 60 * 1000 + 1);
+            return new HttpResponse(null, { status: 404 });
+          }
+          expect(new URL(request.url).searchParams.get("grant")).toBe("2");
+          return new HttpResponse(contents[1]);
+        }),
+      );
+      const run = hostCommand.parseAsync([
+        "node",
+        "okou",
+        "clone",
+        source,
+        destination,
+        "--json",
+      ]);
+      if (renewal === "allow" || renewal === "mid-request") {
+        await run;
+        expect(readFileSync(join(destination, "assets/app.js"))).toEqual(
+          contents[1],
+        );
+      } else {
+        await expect(run).rejects.toThrow("process.exit called");
+        expect(existsSync(join(destination, "assets/app.js"))).toBe(false);
+        expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+          renewal === "deny"
+            ? "Hosted site unavailable"
+            : "changed during download",
+        );
+      }
+      expect(readFileSync(join(destination, "index.html"))).toEqual(
+        contents[0],
+      );
+      expect(firstFileDownloads).toBe(1);
+      expect(listings).toBe(2);
+    },
+  );
 });
