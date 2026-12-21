@@ -1868,6 +1868,15 @@
       "decline": "Refuser",
       "declineAnswer": "Refuser de répondre",
       "defaultTitle": "Action requise",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.",
+        "readConversation": "Lire une conversation par e-mail",
+        "readEmail": "Lire un e-mail",
+        "requestDetails": "Détails de la demande",
+        "reviewRequest": "Examiner cette demande Gmail",
+        "searchEmails": "Rechercher dans vos e-mails"
+      },
       "loadFailed": "Impossible de charger cette demande.",
       "nextQuestion": "Question suivante",
       "no": "Non",

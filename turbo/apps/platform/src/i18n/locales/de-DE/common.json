@@ -1849,6 +1849,15 @@
       "decline": "Ablehnen",
       "declineAnswer": "Antwort verweigern",
       "defaultTitle": "Eingabe erforderlich",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
+        "readConversation": "Eine E-Mail-Unterhaltung lesen",
+        "readEmail": "Eine E-Mail lesen",
+        "requestDetails": "Details zur Anfrage",
+        "reviewRequest": "Diese Gmail-Anfrage prüfen",
+        "searchEmails": "E-Mails durchsuchen"
+      },
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
       "nextQuestion": "Nächste Frage",
       "no": "Nein",

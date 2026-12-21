@@ -10,6 +10,7 @@ import {
   type McpElicitationContentValue,
   type McpElicitationField,
   type McpElicitationFieldIssue,
+  type McpElicitationPayload,
   type McpElicitationStringFormat,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import {
@@ -58,6 +59,10 @@ import {
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import {
+  GmailApprovalDetails,
+  GmailApprovalSummary,
+} from "./gmail-approval-summary.tsx";
 
 export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
@@ -85,7 +90,7 @@ export function ElicitationActionCard({
         data-testid="elicitation-action-card"
         className={cn(
           "grid w-full items-start @max-3xs:px-2",
-          signals.memberConfirmation && "min-h-96 @max-xs:min-h-112",
+          signals.memberConfirmation && "min-h-96 @max-lg:min-h-112",
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
@@ -228,16 +233,26 @@ function ElicitationActionCardBody({
 
 function ElicitationCardHeader({
   workspaceContext,
-  source,
-  title,
+  payload,
   message,
+  approvalPrompt,
 }: {
   readonly workspaceContext?: string;
-  readonly source?: string;
-  readonly title?: string;
+  readonly payload: McpElicitationPayload;
   readonly message: string;
+  readonly approvalPrompt?: string;
 }) {
   const { t } = useTranslation();
+  const { source, title } = payload;
+  if (source === "google-gmail-mcp" && workspaceContext) {
+    return (
+      <GmailApprovalSummary
+        context={workspaceContext}
+        message={message}
+        prompt={approvalPrompt ?? title}
+      />
+    );
+  }
   const resolvedTitle =
     title ??
     t(($) => {
@@ -615,6 +630,7 @@ function useWorkspaceApproval(
   const google: GoogleChoiceProps | undefined = choices
     ? {
         choices,
+        showTitle: payload.source !== "google-gmail-mcp",
         submitting:
           inFlightAction === "accept" && typeof selected === "string"
             ? selected
@@ -629,6 +645,7 @@ function useWorkspaceApproval(
     : undefined;
   return {
     google,
+    approvalPrompt: choices?.title,
     workspaceContext: choices ? toolContext : undefined,
     message:
       toolContext && !choices
@@ -878,16 +895,17 @@ function ElicitationCardContent({
       : null;
 
   const { payload } = signals;
-  const { google, workspaceContext, message } = useWorkspaceApproval(
-    signals,
-    controlsDisabled || savedDecision !== null,
-    (approvalChoice) => {
-      detach(
-        respond({ action: "accept", approvalChoice }, pageSignal),
-        Reason.DomCallback,
-      );
-    },
-  );
+  const { google, approvalPrompt, workspaceContext, message } =
+    useWorkspaceApproval(
+      signals,
+      controlsDisabled || savedDecision !== null,
+      (approvalChoice) => {
+        detach(
+          respond({ action: "accept", approvalChoice }, pageSignal),
+          Reason.DomCallback,
+        );
+      },
+    );
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
       detach(
@@ -931,9 +949,9 @@ function ElicitationCardContent({
       ) : (
         <ElicitationCardHeader
           workspaceContext={workspaceContext}
-          source={payload.source}
-          title={payload.title}
+          payload={payload}
           message={message}
+          approvalPrompt={approvalPrompt}
         />
       )}
       <form
@@ -969,6 +987,11 @@ function ElicitationCardContent({
           onRespond={handleResponse}
         />
       </form>
+      <GmailApprovalDetails
+        context={workspaceContext}
+        payload={payload}
+        prompt={approvalPrompt}
+      />
     </div>
   );
 }

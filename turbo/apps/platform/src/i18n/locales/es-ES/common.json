@@ -1868,6 +1868,15 @@
       "decline": "Rechazar",
       "declineAnswer": "Rechazar responder",
       "defaultTitle": "Acción requerida",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Tu organización requiere aprobación para que Okou pueda leer estos correos.",
+        "readConversation": "Leer una conversación de correo",
+        "readEmail": "Leer un correo",
+        "requestDetails": "Detalles de la solicitud",
+        "reviewRequest": "Revisar esta solicitud de Gmail",
+        "searchEmails": "Buscar en tus correos"
+      },
       "loadFailed": "No se pudo cargar esta solicitud.",
       "nextQuestion": "Siguiente pregunta",
       "no": "No",

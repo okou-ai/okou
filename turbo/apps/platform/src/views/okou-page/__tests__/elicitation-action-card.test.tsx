@@ -899,10 +899,24 @@ test("a Gmail confirmation retries a failed form read and submits a visible choi
         error: { code: "SERVICE_UNAVAILABLE", message: "Form unavailable" },
       });
     }
+    const payload = workspaceApprovalPayload(true, "google-gmail-mcp");
     return respond(200, {
       token,
       source: "provider",
-      payload: workspaceApprovalPayload(true, "google-gmail-mcp"),
+      payload: {
+        ...payload,
+        message:
+          "This agent needs your permission to read content from outside its approved list based on your organization’s policy. Do you want to allow this?",
+        requestedSchema: {
+          ...payload.requestedSchema,
+          properties: {
+            approval_choice: {
+              ...payload.requestedSchema.properties.approval_choice!,
+              title: "Allow okou-cli to use search_threads?",
+            },
+          },
+        },
+      },
     });
   });
   context.mocks.api(
@@ -928,6 +942,23 @@ test("a Gmail confirmation retries a failed form read and submits a visible choi
   const allow = await findEnabledButton("Always allow this tool", card);
   await findEnabledButton("Allow once", card);
   await findEnabledButton("Don't allow", card);
+  const view = within(card);
+  await view.findByRole("heading", { name: "Search your emails" });
+  expect(view.getByText("user@example.com")).toBeInTheDocument();
+  expect(
+    view.getByText(
+      "Your organization requires approval before Okou can read these emails.",
+    ),
+  ).toBeInTheDocument();
+  click(view.getByText("Request details"));
+  expect(
+    view.getByText("Allow okou-cli to use search_threads?"),
+  ).toBeInTheDocument();
+  expect(
+    view.getByText(
+      "google-gmail-mcp · search_threads · primary · user@example.com",
+    ),
+  ).toBeInTheDocument();
   expect(answers).toHaveLength(0);
   click(allow);
   await expect(sent.promise).resolves.toMatchObject({

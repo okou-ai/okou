@@ -1841,6 +1841,15 @@
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
       "defaultTitle": "Tindakan diperlukan",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
+        "readConversation": "Baca percakapan email",
+        "readEmail": "Baca email",
+        "requestDetails": "Detail permintaan",
+        "reviewRequest": "Tinjau permintaan Gmail ini",
+        "searchEmails": "Telusuri email Anda"
+      },
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "nextQuestion": "Pertanyaan berikutnya",
       "no": "Tidak",
