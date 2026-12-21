@@ -257,7 +257,7 @@ const resolveHostedSiteReferenceUrl$ = command(
       signal,
     );
     if (grant) {
-      const controlledUrl = new URL(grant);
+      const controlledUrl = new URL(grant.url);
       controlledUrl.searchParams.set("path", args.hostedTarget.path);
       return controlledUrl.href;
     }

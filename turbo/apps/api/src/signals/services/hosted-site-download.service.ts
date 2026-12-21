@@ -5,7 +5,11 @@ import {
   hostedDeployments,
   privateHostedDeployments,
 } from "@okouai/db/runtime/hosted-site";
-import { hostedSiteDownloadGrantSchema } from "@okouai/api-contracts/contracts/hosted-site-access";
+import {
+  HOSTED_SITE_OWNER_DOWNLOAD_LIFETIME_MS,
+  hostedSiteDownloadGrantSchema,
+  isHostedSiteDownloadPath,
+} from "@okouai/api-contracts/contracts/hosted-site-access";
 import type { HostedSiteManifest } from "@okouai/db/jsonb-contracts/hosted-site";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { env } from "../../lib/env";
@@ -24,7 +28,7 @@ import {
   type SitePolicy,
 } from "./hosted-site-access.service";
 
-export const HOSTED_SITE_DOWNLOAD_LIFETIME_MS = 5 * 60 * 1000;
+const HOSTED_SITE_DOWNLOAD_LIFETIME_MS = 5 * 60 * 1000;
 
 function bucket() {
   const value = env("R2_HOSTED_SITES_BUCKET_NAME");
@@ -43,7 +47,9 @@ export const createHostedSiteDownloadGrant$ = command(
       readonly prefix: string;
       readonly viewerId?: string;
       readonly browserDownload?: boolean;
-      readonly expiresAt?: string;
+      readonly manifestHash?: string;
+      /** Set only for a ready, immutable deployment read from the database. */
+      readonly ownerDeployment?: boolean;
       readonly authorizedPolicy?: NonNullable<SitePolicy>;
     },
     signal: AbortSignal,
@@ -71,18 +77,38 @@ export const createHostedSiteDownloadGrant$ = command(
         throw new Error("Hosted site download is no longer authorized");
       }
     }
+    if (
+      args.ownerDeployment &&
+      (args.viewerId !== policy.site.userId ||
+        !args.manifest.immutableContent ||
+        !args.manifestHash ||
+        args.prefix.startsWith("shared-artifacts/"))
+    ) {
+      throw new Error("Owner download requires an immutable owned deployment");
+    }
+    const issuedAt = nowDate();
+    const expiresAt = new Date(
+      issuedAt.getTime() +
+        (args.ownerDeployment
+          ? HOSTED_SITE_OWNER_DOWNLOAD_LIFETIME_MS
+          : HOSTED_SITE_DOWNLOAD_LIFETIME_MS),
+    ).toISOString();
     const token = randomBytes(24).toString("hex");
     const grant = hostedSiteDownloadGrantSchema.parse({
       version: 1,
+      ...(args.ownerDeployment
+        ? {
+            mode: "owner-deployment",
+            issuedAt: issuedAt.toISOString(),
+            manifestHash: args.manifestHash,
+            publicBrand: args.manifest.publicBrand ?? "vm0",
+          }
+        : {}),
       siteId: args.manifest.siteId,
       deploymentId: args.manifest.deploymentId,
       viewerId: args.viewerId ?? null,
       revision: policy.revision,
-      expiresAt:
-        args.expiresAt ??
-        new Date(
-          nowDate().getTime() + HOSTED_SITE_DOWNLOAD_LIFETIME_MS,
-        ).toISOString(),
+      expiresAt,
       prefix: args.prefix,
       files: args.manifest.files,
     });
@@ -96,13 +122,14 @@ export const createHostedSiteDownloadGrant$ = command(
       ),
     );
     signal.throwIfAborted();
-    return new URL(
+    const url = new URL(
       `/.okou/download/${token}`,
       hostedLinkOrigin(
         linkLayoutFromSegment(args.manifest.publicBrand ?? "vm0"),
         `dpl-${args.manifest.deploymentId}`,
       ),
     ).href;
+    return { url, expiresAt };
   },
 );
 
@@ -177,13 +204,10 @@ export const authorizeHostedSiteDownload$ = command(
     ) {
       return { file: null };
     }
-    const file = grant.files[args.path];
-    if (
-      !file ||
-      args.path.split("/").some((part) => {
-        return part === "." || part === "..";
-      })
-    ) {
+    const file = Object.hasOwn(grant.files, args.path)
+      ? grant.files[args.path]
+      : undefined;
+    if (!file || !isHostedSiteDownloadPath(args.path)) {
       return { file: null };
     }
     // Site deletion retires deployments while retaining the Site for redeploy.

@@ -6,6 +6,7 @@ import type {
   HostedSiteDeploymentsResponse,
   HostedSiteFilesResponse,
   HostedSiteTitleResponse,
+  HostedSiteDownloadQuery,
 } from "@okouai/api-contracts/contracts/host";
 import { ApiRequestError, getBaseUrl } from "../core/client-factory";
 import { getActiveToken } from "../config";
@@ -109,6 +110,7 @@ export async function getHostedSiteFiles(
   publicSlug: string,
   version?: number,
   hostname?: string,
+  expected: HostedSiteDownloadQuery = {},
 ): Promise<HostedSiteFilesResponse> {
   const { baseUrl, token } = await getAuthContext();
   const url = new URL(
@@ -120,6 +122,12 @@ export async function getHostedSiteFiles(
   }
   if (hostname !== undefined) {
     url.searchParams.set("hostname", hostname);
+  }
+  if (expected.expectedDeploymentId !== undefined) {
+    url.searchParams.set("expectedDeploymentId", expected.expectedDeploymentId);
+  }
+  if (expected.expectedManifestHash !== undefined) {
+    url.searchParams.set("expectedManifestHash", expected.expectedManifestHash);
   }
   const response = await fetch(url, {
     method: "GET",
