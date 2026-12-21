@@ -174,6 +174,22 @@ final class ShareChatTests: XCTestCase {
     XCTAssertTrue(fixture.state.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
   }
 
+  func testRejectedUploadKeepsTheFileNoticeWithoutDuplicatingTheDeliveryError() async throws {
+    let fixture = ShareChatFixture(uploadFailureStatus: 403)
+    let draft = ShareChatStore(
+      client: fixture.http.client, selection: try await selectFiles(["notes"]))
+    defer { draft.close() }
+    let sent = await draft.send()
+    XCTAssertFalse(sent)
+    let current = draft.snapshot
+    let file = try XCTUnwrap(current.files.first)
+    guard case .failed(let message) = file.state else { return XCTFail("Missing upload failure") }
+    XCTAssertTrue(message.contains("Upload denied"))
+    XCTAssertNil(current.error)
+    XCTAssertFalse(current.canSend)
+    XCTAssertTrue(fixture.state.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
+  }
+
   private func selectFiles(_ contents: [String]) async throws -> ShareAttachmentSelection {
     let directory = CacheTestDirectory(owner: self)
     let providers = try contents.enumerated().map { index, text in

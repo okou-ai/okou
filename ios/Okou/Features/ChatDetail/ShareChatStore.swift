@@ -43,6 +43,9 @@ final class ShareChatStore {
         && hasContent
     }
     var hasContent: Bool { !files.isEmpty || !document.trimmingWhitespace().parts.isEmpty }
+    var hasFailedUpload: Bool {
+      files.contains { if case .failed = $0.state { true } else { false } }
+    }
     var canCancel: Bool { delivery != .sending || attempt == nil }
   }
 
@@ -218,6 +221,8 @@ final class ShareChatStore {
         $0.delivery =
           status.map { [401, 403, 426].contains($0) } == true
             || error is ExtensionAuthentication.SessionError ? .blocked : .failed
+        // Upload failures already have a notice in the shared attachment chip.
+        guard !$0.hasFailedUpload else { return }
         $0.error =
           $0.delivery != .blocked && $0.attempt?.needsReconciliation == true
           ? String(

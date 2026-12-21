@@ -28,6 +28,7 @@ final class ShareChatFixture: Sendable {
   init(
     failFirstSend: Bool = false, acceptBeforeFailure: Bool = false,
     failCreationResponse: Bool = false, requiresUpgrade: Bool = false,
+    uploadFailureStatus: Int? = nil,
     upload: @escaping @Sendable () async -> Void = {}
   ) {
     let state = self.state
@@ -41,6 +42,11 @@ final class ShareChatFixture: Sendable {
           : userModelsResponse()
       }
       if url.path.hasPrefix("/api/uploads/") || url.path == "/storage/object" {
+        if url.path == "/api/uploads/prepare", let uploadFailureStatus {
+          return ChatHTTPResponse(
+            status: uploadFailureStatus,
+            body: #"{"error":{"message":"Upload denied"}}"#)
+        }
         return try await Self.uploadResponse(request, state: state, upload: upload)
       }
       if request.httpMethod == "POST" {
