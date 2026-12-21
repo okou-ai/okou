@@ -121,6 +121,8 @@ final class ComputerViewport: UIView {
     if renderer.isReadyForMoreMediaData {
       stopWaiting()
       renderer.enqueue(try latest.sample())
+      // Keep input off until the renderer accepts a picture from this display.
+      stream?.didEnqueuePicture()
     } else if !waiting {
       // A static desktop may never send another picture after this one.
       waiting = true

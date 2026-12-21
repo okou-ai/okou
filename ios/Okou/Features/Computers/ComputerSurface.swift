@@ -282,13 +282,15 @@ final class ComputerStream: Identifiable {
       else { throw ComputerConnectionFailure.invalidVideo }
     }
     try viewport.display(picture, paused: pip.paused)
-    if !hasVideo, let desktop {
-      let control = frame.phase == "connecting" ? !watching : frame.canType
-      desktop.control(control)
-      viewport.input = desktop
-      hasVideo = true
-      update(ComputerFrame(phase: control ? "controlling" : "watching"))
-    }
+  }
+
+  func didEnqueuePicture() {
+    guard !hasVideo, let desktop, let viewport else { return }
+    let control = frame.phase == "connecting" ? !watching : frame.canType
+    desktop.control(control)
+    viewport.input = desktop
+    hasVideo = true
+    update(ComputerFrame(phase: control ? "controlling" : "watching"))
   }
 
   private func enable(
