@@ -423,10 +423,8 @@ internal class PersonalInstructionsOwner(
         if (!current(op)) return
         val state = mutable.value
         val status = (error as? ApiFailure.Http)?.status
-        val sessionFailure = error.isWorkspaceSessionFailure()
         val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
-        if (sessionFailure || denied) pendingRefresh = null
         val next =
             state.copy(
                 saved = if (unauthenticated || denied) null else state.saved,
@@ -543,7 +541,7 @@ internal class PersonalInstructionsOwner(
             else -> mutable.value = next
         }
         val queued = if (!interrupted && reading) pendingRefresh else null
-        if (!interrupted && reading) pendingRefresh = null
+        if (reading) pendingRefresh = null
         if (queued != null && queued.current() && !mutable.value.busy) {
             refresh(queued)
         }

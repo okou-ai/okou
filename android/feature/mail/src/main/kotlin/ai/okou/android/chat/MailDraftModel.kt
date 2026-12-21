@@ -1866,9 +1866,7 @@ class MailDraftModel(
                                 sendMember(batchId, id, confirmed[id], generation)
                             } catch (error: ApiFailure) {
                                 currentCoroutineContext().ensureActive()
-                                authFailed =
-                                    error.isWorkspaceSessionFailure() ||
-                                        error.isAccessDeniedFailure()
+                                authFailed = error.isAuthorizationLostFailure()
                                 report(error)
                                 when {
                                     error.isMailRateLimited() ->
