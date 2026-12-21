@@ -244,6 +244,15 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
     protected fun SemanticsNodeInteraction.assertLabelLarge() =
         assertTypography(14.sp, 20.sp, FontWeight.Medium)
 
+    protected fun confirmWorkflowTime(hour: Int, minute: Int) {
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
+            assertTrue(dialog.isShowing)
+            dialog.updateTime(hour, minute)
+            dialog.getButton(TimePickerDialog.BUTTON_POSITIVE).performClick()
+        }
+    }
+
     protected fun back() = compose.runOnIdle {
         compose.activity.onBackPressedDispatcher.onBackPressed()
     }
@@ -1288,6 +1297,38 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 )
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     @Test
+    fun repeatedHourRulesKeepTheirOwnOffsetInTheListConfirmationAndEditor() {
+        app.fixture.useRepeatedHourRules()
+        openAutomations()
+        val first = "London (UTC+1)"
+        val second = "London (UTC+0)"
+        ruleNode("first", "Time zone · $first").assertIsDisplayed()
+        ruleNode("second", "Time zone · $second").performScrollTo().assertIsDisplayed()
+        node(hasContentDescription(first, substring = true) and ruleAncestor("first"))
+            .performScrollTo()
+            .performClick()
+        inMenu("Delete automation").performClick()
+        node(hasText(first, substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        text("Cancel").performClick()
+
+        ruleNode("first", "Edit").performClick()
+        val zone = tag("workflow_timezone")
+        zone.performScrollTo().assertTextContains(first).performClick()
+        node(hasText(first) and isSelectable()).assertIsSelected().performClick()
+        text("UTC+1").assertIsSelected()
+        desc("Date").performScrollTo().performClick()
+        text(compose.activity.getString(android.R.string.ok)).performClick()
+        text("UTC+1").assertIsSelected()
+        desc("Time").performScrollTo().performClick()
+        confirmWorkflowTime(1, 15)
+        text("UTC+1").assertIsSelected()
+        tag("workflow_save").assertIsNotEnabled()
+        text("UTC+0").performScrollTo().performClick()
+        zone.assertTextContains(second)
+        tag("workflow_save").assertIsEnabled()
+    }
+
+    @Test
     fun directoryOpensTheImportDialogWithoutCreatingASession() {
         openHubWithCatalog(waitLabel = "Release checklist")
         text("Import skills").performClick()
@@ -1355,37 +1396,6 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     application = WorkflowRootApplication::class,
 )
 internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
-    @Test
-    fun repeatedHourRulesKeepTheirOwnOffsetInTheListConfirmationAndEditor() {
-        app.fixture.useRepeatedHourRules()
-        openAutomations()
-        val first = "London (UTC+1)"
-        val second = "London (UTC+0)"
-        ruleNode("first", "Time zone · $first").assertIsDisplayed()
-        ruleNode("second", "Time zone · $second").performScrollTo().assertIsDisplayed()
-        node(hasContentDescription(first, substring = true) and ruleAncestor("first"))
-            .performScrollTo()
-            .performClick()
-        inMenu("Delete automation").performClick()
-        node(hasText(first, substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
-        text("Cancel").performClick()
-
-        ruleNode("first", "Edit").performClick()
-        val zone = tag("workflow_timezone")
-        zone.performScrollTo().assertTextContains(first).performClick()
-        node(hasText(first) and isSelectable()).assertIsSelected().performClick()
-        text("UTC+1").assertIsSelected()
-        desc("Date").performScrollTo().performClick()
-        text(compose.activity.getString(android.R.string.ok)).performClick()
-        text("UTC+1").assertIsSelected()
-        pickWorkflowTime(desc("Time").performScrollTo(), 1, 15)
-        text("UTC+1").assertIsSelected()
-        tag("workflow_save").assertIsNotEnabled()
-        text("UTC+0").performScrollTo().performClick()
-        zone.assertTextContains(second)
-        tag("workflow_save").assertIsEnabled()
-    }
-
     @Test
     fun closingInstructionsEditorReturnsKeyboardFocusToItsAction() = withHardwareKeyboard {
         openWorkflowDetail()
@@ -1713,7 +1723,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         assertEquals(useBounds.right, saveBounds.right)
         val time = desc("Time")
         assertTrue(time.bounds().height >= 56.dp)
-        pickWorkflowTime(time, 9, 30)
+        time.pressEnter()
+        confirmWorkflowTime(9, 30)
         val timezone = tag("workflow_timezone")
         timezone.pressEnter()
         node(hasText("Coordinated Universal Time (UTC+0)") and isSelectable())
@@ -1737,7 +1748,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         assertScheduleRequest("POST", createPath, "30 9 * * 1-5", kathmandu, enabled = false)
         val edit = ruleNode("shared-weekday", "Edit")
         edit.assertIsFocused().pressEnter()
-        pickWorkflowTime(time, 10, 0)
+        time.pressEnter()
+        confirmWorkflowTime(10, 0)
         save.assertIsEnabled().pressEnter()
         waitFor("Weekdays at 10:00")
         edit.assertIsFocused()
@@ -1748,16 +1760,6 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         waitFor("Paused")
         toggle.assertIsFocused()
         text("Weekdays at 10:00").assertIsDisplayed()
-    }
-
-    private fun pickWorkflowTime(field: SemanticsNodeInteraction, hour: Int, minute: Int) {
-        field.pressEnter()
-        compose.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
-            assertTrue(dialog.isShowing)
-            dialog.updateTime(hour, minute)
-            dialog.getButton(TimePickerDialog.BUTTON_POSITIVE).performClick()
-        }
     }
 
     @Test
