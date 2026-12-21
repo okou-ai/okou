@@ -88,6 +88,13 @@ function serviceEnvSchema() {
     RESEND_API_KEY: string().min(1).optional(),
     RESEND_WEBHOOK_SECRET: string().min(1).optional(),
     RESEND_FROM_DOMAIN: string().min(1).optional(),
+    NOTION_WEBHOOK_STAGING_ID: uuid().toLowerCase().optional(),
+    NOTION_WEBHOOK_TRUSTED_IDS: string()
+      .transform((value) => {
+        return value.split(",");
+      })
+      .pipe(array(string().trim().toLowerCase().pipe(uuid())).min(1).max(2))
+      .optional(),
     GMAIL_PUBSUB_TOPIC_NAME: string().min(1).optional(),
     GMAIL_PUBSUB_PUSH_AUDIENCE: url().optional(),
     GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email().optional(),

@@ -18,6 +18,7 @@
     "db:dev-seed": "dotenv -e .env.local -- tsx src/scripts/dev-seed.ts",
     "db:dev-bench-seed": "dotenv -e .env.local -- tsx src/scripts/dev-bench-seed.ts",
     "instructions:publish-default": "tsx src/scripts/publish-default-instructions.ts",
+    "notion:read-registration": "tsx src/scripts/read-notion-webhook-registration.ts",
     "discord:register": "node scripts/register-discord-commands.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

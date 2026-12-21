@@ -42,6 +42,7 @@ import {
   webhookClerkContract,
   webhookCompleteContract,
   webhookEventsContract,
+  webhookNotionContract,
   webhookSessionOutputContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import {
@@ -123,6 +124,7 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { webhooksNotionRoutes } from "../webhooks-notion";
 import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
@@ -182,6 +184,7 @@ import {
 } from "./helpers/stripe-invoice-grants";
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
+import { signedNotionEvent } from "./helpers/notion-webhook";
 import { checkGmailForwarding } from "./helpers/gmail-forward";
 import { workspaceCatalog } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
@@ -205,6 +208,49 @@ function enforceGlobalCaseLimit({ task }: TestContext) {
 }
 
 beforeEach(enforceGlobalCaseLimit);
+
+describe("Notion webhook enrollment", () => {
+  const context = testContext();
+
+  it("keeps the global Notion webhook key when another registration arrives", async () => {
+    // The initial handshake owns the single active key across all workspaces.
+    const client = (
+      await setupApp({
+        context,
+        routes: webhooksNotionRoutes,
+        isolatePg: true,
+      })
+    )(webhookNotionContract);
+    const incumbent = randomUUID();
+    const candidate = randomUUID();
+    const candidateId = randomUUID();
+    function register(token: string) {
+      return client.post({
+        body: JSON.stringify({ verification_token: token }),
+      });
+    }
+    const first = await accept(register(incumbent), [200]);
+    expect(first.body).toStrictEqual({
+      success: true,
+      kind: "verification",
+      pending: 0,
+      refreshed: 0,
+      duplicates: 0,
+    });
+    await accept(register(randomUUID()), [401]);
+    mockEnv("NOTION_WEBHOOK_STAGING_ID", candidateId);
+    await accept(register(candidate), [200]);
+    await accept(client.post(signedNotionEvent(candidate)), [401]);
+    await accept(client.post(signedNotionEvent(incumbent)), [200]);
+
+    mockEnv("NOTION_WEBHOOK_STAGING_ID", undefined);
+    mockEnv("NOTION_WEBHOOK_TRUSTED_IDS", candidateId);
+    await accept(client.post(signedNotionEvent(incumbent)), [401]);
+    await accept(client.post(signedNotionEvent(candidate)), [200]);
+    mockEnv("NOTION_WEBHOOK_TRUSTED_IDS", undefined);
+    await accept(client.post(signedNotionEvent(incumbent)), [200]);
+  });
+});
 
 describe("usage compaction", () => {
   const context = testContext();
