@@ -100,6 +100,11 @@
     <string name="artifact_zip_too_large">32 MB を超えるアーカイブはプレビューできません</string>
     <string name="artifact_zip_invalid">このアーカイブを開けませんでした</string>
     <string name="artifact_zip_too_many_entries">ファイル数が多すぎるためプレビューできません</string>
+    <string name="artifact_zip_entry_encrypted">このファイルは暗号化されているためプレビューできません</string>
+    <string name="artifact_zip_entry_too_large">サイズが大きすぎるためプレビューできません</string>
+    <string name="artifact_zip_entry_unsafe">このファイルは安全にプレビューできません</string>
+    <string name="artifact_zip_entry_load_failed">このファイルを開けませんでした</string>
+    <string name="artifact_zip_back">アーカイブに戻る</string>
     <string name="artifact_text_truncated_of_total_exportable">%2$s 中の先頭 %1$s を表示しています。すべて見るにはファイルを保存するか開いてください。</string>
     <string name="artifact_text_truncated_of_total">%2$s 中の先頭 %1$s を表示しています。</string>
     <string name="artifact_text_truncated_exportable">先頭 %1$s を表示しています。すべて見るにはファイルを保存するか開いてください。</string>

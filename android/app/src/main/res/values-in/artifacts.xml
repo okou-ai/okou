@@ -11,9 +11,4 @@
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Pesan</string>
-    <string name="artifact_zip_entry_encrypted">File ini terenkripsi dan tidak dapat dipratinjau</string>
-    <string name="artifact_zip_entry_too_large">File ini terlalu besar untuk dipratinjau</string>
-    <string name="artifact_zip_entry_unsafe">File ini tidak dapat dipratinjau dengan aman</string>
-    <string name="artifact_zip_entry_load_failed">File ini tidak dapat dibuka</string>
-    <string name="artifact_zip_back">Kembali ke arsip</string>
 </resources>

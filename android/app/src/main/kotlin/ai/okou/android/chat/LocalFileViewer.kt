@@ -45,6 +45,7 @@ import ai.okou.android.artifacts.decodeBoundedUtf8Text
 import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.genericFileType
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.normalizeExportMediaType
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.prepareArtifactDocumentPreview

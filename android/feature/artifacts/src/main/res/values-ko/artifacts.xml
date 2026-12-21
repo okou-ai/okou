@@ -100,6 +100,11 @@
     <string name="artifact_zip_too_large">32MB를 초과하는 압축 파일은 미리 볼 수 없습니다</string>
     <string name="artifact_zip_invalid">이 압축 파일을 열 수 없습니다</string>
     <string name="artifact_zip_too_many_entries">파일이 너무 많아 미리 볼 수 없습니다</string>
+    <string name="artifact_zip_entry_encrypted">이 파일은 암호화되어 있어 미리 볼 수 없습니다</string>
+    <string name="artifact_zip_entry_too_large">파일이 너무 커서 미리 볼 수 없습니다</string>
+    <string name="artifact_zip_entry_unsafe">이 파일은 안전하게 미리 볼 수 없습니다</string>
+    <string name="artifact_zip_entry_load_failed">이 파일을 열 수 없습니다</string>
+    <string name="artifact_zip_back">압축 파일로 돌아가기</string>
     <string name="artifact_text_truncated_of_total_exportable">전체 %2$s 중 처음 %1$s만 표시 중입니다. 전체 내용을 보려면 파일을 저장하거나 여세요.</string>
     <string name="artifact_text_truncated_of_total">전체 %2$s 중 처음 %1$s만 표시 중입니다.</string>
     <string name="artifact_text_truncated_exportable">처음 %1$s만 표시 중입니다. 전체 내용을 보려면 파일을 저장하거나 여세요.</string>
