@@ -525,7 +525,8 @@ function buildIllustrationGenerationTemplatePrompt(
           `- Art direction: ${guide.direction}. Suggested palette: ${guide.palette}.`,
           "- Start from the user's logo. If none is available in the brief or attachments, ask for one before producing the guide unless the user requests a new mark or a sample.",
           "- Preserve the supplied logo's proportions, lettering and colors. Composite the original artwork for precise reproduction. Use the same identity on all pages. Adapt the palette and application to the user's industry.",
-          "- Produce six separate 1600x900 images in order: visual overview, logo and clear space, color palette with hex values, typography hierarchy, supporting graphics or interface elements, and a real-world or software application.",
+          "- Use the user-selected output size for all six images. If no size is specified, use 1600x900.",
+          "- Produce six separate images in order: visual overview, logo and clear space, color palette with hex values, typography hierarchy, supporting graphics or interface elements, and a real-world or software application.",
           "- Use these ordered references for layout and finish only. Replace all example names, logos and claims with the user's content. Keep copy in the user's language.",
           ...guide.pages.map((url, index) => {
             return `  ${index + 1}. ${url}`;

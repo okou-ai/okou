@@ -486,7 +486,7 @@ async function chooseHeader() {
   return findAction("button", "Image size · X · 1500 × 500");
 }
 
-test("an image size applies without a template and stays out of the visible brief", async () => {
+test("a size applies to one image without a template and the next starts on Auto", async () => {
   const chat = await setupImagePage();
   const brief = "Introduce the new collection.";
   await fill(await findComposerEditor(), brief);
@@ -502,7 +502,10 @@ test("an image size applies without a template and stays out of the visible brie
         text: expect.stringContaining("1500x500 px (X header)"),
       }),
     );
+    expect(screen.queryByLabelText("Remove Image")).not.toBeInTheDocument();
   });
+  await openCreateTab("Image");
+  await findAction("button", "Image size · Auto size");
 });
 
 test("replacing or removing a social design keeps the size selected in Image", async () => {

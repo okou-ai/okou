@@ -68,13 +68,13 @@ export function officialTemplatePreviewContentType(
 // URLs, never a static-host prefix that could admit unrelated executable HTML.
 export const officialPreviewUrls = Object.freeze([
   ...new Set([
-    ...SOCIAL_DESIGNS.map((design) => {
-      return socialImageSelection(design).url;
-    }),
     ...LEGACY_SOCIAL_DESIGNS.flatMap((design) => {
       return SOCIAL_FORMATS.map((format) => {
         return socialImageSelection(design, format).url;
       });
+    }),
+    ...SOCIAL_DESIGNS.map((design) => {
+      return socialImageSelection(design).url;
     }),
   ]),
   ...BRAND_GUIDES.flatMap(({ cover, pages }) => {

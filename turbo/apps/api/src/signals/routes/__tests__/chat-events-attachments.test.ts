@@ -152,7 +152,9 @@ describe("CHAT-02: generation templates and attachments", () => {
     {
       titleSnapshot: "Software · Folio",
       illustrationStyleId: "brand-guide:folio",
-      size: "1600x900",
+      size: "1500x500",
+      additionalInfo:
+        "Create an image. User-selected output size: 1500x500 px (X header).",
       reference: "brand-guides-v1/folio/6.webp",
     },
   ])(
@@ -196,6 +198,11 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(execution.prompt).toContain(prompt);
       expect(execution.prompt).toContain(size);
       expect(execution.prompt).toContain(reference);
+      if (illustrationStyleId === "brand-guide:folio") {
+        expect(execution.prompt).toContain(
+          "Use the user-selected output size for all six images. If no size is specified, use 1600x900.",
+        );
+      }
     },
   );
 
