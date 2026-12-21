@@ -153,22 +153,6 @@ internal abstract class WorkflowModelTestFixture {
 
     protected fun WorkflowAutomationVariant1.paused() = copy(enabled = false, nextRunAt = null)
 
-    protected fun Service.systemRule() =
-        boundRule().let { rule ->
-            rule.copy(
-                id = "system-rule",
-                workflow = checkNotNull(rule.workflow).copy(id = "system"),
-                official =
-                    WorkflowAutomationRuleOrigin(
-                        "managed",
-                        "0".repeat(64),
-                        WorkflowAutomationRuleOriginReconciliationStatus.CURRENT,
-                        true,
-                        emptyList(),
-                    ),
-            )
-        }
-
     protected inner class WorkflowTestScope(
         val scope: TestScope,
         val service: Service,
@@ -900,6 +884,22 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         advance(6_001)
         assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
     }
+
+    private fun Service.systemRule() =
+        boundRule().let { rule ->
+            rule.copy(
+                id = "system-rule",
+                workflow = checkNotNull(rule.workflow).copy(id = "system"),
+                official =
+                    WorkflowAutomationRuleOrigin(
+                        "managed",
+                        "0".repeat(64),
+                        WorkflowAutomationRuleOriginReconciliationStatus.CURRENT,
+                        true,
+                        emptyList(),
+                    ),
+            )
+        }
 
     @Test
     fun confirmedCreationFillsAnEmptyChatSnapshotBeforeOfflineReentry() = workflowTest {
