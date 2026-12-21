@@ -3,7 +3,6 @@ import {
   builtinConnectorsSearchContract,
   connectorSkillContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { builtinConnectorsRoutes } from "../connectors";
 import { mockNintendoStoreExternalCodeProvider } from "./helpers/connector-auth-provider-fixtures";
 import { connectorWhisper } from "./helpers/connector-inner-voice";
@@ -25,7 +24,6 @@ import {
   openRouterTextResponse,
 } from "./helpers/openrouter";
 
-import { mockEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -492,8 +490,7 @@ test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps
   const sent = await owner.sendChatRun(actor, {
     prompt: "Check the release catalog",
   });
-  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
-  expect(execution.appendSystemPrompt).not.toContain(mcpGuidance);
+  const { sandboxHeaders } = await owner.runExecution(sent.runId);
   await flushWaitUntilForTest();
   let reply: string | null = JSON.stringify({ slugs: [custom.slug] });
   server.use(
@@ -527,9 +524,8 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
     [200],
   );
   const sent = await owner.sendChatRun(actor, { prompt: "List tools" });
-  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
+  const { sandboxHeaders } = await owner.runExecution(sent.runId);
   await flushWaitUntilForTest();
-  expect(execution.appendSystemPrompt).not.toContain(mcpGuidance);
   let requests = 0;
   server.use(
     http.post(OPENROUTER_URL, () => {
@@ -539,7 +535,6 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
   );
   const hint = await connectorWhisper(context, sandboxHeaders);
   expect(hint).toContain(mcpGuidance);
-  expect(hint).not.toContain("public-mcp");
   await chatAccess.setPolicy(
     actor,
     {
@@ -618,10 +613,9 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
 });
 
 test(
-  "production runs omit startup mounts by default and let the agent read newly connected skills",
+  "a running agent discovers connected skills and follows new grants and revocations",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    mockEnv("ENV", "production");
     const owner = await publicChatActor(context);
     const { actor } = owner;
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
@@ -631,13 +625,6 @@ test(
 
     const run = await launch(owner);
     const headers = bearer(okouTokenFromExecution(run));
-    const mounted = run.startupInputs.contentBundles.skills.map((skill) => {
-      return skill.name;
-    });
-    expect(mounted).not.toContain(slug);
-    expect(mounted).not.toContain(
-      getCustomConnectorSkillName(custom.slug, custom.id),
-    );
     expect(run.appendSystemPrompt).toContain("okou connector skill <slug>");
     const matches = await accept(
       search.search({

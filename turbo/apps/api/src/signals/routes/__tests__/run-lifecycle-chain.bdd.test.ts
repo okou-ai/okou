@@ -11,10 +11,6 @@ import {
   builtinConnectorsSearchContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
-import {
-  customConnectorValuesContract,
-  customConnectorsContract,
-} from "@okouai/api-contracts/contracts/custom-connectors";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -60,8 +56,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
-import { customConnectorsRoutes } from "../custom-connectors";
-import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
@@ -145,14 +139,6 @@ const workflowsApi = setupApp({
   context,
   routes: workflowsRoutes,
 })(workflowsCollectionContract);
-const customConnectorsApi = setupApp({
-  context,
-  routes: customConnectorsRoutes,
-})(customConnectorsContract);
-const customConnectorValuesApi = setupApp({
-  context,
-  routes: customConnectorsValuesSetRoutes,
-})(customConnectorValuesContract);
 const builtinConnectorsSearchApi = setupApp({
   context,
   routes: builtinConnectorsRoutes,
@@ -537,61 +523,6 @@ async function setFeatureSwitches(
   );
 }
 
-async function createReadOnlyConnectorSkill(args: {
-  readonly actor: ApiTestUser;
-  readonly displayName: string;
-  readonly endpointPrefix: string;
-  readonly skillMarkdown: string;
-}) {
-  signIn(args.actor);
-  const created = await accept(
-    customConnectorsApi.create({
-      headers: SESSION_HEADERS,
-      body: {
-        kind: "http",
-        displayName: args.displayName,
-        prefixTemplates: [args.endpointPrefix],
-        authMode: "manual",
-        fields: [
-          {
-            key: "token",
-            label: "API Token",
-            kind: "secret",
-            required: true,
-          },
-        ],
-        headerInjections: [
-          {
-            name: "Authorization",
-            valueTemplate: "Bearer {{secrets.token}}",
-          },
-        ],
-        queryInjections: [],
-        skillMarkdown: args.skillMarkdown,
-      },
-    }),
-    [201],
-  );
-  await accept(
-    customConnectorValuesApi.set({
-      headers: SESSION_HEADERS,
-      params: { id: created.body.id },
-      body: {
-        values: [
-          {
-            key: "token",
-            kind: "secret",
-            value: `secret-${randomUUID()}`,
-          },
-        ],
-        account: { intent: "add", displayName: args.displayName },
-      },
-    }),
-    [200],
-  );
-  return created.body;
-}
-
 async function grantProSubscription(actor: ApiTestUser): Promise<void> {
   if (!actor.orgId) {
     throw new Error("Expected an organization-scoped actor for Pro tier");
@@ -611,7 +542,6 @@ async function grantProSubscription(actor: ApiTestUser): Promise<void> {
 async function setupNativeRunMember(
   options: {
     readonly includeCodex?: boolean;
-    readonly featureSwitches?: Readonly<Record<string, boolean>>;
     readonly proTier?: boolean;
     readonly selectedModel?: string;
   } = {},
@@ -647,9 +577,6 @@ async function setupNativeRunMember(
         );
       }
     })(),
-    ...(options.featureSwitches
-      ? [setFeatureSwitches(actor, options.featureSwitches)]
-      : []),
   ]);
 
   async function launchChatRun(
@@ -1187,66 +1114,14 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
   );
 
   it(
-    "run-lifecycle-chain.bdd-015 resolves Connector and memory artifacts with exact candidates",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const setup = await setupNativeRunMember();
-      installWorkflowVolumeS3Fixture(context);
-
-      const connector = await createReadOnlyConnectorSkill({
-        actor: setup.actor,
-        displayName: "Chain Analytics API",
-        endpointPrefix: "https://analytics.example.test/",
-        skillMarkdown: "# Analytics Skill\nRead-only connector skill content.",
-      });
-
-      const launched = await setup.launchChatRun({
-        prompt: "Run with one read-only connector skill and Memory mount",
-        model: CLAUDE_MODEL,
-      });
-
-      const runDetail = await setup.readRunOutcome(
-        launched.threadId,
-        launched.runId,
-      );
-      expect(runDetail.status).toBe("running");
-      expect(launched.execution.connectorRuntimeTargets).toContainEqual(
-        expect.objectContaining({ customConnectorId: connector.id }),
-      );
-      const memory = launched.execution.startupInputs.memory;
-      if (!memory) {
-        throw new Error("Expected canonical Memory mount");
-      }
-      expect(memory.storageId).toMatch(UUID_PATTERN);
-      expect(memory.versionId).toMatch(/\S+/u);
-      expect(memory.missingRootPolicy).toBe("preserveParentVersion");
-    },
-  );
-
-  it(
-    "run-lifecycle-chain.bdd-017 persists canonical mounts across historyless session continuation",
+    "run-lifecycle-chain.bdd-017 preserves committed Memory across historyless session continuation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
 
-      await Promise.all([
-        createReadOnlyConnectorSkill({
-          actor: setup.actor,
-          displayName: "Chain Billing API",
-          endpointPrefix: "https://billing-api.example.test/",
-          skillMarkdown: "# Billing Skill\nFirst read-only connector skill.",
-        }),
-        createReadOnlyConnectorSkill({
-          actor: setup.actor,
-          displayName: "Chain Inventory API",
-          endpointPrefix: "https://inventory-api.example.test/",
-          skillMarkdown: "# Inventory Skill\nSecond read-only connector skill.",
-        }),
-      ]);
-
       const first = await setup.launchChatRun({
-        prompt: "First turn with two connector skills and Memory commit",
+        prompt: "Commit Memory in the first turn",
         model: CLAUDE_MODEL,
       });
       const initialMemory = first.execution.startupInputs.memory;

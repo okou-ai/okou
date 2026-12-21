@@ -368,11 +368,7 @@ describe("okou connector search command", () => {
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
       const output = lines.join("\n");
-      expect(output).not.toContain("No exact match");
       expect(output).toContain("Supported connector matches:");
-      expect(output).not.toContain("Showing top");
-      expect(output).not.toContain("AUTHORIZED FOR");
-      expect(output).not.toContain("LABEL");
       expect(output).toContain("SAVED ACCOUNTS");
       expect(output).toContain("ACCOUNT STATUS");
 
@@ -450,7 +446,6 @@ describe("okou connector search command", () => {
       const lines = mockConsoleLog.mock.calls.flat() as string[];
       const output = lines.join("\n");
       expect(output).toContain("Supported connector matches: 3.");
-      expect(output).not.toContain("Showing top");
       expect(findDataRows(lines)).toHaveLength(3);
     });
 

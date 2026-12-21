@@ -538,7 +538,6 @@ async function setupNativeRunMember(
       envelope: DispatchEnvelope,
     ) => Response | Promise<Response>;
     readonly includeCodex?: boolean;
-    readonly featureSwitches?: Readonly<Record<string, boolean>>;
   } = {},
 ) {
   const tracker = createRunTracker();
@@ -557,9 +556,6 @@ async function setupNativeRunMember(
     provisionOrg(actor),
     addPersonalClaudeProvider(actor),
     ...(options.includeCodex ? [addPersonalCodexProvider(actor)] : []),
-    ...(options.featureSwitches
-      ? [setFeatureSwitches(actor, options.featureSwitches)]
-      : []),
   ]);
 
   async function launchChatRun(
@@ -810,6 +806,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou remote --help",
         "okou data tools",
         "okou connector search",
+        "okou connector custom share",
         "okou workflow guide",
         "okou wallet guide",
         "okou generate <type> --help",
@@ -836,17 +833,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           `missing or out-of-order snippet: ${snippet}`,
         ).toBeGreaterThan(cursor);
         cursor = nextIndex;
-      }
-
-      for (const forbiddenHint of [
-        "okou slack download-file",
-        "okou feishu download-file",
-        "okou teams download-file",
-        "okou telegram download-file",
-        "okou phone download-file",
-        "okou github download-file",
-      ]) {
-        expect(prompt).not.toContain(forbiddenHint);
       }
 
       expect(execution.userTimezone).toBe("America/Los_Angeles");

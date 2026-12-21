@@ -241,8 +241,9 @@ export interface BootstrapConnectorData {
 }
 
 function catalogMetadataSlugs(selection: ExecutionConnectorSelection) {
-  return selection.customConnectors.flatMap((connector) => {
-    const ref = connector.permissionBundleRef;
+  return selection.customConnectorDefinitions.flatMap((connector) => {
+    const ref =
+      connector.kind === "http" ? connector.permissionBundleRef : null;
     const dependency =
       ref === null ? null : customConnectorPermissionBundleDependencySlug(ref);
     return dependency === null ? [] : [dependency];

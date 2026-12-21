@@ -9,11 +9,6 @@ import type {
 } from "./custom-connector-definition-selection";
 import { customConnectorDefinitionForRun } from "./custom-connector.service";
 
-interface SelectedCustomConnector {
-  readonly customConnectorId: string;
-  readonly permissionBundleRef: string | null;
-}
-
 export interface RunConnectorScope {
   readonly allowedConnectorSlugs: readonly ConnectorSlug[];
   readonly allowedCustomConnectorIds: readonly string[];
@@ -21,7 +16,6 @@ export interface RunConnectorScope {
 
 export interface ExecutionConnectorSelection {
   readonly scope: RunConnectorScope;
-  readonly customConnectors: readonly SelectedCustomConnector[];
   readonly customConnectorDefinitions: readonly CustomConnectorExecutionDefinition[];
 }
 
@@ -41,7 +35,6 @@ export function executionConnectorSelectionFromRows(
       return parsed.success ? [parsed.data] : [];
     })
     .sort();
-  const customConnectors: SelectedCustomConnector[] = [];
   const customConnectorDefinitions: CustomConnectorExecutionDefinition[] = [];
   for (const { connector, oauthConfig } of customRows) {
     const definition = customConnectorDefinitionForRun(connector, oauthConfig);
@@ -49,22 +42,16 @@ export function executionConnectorSelectionFromRows(
       continue;
     }
     customConnectorDefinitions.push(definition);
-    customConnectors.push({
-      customConnectorId: connector.id,
-      permissionBundleRef: connector.permissionBundleRef,
-    });
   }
-  customConnectors.sort((a, b) => {
-    return a.customConnectorId.localeCompare(b.customConnectorId);
-  });
   return {
     scope: {
       allowedConnectorSlugs,
-      allowedCustomConnectorIds: customConnectors.map((connector) => {
-        return connector.customConnectorId;
-      }),
+      allowedCustomConnectorIds: customConnectorDefinitions
+        .map(({ id }) => {
+          return id;
+        })
+        .sort(),
     },
-    customConnectors,
     customConnectorDefinitions,
   };
 }
