@@ -5,14 +5,19 @@ import SwiftUI
 struct ShareChatView: View {
   let draft: ShareChatStore
   let cancel: () -> Void
+  let commitEditing: () -> Void
   let finish: () -> Void
   @ResolvedValue private var content: ShareChatStore.Content?
   @State private var preview: URL?
   @FocusState private var isFocused: Bool
 
-  init(draft: ShareChatStore, cancel: @escaping () -> Void, finish: @escaping () -> Void) {
+  init(
+    draft: ShareChatStore, cancel: @escaping () -> Void,
+    commitEditing: @escaping () -> Void, finish: @escaping () -> Void
+  ) {
     self.draft = draft
     self.cancel = cancel
+    self.commitEditing = commitEditing
     self.finish = finish
     _content = ResolvedValue(draft.value)
   }
@@ -72,6 +77,7 @@ struct ShareChatView: View {
       EmptyView()
     } trailing: {
       Button {
+        commitEditing()
         isFocused = false
         Task {
           if await draft.send(), !Task.isCancelled { finish() }

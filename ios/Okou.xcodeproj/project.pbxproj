@@ -143,6 +143,7 @@
 				Features/ChatDetail/ShareChatStore.swift,
 				Resources/Assets.xcassets,
 				Resources/Fonts,
+				Resources/ShareChat.xcstrings,
 				Features/ChatDetail/ShareInbox.swift,
 			);
 			target = 0000000000000000000000DB /* OkouShare */;

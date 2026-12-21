@@ -40,8 +40,8 @@ final class ShareChatStore {
   private let selection: ShareAttachmentSelection
   private let commands: ChatCommands
   private let sync: ChatSync
-  private let replaceText: Command<String, Void>
-  private let removeFile: Command<UUID, Void>
+  private let replaceText: Command<Void, String>
+  private let removeFile: Command<Void, UUID>
   private var sendTask: Task<Void, Never>?
   private var closed = false
 
@@ -115,6 +115,7 @@ final class ShareChatStore {
 
   private func submit() async {
     do {
+      try ensureOpen()
       for file in snapshot.files where snapshot.uploaded[file.id] == nil {
         let uploaded = try await commands.uploadAttachment(
           file: file.url, filename: file.filename, contentType: file.contentType)
@@ -131,6 +132,7 @@ final class ShareChatStore {
         } catch is UnavailableChatThread {
           attempt.creationRequested = false
         }
+        try ensureOpen()
         update { $0.attempt = attempt }
       }
       if !attempt.created {
@@ -168,7 +170,9 @@ final class ShareChatStore {
             || error is ExtensionAuthentication.SessionError ? .blocked : .failed
         $0.error =
           $0.delivery != .blocked && $0.attempt?.needsReconciliation == true
-          ? String(localized: "Send not confirmed. Retry to check before sending again.")
+          ? String(
+            localized: "Send not confirmed. Retry to check before sending again.",
+            table: "ShareChat")
           : error.localizedDescription
       }
     }

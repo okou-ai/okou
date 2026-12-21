@@ -79,7 +79,7 @@ final class ShareAttachmentSelection: Sendable {
   enum SelectionError: LocalizedError {
     case unsupported
     var errorDescription: String? {
-      String(localized: "Choose up to 10 files of 512 MB or less each.")
+      String(localized: "Choose up to 10 files of 512 MB or less each.", table: "ShareChat")
     }
   }
 }

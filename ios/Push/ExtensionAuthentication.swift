@@ -76,7 +76,7 @@ final class ExtensionAuthentication {
   enum SessionError: LocalizedError {
     case unavailable
     var errorDescription: String? {
-      String(localized: "Open Okou and sign in before sharing.")
+      String(localized: "Open Okou and sign in before sharing.", table: "ShareChat")
     }
   }
 }

@@ -35,6 +35,7 @@ final class ShareViewController: UIViewController {
           StoreProvider(draft.graph) {
             ShareChatView(
               draft: draft, cancel: { [weak self] in self?.cancel() },
+              commitEditing: { [weak self] in _ = self?.view.endEditing(true) },
               finish: { [weak self] in self?.finish() })
           })
       } catch {
