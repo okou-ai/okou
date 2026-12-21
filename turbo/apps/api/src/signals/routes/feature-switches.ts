@@ -1,5 +1,4 @@
 import {
-  CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_APP,
   CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
@@ -102,14 +101,9 @@ const enabledFeatureSwitchesResponse$ = command(
     if (clientType === CLIENT_TYPE_APP) {
       enabled.push("threadNodes", "accountSettingsDialog");
     }
-    // Retire when supported Web and mobile builds all render batch reviews directly.
-    if (
-      clientType === CLIENT_TYPE_APP ||
-      clientType === CLIENT_TYPE_IOS ||
-      clientType === CLIENT_TYPE_ANDROID
-    ) {
-      enabled.push("remoteBatchApproval");
-    }
+    // Keep the shared enabled list stable until the Web and mobile floors
+    // exclude builds that still gate batch reviews on this entry.
+    enabled.push("remoteBatchApproval");
     // Remove once the last Runner with the local-search CLI has drained and
     // those builds are outside the rollback window.
     if (clientType === CLIENT_TYPE_CLI) {
