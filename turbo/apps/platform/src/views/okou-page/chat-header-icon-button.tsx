@@ -4,10 +4,7 @@ import {
   cn,
   DropdownMenuTrigger,
   PopoverTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
+  TooltipHint,
 } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { useChatHeaderTransitioning } from "./chat-header-actions.ts";
@@ -75,7 +72,9 @@ export function ChatHeaderIconButton({
         OPEN_CLASS,
         largeTarget && "size-11",
       )}
-    />
+    >
+      {icon}
+    </Button>
   );
   const trigger =
     usage.kind !== "popup" ? (
@@ -88,11 +87,8 @@ export function ChatHeaderIconButton({
   // A press closes the tooltip until the pointer leaves, so it never covers
   // the popup hung below the button.
   return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger render={trigger}>{icon}</TooltipTrigger>
-        <TooltipContent side="bottom">{tooltip}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint delay={300} side="bottom" render={trigger}>
+      {tooltip}
+    </TooltipHint>
   );
 }

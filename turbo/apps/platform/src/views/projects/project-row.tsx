@@ -37,10 +37,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
+  TooltipHint,
   cn,
 } from "@okouai/ui";
 import type { Project } from "@okouai/api-contracts/validators/projects";
@@ -386,32 +383,31 @@ function ProjectActions({
         layout === "list" ? "gap-1" : "gap-0.5",
       )}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Link
-              pathname="/projects/:projectId"
-              options={{ pathParams: { projectId: project.id } }}
-              aria-label={label}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                buttonVariants({
-                  variant: "quiet",
-                  size: "icon-sm",
-                  iconSize: "md",
-                }),
-                "pointer-events-auto shrink-0",
-                touch && "min-h-11 min-w-11",
-                resting &&
-                  "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
-              )}
-            />
-          }
-        >
-          <Plus />
-        </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
+      <TooltipHint
+        render={
+          <Link
+            pathname="/projects/:projectId"
+            options={{ pathParams: { projectId: project.id } }}
+            aria-label={label}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              buttonVariants({
+                variant: "quiet",
+                size: "icon-sm",
+                iconSize: "md",
+              }),
+              "pointer-events-auto shrink-0",
+              touch && "min-h-11 min-w-11",
+              resting &&
+                "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
+            )}
+          >
+            <Plus />
+          </Link>
+        }
+      >
+        {label}
+      </TooltipHint>
       <ProjectMenuTrigger
         project={project}
         touch={touch}
@@ -602,30 +598,21 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
     return $.projects.create;
   });
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="quiet"
-              size={touch ? "icon" : "icon-sm"}
-              iconSize={touch ? "lg" : "md"}
-              className={cn("shrink-0", touch && "min-h-11 min-w-11")}
-              data-project-create=""
-              aria-label={label}
-              onClick={() => {
-                return open();
-              }}
-            >
-              <FolderPlus />
-            </Button>
-          }
-        />
-        <TooltipContent side="bottom">
-          <p className="text-xs">{label}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Button
+      type="button"
+      variant="quiet"
+      size={touch ? "icon" : "icon-sm"}
+      iconSize={touch ? "lg" : "md"}
+      className={cn("shrink-0", touch && "min-h-11 min-w-11")}
+      data-project-create=""
+      aria-label={label}
+      showTooltip
+      tooltipSide="bottom"
+      onClick={() => {
+        return open();
+      }}
+    >
+      <FolderPlus />
+    </Button>
   );
 }

@@ -7,10 +7,7 @@ import {
   DropdownMenuTrigger,
   Popover,
   PopoverTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
+  TooltipHint,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -47,35 +44,35 @@ export function MessageShareMenu({
   });
   return (
     <DropdownMenu>
-      <TooltipProvider delay={300}>
-        <Tooltip>
-          <TooltipTrigger
+      <TooltipHint
+        disabled={copied}
+        delay={300}
+        side="bottom"
+        render={
+          <DropdownMenuTrigger
             render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    size={copied ? "xs" : "icon-xs"}
-                    iconSize="sm"
-                    className={
-                      copied
-                        ? "gap-1 px-1.5 text-muted-foreground"
-                        : "text-muted-foreground/60"
-                    }
-                    aria-label={copied ? copiedLabel : label}
-                    data-testid="chat-message-share"
-                  >
-                    {copied ? <Check /> : <Share2 />}
-                    {copied ? copiedLabel : null}
-                  </Button>
+              <Button
+                type="button"
+                variant="quiet"
+                size={copied ? "xs" : "icon-xs"}
+                iconSize="sm"
+                className={
+                  copied
+                    ? "gap-1 px-1.5 text-muted-foreground"
+                    : "text-muted-foreground/60"
                 }
-              />
+                aria-label={copied ? copiedLabel : label}
+                data-testid="chat-message-share"
+              >
+                {copied ? <Check /> : <Share2 />}
+                {copied ? copiedLabel : null}
+              </Button>
             }
           />
-          {!copied && <TooltipContent side="bottom">{label}</TooltipContent>}
-        </Tooltip>
-      </TooltipProvider>
+        }
+      >
+        {label}
+      </TooltipHint>
       <DropdownMenuContent align="start" className="w-64" aria-label={label}>
         <DropdownMenuItem
           onClick={() => {

@@ -77,12 +77,7 @@ import {
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@okouai/ui/components/ui/tooltip";
+import { TooltipHint, TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   useGet,
@@ -2289,35 +2284,33 @@ function ConnectorsPopoverButton({
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-      <TooltipProvider delay={300}>
-        <Tooltip>
+      <TooltipHint
+        delay={300}
+        side="top"
+        className="text-xs"
+        render={
           <PopoverTrigger
             render={
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    size="icon-sm"
-                    iconSize="md"
-                    className="shrink-0"
-                    aria-label={t(($) => {
-                      return $.chat.connectors.title;
-                    })}
-                  >
-                    <Plug size={18} />
-                  </Button>
-                }
-              />
+              <Button
+                type="button"
+                variant="quiet"
+                size="icon-sm"
+                iconSize="md"
+                className="shrink-0"
+                aria-label={t(($) => {
+                  return $.chat.connectors.title;
+                })}
+              >
+                <Plug size={18} />
+              </Button>
             }
           />
-          <TooltipContent side="top" className="text-xs">
-            {t(($) => {
-              return $.chat.connectors.title;
-            })}
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+        }
+      >
+        {t(($) => {
+          return $.chat.connectors.title;
+        })}
+      </TooltipHint>
       <PopoverContent
         side="top"
         align="start"
@@ -2386,44 +2379,39 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
   };
 
   return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-sm"
-              iconSize="md"
-              className={cn("relative shrink-0", {
-                // Background draft checks should not dim the mic on thread
-                // switches. A start dims it until the recording tray takes
-                // over, which happens once the microphone begins opening.
-                "disabled:opacity-100": draftLoading && !starting,
-              })}
-              data-composer-voice-toggle
-              onClick={handleClick}
-              disabled={starting || draftLoading}
-              aria-label={micButtonAriaLabel(starting)}
-              aria-busy={starting}
-              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-            >
-              <Mic size={18} />
-            </Button>
-          }
-        />
-        <TooltipContent
-          role="tooltip"
-          side="top"
-          className="flex flex-col items-center gap-1 py-1.5"
+    <TooltipHint
+      delay={300}
+      role="tooltip"
+      side="top"
+      className="flex flex-col items-center gap-1 py-1.5"
+      render={
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-sm"
+          iconSize="md"
+          className={cn("relative shrink-0", {
+            // Background draft checks should not dim the mic on thread
+            // switches. A start dims it until the recording tray takes
+            // over, which happens once the microphone begins opening.
+            "disabled:opacity-100": draftLoading && !starting,
+          })}
+          data-composer-voice-toggle
+          onClick={handleClick}
+          disabled={starting || draftLoading}
+          aria-label={micButtonAriaLabel(starting)}
+          aria-busy={starting}
+          aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
         >
-          <span>{micButtonTooltip(starting)}</span>
-          <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-            {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
-          </kbd>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+          <Mic size={18} />
+        </Button>
+      }
+    >
+      <span>{micButtonTooltip(starting)}</span>
+      <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+        {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
+      </kbd>
+    </TooltipHint>
   );
 }
 
@@ -2484,68 +2472,61 @@ function VoiceDraftActionButtons({
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              // A compact composer cannot hold both labelled actions beside the
-              // clock, so Attach audio keeps its glyph and the label returns
-              // once the composer is wide.
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
-                aria-label={voiceLabel}
-                disabled={voiceDisabled}
-                onClick={onVoice}
-              >
-                <AudioLines size={14} aria-hidden="true" />
-                <span className="hidden composer-wide:inline">
-                  {voiceLabel}
-                </span>
-              </Button>
-            }
-          />
-          <TooltipContent role="tooltip" side="top">
-            {t(($) => {
-              return $.chat.voice.insertVoiceRecording;
-            })}
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="shrink-0"
-                data-composer-voice-toggle
-                aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-                disabled={textDisabled}
-                onClick={onText}
-              >
-                {t(($) => {
-                  return $.chat.voice.textOption;
-                })}
-              </Button>
-            }
-          />
-          <TooltipContent
-            role="tooltip"
-            side="top"
-            className="flex flex-col items-center gap-1 py-1.5"
-          >
-            <span>
+        <TooltipHint
+          role="tooltip"
+          side="top"
+          render={
+            // A compact composer cannot hold both labelled actions beside the
+            // clock, so Attach audio keeps its glyph and the label returns
+            // once the composer is wide.
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
+              aria-label={voiceLabel}
+              disabled={voiceDisabled}
+              onClick={onVoice}
+            >
+              <AudioLines size={14} aria-hidden="true" />
+              <span className="hidden composer-wide:inline">{voiceLabel}</span>
+            </Button>
+          }
+        >
+          {t(($) => {
+            return $.chat.voice.insertVoiceRecording;
+          })}
+        </TooltipHint>
+        <TooltipHint
+          role="tooltip"
+          side="top"
+          className="flex flex-col items-center gap-1 py-1.5"
+          render={
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="shrink-0"
+              data-composer-voice-toggle
+              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
+              disabled={textDisabled}
+              onClick={onText}
+            >
               {t(($) => {
-                return $.chat.voice.transcribeToText;
+                return $.chat.voice.textOption;
               })}
-            </span>
-            <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-              {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
-            </kbd>
-          </TooltipContent>
-        </Tooltip>
+            </Button>
+          }
+        >
+          <span>
+            {t(($) => {
+              return $.chat.voice.transcribeToText;
+            })}
+          </span>
+          <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+            {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
+          </kbd>
+        </TooltipHint>
       </div>
     </TooltipProvider>
   );
@@ -2693,28 +2674,26 @@ function VoiceDraftLiveTray({
         )}
         inert={handling}
       >
-        <TooltipProvider delay={300}>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="quiet"
-                  size="icon-sm"
-                  className="text-muted-foreground"
-                  aria-label={discardLabel}
-                  disabled={!recording}
-                  onClick={onDiscard}
-                >
-                  <X size={16} />
-                </Button>
-              }
-            />
-            <TooltipContent role="tooltip" side="top">
-              {discardLabel}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <TooltipHint
+          delay={300}
+          role="tooltip"
+          side="top"
+          render={
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-sm"
+              className="text-muted-foreground"
+              aria-label={discardLabel}
+              disabled={!recording}
+              onClick={onDiscard}
+            >
+              <X size={16} />
+            </Button>
+          }
+        >
+          {discardLabel}
+        </TooltipHint>
       </div>
       <span
         className={cn(
@@ -3279,23 +3258,18 @@ function ComposerSendButton({
     </Button>
   );
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className="inline-flex">{button}</span>}
-        />
-        <TooltipContent
-          role="tooltip"
-          side="top"
-          className="flex flex-col items-center gap-1 py-1.5"
-        >
-          <span>{sendLabel}</span>
-          <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-            {getShortcutLabel(sendMode === "enter" ? "enter" : "mod+enter")}
-          </kbd>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint
+      delay={200}
+      role="tooltip"
+      side="top"
+      className="flex flex-col items-center gap-1 py-1.5"
+      render={<span className="inline-flex">{button}</span>}
+    >
+      <span>{sendLabel}</span>
+      <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+        {getShortcutLabel(sendMode === "enter" ? "enter" : "mod+enter")}
+      </kbd>
+    </TooltipHint>
   );
 }
 
@@ -3335,28 +3309,26 @@ function ModelConfigurationWarning({
   blocker: ComposerSubmitBlocker;
 }) {
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={blocker.onAction}
-              aria-label={`${blocker.actionLabel}: ${blocker.message}`}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
-            >
-              <AlertTriangle size={15} />
-              <span className="hidden composer-wide:inline">
-                {blocker.actionLabel}
-              </span>
-            </button>
-          }
-        />
-        <TooltipContent side="top" className="max-w-xs text-xs leading-relaxed">
-          {blocker.message}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint
+      delay={200}
+      side="top"
+      className="max-w-xs text-xs leading-relaxed"
+      render={
+        <button
+          type="button"
+          onClick={blocker.onAction}
+          aria-label={`${blocker.actionLabel}: ${blocker.message}`}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+        >
+          <AlertTriangle size={15} />
+          <span className="hidden composer-wide:inline">
+            {blocker.actionLabel}
+          </span>
+        </button>
+      }
+    >
+      {blocker.message}
+    </TooltipHint>
   );
 }
 

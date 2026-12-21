@@ -31,10 +31,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
+  TooltipHint,
   BrandGoogleDocs,
   BrandGoogleDrive,
   BrandGoogleSheets,
@@ -189,14 +186,9 @@ export function ArtifactActionTooltip({
     children
   );
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger render={trigger} />
-        <TooltipContent side="bottom">
-          <p className="text-xs">{label}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint delay={200} side="bottom" render={trigger}>
+      <p className="text-xs">{label}</p>
+    </TooltipHint>
   );
 }
 
