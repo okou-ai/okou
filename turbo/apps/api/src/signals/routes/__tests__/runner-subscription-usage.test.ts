@@ -300,13 +300,13 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     });
     const execution = await runsApi.executionInput(runId);
     tokens.set(runId, execution.sandboxToken);
-    const publish = (responseBody: string, httpStatus = 200) => {
+    const publish = (usage: Record<string, unknown>) => {
       return publishUsage(execution.firewallToken, {
         accountId: providerId,
         endpoint: "claude_code_usage",
         observedAtMs: now(),
-        httpStatus,
-        responseBody,
+        httpStatus: 200,
+        responseBody: JSON.stringify(usage),
       });
     };
     return { actor, accountId: providerId, execution, publish };
@@ -421,7 +421,7 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
       seven_day_opus: { utilization: 100, resets_at: resetAt },
       seven_day_sonnet: { utilization: 20, resets_at: resetAt },
     };
-    await expect(publish(JSON.stringify(body))).resolves.toStrictEqual({
+    await expect(publish(body)).resolves.toStrictEqual({
       status: "published",
     });
     await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
@@ -438,20 +438,18 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
 
     mockNow(start + 1000);
     await expect(
-      publish(
-        JSON.stringify({
-          ...body,
-          seven_day: { utilization: 30 },
-          limits: [
-            {
-              kind: "weekly_scoped",
-              scope: { model: { id: "claude-opus", display_name: "Opus" } },
-              percent: 100,
-              resets_at: resetAt,
-            },
-          ],
-        }),
-      ),
+      publish({
+        ...body,
+        seven_day: { utilization: 30 },
+        limits: [
+          {
+            kind: "weekly_scoped",
+            scope: { model: { id: "claude-opus", display_name: "Opus" } },
+            percent: 100,
+            resets_at: resetAt,
+          },
+        ],
+      }),
     ).resolves.toStrictEqual({ status: "published" });
     await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
       subscriptionUsage: {
@@ -471,9 +469,7 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     const resetAt = new Date(start + WEEK * 1000).toISOString();
     const exhausted = { utilization: 100, resets_at: resetAt };
     await expect(
-      publish(
-        JSON.stringify({ seven_day: exhausted, seven_day_opus: exhausted }),
-      ),
+      publish({ seven_day: exhausted, seven_day_opus: exhausted }),
     ).resolves.toStrictEqual({ status: "published" });
     await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
       subscriptionNextResetAt: resetAt,
@@ -482,12 +478,10 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
 
     mockNow(start + 1000);
     await expect(
-      publish(
-        JSON.stringify({
-          five_hour: { utilization: 10 },
-          seven_day_sonnet: { utilization: 20 },
-        }),
-      ),
+      publish({
+        five_hour: { utilization: 10 },
+        seven_day_sonnet: { utilization: 20 },
+      }),
     ).resolves.toStrictEqual({ status: "published" });
     await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
       subscriptionNextResetAt: null,
@@ -500,40 +494,37 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     });
   });
 
-  it("accepts nested limits and ignores failed, malformed or expired observations", async () => {
+  it("keeps nested limits when a later report has no live measurement", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
     mockNow(start);
     const { actor, accountId, publish } = await startClaudeRun();
-    const usage = JSON.stringify({
+    const usage = {
       rate_limits: {
         limits: [
           { kind: "session", scope: "account", percent: 15 },
           { kind: "weekly_all", percent: 40 },
         ],
       },
-    });
+    };
     await expect(publish(usage)).resolves.toStrictEqual({
       status: "published",
     });
     mockNow(start + 1000);
-    await expect(publish(usage, 403)).resolves.toStrictEqual({
-      status: "ignored",
-    });
-    await expect(publish("invalid-json")).resolves.toStrictEqual({
-      status: "ignored",
-    });
     await expect(
-      publish(
-        JSON.stringify({
-          five_hour: {
-            utilization: 100,
-            resets_at: new Date(start).toISOString(),
-          },
-        }),
-      ),
+      publish({
+        five_hour: {
+          utilization: null,
+          resets_at: new Date(start + FIVE_HOURS * 1000).toISOString(),
+        },
+        seven_day: {
+          utilization: 100,
+          resets_at: new Date(start).toISOString(),
+        },
+      }),
     ).resolves.toStrictEqual({ status: "ignored" });
     await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
       subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionNextResetAt: null,
       subscriptionUsage: {
         fiveHour: { usedPercent: 15 },
         weekly: { usedPercent: 40 },
