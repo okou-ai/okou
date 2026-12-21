@@ -6,6 +6,7 @@ import ai.okou.android.replaceTextPreservingSelection
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -76,7 +77,7 @@ internal sealed class WorkflowEditSession {
                     return@withMutableSnapshot true
                 val keep = !canAdoptConfirmedForm(current.changed, path, content)
                 val latest =
-                    current.updateConfirmed(detail, keep, contentEditable) as? WorkflowEdit.File
+                    current.updateConfirmed(detail, keep, contentEditable)
                         ?: return@withMutableSnapshot false
                 baseline = latest
                 if (!keep) content.replaceTextPreservingSelection(latest.text)
@@ -111,7 +112,7 @@ internal sealed class WorkflowEditSession {
                 val keepInput = !canAdoptConfirmedForm(current.changed, title, purpose, instruction)
                 val latest =
                     current.updateConfirmed(detail, keepInput, contentEditable)
-                        as? WorkflowEdit.Instructions ?: return@withMutableSnapshot false
+                        ?: return@withMutableSnapshot false
                 original = latest.original
                 suggestedTitle = latest.suggestedTitle
                 if (!keepInput) {
@@ -126,8 +127,8 @@ internal sealed class WorkflowEditSession {
     class Rule(initial: WorkflowEdit.Rule) : WorkflowEditSession() {
         val subject = TextFieldState(initial.value.subject)
         val calendarId = TextFieldState(initial.value.calendarId)
-        val expression = TextFieldState(initial.value.expression)
-        val interval = TextFieldState(initial.value.interval)
+        val expression = TextFieldState(initial.value.schedule.expression)
+        val interval = TextFieldState(initial.value.schedule.interval)
         var conditions by
             mutableStateOf(
                 initial.value.conditions.mapValues { (_, terms) ->
@@ -141,75 +142,142 @@ internal sealed class WorkflowEditSession {
         }
 
         private var options by mutableStateOf(initial)
+        private val inactiveSchedules = mutableStateMapOf<RuleFrequency, ScheduleFields>()
 
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                options.copy(
-                    value =
-                        options.value.copy(
-                            subject = subject.text.toString(),
-                            expression = expression.text.toString(),
-                            interval = interval.text.toString(),
-                            conditions =
-                                conditions.mapValues { (_, terms) ->
-                                    terms.map { it.text.toString() }
-                                },
-                            calendarId = calendarId.text.toString(),
-                        ),
-                )
+                val fields = options.value
+                val value =
+                    when (fields.trigger) {
+                        EditableTrigger.Schedule ->
+                            fields.copy(schedule = fields.schedule.withInput())
+                        EditableTrigger.Calendar,
+                        EditableTrigger.CalendarUpdated,
+                        EditableTrigger.CalendarCancelled ->
+                            fields.copy(calendarId = calendarId.text.toString())
+                        EditableTrigger.Gmail ->
+                            fields.copy(
+                                subject = subject.text.toString(),
+                                conditions =
+                                    conditions.mapValues { (_, terms) ->
+                                        terms.map { it.text.toString() }
+                                    },
+                            )
+                    }
+                options.copy(value = value)
+            }
+
+        private fun ScheduleFields.withInput() =
+            when (frequency) {
+                RuleFrequency.Custom -> copy(expression = this@Rule.expression.text.toString())
+                RuleFrequency.Interval -> copy(interval = this@Rule.interval.text.toString())
+                else -> this
             }
 
         fun editOptions(change: (WorkflowEdit.Rule) -> WorkflowEdit.Rule) {
             options = change(options)
         }
 
+        fun selectFrequency(frequency: RuleFrequency) {
+            val current = draft.value.schedule
+            if (frequency == current.frequency) return
+            val confirmed = options.original.schedule
+            // A parked, untouched schedule must continue to follow the server.
+            if (current != confirmed) inactiveSchedules[current.frequency] = current
+            val next =
+                inactiveSchedules.remove(frequency)
+                    ?: confirmed.takeIf { it.frequency == frequency }
+                    ?: ScheduleFields(current.timezone, frequency, time = current.time)
+            showSchedule(next)
+            options = options.withSchedule(next)
+        }
+
+        private fun showSchedule(next: ScheduleFields) {
+            when (next.frequency) {
+                RuleFrequency.Interval -> interval.replaceTextPreservingSelection(next.interval)
+                RuleFrequency.Custom -> expression.replaceTextPreservingSelection(next.expression)
+                else -> Unit
+            }
+        }
+
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
-                val keepInput =
-                    !canAdoptConfirmedForm(
-                        current.hasRawInputChange,
-                        subject,
-                        calendarId,
-                        expression,
-                        interval,
-                        *conditions.values.flatten().toTypedArray(),
-                    )
+                val id = current.id ?: return@withMutableSnapshot detail.canAddAutomation
                 val latest =
-                    current.updateConfirmed(detail, keepInput, contentEditable)
-                        as? WorkflowEdit.Rule ?: return@withMutableSnapshot false
-                val confirmed = latest.value
-                options =
-                    if (
-                        !keepInput &&
-                            latest.original != current.original &&
-                            confirmed.trigger == EditableTrigger.Schedule
-                    ) {
-                        // A confirmed schedule supplies the date input for its own frequency.
-                        latest.copy(
-                            value =
-                                confirmed.copy(
-                                    weeklyDays =
-                                        confirmed.weeklyDays.ifEmpty { current.value.weeklyDays },
-                                    monthDay = confirmed.monthDay ?: current.value.monthDay,
-                                ),
-                        )
-                    } else latest
-                if (!keepInput) {
-                    subject.replaceTextPreservingSelection(latest.value.subject)
-                    expression.replaceTextPreservingSelection(latest.value.expression)
-                    interval.replaceTextPreservingSelection(latest.value.interval)
-                    conditions =
-                        latest.value.conditions.mapValues { (condition, terms) ->
-                            terms.mapIndexed { index, term ->
-                                (conditions[condition]?.getOrNull(index) ?: TextFieldState()).also {
-                                    it.replaceTextPreservingSelection(term)
-                                }
-                            }
-                        }
-                    calendarId.replaceTextPreservingSelection(latest.value.calendarId)
+                    detail.automations
+                        .firstOrNull { it.id == id }
+                        ?.editableRule(current.original.schedule.timezone)
+                        ?: return@withMutableSnapshot false
+                val confirmed = latest.original
+                if (confirmed == current.original) {
+                    options = options.copy(enabled = latest.enabled)
+                    return@withMutableSnapshot true
                 }
+                val value =
+                    when (confirmed.trigger) {
+                        EditableTrigger.Schedule -> refreshSchedule(current, confirmed)
+                        EditableTrigger.Gmail -> refreshMail(current, confirmed)
+                        else -> {
+                            if (
+                                canAdoptConfirmedForm(
+                                    current.value.calendarId != current.original.calendarId,
+                                    calendarId,
+                                )
+                            ) {
+                                calendarId.replaceTextPreservingSelection(confirmed.calendarId)
+                            }
+                            confirmed
+                        }
+                    }
+                options = latest.copy(value = value)
                 true
             }
+
+        private fun refreshSchedule(current: WorkflowEdit.Rule, confirmed: RuleFields): RuleFields {
+            val local = current.value.schedule
+            // Compare the raw input, even when two representations submit the same request.
+            val composing =
+                when (local.frequency) {
+                    RuleFrequency.Custom -> expression.composition
+                    RuleFrequency.Interval -> interval.composition
+                    else -> null
+                }
+            if (local != current.original.schedule || composing != null) return current.value
+            inactiveSchedules.remove(confirmed.schedule.frequency)
+            showSchedule(confirmed.schedule)
+            return confirmed
+        }
+
+        private fun refreshMail(current: WorkflowEdit.Rule, confirmed: RuleFields): RuleFields {
+            val local = current.value
+            val before = current.original
+            if (local.allMail && !before.allMail) return local
+
+            val adoptSubject = canAdoptConfirmedForm(local.subject != before.subject, subject)
+            if (adoptSubject) subject.replaceTextPreservingSelection(confirmed.subject)
+            var edited = current.changed || !adoptSubject
+            val merged = conditions.toMutableMap()
+            for (key in before.conditions.keys + confirmed.conditions.keys) {
+                val inputs = conditions[key].orEmpty()
+                if (
+                    local.conditions[key] != before.conditions[key] ||
+                        inputs.any { it.composition != null }
+                ) {
+                    edited = true
+                    continue
+                }
+                val terms = confirmed.conditions[key]
+                if (terms == null) merged.remove(key)
+                else
+                    merged[key] = terms.mapIndexed { index, term ->
+                        (inputs.getOrNull(index) ?: TextFieldState()).also {
+                            it.replaceTextPreservingSelection(term)
+                        }
+                    }
+            }
+            conditions = merged
+            return confirmed.copy(allMail = confirmed.allMail && !edited)
+        }
     }
 }

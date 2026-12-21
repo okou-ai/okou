@@ -1138,28 +1138,31 @@ class WorkflowModel(
     internal fun edit(value: WorkflowEdit?) {
         val state = mutable.value
         if (!authorized() || state.writing) return
-        val editor = value?.let {
+        val editing = value?.let { edit ->
             val detail = state.detail ?: return
             // A user action can arrive from the frame before the confirmed values changed.
-            it.updateConfirmed(
-                detail,
-                keepInput = state.editor != null || it.changed,
-                contentEditable = state.contentEditable,
-            ) ?: return
+            val keepInput = state.editor != null || edit.changed
+            when (edit) {
+                is WorkflowEdit.Instructions ->
+                    WorkflowEditSession.Instructions(
+                        edit.updateConfirmed(detail, keepInput, state.contentEditable) ?: return,
+                    )
+                is WorkflowEdit.File ->
+                    WorkflowEditSession.File(
+                        edit.updateConfirmed(detail, keepInput, state.contentEditable) ?: return,
+                    )
+                is WorkflowEdit.Rule ->
+                    WorkflowEditSession.Rule(edit).also {
+                        if (!it.receiveConfirmed(detail)) return
+                    }
+            }
         }
         val issue =
             state.issue?.takeIf {
-                editor != null &&
+                editing != null &&
                     state.editing != null &&
                     (it.failure == WorkflowWriteFailure.UncertainCreate ||
                         it.failure == WorkflowWriteFailure.Network)
-            }
-        val editing =
-            when (editor) {
-                is WorkflowEdit.Instructions -> WorkflowEditSession.Instructions(editor)
-                is WorkflowEdit.File -> WorkflowEditSession.File(editor)
-                is WorkflowEdit.Rule -> WorkflowEditSession.Rule(editor)
-                null -> null
             }
         mutable.value = state.copy(editing = editing, issue = issue, savedRuleId = null)
     }

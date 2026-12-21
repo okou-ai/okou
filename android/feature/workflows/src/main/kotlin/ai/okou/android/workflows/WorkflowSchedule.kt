@@ -20,8 +20,10 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
 import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 
@@ -37,13 +39,36 @@ internal fun scheduleZone(id: String): ZoneId? =
         null
     }
 
+internal data class ScheduleFields(
+    val timezone: String,
+    val frequency: RuleFrequency = RuleFrequency.Weekdays,
+    // Use Monday-first weekday numbers, with Sunday as 7.
+    val weeklyDays: Set<Int> = emptySet(),
+    val monthDay: Int? = null,
+    val time: String = "09:00",
+    val expression: String = "",
+    val interval: String = "15",
+    val intervalUnit: IntervalUnit = IntervalUnit.Minutes,
+    val date: LocalDate? = null,
+    val offset: ZoneOffset? = null,
+    val subMinuteNanos: Long = 0,
+) {
+    val once = if (frequency == RuleFrequency.Once) OnceTime(this) else null
+    val request = submittedSchedule()
+    val valid
+        get() = request != null && (once == null || once.instant?.isAfter(Instant.now()) == true)
+
+    fun sameSchedule(other: ScheduleFields): Boolean =
+        if (request == null) this == other else request == other.request
+}
+
 internal enum class IntervalUnit(val seconds: Long) {
     Seconds(1),
     Minutes(60),
     Hours(3600),
 }
 
-internal val RuleFields.intervalSeconds: Long?
+internal val ScheduleFields.intervalSeconds: Long?
     get() =
         interval
             .toIntOrNull()
@@ -53,7 +78,7 @@ internal val RuleFields.intervalSeconds: Long?
 
 private val ruleTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
-internal class OnceTime(fields: RuleFields) {
+internal class OnceTime(fields: ScheduleFields) {
     private val local =
         fields.date
             ?.takeIf { ruleTime.matches(fields.time) }
@@ -64,18 +89,20 @@ internal class OnceTime(fields: RuleFields) {
     val instant = chosen?.let { local?.toInstant(it) }
 }
 
-internal fun WorkflowAutomationVariant1Schedule.scheduleFields(defaultZone: String): RuleFields? =
+internal fun WorkflowAutomationVariant1Schedule.scheduleFields(
+    defaultZone: String,
+): ScheduleFields? =
     when (this) {
         is WorkflowAutomationVariant1ScheduleVariant1 ->
             calendarPreset()
-                ?: RuleFields(
+                ?: ScheduleFields(
                     timezone = timezone,
                     frequency = RuleFrequency.Custom,
                     expression = cronExpression,
                 )
         is WorkflowAutomationVariant1ScheduleVariant2 -> {
             val unit = IntervalUnit.entries.last { intervalSeconds % it.seconds == 0L }
-            RuleFields(
+            ScheduleFields(
                 timezone = defaultZone,
                 frequency = RuleFrequency.Interval,
                 interval = (intervalSeconds / unit.seconds).toString(),
@@ -86,7 +113,7 @@ internal fun WorkflowAutomationVariant1Schedule.scheduleFields(defaultZone: Stri
             try {
                 scheduleZone(timezone)?.let { zone ->
                     val local = Instant.parse(atTime).atZone(zone)
-                    RuleFields(
+                    ScheduleFields(
                         timezone = timezone,
                         frequency = RuleFrequency.Once,
                         date = local.toLocalDate(),
@@ -101,7 +128,7 @@ internal fun WorkflowAutomationVariant1Schedule.scheduleFields(defaultZone: Stri
     }
 
 // Compare the same schedule we submit. A partially filled preset has no request yet.
-internal fun RuleFields.submittedSchedule(): UpdateWorkflowAutomationRequestVariant1Schedule? {
+private fun ScheduleFields.submittedSchedule(): UpdateWorkflowAutomationRequestVariant1Schedule? {
     if (frequency == RuleFrequency.Interval) {
         return UpdateWorkflowAutomationRequestVariant1ScheduleVariant2(
             UpdateWorkflowAutomationRequestVariant1ScheduleVariant2Type.LOOP,
@@ -123,7 +150,7 @@ internal fun RuleFields.submittedSchedule(): UpdateWorkflowAutomationRequestVari
     )
 }
 
-private fun RuleFields.cronExpression(): String? {
+private fun ScheduleFields.cronExpression(): String? {
     if (frequency == RuleFrequency.Custom)
         return expression.takeIf { it.isNotBlank() && it.length <= 100 }
     if (!ruleTime.matches(time)) return null

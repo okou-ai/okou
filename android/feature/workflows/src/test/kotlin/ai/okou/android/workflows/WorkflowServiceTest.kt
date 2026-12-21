@@ -290,7 +290,10 @@ class WorkflowServiceTest {
                 base.copy(
                     editing =
                         WorkflowEditSession.Rule(
-                            WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")),
+                            WorkflowEdit.Rule(
+                                id = null,
+                                original = RuleFields(ScheduleFields("UTC")),
+                            ),
                         ),
                 ),
                 base.copy(savedRuleId = ruleId),
@@ -306,7 +309,7 @@ class WorkflowServiceTest {
 
     @Test
     fun newScheduleIsPausedAndUsesLocalWallTime() {
-        val rule = RuleFields(time = "09:35", timezone = "Asia/Shanghai")
+        val rule = RuleFields(ScheduleFields(time = "09:35", timezone = "Asia/Shanghai"))
         val body = Json.encodeToJsonElement(rule.createRequest())
         assertEquals(
             Json.parseToJsonElement(
@@ -338,7 +341,7 @@ class WorkflowServiceTest {
             assertEquals("23:05", preset.time)
             assertTrue(preset.valid)
             val schedule =
-                Json.encodeToJsonElement(preset.updateRequest())
+                Json.encodeToJsonElement(RuleFields(preset).updateRequest())
                     .jsonObject
                     .getValue("schedule")
                     .jsonObject
@@ -366,7 +369,7 @@ class WorkflowServiceTest {
             assertEquals(RuleFrequency.Custom, custom.frequency)
             assertEquals(
                 Json.encodeToJsonElement(storedSchedule(expression)),
-                Json.encodeToJsonElement(custom.updateRequest()).jsonObject["schedule"],
+                Json.encodeToJsonElement(RuleFields(custom).updateRequest()).jsonObject["schedule"],
             )
             assertEquals("Asia/Kathmandu", custom.timezone)
         }
@@ -375,7 +378,7 @@ class WorkflowServiceTest {
     @Test
     fun intervalUsesSecondsAndRejectsOverflowWithoutLosingPresetDrafts() {
         val fields =
-            RuleFields(
+            ScheduleFields(
                 timezone = "UTC",
                 frequency = RuleFrequency.Interval,
                 interval = "2",
@@ -385,7 +388,7 @@ class WorkflowServiceTest {
             Json.parseToJsonElement(
                 """{"schedule":{"type":"loop","intervalSeconds":7200},"enabled":false}""",
             ),
-            Json.encodeToJsonElement(fields.createRequest()),
+            Json.encodeToJsonElement(RuleFields(fields).createRequest()),
         )
         assertTrue(
             fields.sameSchedule(
@@ -405,7 +408,7 @@ class WorkflowServiceTest {
     fun onceRejectsGapsAndRoundTripsBothRepeatedInstantsWithSeconds() {
         val zone = "america/new_york"
         val gap =
-            RuleFields(
+            ScheduleFields(
                 timezone = zone,
                 frequency = RuleFrequency.Once,
                 date = LocalDate.of(2030, 3, 10),
@@ -434,7 +437,7 @@ class WorkflowServiceTest {
             assertEquals(Instant.parse(at), fields.once?.instant)
             assertEquals(
                 Json.encodeToJsonElement(schedule),
-                Json.encodeToJsonElement(fields.updateRequest()).jsonObject["schedule"],
+                Json.encodeToJsonElement(RuleFields(fields).updateRequest()).jsonObject["schedule"],
             )
         }
     }
@@ -466,15 +469,15 @@ class WorkflowServiceTest {
         for (cron in listOf("0 9 * * 1-5", "15 7 * * *", "5 23 31 * *", "20 17 * * 1,3")) {
             val preset = checkNotNull(storedSchedule(cron).calendarPreset())
             val custom = preset.copy(frequency = RuleFrequency.Custom, expression = cron)
-            val edit = WorkflowEdit.Rule("existing", preset, custom)
-            assertEquals(preset.updateRequest(), custom.updateRequest())
-            assertEquals(preset.createRequest(), custom.createRequest())
+            val edit = WorkflowEdit.Rule("existing", RuleFields(preset), RuleFields(custom))
+            assertEquals(edit.original.updateRequest(), edit.value.updateRequest())
+            assertEquals(edit.original.createRequest(), edit.value.createRequest())
             assertFalse(edit.changed)
             assertFalse(edit.canSave)
-            assertTrue(edit.hasRawInputChange)
-            assertTrue(edit.copy(value = custom.copy(timezone = "UTC")).canSave)
-            assertTrue(edit.copy(value = custom.copy(expression = "0 12 * * *")).canSave)
-            val blank = edit.copy(value = custom.copy(expression = ""))
+
+            assertTrue(edit.withSchedule(custom.copy(timezone = "UTC")).canSave)
+            assertTrue(edit.withSchedule(custom.copy(expression = "0 12 * * *")).canSave)
+            val blank = edit.withSchedule(custom.copy(expression = ""))
             assertTrue(blank.changed)
             assertFalse(blank.canSave)
         }
@@ -483,25 +486,29 @@ class WorkflowServiceTest {
     @Test
     fun saveChecksOnlyTheActiveFrequencyValues() {
         val baseline = checkNotNull(storedSchedule("0 9 * * 1,4,0").calendarPreset())
-        val editor = WorkflowEdit.Rule(id = "weekly", original = baseline)
+        val editor = WorkflowEdit.Rule(id = "weekly", original = RuleFields(baseline))
         val sameDays = baseline.copy(weeklyDays = setOf(7, 4, 1), monthDay = 31)
-        assertFalse(editor.copy(value = sameDays).changed)
-        assertFalse(editor.copy(value = sameDays).canSave)
-        assertTrue(editor.copy(value = sameDays.copy(timezone = "UTC")).canSave)
+        assertFalse(editor.withSchedule(sameDays).changed)
+        assertFalse(editor.withSchedule(sameDays).canSave)
+        assertTrue(editor.withSchedule(sameDays.copy(timezone = "UTC")).canSave)
 
-        val noDays = editor.copy(value = baseline.copy(weeklyDays = emptySet()))
+        val noDays = editor.withSchedule(baseline.copy(weeklyDays = emptySet()))
         assertTrue(noDays.changed)
         assertFalse(noDays.canSave)
         val monthly = baseline.copy(frequency = RuleFrequency.Monthly)
-        val newMonthly = WorkflowEdit.Rule(id = null, original = monthly)
+        val newMonthly = WorkflowEdit.Rule(id = null, original = RuleFields(monthly))
         assertFalse(newMonthly.canSave)
-        assertTrue(newMonthly.copy(value = monthly.copy(monthDay = 31)).canSave)
+        assertTrue(newMonthly.withSchedule(monthly.copy(monthDay = 31)).canSave)
     }
 
     @Test
     fun eventRuleUpdatesSendOnlyTheEditableConfiguration() {
         val gmail =
-            RuleFields(trigger = EditableTrigger.Gmail, subject = " Release ", timezone = "UTC")
+            RuleFields(
+                trigger = EditableTrigger.Gmail,
+                subject = " Release ",
+                schedule = ScheduleFields("UTC"),
+            )
         assertEquals(
             Json.parseToJsonElement(
                 """{"eventConfig":{"provider":"gmail","event":"new_message","match":{"subject":{"contains":" Release "}}}}""",
@@ -510,7 +517,11 @@ class WorkflowServiceTest {
         )
 
         val calendar =
-            RuleFields(trigger = EditableTrigger.Calendar, calendarId = "primary", timezone = "UTC")
+            RuleFields(
+                trigger = EditableTrigger.Calendar,
+                calendarId = "primary",
+                schedule = ScheduleFields("UTC"),
+            )
         assertEquals(
             Json.parseToJsonElement(
                 """{"eventConfig":{"provider":"google-calendar","event":"event_created","calendarId":"primary"}}""",
@@ -559,7 +570,6 @@ class WorkflowServiceTest {
         session.calendarId.edit { replace(0, length, "  primary  ") }
         assertFalse(session.draft.changed)
         assertFalse(session.draft.canSave)
-        assertTrue(session.draft.hasRawInputChange)
 
         assertTrue(session.receiveConfirmed(detail("team@group.calendar.google.com")))
         assertEquals("  primary  ", session.calendarId.text.toString())
@@ -568,7 +578,7 @@ class WorkflowServiceTest {
         assertTrue(session.draft.canSave)
 
         session.calendarId.edit { replace(0, length, "team@group.calendar.google.com") }
-        assertFalse(session.draft.hasRawInputChange)
+
         assertTrue(session.receiveConfirmed(detail("ops@group.calendar.google.com")))
         assertEquals("ops@group.calendar.google.com", session.calendarId.text.toString())
         assertFalse(session.draft.canSave)

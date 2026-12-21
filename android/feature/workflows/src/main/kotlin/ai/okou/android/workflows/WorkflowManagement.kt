@@ -422,7 +422,7 @@ private fun ruleTitle(rule: WorkflowAutomation, zone: ZoneId?): String =
     }
 
 @Composable
-private fun scheduleTitle(schedule: RuleFields): String =
+private fun scheduleTitle(schedule: ScheduleFields): String =
     when (schedule.frequency) {
         RuleFrequency.Weekdays -> stringResource(R.string.workflow_weekday_schedule, schedule.time)
         RuleFrequency.Daily -> stringResource(R.string.workflow_daily_schedule, schedule.time)
@@ -497,7 +497,7 @@ internal fun WorkflowEditor(
     val horizontalPadding = workspaceDetailHorizontalInset(wide)
     val colors = MaterialTheme.colorScheme
     val activeRule = editor as? WorkflowEdit.Rule
-    val schedule = activeRule?.value
+    val schedule = activeRule?.value?.takeIf { it.trigger == EditableTrigger.Schedule }?.schedule
     val invalidOnce =
         if (schedule?.once != null && schedule.date != null) {
             val deadline = schedule.once.instant?.toKotlinInstant()
@@ -910,7 +910,16 @@ private fun WorkflowRuleFields(
     }
     when (fields.trigger) {
         EditableTrigger.Schedule ->
-            WorkflowScheduleFields(editing, fields, enabled, inputGuard, fieldFocus, ::editFields)
+            WorkflowScheduleFields(
+                editing,
+                fields.schedule,
+                enabled,
+                inputGuard,
+                fieldFocus,
+                selectFrequency = { if (model.canEdit(editing)) editing.selectFrequency(it) },
+            ) { change ->
+                model.editRuleOptions(editing) { it.withSchedule(change(it.value.schedule)) }
+            }
         EditableTrigger.Gmail ->
             WorkflowMailFields(
                 editing,
@@ -946,11 +955,12 @@ private fun WorkflowRuleFields(
 @Composable
 private fun WorkflowScheduleFields(
     editing: WorkflowEditSession.Rule,
-    fields: RuleFields,
+    fields: ScheduleFields,
     enabled: Boolean,
     inputGuard: InputTransformation,
     fieldFocus: WorkflowFieldFocus,
-    edit: ((RuleFields) -> RuleFields) -> Unit,
+    selectFrequency: (RuleFrequency) -> Unit,
+    edit: ((ScheduleFields) -> ScheduleFields) -> Unit,
 ) {
     val frequencies = RuleFrequency.entries
     Column {
@@ -962,7 +972,7 @@ private fun WorkflowScheduleFields(
             control = WorkflowRuleControl.Frequency,
             fieldFocus = fieldFocus,
         ) { chosen ->
-            edit { it.copy(frequency = frequencies[chosen]) }
+            selectFrequency(frequencies[chosen])
         }
         Box(Modifier.okouAnimateContentSize()) {
             when (fields.frequency) {

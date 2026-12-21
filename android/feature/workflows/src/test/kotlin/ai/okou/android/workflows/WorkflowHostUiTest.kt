@@ -360,12 +360,12 @@ class WorkflowHostUiTest {
         val deadline = Instant.parse("2099-04-01T09:00:00Z")
         var now = deadline - 2.seconds
         val fields =
-            RuleFields(
+            ScheduleFields(
                 timezone = "UTC",
                 frequency = RuleFrequency.Once,
                 date = LocalDate.of(2099, 4, 1),
             )
-        val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, fields))
+        val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
         val detail = testWorkflowDetail()
         compose.setContent {
             OkouTheme {
@@ -392,7 +392,7 @@ class WorkflowHostUiTest {
         save.assertIsNotEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertExists()
         compose.runOnIdle {
-            editing.editOptions { it.copy(value = fields.copy(time = "09:01")) }
+            editing.editOptions { it.withSchedule(fields.copy(time = "09:01")) }
         }
         save.assertIsEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertDoesNotExist()
@@ -411,7 +411,7 @@ class WorkflowHostUiTest {
             )
         val editing =
             WorkflowEditSession.Rule(
-                WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")),
+                WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))),
             )
         val writing = mutableStateOf(false)
         compose.setContent {

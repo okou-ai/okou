@@ -85,7 +85,7 @@ internal fun WorkflowAutomationVariant3EventConfig.mailFields(timezone: String):
     val subject = match?.subject?.contains.orEmpty()
     return RuleFields(
         trigger = EditableTrigger.Gmail,
-        timezone = timezone,
+        schedule = ScheduleFields(timezone),
         subject = subject,
         conditions = conditions,
         allMail = subject.isEmpty() && conditions.isEmpty(),

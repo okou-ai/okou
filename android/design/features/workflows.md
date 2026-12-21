@@ -130,8 +130,12 @@ system-managed rules stay read-only).
   editor, scroll to and focus the saved rule. Gmail rules allow sender, To,
   Cc, subject, body and exact thread ID. Require all conditions. Each text
   field supports contains, contains any, excludes and excludes any. Keep
-  alternative terms individually editable. Require an explicit all-mail
-  choice before submitting an unrestricted trigger. Calendar rules require a trimmed Calendar ID. Both
+  alternative terms individually editable. On refresh, keep local changes
+  and removals, and apply confirmed updates to untouched conditions. Treat
+  each field and operator pair, including all its alternatives, as one
+  condition. Require an explicit all-mail choice before submitting an
+  unrestricted trigger. Clearing the last condition leaves Save disabled.
+  Calendar rules require a trimmed Calendar ID. Both
   require a healthy connection before saving—keeping `View connections` beside
   `Save` (returning from Connectors with edits intact) and showing `Needs
   connection` + `View connections` on existing rules while keeping already
@@ -162,10 +166,12 @@ including on return to the app. Reject nonexistent local times and distinguish
 repeated times. Once a valid instant is selected, use it as the reference
 for the zone field and picker. Confirming an unchanged date, time or zone
 preserves the chosen offset and any seconds in the original timestamp.
-Retain hidden frequency-specific edits while switching frequencies, comparing
-only the submitted schedule for `Save` eligibility. Switching from a preset
-to its identical custom cron or changing interval units without changing
-the duration leaves Save disabled. On refresh, keep the edited interval
+When first switching frequencies, start with the previous wall time and zone.
+On return, restore that frequency's edits, including across refreshes of
+another frequency. An untouched frequency follows its latest confirmed values.
+Compare only the submitted schedule for `Save` eligibility. Switching from a
+preset to its identical custom cron or changing interval units without
+changing the duration leaves Save disabled. On refresh, keep the edited interval
 number and unit even if they describe the previous duration. Compare that
 input with the latest confirmed duration. Untouched fields follow the
 confirmed schedule.
@@ -179,6 +185,9 @@ confirmed schedule.
   disambiguation, webhook IDs, and Gmail/Calendar `View connections` round-trip).
 - Verify weekly chip wrapping, monthly `1–31` selection, canonical dirty-state
   checking, custom expression preservation, and `320dp` / `200%` font layout.
+- Change a schedule elsewhere while alternate frequencies have unsaved inputs.
+  Reopen each frequency and verify its inputs and Save state. Change a Gmail
+  sender while another client adds a body exclusion and verify both are saved.
 - Exercise interval and one-time editing, compound Gmail conditions, sharing
   and deletion boundaries, file replacement and import expiry. Verify failed
   writes retain drafts and confirmed changes reach other entry points.

@@ -70,9 +70,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.Locale
 import okio.utf8Size
 
@@ -250,7 +247,8 @@ internal sealed interface WorkflowEdit {
             get() =
                 when {
                     original.trigger != value.trigger -> true
-                    value.trigger == EditableTrigger.Schedule -> !original.sameSchedule(value)
+                    value.trigger == EditableTrigger.Schedule ->
+                        !original.schedule.sameSchedule(value.schedule)
                     value.trigger.source == RuleSource.Calendar ->
                         original.trimmedCalendarId != value.trimmedCalendarId
                     else ->
@@ -259,23 +257,10 @@ internal sealed interface WorkflowEdit {
                             original.allMail != value.allMail
                 }
 
-        // Equivalent input can still be an active edit during a background refresh.
-        val hasRawInputChange: Boolean
-            get() =
-                when {
-                    changed -> true
-                    value.trigger.source == RuleSource.Calendar ->
-                        original.calendarId != value.calendarId
-                    value.trigger != EditableTrigger.Schedule -> false
-                    original.frequency != value.frequency -> true
-                    value.frequency == RuleFrequency.Interval ->
-                        original.interval != value.interval ||
-                            original.intervalUnit != value.intervalUnit
-                    else -> false
-                }
-
         val canSave
             get() = (id == null || changed) && value.valid
+
+        fun withSchedule(schedule: ScheduleFields) = copy(value = value.copy(schedule = schedule))
 
         fun blockingConnection(detail: WorkflowDetail, connected: Set<String>?): RuleSource? {
             val source = value.trigger.source
@@ -290,35 +275,28 @@ internal sealed interface WorkflowEdit {
     }
 }
 
-internal fun WorkflowEdit.updateConfirmed(
+internal fun WorkflowEdit.File.updateConfirmed(
     detail: WorkflowDetail,
-    keepInput: Boolean = changed,
-    contentEditable: Boolean = detail.canManage,
-): WorkflowEdit? {
+    keepInput: Boolean,
+    contentEditable: Boolean,
+): WorkflowEdit.File? {
     if (!detail.canEdit(this, contentEditable)) return null
-    return when (this) {
-        is WorkflowEdit.File -> {
-            if (original == null) return this
-            val content = detail.fileContents?.find { it.path == path }?.content
-            // A concurrently removed file becomes an unsaved addition only if the user has edits.
-            if (content == null) return if (keepInput && !readOnly) copy(original = null) else null
-            copy(original = content, text = if (keepInput) text else content)
-        }
-        is WorkflowEdit.Instructions -> {
-            val latest = detail.editableInstructions()
-            // Keep the original suggestion with the displayed input while a draft is retained.
-            if (keepInput) copy(original = latest.original) else latest
-        }
-        is WorkflowEdit.Rule -> {
-            if (id == null) return this
-            val latest =
-                detail.automations.firstOrNull { it.id == id }?.editableRule(original.timezone)
-                    ?: return null
-            if (latest.original == original) copy(enabled = latest.enabled)
-            else if (keepInput) copy(original = latest.original, enabled = latest.enabled)
-            else latest
-        }
-    }
+    if (original == null) return this
+    val content = detail.fileContents?.find { it.path == path }?.content
+    // A concurrently removed file becomes an unsaved addition only if the user has edits.
+    if (content == null) return if (keepInput && !readOnly) copy(original = null) else null
+    return copy(original = content, text = if (keepInput) text else content)
+}
+
+internal fun WorkflowEdit.Instructions.updateConfirmed(
+    detail: WorkflowDetail,
+    keepInput: Boolean,
+    contentEditable: Boolean,
+): WorkflowEdit.Instructions? {
+    if (!detail.canEdit(this, contentEditable)) return null
+    val latest = detail.editableInstructions()
+    // Keep the original suggestion with the displayed input while a draft is retained.
+    return if (keepInput) copy(original = latest.original) else latest
 }
 
 internal const val WORKFLOW_DISPLAY_NAME_LIMIT = 256
@@ -379,19 +357,8 @@ internal enum class RuleFrequency {
 }
 
 internal data class RuleFields(
+    val schedule: ScheduleFields,
     val trigger: EditableTrigger = EditableTrigger.Schedule,
-    val frequency: RuleFrequency = RuleFrequency.Weekdays,
-    // Use Monday-first weekday numbers, with Sunday as 7.
-    val weeklyDays: Set<Int> = emptySet(),
-    val monthDay: Int? = null,
-    val time: String = "09:00",
-    val timezone: String,
-    val expression: String = "",
-    val interval: String = "15",
-    val intervalUnit: IntervalUnit = IntervalUnit.Minutes,
-    val date: LocalDate? = null,
-    val offset: ZoneOffset? = null,
-    val subMinuteNanos: Long = 0,
     val subject: String = "",
     val conditions: Map<MailCondition, List<String>> = emptyMap(),
     val allMail: Boolean = false,
@@ -400,17 +367,10 @@ internal data class RuleFields(
     val trimmedCalendarId: String
         get() = calendarId.trim()
 
-    val once =
-        if (trigger == EditableTrigger.Schedule && frequency == RuleFrequency.Once) OnceTime(this)
-        else null
-    private val schedule = if (trigger == EditableTrigger.Schedule) submittedSchedule() else null
-
     val valid
         get() =
             when (trigger) {
-                EditableTrigger.Schedule ->
-                    schedule != null &&
-                        (once == null || once.instant?.isAfter(Instant.now()) == true)
+                EditableTrigger.Schedule -> schedule.valid
                 EditableTrigger.Gmail ->
                     if (allMail) subject.isEmpty() && conditions.isEmpty()
                     else
@@ -425,14 +385,11 @@ internal data class RuleFields(
                     trimmedCalendarId.length in 1..WORKFLOW_CALENDAR_ID_LIMIT
             }
 
-    fun sameSchedule(other: RuleFields): Boolean =
-        if (schedule == null) this == other else schedule == other.schedule
-
     fun createRequest(): CreateWorkflowAutomationRequest =
         when (trigger) {
             EditableTrigger.Schedule ->
                 CreateWorkflowAutomationRequestVariant1(
-                    schedule = checkNotNull(schedule).forCreation(),
+                    schedule = checkNotNull(schedule.request).forCreation(),
                     enabled = false,
                 )
             EditableTrigger.Gmail ->
@@ -487,7 +444,7 @@ internal data class RuleFields(
         when (trigger) {
             EditableTrigger.Schedule ->
                 UpdateWorkflowAutomationRequestVariant1(
-                    checkNotNull(schedule),
+                    checkNotNull(schedule.request),
                 )
             EditableTrigger.Gmail ->
                 UpdateWorkflowAutomationRequestVariant2(
@@ -533,14 +490,14 @@ internal data class RuleFields(
 
 private val cronWhitespace = Regex("\\s+")
 
-internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): RuleFields? {
+internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): ScheduleFields? {
     val parts = cronExpression.trim().split(cronWhitespace)
     if (parts.size != 5 || parts[3] != "*") return null
     val (minuteField, hourField, dayOfMonth, _, dayOfWeek) = parts
     val minute = minuteField.cronNumber(0..59) ?: return null
     val hour = hourField.cronNumber(0..23) ?: return null
     val fields =
-        RuleFields(
+        ScheduleFields(
             time = String.format(Locale.ROOT, "%02d:%02d", hour, minute),
             timezone = timezone,
         )
@@ -579,24 +536,25 @@ internal fun WorkflowAutomation.editableRule(timezone: String): WorkflowEdit.Rul
     if (official != null) return null
     val fields =
         when (this) {
-            is WorkflowAutomationVariant1 -> schedule.scheduleFields(timezone)
+            is WorkflowAutomationVariant1 ->
+                schedule.scheduleFields(timezone)?.let { RuleFields(it) }
             is WorkflowAutomationVariant3 -> eventConfig.mailFields(timezone)
             is WorkflowAutomationVariant11 ->
                 RuleFields(
                     trigger = EditableTrigger.Calendar,
-                    timezone = timezone,
+                    schedule = ScheduleFields(timezone),
                     calendarId = eventConfig.calendarId,
                 )
             is WorkflowAutomationVariant12 ->
                 RuleFields(
                     trigger = EditableTrigger.CalendarUpdated,
-                    timezone = timezone,
+                    schedule = ScheduleFields(timezone),
                     calendarId = eventConfig.calendarId,
                 )
             is WorkflowAutomationVariant13 ->
                 RuleFields(
                     trigger = EditableTrigger.CalendarCancelled,
-                    timezone = timezone,
+                    schedule = ScheduleFields(timezone),
                     calendarId = eventConfig.calendarId,
                 )
             else -> null
