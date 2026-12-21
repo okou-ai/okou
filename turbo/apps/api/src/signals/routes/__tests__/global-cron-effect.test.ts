@@ -1682,23 +1682,23 @@ describe("Connector tool catalog promotion", () => {
     const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
       connectorPermissionsContract,
     );
-    return (
-      await accept(
-        grants.apply({
-          headers,
-          body: {
-            target,
-            mode: "patch",
-            grants: [
-              { permission: "__unknown__", action: "allow" },
-              { permission: "create_filter", action: "allow" },
-              { permission: "messages.read", action: "allow" },
-            ],
-          },
-        }),
-        [200],
-      )
-    ).body.grants;
+    const applied = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [
+            { permission: "__unknown__", action: "allow" },
+            { permission: "create_filter", action: "allow" },
+            { permission: "messages.read", action: "allow" },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(applied.body.grants).toHaveLength(3);
+    return applied.body.grants;
   }
 
   it("cron-connector-catalog-013a-permissions preserves member grants across failed, racing and successful promotions", async () => {
@@ -1709,15 +1709,6 @@ describe("Connector tool catalog promotion", () => {
         isolatePg: true,
       })
     )(connectorPermissionsContract);
-    const bdd = createBddApi(context);
-    const actor = bdd.user();
-    mockGmailConnectorOAuth();
-    await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    const second = bdd.user({ orgId: actor.orgId });
-    mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
-    await createWorkflowsBddApi(context).connectConnector(second, "gmail");
-    const sessions = createRouteMocks(context).clerk;
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const setup = workspaceCatalog(context, {
       slugs: [
         "gmail",
@@ -1735,6 +1726,16 @@ describe("Connector tool catalog promotion", () => {
     };
     expect((await setup.sync()).body.outcome).toBe("accepted");
     await flushWaitUntilForTest();
+    const bdd = createBddApi(context);
+    const workflows = createWorkflowsBddApi(context);
+    const actor = bdd.user();
+    mockGmailConnectorOAuth();
+    await workflows.connectConnector(actor, "gmail");
+    const second = bdd.user({ orgId: actor.orgId });
+    mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
+    await workflows.connectConnector(second, "gmail");
+    const sessions = createRouteMocks(context).clerk;
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const httpGrants = await accept(
       grants.apply({
         headers,
@@ -1755,7 +1756,7 @@ describe("Connector tool catalog promotion", () => {
     // Distinct HTTP grants in both workspaces must survive the same switch.
     const other = bdd.user();
     mockGmailConnectorOAuth({ subject: other.userId, email: other.email });
-    await createWorkflowsBddApi(context).connectConnector(other, "gmail");
+    await workflows.connectConnector(other, "gmail");
     const otherGrants = await grantHttpTools();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
