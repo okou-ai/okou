@@ -727,7 +727,11 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
             withMainModel(main = main) { fixture, model ->
                 val firstBrowse = CountDownLatch(1)
+                val firstOverview = CountDownLatch(1)
+                val firstCustom = CountDownLatch(1)
                 fixture.discoveryRequested = firstBrowse
+                fixture.overviewReplyStarted = firstOverview
+                fixture.customConnectorsRequested = firstCustom
                 val browseGate = CountDownLatch(1)
                 val connectedGate = CountDownLatch(1)
                 val customGate = CountDownLatch(1)
@@ -742,17 +746,18 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                             it.customConnectors.startedAt != null
                     }
                     firstBrowse.awaitReady()
-                    withTimeout(5_000) {
-                        while (fixture.overviewRequests.get() < 1) {
-                            kotlinx.coroutines.delay(10)
-                        }
-                    }
+                    firstOverview.awaitReady()
+                    firstCustom.awaitReady()
 
                     // Trigger an overlapping refresh while all three reads are active.
                     model.enterDirectoryTab(ConnectorDirectoryScope.All)
 
                     val secondBrowse = CountDownLatch(1)
+                    val secondOverview = CountDownLatch(1)
+                    val secondCustom = CountDownLatch(1)
                     fixture.discoveryRequested = secondBrowse
+                    fixture.overviewReplyStarted = secondOverview
+                    fixture.customConnectorsRequested = secondCustom
                     fixture.discoveryGate = null
                     fixture.overviewReplyGate = null
                     fixture.customConnectorsReplyGate = null
@@ -761,17 +766,26 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     customGate.countDown()
 
                     secondBrowse.awaitReady()
-                    withTimeout(5_000) {
-                        while (
-                            fixture.overviewRequests.get() < 2 ||
-                                fixture.customConnectorRequests.get() < 2
-                        ) {
-                            kotlinx.coroutines.delay(10)
-                        }
+                    secondOverview.awaitReady()
+                    secondCustom.awaitReady()
+                    model.await {
+                        it.browse.startedAt == null &&
+                            it.connected.startedAt == null &&
+                            it.customConnectors.startedAt == null
                     }
+                    yield()
+                    val settled = model.uiState.value
+                    assertNull(settled.browse.startedAt)
+                    assertNull(settled.connected.startedAt)
+                    assertNull(settled.customConnectors.startedAt)
                     assertEquals(2, fixture.overviewRequests.get())
                     assertEquals(2, fixture.customConnectorRequests.get())
                 } finally {
+                    fixture.overviewReplyStarted = null
+                    fixture.customConnectorsRequested = null
+                    fixture.discoveryGate = null
+                    fixture.overviewReplyGate = null
+                    fixture.customConnectorsReplyGate = null
                     browseGate.countDown()
                     connectedGate.countDown()
                     customGate.countDown()

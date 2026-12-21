@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
@@ -496,6 +497,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val model =
             RemoteDeviceDirectoryModel(
                 service = service,
+                featureSwitches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
                 authorized = { auth },
                 snapshotClock = h.clock,
                 onSessionFailure = { error ->

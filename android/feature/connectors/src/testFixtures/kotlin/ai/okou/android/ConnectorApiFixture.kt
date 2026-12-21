@@ -225,6 +225,7 @@ class ConnectorApiFixture(
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
+    @Volatile var customConnectorsRequested: CountDownLatch? = null
     @Volatile var customConnectorsReplyGate: CountDownLatch? = null
     @Volatile var customCreateStatus: Int? = null
     @Volatile var customUpdateStatus: Int? = null
@@ -480,6 +481,7 @@ class ConnectorApiFixture(
                         accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
+                        customConnectorsRequested?.countDown()
                         customConnectorsReplyGate?.await()
                     }
                     if (

@@ -1292,4 +1292,62 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         assertEquals("Handed off", survivor.state.content)
         assertEquals("v2", survivor.state.saved?.version)
     }
+
+    @Test
+    fun dualWindowRefreshStillHandsOffToSurvivingWindowWhenReadingWindowDetaches() = check {
+        val survivor = openModel()
+        val detachingReader = create()
+        service.reads = 0
+        val firstGate = CompletableDeferred<PersonalInstructions>()
+        val handoffGate = CompletableDeferred<PersonalInstructions>()
+        service.read = {
+            if (service.reads == 1) firstGate.await() else handoffGate.await()
+        }
+
+        detachingReader.refreshNow()
+        assertEquals(1, service.reads)
+        // Both survivor and detachingReader queue refreshes before detachingReader detaches.
+        survivor.refresh()
+        detachingReader.refresh()
+        val _ = create(clearPrevious = true)
+        runCurrent()
+
+        assertEquals(2, service.reads)
+        assertEquals(InstructionsRequest.Refreshing, survivor.state.request)
+        survivor.assertPhase(InstructionsPhase.Ready)
+
+        handoffGate.completeNow(
+            service.saved.copy(content = "Handed off after dual refresh", version = "v2"),
+        )
+        firstGate.completeNow(service.saved)
+        assertEquals(2, service.reads)
+        survivor.assertPhase(InstructionsPhase.Ready)
+        assertEquals("Handed off after dual refresh", survivor.state.content)
+        assertEquals("v2", survivor.state.saved?.version)
+    }
+
+    @Test
+    fun closingSecondWindowAfterDualRefreshPreservesFirstWindowsQueuedRefresh() = check {
+        val first = openModel()
+        val second = create()
+        second.open()
+        runCurrent()
+        service.reads = 0
+        val firstGate = CompletableDeferred<PersonalInstructions>()
+        service.read = {
+            if (service.reads == 1) firstGate.await()
+            else service.saved.copy(content = "Preserved for first window", version = "v2")
+        }
+
+        first.refreshNow()
+        assertEquals(1, service.reads)
+        first.refresh()
+        second.refresh()
+        second.closePanel()
+
+        firstGate.completeNow(service.saved)
+        assertEquals(2, service.reads)
+        assertEquals("Preserved for first window", first.state.content)
+        assertEquals("v2", first.state.saved?.version)
+    }
 }
