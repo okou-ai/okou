@@ -17,6 +17,7 @@ import {
   openCreateTab,
   createTemplateGalleryHelpers,
   sendComposerMessage,
+  templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -199,12 +200,19 @@ test("A website request carries the chosen design and the text typed after it", 
   await expectInlineTemplate(website.title);
   const text = "Build this launch site";
   await sendComposerMessage(userEvent.setup(), text);
-  await waitFor(() => {
-    return expect(chat.selectedTemplates).toStrictEqual([
-      { type: "website", selection: { websiteTemplateId: website.id } },
-    ]);
+  const message = await waitFor(() => {
+    const submitted = chat.sentMessages[0];
+    if (!submitted) {
+      throw new Error("Waiting for the website request");
+    }
+    return submitted;
   });
-  expect(chat.sentMessages[0]?.parts).toContainEqual(
+  expect(chat.selectedTemplates).toHaveLength(1);
+  expect(templatePart(message).template).toStrictEqual({
+    type: "website",
+    selection: { websiteTemplateId: website.id },
+  });
+  expect(message.parts).toContainEqual(
     expect.objectContaining({
       type: "text",
       text: expect.stringContaining(text),
