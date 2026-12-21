@@ -26,9 +26,6 @@ struct DesktopGeometry {
 
 @MainActor
 final class ComputerViewport: UIView {
-  // UIKit animates the container with the keyboard. AVKit needs an independent
-  // display layer so it can continue presenting after the view leaves the window.
-  private let picture = UIView()
   let layerForVideo = AVSampleBufferDisplayLayer()
   weak var input: ComputerDesktopInput?
   private weak var stream: ComputerStream?
@@ -45,9 +42,7 @@ final class ComputerViewport: UIView {
     super.init(frame: .zero)
     clipsToBounds = true
     layerForVideo.videoGravity = .resizeAspect
-    picture.isUserInteractionEnabled = false
-    picture.layer.addSublayer(layerForVideo)
-    addSubview(picture)
+    layer.addSublayer(layerForVideo)
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
     let drag = UIPanGestureRecognizer(target: self, action: #selector(dragPointer))
     drag.maximumNumberOfTouches = 1
@@ -76,10 +71,11 @@ final class ComputerViewport: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    picture.frame = geometry.video
+    // A disappearing mount can have zero bounds while PiP still needs the last video size.
+    guard !bounds.isEmpty else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    layerForVideo.frame = picture.bounds
+    layerForVideo.frame = geometry.video
     CATransaction.commit()
   }
 

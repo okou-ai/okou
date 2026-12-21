@@ -108,7 +108,22 @@ struct ComputerSurface: UIViewRepresentable {
   func makeCoordinator() -> ComputerStream { stream }
 
   func makeUIView(context: Context) -> UIView {
-    stream.attach(orientation: orientation)
+    let surface = stream.attach(orientation: orientation)
+    guard stream.mode == .desktop else { return surface }
+    // Constrain the disposable mount, never the video source. The source must
+    // retain its size while AVKit plays it outside the original view hierarchy.
+    let container = UIView()
+    surface.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(surface)
+    let keyboard = container.keyboardLayoutGuide
+    keyboard.usesBottomSafeArea = false
+    NSLayoutConstraint.activate([
+      surface.topAnchor.constraint(equalTo: container.topAnchor),
+      surface.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      surface.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+      surface.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
+    ])
+    return container
   }
 
   func updateUIView(_ view: UIView, context: Context) {}
@@ -168,27 +183,14 @@ final class ComputerStream: Identifiable {
       view = client.view
     }
     input.view = view
+    view.frame = container.bounds
+    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     container.addSubview(view)
-    if mode == .desktop {
-      // The guide tracks just the part of the keyboard and accessory inside the video area.
-      view.translatesAutoresizingMaskIntoConstraints = false
-      let guide = container.keyboardLayoutGuide
-      guide.usesBottomSafeArea = false
-      NSLayoutConstraint.activate([
-        view.topAnchor.constraint(equalTo: container.topAnchor),
-        view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-        view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-        view.bottomAnchor.constraint(equalTo: guide.topAnchor)
-      ])
-    } else {
-      view.frame = container.bounds
-      view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    }
     return container
   }
 
   func detach(_ container: UIView) {
-    guard let view = input.view, view.superview === container else { return }
+    guard let view = input.view, view.isDescendant(of: container) else { return }
     input.orientation?.release(view)
     view.removeFromSuperview()
     if !pip.retainsViewer { close() }
