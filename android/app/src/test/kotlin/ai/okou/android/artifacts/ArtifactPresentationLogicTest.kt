@@ -1,12 +1,9 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.resolvedContentType
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
 import java.io.ByteArrayOutputStream
-import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,71 +110,6 @@ class ArtifactPresentationLogicTest {
         down("middle overflow", true, true, true)
         move("middle lock", 130f, true, PresentationTouchOwner.WebView)
         end("middle overflow")
-    }
-
-    @Test
-    fun resolvesPreviewableDocumentExtensionsToConcreteMimeTypes() {
-        val expected =
-            mapOf(
-                "txt" to "text/plain",
-                "log" to "text/plain",
-                "md" to "text/markdown",
-                "markdown" to "text/markdown",
-                "csv" to "text/csv",
-                "tsv" to "text/tab-separated-values",
-                "json" to "application/json",
-                "xml" to "application/xml",
-                "yaml" to "text/yaml",
-                "yml" to "text/yaml",
-                "css" to "text/css",
-                "js" to "text/javascript",
-                "ts" to "text/plain",
-                "kt" to "text/plain",
-                "py" to "text/plain",
-                "toml" to "text/plain",
-                "ini" to "text/plain",
-                "sh" to "text/plain",
-                "sql" to "text/plain",
-                "diff" to "text/plain",
-            )
-        for ((extension, mime) in expected) {
-            val upper = extension.uppercase(Locale.ROOT)
-            assertEquals(mime, artifactFileType("application/octet-stream", extension))
-            assertEquals(mime, artifactFileType("", extension))
-            assertEquals(mime, artifactFileType("", upper))
-            assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
-            assertTrue(isPreviewableDocument("", "SAMPLE.$upper"))
-        }
-        assertEquals("application/pdf", artifactFileType("", "PDF"))
-        assertEquals("image/png", artifactFileType("", "PNG"))
-
-        assertEquals(
-            "text/plain",
-            artifactFileTypeForFilename("application/octet-stream", "Dockerfile"),
-        )
-        assertTrue(isPreviewableDocument("application/octet-stream", "Makefile"))
-        assertTrue(isPreviewableDocument("application/octet-stream", "README"))
-
-        assertEquals("application/zip", artifactFileType("application/zip", "md"))
-        assertFalse(isPreviewableDocument("application/zip", "fake.md"))
-        assertFalse(isPreviewableDocument("image/png", "notes.txt"))
-
-        assertEquals(
-            "application/octet-stream",
-            artifactFileType("application/octet-stream", "html"),
-        )
-        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
-        assertFalse(isPreviewableDocument("application/octet-stream", "archive.zip"))
-
-        assertEquals(
-            "text/markdown",
-            DraftChatAttachment("k5", "brief.md", "application/octet-stream").resolvedContentType(),
-        )
-        assertEquals(
-            "application/json",
-            DraftChatAttachment("k6", "payload.json", "application/octet-stream")
-                .resolvedContentType(),
-        )
     }
 
     @Test

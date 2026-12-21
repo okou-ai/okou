@@ -460,13 +460,16 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             send.assertIsEnabled().performClick()
 
             awaitConversation {
+                val id =
+                    fixture.created.singleOrNull()?.str("clientEventId")
+                        ?: return@awaitConversation false
                 editor
                     ?.uiState
                     ?.value
                     ?.entry(ComposerTarget())
                     ?.pending
                     ?.firstInput
-                    ?.confirmationOnly == true
+                    ?.confirmationOnly == true && messageDelivery(id, "Sending…").isDisplayed()
             }
             val created = fixture.created.single()
             val threadId = created.str("clientThreadId")
