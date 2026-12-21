@@ -1930,7 +1930,9 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
   const card = await screen.findByTestId("elicitation-action-card");
   await findEnabledButton("Allow once", card);
   const menu = queryButton("Select an option", card);
-  if (menu) click(menu);
+  if (menu) {
+    click(menu);
+  }
   click(await screen.findByText("Always allow for this recipient"));
   expect((await sent.promise).prompt).toBe("Resume forward");
   expect(received).toStrictEqual([
