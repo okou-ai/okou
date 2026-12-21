@@ -71,8 +71,9 @@ impl HomeImageCache {
         &self,
         key: &str,
         path: &Path,
+        reader: &mut MetadataReader,
     ) -> HomeCacheScopeClassification {
-        let Ok(metadata) = self.read_metadata_file(path).await else {
+        let Ok(metadata) = reader.read(path).await else {
             return HomeCacheScopeClassification::Unclassified;
         };
         if !self.metadata_matches_cache_key(key, &metadata) {
@@ -92,7 +93,7 @@ impl HomeImageCache {
         reuse_key: &str,
         image_size_bytes: u64,
     ) -> LifecycleResult<Option<HomeCacheMetadata>> {
-        let metadata = match self.read_metadata_file(path).await {
+        let metadata = match MetadataReader::Single.read(path).await {
             Ok(value) => value,
             Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);
@@ -132,19 +133,6 @@ impl HomeImageCache {
         fs::symlink_metadata(path)
             .await
             .is_ok_and(|m| validate_current_image_identity(metadata, &m).is_ok())
-    }
-
-    pub(super) async fn read_metadata_file(
-        &self,
-        path: &Path,
-    ) -> LifecycleResult<HomeCacheMetadata> {
-        let bytes = runner_host::state_file::read_to_bytes_required(
-            path,
-            runner_host::state_file::HOME_METADATA_MAX_BYTES,
-            runner_host::state_file::OwnerCheck::None,
-        )
-        .await?;
-        parse_home_cache_metadata(&bytes, path)
     }
 
     pub(super) fn serialize_metadata(metadata: &HomeCacheMetadata) -> LifecycleResult<Vec<u8>> {
@@ -248,7 +236,45 @@ impl HomeImageCache {
     }
 }
 
-fn parse_home_cache_metadata(bytes: &[u8], path: &Path) -> LifecycleResult<HomeCacheMetadata> {
+pub(super) enum MetadataReader {
+    Single,
+    Scan { missing: usize },
+    Recheck,
+}
+
+impl MetadataReader {
+    pub(super) fn scan() -> Self {
+        Self::Scan { missing: 0 }
+    }
+
+    pub(super) fn warn_missing_fingerprints(self) {
+        if let Self::Scan { missing } = self
+            && missing > 0
+        {
+            warn!(
+                reason = "missing",
+                count = missing,
+                "home cache scan found entries missing the storageFingerprints hint"
+            );
+        }
+    }
+
+    pub(super) async fn read(&mut self, path: &Path) -> LifecycleResult<HomeCacheMetadata> {
+        let bytes = runner_host::state_file::read_to_bytes_required(
+            path,
+            runner_host::state_file::HOME_METADATA_MAX_BYTES,
+            runner_host::state_file::OwnerCheck::None,
+        )
+        .await?;
+        parse_home_cache_metadata(&bytes, path, self)
+    }
+}
+
+fn parse_home_cache_metadata(
+    bytes: &[u8],
+    path: &Path,
+    reader: &mut MetadataReader,
+) -> LifecycleResult<HomeCacheMetadata> {
     let raw: RawHomeCacheMetadata = serde_json::from_slice(bytes)
         .map_err(|e| LifecycleError::Internal(format!("parse {}: {e}", path.display())))?;
     let metadata = HomeCacheMetadata {
@@ -259,19 +285,27 @@ fn parse_home_cache_metadata(bytes: &[u8], path: &Path) -> LifecycleResult<HomeC
         image_generation: raw.image_generation,
         last_completed_at: raw.last_completed_at,
         current_image: raw.current_image,
-        storage_fingerprints: decode_storage_fingerprints(raw.storage_fingerprints, path),
+        storage_fingerprints: decode_storage_fingerprints(raw.storage_fingerprints, path, reader),
     };
     validate_metadata_structure(&metadata)?;
     Ok(metadata)
 }
 
-fn decode_storage_fingerprints(raw: Option<serde_json::Value>, path: &Path) -> StorageFingerprints {
+fn decode_storage_fingerprints(
+    raw: Option<serde_json::Value>,
+    path: &Path,
+    reader: &mut MetadataReader,
+) -> StorageFingerprints {
     let Some(raw) = raw else {
-        warn!(
-            path = %path.display(),
-            reason = "missing",
-            "home cache metadata missing storageFingerprints hint; falling back to empty fingerprints"
-        );
+        match reader {
+            MetadataReader::Single => warn!(
+                path = %path.display(),
+                reason = "missing",
+                "home cache metadata missing storageFingerprints hint; falling back to empty fingerprints"
+            ),
+            MetadataReader::Scan { missing } => *missing += 1,
+            MetadataReader::Recheck => {}
+        }
         return StorageFingerprints::default();
     };
     let decoded: StorageFingerprints = match serde_json::from_value(raw) {

@@ -5,7 +5,7 @@ use runner_storage::storage_plan::{PlannedMountAction, build_storage_plan};
 use runner_types::storage_manifest::{StorageEntry, StorageManifest};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tracing_subscriber::prelude::*;
-use tracing_test_support::CapturedEvents;
+use tracing_test_support::{CapturedEvent, CapturedEvents, capture_future_events};
 
 #[tokio::test]
 async fn malformed_core_identity_fields_are_not_hits() {
@@ -263,6 +263,70 @@ async fn slim_7_field_and_8_field_v4_metadata_pass_inventory_inspection_gc_and_c
     }
 }
 
+fn assert_missing_summary(events: &[CapturedEvent], count: usize) {
+    let missing: Vec<_> = events
+        .iter()
+        .filter(|event| event.fields.get("reason").is_some_and(|r| r == "missing"))
+        .collect();
+    assert_eq!(missing.len(), usize::from(count > 0));
+    if let Some(event) = missing.first() {
+        assert_eq!(event.level, tracing::Level::WARN);
+        assert_eq!(event.fields["count"], count.to_string());
+        assert_eq!(event.field_kinds["count"], "u64");
+    }
+}
+
+#[tokio::test]
+async fn home_cache_scans_summarize_missing_fingerprints_once_per_scan() {
+    let f = Fixture::new().await;
+    let profiles = BTreeMap::from([(PROFILE, SIZE)]);
+    let timestamp = "2026-10-09T09:00:00Z";
+    f.commit("empty", b"home", timestamp).await;
+    let (_, events) =
+        capture_future_events(f.cache.home_cache_inventory_for_profiles(&profiles)).await;
+    assert_missing_summary(&events, 0);
+
+    for name in ["first", "second", "busy"] {
+        let mut raw = serde_json::to_value(f.commit(name, b"home", timestamp).await).unwrap();
+        raw.as_object_mut().unwrap().remove("storageFingerprints");
+        std::fs::write(
+            f.cache.entry_paths(&f.key(name)).metadata(),
+            serde_json::to_vec(&raw).unwrap(),
+        )
+        .unwrap();
+    }
+    let busy = f.key("busy");
+    let lock = runner_host::lock::acquire(f.cache.entry_lock_path(&busy))
+        .await
+        .unwrap();
+    let (inventory, events) = capture_future_events(async {
+        let mut watcher = HomeCacheWatcher::new(f.cache.clone()).await.unwrap();
+        let inventory = f.cache.home_cache_inventory_for_profiles(&profiles).await;
+        let mut keys = inventory.projected_cache_keys();
+        keys.extend(inventory.locked_keys.iter().cloned());
+        watcher
+            .reconcile_initial_relevant_entries(&keys)
+            .await
+            .unwrap();
+        inventory
+    })
+    .await;
+    assert_eq!(inventory.entries.len(), 3);
+    assert!(inventory.locked_keys.contains(&busy));
+    assert_missing_summary(&events, 3);
+
+    let (inspection, events) = capture_future_events(f.cache.inspect()).await;
+    assert_eq!(inspection.unwrap().summary.reusable_entries, 3);
+    assert_missing_summary(&events, 2);
+
+    drop(lock);
+    let keys = BTreeSet::from([f.key("first")]);
+    let (inventory, events) =
+        capture_future_events(f.cache.home_cache_inventory_after_change(&profiles, &keys)).await;
+    assert_eq!(inventory.entries.len(), 4);
+    assert_missing_summary(&events, 3);
+}
+
 #[tokio::test]
 async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_empty_without_deletion()
  {
@@ -322,11 +386,17 @@ async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_emp
         std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
 
         let profiles = BTreeMap::from([(PROFILE, SIZE)]);
-        let (states, _, _) = f
-            .cache
-            .initial_held_home_states_for_profiles(&profiles)
-            .await;
+        let ((states, _, _), events) =
+            capture_future_events(f.cache.initial_held_home_states_for_profiles(&profiles)).await;
         assert_eq!(states.len(), 1);
+        assert_missing_summary(&events, 0);
+        assert!(events.iter().any(|event| {
+            event
+                .fields
+                .get("reason")
+                .is_some_and(|r| r == expected_reason)
+                && event.fields["path"] == metadata_path.display().to_string()
+        }));
         assert_eq!(f.cache.inspect().await.unwrap().summary.reusable_entries, 1);
         assert_eq!(f.cache.gc(false).await.unwrap(), 0);
         assert!(f.image("thread", &committed).exists());

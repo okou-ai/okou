@@ -12,7 +12,7 @@ use runner_host::inotify::InotifySource;
 use runner_types::types::MAX_HELD_HOME_STATES;
 
 use super::entry::is_cache_key_name;
-use super::metadata::HomeCacheScopeClassification;
+use super::metadata::{HomeCacheScopeClassification, MetadataReader};
 use super::{HomeImageCache, HomeImageCacheInner};
 
 const METADATA_FILE_NAME: &str = "metadata.json";
@@ -536,9 +536,10 @@ impl HomeCacheWatcher {
         let Some(previous_state) = self.entry_watch_state(cache_key) else {
             return false;
         };
+        // Startup subscribes before scanning. The inventory owns the summary.
         match self
             .cache
-            .classify_metadata_scope(cache_key, metadata_path)
+            .classify_metadata_scope(cache_key, metadata_path, &mut MetadataReader::Recheck)
             .await
         {
             HomeCacheScopeClassification::Relevant => {
