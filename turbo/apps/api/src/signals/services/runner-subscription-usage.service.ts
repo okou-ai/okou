@@ -157,7 +157,7 @@ function parsePublishedWebhook(
         effectiveObservedAtMs,
         freshnessScope: "quota",
         observed: {
-          snapshot: { claudeUsageSource: "runner" },
+          snapshot: {},
           usage,
           startedAtMs: effectiveObservedAtMs,
         },

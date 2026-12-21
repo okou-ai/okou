@@ -464,6 +464,42 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     });
   });
 
+  it("clears exhausted windows omitted from the next Claude report", async () => {
+    const start = Date.UTC(2030, 6, 1, 10);
+    mockNow(start);
+    const { actor, accountId, publish } = await startClaudeRun();
+    const resetAt = new Date(start + WEEK * 1000).toISOString();
+    const exhausted = { utilization: 100, resets_at: resetAt };
+    await expect(
+      publish(
+        JSON.stringify({ seven_day: exhausted, seven_day_opus: exhausted }),
+      ),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsage: { weekly: { remainingPercent: 0 } },
+    });
+
+    mockNow(start + 1000);
+    await expect(
+      publish(
+        JSON.stringify({
+          five_hour: { utilization: 10 },
+          seven_day_sonnet: { utilization: 20 },
+        }),
+      ),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionNextResetAt: null,
+      subscriptionResetPeriod: null,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 90 },
+        weekly: null,
+        modelWindows: [{ key: "sonnet", remainingPercent: 80 }],
+      },
+    });
+  });
+
   it("accepts nested limits and ignores failed, malformed or expired observations", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
     mockNow(start);

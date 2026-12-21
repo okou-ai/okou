@@ -1,8 +1,6 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 export interface ModelProviderSubscriptionUsageCache {
-  // Only snapshots observed by the Runner can supply Claude quotas.
-  readonly claudeUsageSource?: "runner";
   // Short-lived claim coordinating overlapping refreshes for one account.
   // Replacing or clearing the snapshot revokes the claim.
   readonly pendingRead?: {
