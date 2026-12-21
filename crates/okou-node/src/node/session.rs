@@ -582,6 +582,26 @@ async fn serve_stream(
                 _ = enabled.changed() => {}
             }
         }
+        Target::Service(
+            scope @ (super::ticket::SCOPE_CHROME | super::ticket::SCOPE_CHROME_PROFILES),
+        ) => {
+            if !ctx.chrome.available(&ctx) {
+                reject(
+                    &mut stream,
+                    "unavailable",
+                    "Chrome extension is unavailable",
+                )
+                .await;
+                return Ok(());
+            }
+            write_json(&mut stream, &Control::Opened).await?;
+            if scope == super::ticket::SCOPE_CHROME_PROFILES {
+                return write_json(&mut stream, &ctx.chrome.profiles()).await;
+            }
+            if let Some(expiry) = policy.chrome_expiry() {
+                super::chrome::serve(&ctx, &mut stream, expiry, open.thread_id.as_deref()).await?;
+            }
+        }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
             let kind = policy.link().clone();

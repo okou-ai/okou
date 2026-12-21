@@ -52,6 +52,13 @@ enum ControlMessage {
         id: uuid::Uuid,
         body: serde_json::Value,
     },
+    Chrome {
+        extension: Option<String>,
+    },
+    ChromeManage {
+        profile: uuid::Uuid,
+        name: Option<String>,
+    },
     RefreshIrohTransport,
     PrepareUpdate,
     AccessRevoked,
@@ -124,8 +131,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut presence = None;
     let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
     let mut pending = std::collections::HashMap::new();
+    let mut chrome = super::chrome::Host::default();
+    let mut chrome_status = ctx.chrome.changed();
     loop {
         let line = tokio::select! {
+            Ok(()) = chrome_status.changed() => {
+                let message = serde_json::json!({"type":"chromeProfiles","extension":chrome.active_id(),"profiles":ctx.chrome.profiles()});
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             Some(event) = iroh_runtime.next_event() => {
                 match event {
                     HostEvent::RefreshCredentials => {
@@ -189,6 +204,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             } => {
                 let enabled =
                     host_id.is_some() && permissions.screen_recording && permissions.accessibility;
+                if !enabled || ctx.node_id() != host_id {
+                    chrome.stop(&ctx);
+                }
                 ctx.native_screen.send_if_modified(|active| {
                     let changed = *active != enabled;
                     *active = enabled;
@@ -250,7 +268,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     let _ = reply.send(body);
                 }
             }
-            ControlMessage::PrepareUpdate => ctx.updates.prepare(),
+            ControlMessage::Chrome { extension } => {
+                if let Err(error) = chrome.configure(&ctx, &options.home, extension) {
+                    tracing::warn!(%error,"Cannot start Chrome messaging");
+                }
+            }
+            ControlMessage::ChromeManage { profile, name } => ctx.chrome.manage(profile, name),
+            ControlMessage::PrepareUpdate => {
+                chrome.stop(&ctx);
+                ctx.updates.prepare();
+            }
             ControlMessage::DevAgentAccessRevoked => {
                 if interop {
                     ctx.revoke_agents();
@@ -265,6 +292,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     }
 
     // stdin closed: Desktop quit or crashed.
+    chrome.stop(&ctx);
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
     ctx.shutdown();

@@ -20,6 +20,8 @@ pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
+pub const SCOPE_CHROME: &str = "svc:chrome";
+pub const SCOPE_CHROME_PROFILES: &str = "svc:chrome-profiles";
 pub const SCOPE_TCP: &str = "tcp";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,8 @@ impl Service {
     pub fn operation(self, value: &str) -> Option<&'static str> {
         match (self, value) {
             (Self::Control, "meta") => Some(SCOPE_META),
+            (Self::Control, "chrome") => Some(SCOPE_CHROME),
+            (Self::Control, "chrome-profiles") => Some(SCOPE_CHROME_PROFILES),
             (Self::Control, "exec") => Some(SCOPE_EXEC),
             (Self::Control, "fs") => Some(SCOPE_FS),
             (Self::Control, "resources") => Some(SCOPE_RESOURCES),
@@ -292,7 +296,8 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
             for operation in operations {
                 let target = group.operation(&operation).ok_or(TicketError::Invalid)?;
                 if scopes.iter().any(|scope| scope == target)
-                    || (target == SCOPE_EXEC && payload.owner)
+                    || (matches!(target, SCOPE_EXEC | SCOPE_CHROME | SCOPE_CHROME_PROFILES)
+                        && payload.owner)
                     || (matches!(target, SCOPE_SCREEN | SCOPE_TERMINAL) && !payload.owner)
                 {
                     return Err(TicketError::Invalid);

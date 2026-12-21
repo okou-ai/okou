@@ -50,6 +50,7 @@ public struct DesktopSessionState: Sendable {
   public var organizationName: String?
   public var developerToolsAvailable = false
   public var antigravityAvailable = false
+  public var chromeAvailable = false
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
@@ -220,6 +221,7 @@ public final class DesktopSessionCoordinator {
       state.preparing = false
       state.developerToolsAvailable = false
       state.antigravityAvailable = false
+      state.chromeAvailable = false
       if identity.organizationId != nil {
         let switches = try await authenticatedGet(
           ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
@@ -236,6 +238,7 @@ public final class DesktopSessionCoordinator {
         }
         let enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
         state.developerToolsAvailable = enabled.contains("_debug")
+        state.chromeAvailable = enabled.contains("okouChromeExtension")
         state.antigravityAvailable = enabled.contains("_geminiAntigravity")
       }
       try checkIdentity(identity, generation: current)
@@ -255,6 +258,7 @@ public final class DesktopSessionCoordinator {
       state.error = error.localizedDescription
       state.developerToolsAvailable = false
       state.antigravityAvailable = false
+      state.chromeAvailable = false
       publish()
       scheduleRetry(refreshSource: authenticationFailed)
     }
@@ -342,6 +346,7 @@ public final class DesktopSessionCoordinator {
     if failure == .permissionDenied {
       state.developerToolsAvailable = false
       state.antigravityAvailable = false
+      state.chromeAvailable = false
       publish()
     }
     requestRefresh(refreshSource: failure == .authentication)

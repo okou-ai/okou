@@ -7,7 +7,10 @@ import { type Command, command } from "ccstate";
 import { createInlineMentionNode } from "./composer-artifact-mention-node.ts";
 import { DEVICE_MENTION_NODE_NAME } from "./user-message-document-codec.ts";
 
+export type ChromeSelection = { profileId: string; name: string }[];
 export interface DeviceChip {
+  readonly chromeProfiles?: ChromeSelection;
+  readonly selectProfiles$: Command<void, [ChromeSelection]>;
   readonly host: HTMLElement;
   readonly key: number;
   readonly deviceId: string;
@@ -59,7 +62,11 @@ export function createDeviceMentionNode(runtime: {
       return [computerTaskHint()];
     },
     addAttributes() {
-      return { deviceId: { default: "" }, nameSnapshot: { default: "" } };
+      return {
+        chromeProfiles: { default: null, rendered: false },
+        deviceId: { default: "" },
+        nameSnapshot: { default: "" },
+      };
     },
     parseHTML() {
       return [
@@ -96,10 +103,15 @@ export function createDeviceMentionNode(runtime: {
       return ({ node, getPos, editor }) => {
         const host = document.createElement("span");
         host.contentEditable = "false";
-        const { deviceId, nameSnapshot } = remoteDeviceMentionSchema.parse({
-          type: "remote_device",
-          ...node.attrs,
-        });
+        const { deviceId, nameSnapshot, chromeProfiles } =
+          remoteDeviceMentionSchema.parse({
+            type: "remote_device",
+            deviceId: node.attrs.deviceId,
+            nameSnapshot: node.attrs.nameSnapshot,
+            ...(node.attrs.chromeProfiles && {
+              chromeProfiles: node.attrs.chromeProfiles,
+            }),
+          });
         host.dataset.deviceMention = deviceId;
         host.dataset.deviceName = nameSnapshot;
         const remove$ = command(() => {
@@ -112,7 +124,21 @@ export function createDeviceMentionNode(runtime: {
               .run();
           }
         });
+        const selectProfiles$ = command((_ctx, selected: ChromeSelection) => {
+          const from = getPos();
+          if (from === undefined || editor.state.doc.nodeAt(from) !== node) {
+            return;
+          }
+          editor.view.dispatch(
+            editor.state.tr.setNodeMarkup(from, undefined, {
+              ...node.attrs,
+              chromeProfiles: selected.length ? selected : null,
+            }),
+          );
+        });
         const chip = {
+          chromeProfiles,
+          selectProfiles$,
           key: nextKey++,
           host,
           deviceId,

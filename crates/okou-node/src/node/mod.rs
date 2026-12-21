@@ -1,6 +1,7 @@
 //! Resident node services over iroh QUIC.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
+pub mod chrome;
 pub mod context;
 pub mod control;
 pub mod embedded;

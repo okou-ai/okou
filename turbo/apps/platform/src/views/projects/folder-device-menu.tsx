@@ -46,6 +46,7 @@ interface Props {
   readonly cwd?: string;
   readonly inline?: boolean;
   readonly onRemove?: () => void;
+  readonly chromeProfiles?: ReactNode;
   readonly accessOnly?: boolean;
 }
 
@@ -90,6 +91,7 @@ function DeviceMenuContent({
   path,
   cwd,
   onRemove,
+  chromeProfiles,
   accessOnly,
 }: Props) {
   const { t } = useTranslation();
@@ -170,6 +172,10 @@ function DeviceMenuContent({
             </div>
           )}
           <DevicePermissions device={device} signals={signals} time={time} />
+          {!offline &&
+            device.software?.product === "desktop" &&
+            deviceAccessAllowed(device, time) &&
+            chromeProfiles}
           {onRemove && (
             <div className="mt-1 border-t border-divider pt-1">
               <PopoverClose render={<PopoverItem />} onClick={onRemove}>

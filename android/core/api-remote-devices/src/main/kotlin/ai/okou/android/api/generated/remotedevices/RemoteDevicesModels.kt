@@ -28,6 +28,8 @@ enum class ConnectComputerRequestServicesItem {
     @SerialName("svc:meta") SVC_META,
     @SerialName("svc:fs") SVC_FS,
     @SerialName("svc:exec") SVC_EXEC,
+    @SerialName("svc:chrome") SVC_CHROME,
+    @SerialName("svc:chrome-profiles") SVC_CHROME_PROFILES,
     @SerialName("tcp") TCP,
 }
 

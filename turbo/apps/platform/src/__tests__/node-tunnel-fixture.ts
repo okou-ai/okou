@@ -50,6 +50,7 @@ interface NodeOptions {
     disconnect: () => void,
   ) => void;
   readonly resources?: readonly unknown[];
+  readonly chromeProfiles?: readonly { profileId: string; name: string }[];
   readonly direct?: boolean;
   readonly fs: (request: NodeFsRequest) => NodeFsResponse;
   /** Lifetime of the tickets the API issues; five minutes by default. */
@@ -188,6 +189,28 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             options.onDiagnosticsOpen?.(send, () => {
               stream.end();
             });
+            return;
+          }
+          if (target === "svc:chrome-profiles" && options.chromeProfiles) {
+            await stream.accept();
+            const data = encoder.encode(
+              JSON.stringify(
+                options.chromeProfiles.map((p) => {
+                  return {
+                    ...p,
+                    version: "0.1.0",
+                    compatible: true,
+                    active: 0,
+                  };
+                }),
+              ),
+            );
+            const frame = new Uint8Array(data.length + 4);
+            new DataView(frame.buffer).setUint32(0, data.length);
+            frame.set(data, 4);
+            stream.send(frame.subarray(0, 2));
+            stream.send(frame.subarray(2));
+            stream.end();
             return;
           }
           if (target === "svc:resources" && options.resources) {

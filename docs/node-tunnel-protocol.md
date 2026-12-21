@@ -127,7 +127,7 @@ credentials.
 
 | Service       | Operations                                                        | Example stream header                                                   |
 | ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome` | `{"target":"svc:control","operation":"fs"}`                             |
 | `svc:network` | `tcp`                                                             | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 Both sides use the existing framing and operation payloads. The Node checks
@@ -154,6 +154,26 @@ adds `remoteService=control|network`. Installed iOS versions that ignore the
 scope confirm device-wide access for the current recipient. Explicit denials
 and longer grants are retained. Device management surfaces expose Control,
 with Network available through the CLI and explicit requests.
+
+### Chrome operations
+
+Each Chrome session has a single signed Control operation. Web clients may
+only request `chrome-profiles`. Both operations use the effective agent grant,
+including its original deadline and revocation version. The API checks
+`okouChromeExtension` and `node.chrome.v1` on issue and renewal. A Desktop
+that has both system permissions advertises this capability after the
+bundled Node acknowledges the local Native Messaging listener. The Node
+closes active Chrome streams on ticket expiry even if the grant is longer.
+
+After `opened`, frames contain a four-byte big-endian length and UTF-8 JSON.
+The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
+`chrome-profiles` sends one array of profile summaries and ends. A `chrome`
+stream starts with `tabs` for one profile or `bind` with its profile ID and
+either an opaque tab handle or a request for a new tab. Binding pins the
+stream to one connection generation. Further frames are method and parameter
+pairs with one outstanding request at a time. The extension reconstructs
+supported actions on that tab. Closing the stream releases the debugger
+without closing the tab. A reconnect requires a new binding.
 
 ## Session
 

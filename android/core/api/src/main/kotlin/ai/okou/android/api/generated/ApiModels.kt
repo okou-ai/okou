@@ -1721,12 +1721,23 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant7(
 ) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
 
 @Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8ChromeProfilesItem(
+    val `profileId`: String,
+    val `name`: String,
+)
+
+@Serializable
 enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8Type {
     @SerialName("remote_device") REMOTE_DEVICE,
 }
 
 @Serializable
 data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8(
+    val `chromeProfiles`:
+        List<
+            SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8ChromeProfilesItem,
+        >? =
+        null,
     val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8Type,
     val `deviceId`: String,
     val `nameSnapshot`: String,
@@ -2099,12 +2110,21 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant15(
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
 @Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant16ChromeProfilesItem(
+    val `profileId`: String,
+    val `name`: String,
+)
+
+@Serializable
 enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant16Type {
     @SerialName("remote_device") REMOTE_DEVICE,
 }
 
 @Serializable
 data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant16(
+    val `chromeProfiles`:
+        List<SaveWorkspaceDraftDraftUserMessagePartsItemVariant16ChromeProfilesItem>? =
+        null,
     val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant16Type,
     val `deviceId`: String,
     val `nameSnapshot`: String,
@@ -3698,12 +3718,21 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant7(
 ) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
 
 @Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8ChromeProfilesItem(
+    val `profileId`: String,
+    val `name`: String,
+)
+
+@Serializable
 enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8Type {
     @SerialName("remote_device") REMOTE_DEVICE,
 }
 
 @Serializable
 data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8(
+    val `chromeProfiles`:
+        List<SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8ChromeProfilesItem>? =
+        null,
     val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8Type,
     val `deviceId`: String,
     val `nameSnapshot`: String,
@@ -4060,12 +4089,21 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant15(
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
 @Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant16ChromeProfilesItem(
+    val `profileId`: String,
+    val `name`: String,
+)
+
+@Serializable
 enum class SaveThreadDraftDraftUserMessagePartsItemVariant16Type {
     @SerialName("remote_device") REMOTE_DEVICE,
 }
 
 @Serializable
 data class SaveThreadDraftDraftUserMessagePartsItemVariant16(
+    val `chromeProfiles`:
+        List<SaveThreadDraftDraftUserMessagePartsItemVariant16ChromeProfilesItem>? =
+        null,
     val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant16Type,
     val `deviceId`: String,
     val `nameSnapshot`: String,
@@ -6032,12 +6070,21 @@ data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant7(
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
 @Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8ChromeProfilesItem(
+    val `profileId`: String,
+    val `name`: String,
+)
+
+@Serializable
 enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8Type {
     @SerialName("remote_device") REMOTE_DEVICE,
 }
 
 @Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8(
+    val `chromeProfiles`:
+        List<SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8ChromeProfilesItem>? =
+        null,
     val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8Type,
     val `deviceId`: String,
     val `nameSnapshot`: String,
@@ -6412,12 +6459,21 @@ data class SendRequestVariant1UserMessagePartsItemVariant16(
 ) : SendRequestVariant1UserMessagePartsItem
 
 @Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant17ChromeProfilesItem(
+    val `profileId`: String,
+    val `name`: String,
+)
+
+@Serializable
 enum class SendRequestVariant1UserMessagePartsItemVariant17Type {
     @SerialName("remote_device") REMOTE_DEVICE,
 }
 
 @Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant17(
+    val `chromeProfiles`:
+        List<SendRequestVariant1UserMessagePartsItemVariant17ChromeProfilesItem>? =
+        null,
     val `type`: SendRequestVariant1UserMessagePartsItemVariant17Type,
     val `deviceId`: String,
     val `nameSnapshot`: String,

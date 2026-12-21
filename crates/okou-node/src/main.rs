@@ -131,6 +131,16 @@ enum Command {
 
 fn main() -> ExitCode {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    #[cfg(target_os = "macos")]
+    if let Some(origin) = std::env::args()
+        .nth(1)
+        .filter(|arg| arg.starts_with("chrome-extension://"))
+    {
+        return match okou_node::node::chrome::relay(&origin) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     let cli = Cli::parse();
 
     #[cfg(target_os = "macos")]

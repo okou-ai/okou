@@ -15,6 +15,7 @@ import {
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
+  NODE_CHROME_CAPABILITY,
   type IrohHostTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -959,6 +960,7 @@ const resolveOnlineTargetHost$ = command(
     params: NodeAccessParams & {
       readonly runId?: string | null;
       readonly ownerSession?: boolean;
+      readonly chrome?: boolean;
       readonly requireScreenForDesktop?: boolean;
     },
     signal: AbortSignal,
@@ -996,6 +998,13 @@ const resolveOnlineTargetHost$ = command(
       return { status: "host_offline" as const };
     }
     if (
+      (params.chrome &&
+        (!host.sessionId ||
+          isNodeHostSessionId(host.sessionId) ||
+          !host.permissions.accessibility ||
+          !host.permissions.screenRecording ||
+          !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY) ||
+          !host.supportedCapabilities.includes(NODE_CHROME_CAPABILITY))) ||
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&
         !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
@@ -1019,6 +1028,7 @@ export const resolveGrantedNodeAccess$ = command(
   async (
     { set },
     params: NodeAccessParams & {
+      readonly chrome?: boolean;
       readonly runId: string | null;
       readonly service: ComputerService;
     },
@@ -1078,10 +1088,12 @@ export const resolveGrantedNodeAccess$ = command(
       return {
         ...allowedBase,
         accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
-        maxTtlSeconds: remainingSeconds,
+        maxTtlSeconds: params.chrome
+          ? Math.min(remainingSeconds, 90)
+          : remainingSeconds,
       };
     }
-    return allowedBase;
+    return params.chrome ? { ...allowedBase, maxTtlSeconds: 90 } : allowedBase;
   },
 );
 
