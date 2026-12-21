@@ -404,7 +404,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             }
             ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
         }
-        val child = chat(ACTION_COLOR_CHAT_A, "Child").copy(projectId = ACTION_COLOR_PROJECT)
+        val child =
+            testConfirmedChat(
+                ACTION_COLOR_CHAT_A,
+                "Child",
+                projectId = ACTION_COLOR_PROJECT,
+                sortAt = ACTION_COLOR_DATE,
+            )
         renderChatListScreen(
             state = { projectList(child) },
             projectExpansion = expansion,
