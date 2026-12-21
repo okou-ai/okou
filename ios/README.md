@@ -375,7 +375,7 @@ verifies both the published archive and matching test evidence.
 On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
-Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
+Xcode 27.1 and iOS 27.2 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
 A main merge group can use the
 [optional simulator runner](../ops/ios-simulator-runner/README.md) for App
 tests when the target author and all queue actors are listed team members.
