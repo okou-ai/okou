@@ -51,6 +51,7 @@ class MarkdownParseHooks(
     val classifyAction: ((destination: String, inTable: Boolean) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
+    val optionsAction: ((json: String, index: Int) -> Any?)? = null,
 ) {
     internal val hasActions: Boolean
         get() = classifyAction != null || standaloneParagraphAction != null
@@ -640,9 +641,31 @@ fun markdownBlocks(
         if (!artifactCards) null
         else if (hasImageSyntax) document.inlineImageArtifacts(parseHooks).toMutableSet()
         else mutableSetOf()
+    var optionsIndex = 0
+    val optionsAction = parseHooks?.optionsAction
     return document
         .children()
-        .map {
+        .mapNotNull {
+            // Only top-level fences in an assistant reply can become interactive.
+            if (
+                optionsAction != null && it is FencedCodeBlock && it.info?.trim() == "okou-options"
+            ) {
+                if (it.closingFenceLength == null) {
+                    if (requireUrlTerminator) return@mapNotNull null
+                } else {
+                    val action = optionsAction(it.literal, optionsIndex++)
+                    if (action != null) {
+                        return@mapNotNull MarkdownBlock.Paragraph(
+                            MarkdownContent(
+                                AnnotatedString(it.literal),
+                                actions =
+                                    listOf(MarkdownInsert.Action(0, it.literal.length, action)),
+                            ),
+                            heading = 0,
+                        )
+                    }
+                }
+            }
             it.markdownBlock(
                 seenArtifacts,
                 interactiveLinks,

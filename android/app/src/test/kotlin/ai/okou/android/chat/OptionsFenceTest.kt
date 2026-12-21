@@ -1,0 +1,33 @@
+package ai.okou.android.chat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class OptionsFenceTest {
+    private val thread = "b0000000-0000-4000-a000-000000000801"
+    private val spec =
+        """{"title":"Plan","options":[{"id":"one","label":"Brief","preview":"First preview"}],"actions":[{"type":"confirm","label":"Use brief"}]}"""
+
+    @Test
+    fun optionsReceiptsMatchWebAcrossReplayAndIdenticalCards() {
+        val first = checkNotNull(parseOptionsFence("$spec\n", thread, "options-msg/0", 0))
+        val second = checkNotNull(parseOptionsFence(spec, thread, "options-msg/0", 1))
+        assertEquals("First preview", first.payload.options.single().preview)
+        assertEquals("ed4b2e02-c794-330a-a197-1e544a8e2740", first.requestId)
+        assertEquals("ad93b704-a78d-30b2-98f2-424743d5b1de", second.requestId)
+        assertEquals(first, parseOptionsFence(spec, thread, "options-msg/0", 0))
+    }
+
+    @Test
+    fun malformedAndModelSuppliedIdentityFieldsNeverProduceOptions() {
+        for (input in
+            listOf(
+                spec.dropLast(1),
+                spec.replace("confirm", "send"),
+                """{"v":1,${spec.drop(1)}""",
+                """{"threadId":"$thread",${spec.drop(1)}""",
+                """{"requestId":"$thread",${spec.drop(1)}""",
+            )) assertNull(parseOptionsFence(input, thread, "options-msg/0", 0))
+    }
+}
