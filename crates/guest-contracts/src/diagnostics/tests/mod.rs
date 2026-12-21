@@ -545,6 +545,7 @@ fn failure_reason_maps_exhaustively_to_the_public_completion_contract() {
             FailureReason::GuestHomeFilesystemFull,
             "guest_home_filesystem_full",
         ),
+        (FailureReason::HeartbeatFailed, "heartbeat_failed"),
         (FailureReason::ExecutionTimeout, "execution_timeout"),
         (
             FailureReason::GuestMemoryOomKilled,

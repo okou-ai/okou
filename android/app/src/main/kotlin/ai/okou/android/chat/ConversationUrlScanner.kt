@@ -111,7 +111,6 @@ private fun parseRemoteService(value: String?): RemoteDeviceService? =
         else -> null
     }
 
-private val connectorSlugPattern = Regex("^[a-z0-9][a-z0-9-]*$")
 private val customConnectorSlugPattern = Regex("^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$")
 private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
 private val browserAuthorizationPath =
@@ -134,7 +133,6 @@ private const val PermissionSinglePath = "/connectors/permissions"
 private const val PermissionBatchPath = "/connectors/permissions/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
-private const val MaxConnectorSlugLength = 64
 private const val MaxPermissionLength = 128
 private const val MaxReasonLength = 500
 private const val MaxBrowserCallbackPromptLength = 200
@@ -146,11 +144,6 @@ private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Bo
     isStrictUuid(claimedId) &&
         isStrictUuid(authoritativeId) &&
         claimedId!!.lowercase(Locale.ROOT) == authoritativeId.lowercase(Locale.ROOT)
-
-internal fun isValidConnectorSlug(value: String?): Boolean =
-    value != null &&
-        value.length in 1..MaxConnectorSlugLength &&
-        connectorSlugPattern.matches(value)
 
 private fun isValidOptionalCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
     if ("callbackPrompt" !in url.queryParameterNames && "threadId" !in url.queryParameterNames) {

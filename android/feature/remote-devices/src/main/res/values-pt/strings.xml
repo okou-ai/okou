@@ -112,4 +112,27 @@
         <item quantity="many">%d membros</item>
         <item quantity="other">%d membros</item>
     </plurals>
+    <string name="computer_viewer_terminal">Terminal remoto</string>
+    <string name="computer_viewer_connecting">Conectando…</string>
+    <string name="computer_viewer_disconnected">Conexão interrompida</string>
+    <string name="computer_viewer_reconnect">Reconectar</string>
+    <string name="computer_viewer_denied">Você não tem acesso a esta sessão.</string>
+    <string name="computer_viewer_unsupported">Este dispositivo não suporta esse tipo de sessão.</string>
+    <string name="computer_viewer_offline">Este computador está offline.</string>
+    <string name="computer_viewer_watching">Somente visualização</string>
+    <string name="computer_viewer_control">No controle</string>
+    <string name="computer_viewer_take">Assumir controle</string>
+    <string name="computer_viewer_sessions">Sessões de terminal</string>
+    <string name="computer_viewer_new">Novo terminal</string>
+    <string name="computer_viewer_end">Encerrar terminal</string>
+    <string name="computer_viewer_end_title">Encerrar %1$s?</string>
+    <string name="computer_viewer_end_body">Os comandos em execução serão interrompidos para todos os usuários deste terminal.</string>
+    <string name="computer_viewer_shell">Terminal %1$d</string>
+    <string name="computer_viewer_missing">Este terminal não está disponível.</string>
+    <string name="computer_viewer_fullscreen">Tela cheia</string>
+    <string name="computer_viewer_exit_fullscreen">Sair da tela cheia</string>
+    <string name="computer_viewer_fit">Ajustar à tela</string>
+    <string name="computer_viewer_keyboard">Teclado</string>
+    <string name="computer_viewer_touchpad">Touchpad</string>
+    <string name="computer_viewer_touchpad_help">Toque para clicar, mantenha pressionado para clicar com o botão direito ou role com dois dedos.</string>
 </resources>

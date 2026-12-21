@@ -112,4 +112,27 @@
         <item quantity="many">%d membres</item>
         <item quantity="other">%d membres</item>
     </plurals>
+    <string name="computer_viewer_terminal">Terminal distant</string>
+    <string name="computer_viewer_connecting">Connexion…</string>
+    <string name="computer_viewer_disconnected">Déconnecté</string>
+    <string name="computer_viewer_reconnect">Se reconnecter</string>
+    <string name="computer_viewer_denied">Vous n’avez pas accès à cette session.</string>
+    <string name="computer_viewer_unsupported">Cet appareil ne prend pas en charge ce type de session.</string>
+    <string name="computer_viewer_offline">Cet ordinateur est hors ligne.</string>
+    <string name="computer_viewer_watching">Affichage seul</string>
+    <string name="computer_viewer_control">Contrôle actif</string>
+    <string name="computer_viewer_take">Prendre le contrôle</string>
+    <string name="computer_viewer_sessions">Sessions de terminal</string>
+    <string name="computer_viewer_new">Nouveau terminal</string>
+    <string name="computer_viewer_end">Fermer le terminal</string>
+    <string name="computer_viewer_end_title">Fermer %1$s ?</string>
+    <string name="computer_viewer_end_body">Les commandes en cours s’arrêteront pour tous les utilisateurs de ce terminal.</string>
+    <string name="computer_viewer_shell">Terminal %1$d</string>
+    <string name="computer_viewer_missing">Ce terminal est indisponible.</string>
+    <string name="computer_viewer_fullscreen">Plein écran</string>
+    <string name="computer_viewer_exit_fullscreen">Quitter le plein écran</string>
+    <string name="computer_viewer_fit">Adapter à l’écran</string>
+    <string name="computer_viewer_keyboard">Clavier</string>
+    <string name="computer_viewer_touchpad">Pavé tactile</string>
+    <string name="computer_viewer_touchpad_help">Touchez pour cliquer, appuyez longuement pour un clic droit ou faites défiler avec deux doigts.</string>
 </resources>

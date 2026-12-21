@@ -214,6 +214,7 @@ export function createBddApi(context: TestContext) {
 
   return {
     user,
+    authenticate,
     acceptStorageWrites,
 
     async readMe(nextUser: ApiTestUser): Promise<{

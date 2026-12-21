@@ -280,7 +280,7 @@ async fn run_serve(
     let shutdown = CancellationToken::new();
     let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
 
-    let direct_addrs = endpoint_direct_addrs(&endpoint);
+    let direct_addrs = endpoint_direct_addrs(&endpoint).await;
     let ready = json!({
         "type": "ready",
         "nodeId": node_id,

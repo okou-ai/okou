@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -27,9 +28,13 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -38,6 +43,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -50,6 +56,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
@@ -69,6 +76,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
@@ -193,9 +201,11 @@ class WorkspaceComputersScreenTest {
     private fun buildModel(
         service: RemoteDeviceDirectoryService,
         realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+        switches: WorkspaceFeatureSwitches = WorkspaceFeatureSwitches(readEnabled = { emptySet() }),
     ) =
         RemoteDeviceDirectoryModel(
             service = service,
+            featureSwitches = switches,
             authorized = { true },
             realtimeInvalidations = realtimeInvalidations,
             onSessionFailure = {},
@@ -339,6 +349,100 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithTag("computer-sharing-row").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("computer-rename-row").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("computer-delete-row").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun sessionButtonsWrapOnNarrowDetailAndRequirePresenceForTheirOwnHost() {
+        val device =
+            ownedDevice()
+                .copy(
+                    supportsTunnelV3 = true,
+                    serviceSessions = true,
+                    accessAllowed = false,
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                "shell",
+                                "Shell",
+                                null,
+                                supportsTerminal = true,
+                            ),
+                            RemoteDeviceConnectionInfo(
+                                "screen",
+                                "Screen",
+                                null,
+                                supportsRemoteDesktop = true,
+                            ),
+                        ),
+                )
+        val service =
+            StubDirectoryService(
+                devices = listOf(device),
+                hostPresenceHandler = { host ->
+                    RemoteDeviceHostPresence(
+                        if (host == "shell") RemoteDeviceHostLiveState.Online
+                        else RemoteDeviceHostLiveState.Offline,
+                    )
+                },
+            )
+        val switches = WorkspaceFeatureSwitches(readEnabled = { emptySet() })
+        val model = buildModel(service, switches = switches)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 1.35f),
+            ) {
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        initialComputerId = device.id,
+                        currentUserId = "user-1",
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose.onNodeWithText("Remote terminal").assertDoesNotExist()
+        compose.runOnIdle { switches.applyEffective(mapOf("computers" to true)) }
+        val desktop =
+            compose.onNodeWithText("Remote desktop").assertIsDisplayed().assertIsNotEnabled()
+        val terminal =
+            compose.onNodeWithText("Remote terminal").assertIsDisplayed().assertIsEnabled()
+        assertTrue(
+            terminal.getUnclippedBoundsInRoot().top >= desktop.getUnclippedBoundsInRoot().bottom,
+        )
+        terminal.performClick()
+        // A directory without a session backend keeps failed connection recovery in the viewer.
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        compose
+            .onNode(hasAnyAncestor(isDialog()) and hasText("Remote terminal"))
+            .assertIsDisplayed()
+        fun dispatchIme(visible: Boolean) {
+            compose.runOnIdle {
+                val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+                val ime = WindowInsets.Type.ime()
+                val insets = if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE
+                decor.dispatchApplyWindowInsets(
+                    WindowInsets.Builder().setInsets(ime, insets).setVisible(ime, visible).build(),
+                )
+            }
+        }
+
+        val back = compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
+        dispatchIme(true)
+        back.performClick()
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        dispatchIme(false)
+        back.performClick()
+        compose.onNodeWithText("Reconnect").assertDoesNotExist()
+        terminal.assertIsDisplayed()
+        terminal.performClick()
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        compose.runOnIdle { switches.markDisabled("computers") }
+        compose.onNodeWithText("Reconnect").assertDoesNotExist()
+        compose.onNodeWithText("Remote terminal").assertDoesNotExist()
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
     }
 
     @Test

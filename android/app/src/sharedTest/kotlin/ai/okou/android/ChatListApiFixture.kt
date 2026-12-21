@@ -22,6 +22,39 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 
+internal fun RecordedRequest.jsonBody(): JsonObject =
+    Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+
+internal fun FixtureHttpsServer.openSession(
+    authorizationScope: String = "",
+): Pair<WorkspaceIdentity, CanonicalWorkspaceSession> =
+    try {
+        server.start()
+        val identity =
+            WorkspaceIdentity(
+                server.url("/").toString(),
+                "user-a",
+                "session-a",
+                "org-a",
+                authorizationScope,
+            )
+        val service =
+            CanonicalWorkspaceSession(
+                identity,
+                WorkspaceTokenProvider { "fixture-token" },
+                ::testImageContext,
+                appVersion = TEST_APP_VERSION,
+            )
+        identity to service
+    } catch (error: Throwable) {
+        try {
+            close()
+        } catch (cleanup: Throwable) {
+            error.addSuppressed(cleanup)
+        }
+        throw error
+    }
+
 internal fun ChatListApiFixture.rowEventTail(
     beforeReadback: (Long) -> Unit = {},
 ): MutableList<Pair<Long, String>> {
@@ -52,21 +85,6 @@ internal fun RecordedRequest.rowEvent(
     return chatEventWire(id = id, seq = seq, thread = thread, kind = kind, extra = extra)
 }
 
-const val HISTORY_LAST_EVENT = "88888888-8888-4888-8888-888888888888"
-const val HISTORY_RUN = "99999999-9999-4999-8999-999999999999"
-
-fun historyEventWire(
-    id: String = HISTORY_LAST_EVENT,
-    seq: Long = 37,
-    thread: String = CHAT_PERSONAL,
-    type: String = "output.message",
-    payload: String = "{\"content\":\"**Native history** reply\"}",
-    run: String? = HISTORY_RUN,
-    revoke: String? = null,
-    createdAt: String = CHAT_DATE,
-): String =
-    """{"id":"$id","chatThreadId":"$thread","runId":${run?.let { "\"$it\"" } ?: "null"},"revokesEventId":${revoke?.let { "\"$it\"" } ?: "null"},"contextType":"web","contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":$seq,"createdAt":"$createdAt","eventType":"$type","payload":$payload}"""
-
 /** Only the external HTTP boundary is substituted; native owners/codec/cache/transport are real. */
 class ChatListApiFixture : Closeable {
     private val transport = FixtureHttpsServer()
@@ -74,21 +92,22 @@ class ChatListApiFixture : Closeable {
     @Volatile var beforeResponse: () -> Unit = {}
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
 
+    internal fun interceptCommand(handler: (RecordedRequest) -> MockResponse?) {
+        val previous = commandResponse
+        commandResponse = { request -> handler(request) ?: previous(request) }
+    }
+
     internal fun interceptCommandPath(
         path: String,
         method: String? = null,
         handler: (RecordedRequest) -> MockResponse?,
-    ) {
-        val previous = commandResponse
-        commandResponse = { request ->
-            if (
-                request.requestUrl?.encodedPath == path &&
-                    (method == null || request.method == method)
-            ) {
-                handler(request) ?: previous(request)
-            } else {
-                previous(request)
-            }
+    ) = interceptCommand { request ->
+        if (
+            request.requestUrl?.encodedPath == path && (method == null || request.method == method)
+        ) {
+            handler(request)
+        } else {
+            null
         }
     }
 
@@ -166,12 +185,12 @@ class ChatListApiFixture : Closeable {
     @Volatile var historyDetail: () -> MockResponse = { jsonResponse("""{"lastReadAt":null}""") }
     @Volatile
     var runActivity: (RecordedRequest) -> MockResponse = { request ->
-        val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+        val body = request.jsonBody()
         jsonResponse("""{"runId":${body.getValue("runId")},"status":"unavailable","messages":[]}""")
     }
     @Volatile
     var followup: (RecordedRequest) -> MockResponse = { request ->
-        val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+        val body = request.jsonBody()
         jsonResponse(
             """{"userEventId":${body.getValue("userEventId")},"followup":null,"status":"unavailable"}""",
         )
@@ -266,8 +285,7 @@ class ChatListApiFixture : Closeable {
                                 (segments[1] == "chat-drafts" ||
                                     segments[1] == "chat-threads" && segments.size == 3)
                         ) {
-                            composerDrafts[key] =
-                                Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                            composerDrafts[key] = request.jsonBody()
                             return MockResponse().setResponseCode(204)
                         }
                     }
@@ -318,31 +336,9 @@ class ChatListApiFixture : Closeable {
                     }
                 }
             }
-        try {
-            server.start()
-            identity =
-                WorkspaceIdentity(
-                    server.url("/").toString(),
-                    "user-a",
-                    "session-a",
-                    "org-a",
-                    "member",
-                )
-            service =
-                CanonicalWorkspaceSession(
-                    identity,
-                    WorkspaceTokenProvider { "fixture-token" },
-                    ::testImageContext,
-                    appVersion = TEST_APP_VERSION,
-                )
-        } catch (error: Throwable) {
-            try {
-                transport.close()
-            } catch (cleanup: Throwable) {
-                error.addSuppressed(cleanup)
-            }
-            throw error
-        }
+        val (openedIdentity, openedService) = transport.openSession("member")
+        identity = openedIdentity
+        service = openedService
     }
 
     override fun close() {

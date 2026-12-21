@@ -17,6 +17,7 @@ import {
   isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
+import { currentImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import {
   DEFAULT_IMAGE_MODEL,
   type ImageModel,
@@ -131,12 +132,14 @@ export const effectiveImageModel$ = computed(
       (updatedAt === null ||
         Date.parse(updatedAt) < Date.parse(confirmed.updatedAt))
     ) {
-      return confirmed.selectedImageModel ?? DEFAULT_IMAGE_MODEL;
+      return (
+        currentImageModelId(confirmed.selectedImageModel) ?? DEFAULT_IMAGE_MODEL
+      );
     }
     return (
-      preference.selectedExpandedImageModel ??
-      preference.selectedImageModel ??
-      DEFAULT_IMAGE_MODEL
+      currentImageModelId(
+        preference.selectedExpandedImageModel ?? preference.selectedImageModel,
+      ) ?? DEFAULT_IMAGE_MODEL
     );
   },
 );

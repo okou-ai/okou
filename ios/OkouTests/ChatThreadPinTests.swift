@@ -40,9 +40,43 @@ final class ChatThreadPinTests: XCTestCase {
     XCTAssertEqual(Set(moves.compactMap { UUID(uuidString: $0.eventID) }).count, 2)
   }
 
+  func testProjectPinsKeepTheirNeighborsAndConfirmedOrderAcrossDisclosure() async throws {
+    let fixture = PinOrderFixture()
+    let store = fixture.http.workspace()
+    defer { await store.close().value }
+    await store.list.refresh()
+    await store.projects.activate()
+    let project = PinOrderFixture.project
+    let first = PinOrderFixture.id(4)
+    let second = PinOrderFixture.id(5)
+    let initial = try store.graph.get(store.sidebar.presentation)
+    let group = try XCTUnwrap(initial.projects.first)
+    XCTAssertNil(group.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(
+      initial.pinNeighbors(of: second), .init(above: first, below: nil, projectID: project))
+
+    store.projects.toggle(project)
+    let opened = try XCTUnwrap(group.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(opened.threadIDs, [first, second])
+    store.selectChat(second)
+    store.projects.toggle(project)
+    await store.list.movePinned(second, beside: first, placement: .before, projectID: project)
+    await store.list.refresh(waitForCurrent: true)
+    let updated = try store.graph.get(store.sidebar.presentation)
+    XCTAssertEqual(fixture.writes.map(\.threadID), [second])
+    XCTAssertEqual(
+      updated.pinNeighbors(of: second), .init(above: nil, below: first, projectID: project))
+    XCTAssertEqual(try pinnedRows(store), (1...3).map(PinOrderFixture.id))
+    store.projects.toggle(project)
+    let reopened = try XCTUnwrap(
+      updated.projects.first?.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(reopened.threadIDs, [second, first])
+    XCTAssertEqual(store.selectedThreadID, second)
+  }
+
   private func pinnedRows(_ store: WorkspaceStore) throws -> [String] {
-    try store.sidebar.stateStore.get(store.sidebar.presentation).chats.rows
-      .filter(\.isPinned).map(\.id)
+    try store.sidebar.stateStore.get(store.sidebar.presentation).chats.threads
+      .filter { store.sidebar.row(for: $0).marks.isPinned }.map(\.id)
   }
 }
 

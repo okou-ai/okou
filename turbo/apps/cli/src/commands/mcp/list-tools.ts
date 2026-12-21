@@ -26,7 +26,10 @@ export async function listConnectorTools(routes: readonly McpConnector[]) {
       for (const tool of result.value) {
         if (
           !toolNameSchema.safeParse(tool.name).success ||
-          !productAllowsTool(route.slug, tool.name)
+          !productAllowsTool(route.slug, tool.name, {
+            enabled: allowed.has("forward"),
+            endpoint: route.endpoint,
+          })
         )
           continue;
         tools.push({

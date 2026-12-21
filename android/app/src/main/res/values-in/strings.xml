@@ -53,7 +53,9 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">%1$d lampiran akan dihapus dari draf sebelum dikirim:</item>
     </plurals>
-    <string name="elicitation_title">Tindakan diperlukan</string>
+    <string name="elicitation_grant_title">Izinkan %1$s menggunakan %2$s?</string>
+    <string name="elicitation_grant_scope">Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini.</string>
+    <string name="elicitation_allow">Izinkan dan lanjutkan</string>
     <string name="elicitation_answer">Jawab</string>
     <string name="elicitation_decline">Tolak</string>
     <string name="elicitation_decline_answer">Tolak menjawab</string>
@@ -77,7 +79,6 @@
     <string name="elicitation_min_length">Minimal %1$s karakter.</string>
     <string name="elicitation_min_number">Minimal %1$s.</string>
     <string name="elicitation_select_at_least_one">Pilih setidaknya satu opsi.</string>
-    <string name="elicitation_view_details">Lihat detail</string>
     <string name="elicitation_load_failed">Tidak dapat memuat permintaan ini.</string>
     <string name="elicitation_notify_approval">Kirim persetujuan tersimpan ke obrolan</string>
     <string name="elicitation_notify_refusal">Kirim penolakan tersimpan ke obrolan</string>

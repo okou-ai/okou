@@ -21,7 +21,18 @@ data class ImageToolOption(
 )
 
 const val dataRouterProtocolVersion = "2026-07-28"
-const val defaultImageToolModel = "gpt-image-2"
+const val defaultImageToolModel = "google/gemini-nano-banana-3"
+
+fun currentImageToolModel(id: String?): String? =
+    when (id) {
+        "gpt-image-2" -> "openai/gpt-image-2.6-sunburst"
+        "gpt-image-2.5-flare" -> "openai/gpt-image-2.6-sunburst"
+        "gpt-image-2.5-sunburst" -> "openai/gpt-image-2.6-sunburst"
+        "fal-ai/nano-banana-2" -> "google/gemini-nano-banana-3"
+        "google/nano-banana-2-lite" -> "google/gemini-nano-banana-3"
+        "google/gemini-nano-banana-2.1" -> "google/gemini-nano-banana-3"
+        else -> id
+    }
 
 fun imageToolPaidModelsAllowed(planKey: String?): Boolean =
     planKey != null && planKey != "limited-free-1"
@@ -29,52 +40,12 @@ fun imageToolPaidModelsAllowed(planKey: String?): Boolean =
 val imageToolOptions =
     listOf(
         ImageToolOption(
-            "gpt-image-2",
-            "GPT Image 2",
-            "\$\$\$",
-            false,
-            true,
-            ImageToolVendor.OPEN_AI,
-        ),
-        ImageToolOption(
-            "gpt-image-2.5-flare",
-            "GPT Image 2.5 Flare",
-            "\$\$\$",
-            true,
-            true,
-            ImageToolVendor.OPEN_AI,
-        ),
-        ImageToolOption(
-            "gpt-image-2.5-sunburst",
-            "GPT Image 2.5 Sunburst",
-            "\$\$\$",
-            true,
-            true,
-            ImageToolVendor.OPEN_AI,
-        ),
-        ImageToolOption(
             "openai/gpt-image-2.6-sunburst",
             "GPT Image 2.6 Sunburst",
             "\$\$\$",
             true,
             true,
             ImageToolVendor.OPEN_AI,
-        ),
-        ImageToolOption(
-            "google/nano-banana-2-lite",
-            "Nano Banana 2 Lite",
-            "\$\$",
-            false,
-            true,
-            ImageToolVendor.GOOGLE,
-        ),
-        ImageToolOption(
-            "google/gemini-nano-banana-2.1",
-            "Nano Banana 2.1",
-            "\$\$",
-            false,
-            true,
-            ImageToolVendor.GOOGLE,
         ),
         ImageToolOption(
             "google/gemini-nano-banana-3",
@@ -117,6 +88,30 @@ val imageToolOptions =
             ImageToolVendor.BLACK_FOREST_LABS,
         ),
         ImageToolOption(
+            "gpt-image-2",
+            "GPT Image 2",
+            "\$\$\$",
+            false,
+            false,
+            ImageToolVendor.OPEN_AI,
+        ),
+        ImageToolOption(
+            "gpt-image-2.5-flare",
+            "GPT Image 2.5 Flare",
+            "\$\$\$",
+            true,
+            false,
+            ImageToolVendor.OPEN_AI,
+        ),
+        ImageToolOption(
+            "gpt-image-2.5-sunburst",
+            "GPT Image 2.5 Sunburst",
+            "\$\$\$",
+            true,
+            false,
+            ImageToolVendor.OPEN_AI,
+        ),
+        ImageToolOption(
             "fal-ai/flux-pro/v1.1",
             "Flux Pro v1.1",
             "\$\$\$",
@@ -157,7 +152,23 @@ val imageToolOptions =
             false,
             ImageToolVendor.GOOGLE,
         ),
+        ImageToolOption(
+            "google/nano-banana-2-lite",
+            "Nano Banana 2 Lite",
+            "\$\$",
+            false,
+            false,
+            ImageToolVendor.GOOGLE,
+        ),
         ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\$\$\$", true, false, null),
+        ImageToolOption(
+            "google/gemini-nano-banana-2.1",
+            "Nano Banana 2.1",
+            "\$\$",
+            false,
+            false,
+            ImageToolVendor.GOOGLE,
+        ),
     )
 
-val publicImageToolOptions = imageToolOptions.take(11)
+val publicImageToolOptions = imageToolOptions.take(6)

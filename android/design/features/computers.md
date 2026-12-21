@@ -49,8 +49,9 @@ unfiltered `Computers` tab when the search query is empty:
   admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
   an `open_in_new` icon (hidden while failed or when workspace concurrency is
   unlimited) that opens the workspace Computers web page via
-  [External links](../shared/layout-and-navigation.md#external-links) (showing
-  `Couldn’t open a browser.` on launch failure).
+  [Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  (falling back to Custom Tabs and showing `Couldn’t open a browser.` on launch
+  failure).
 - **Concurrency summary:** Top-aligned tabular-digit KPIs (`headlineSmall`
   `Medium` `OnSurface` numerals, or `titleMedium` `Medium` when stacked, paired
   with `8dp` legend dots matching the 3-segment bar for `Working for you`,
@@ -96,6 +97,71 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 | Sharing            | Shown for owned computers supporting team sharing. `ListItem` showing `Only me`, `Whole organization`, or `N members`, opening the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
 | Connections        | Read-only segmented list of linked connections with connection name and last-seen time.                                                                                                                          |
 | Management actions | Owned computers only: `Rename` opening the shared adaptive panel and destructive `Delete computer` opening the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).     |
+
+### Personal remote sessions
+
+Under the identity header, place a filled `Remote desktop` button
+(`desktop_windows`) and an outlined `Remote terminal` button (`terminal`).
+Use a filled button when only one mode is available. Wrap actions when needed.
+Show these actions only while the workspace’s existing `computers` switch is
+enabled. Retire the viewer if the switch is turned off. Show only modes
+advertised by a connection on a computer supporting interactive service
+sessions. Enable each owned mode only for a matching online connection.
+For a shared computer, confirm reachability and membership on open. Personal
+access leaves Agent access unchanged.
+
+Open one full-window viewer over the current detail, including on tablets.
+Verify the current workspace when required and authorize only the selected
+operation. Show `Connecting…` until the host responds. Use the shared small
+app bar with Back, mode title, computer name and status, and a More menu for
+the other available mode. Switching releases the previous connection. Keep
+the screen private in system previews.
+
+- **Remote desktop.** Keep `Connecting…` visible while the host waits for
+  screen sharing permission (up to 90 seconds). Back cancels the attempt.
+  Fit the display without changing its aspect ratio.
+  Pinch to zoom, pan the enlarged image and use `Fit to screen` to reset.
+  In portrait, offer a separate touchpad for relative movement, tap for
+  left-click, long press for right-click and two-finger scrolling. Keep
+  tracking a drag when it reverses direction and retain fractional movement
+  during slow scrolling. Two-finger gestures on the display or touchpad never
+  click, even if both fingers lift before zooming or scrolling starts. A
+  single tap on the display targets that pixel. Expose the display to accessibility
+  services as `Remote desktop`. In short windows prioritize the display.
+  Keep the zoomed display in bounds as the window or keyboard changes size.
+  Offer keyboard input and fullscreen. Send committed text before subsequent
+  keys such as Enter, without forwarding IME composition. Start in control. `View only` stops
+  remote input while preserving local zoom. `Take control` enables input.
+- **Remote terminal.** Create when no shell exists on first entry, attach
+  the only shell or present the shared adaptive `Terminal sessions` panel
+  for multiple choices. On refresh, keep the relative order of surviving
+  shells, update their titles and append new shells. Use the same name or
+  numbered fallback in the picker and the end confirmation. Prefer the last
+  shell confirmed by the host on reconnect. Expose
+  switch, `New terminal` and `End terminal` here. Use the shared confirmation
+  dialog before ending a specific terminal and explain that running commands
+  stop for everyone. Back only closes the viewer. Show `View only` until the
+  host confirms control. Offer `Take control`, native IME, hardware keys and
+  a scrollable shortcut strip. Only the controller sends input or size changes.
+  Shortcuts honor the shell's cursor key mode and consume Ctrl just like
+  physical keys.
+  If the previous shell exits during a switch or creation, wait for the
+  host's reply before offering another choice or enabling input.
+  Send accepted keystrokes in order before a shell switch. Discard queued
+  input if control is revoked. Keep the host grid aligned with the latest
+  local size even when the keyboard opens and closes before the host replies.
+- **Recovery.** Disconnect the active session on pause, even if the app
+  resumes before the next frame. Clear live output on interruption. Offer
+  explicit `Reconnect` on interruption, with fresh access checks. Never replay
+  input. Explain denial, offline or unsupported hosts at the viewer. A
+  missing or no longer shared connection shows the same access message as
+  a denied session, without disclosing whether the computer exists. Retire
+  the viewer on loss of workspace access, device removal or leaving detail.
+  System Back dismisses the keyboard, panel or fullscreen mode before closing
+  the viewer and restoring detail. The app bar Back button also dismisses a
+  visible keyboard first, keeping the session connected. An interruption ends
+  fullscreen mode. With the keyboard hidden, a single Back from the recovery
+  screen returns to computer detail.
 
 ### Agent access policy
 
@@ -162,6 +228,13 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
   focus to `Delete computer` on cancel.
 
 ## Verification
+
+- Check per-connection mode availability, owner vs. shared access, verification,
+  Back, mode switching, revocation and reconnect without stale frames or input.
+- Exercise desktop pointer positions at zoom, keyboard, touchpad and view-only
+  controls, and terminal creation, attach, takeover, switching and confirmed
+  termination. Check both viewers with the IME, landscape, split screen and
+  large fonts.
 
 - Verify `Computers` catalog entry, blank `All` 2×2 card (and `< 19em` / title
   overflow fallback to 4 segmented rows), `All` search `Top match` and

@@ -20,7 +20,6 @@ import {
 import {
   type ToolContinuation,
   consumeToolForm$,
-  permissionPrompt,
   refused,
   saveToolForm$,
 } from "./connector-tool-form.service";
@@ -147,7 +146,7 @@ export const runConnectorTool$ = command(
     const chat = chatThreadId ? { orgId, userId, chatThreadId } : null;
     const previous =
       request.action === "resume" && chat
-        ? await set(consumeToolForm$, chat, request, signal)
+        ? await set(consumeToolForm$, chat, request, undefined, signal)
         : null;
     const call = prepareCall(request, view, grant, previous);
     if ("status" in call) {
@@ -163,7 +162,6 @@ export const runConnectorTool$ = command(
       binding: view.binding,
       catalogHash: view.catalogHash,
     };
-    const account = run.email ?? connectionId;
     if (!allowed) {
       if (request.action !== "call") {
         return stale;
@@ -176,7 +174,7 @@ export const runConnectorTool$ = command(
         chat,
         {
           ...binding,
-          prompt: permissionPrompt(slug, toolName, server, account, input),
+          prompt: { kind: "okou" },
         },
         signal,
       );
@@ -203,7 +201,12 @@ export const runConnectorTool$ = command(
             payload: {
               ...payload,
               source: slug,
-              toolContext: [slug, toolName, server, account].join(" · "),
+              toolContext: [
+                slug,
+                toolName,
+                server,
+                run.email ?? connectionId,
+              ].join(" · "),
             },
           },
         },

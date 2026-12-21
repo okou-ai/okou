@@ -218,11 +218,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
 
     @Test
     fun coldSettingsConfirmsTheDefaultAndChoicesTogether() = withDefaultModel { api, fixture ->
-        val reads = AtomicInteger()
-        api.onCommand { req, prev ->
-            if (req.requestUrl?.encodedPath == MODELS_PATH) reads.incrementAndGet()
-            prev(req)
-        }
+        var reads = 0
         val releaseCatalog = gate()
         val m =
             model(
@@ -230,6 +226,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 service =
                     api.service.onModels {
                         releaseCatalog.await()
+                        reads++
                         api.service.userModels()
                     },
             )
@@ -251,16 +248,15 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         assertEquals(GPT, loaded.selected?.id)
         assertEquals(Effort.MEDIUM, loaded.effort)
         assertTrue(loaded.confirmedSelectionKnown)
-        assertEquals(1, reads.get())
-        m.showSettings(Dest.Instructions)
-        m.showSettings(Dest.ModelAccounts)
+        assertEquals(1, reads)
         m.showSettings(Dest.Account)
         advanceTimeBy(600_001)
-        assertEquals(1, reads.get())
+        assertEquals(1, reads)
         m.showSettings(null)
+        runCurrent()
+        assertEquals(2, reads)
         val refreshed = m.await { it.record?.lastRefreshMillis != loaded.record?.lastRefreshMillis }
         assertEquals(GPT, refreshed.selected?.id)
-        assertEquals(2, reads.get())
         assertTrue(fixture.writes.isEmpty())
     }
 

@@ -20,11 +20,11 @@ import {
 const context = testContext();
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function setupImagePage(image = true) {
+async function setupImagePage(image = true, path = "/") {
   const chat = mockTemplateChat();
   await setupPage({
     context,
-    path: "/",
+    path,
     featureSwitches: {
       [FeatureSwitchKey.ComposerImageCategories]: image,
     },
@@ -36,6 +36,7 @@ test("Image offers plain styles when image categories are off", async () => {
   await setupImagePage(false);
   const picker = within(await openCreateTab("Image"));
   const style = await picker.findByLabelText("Use template Emboss & Deboss");
+  expect(screen.queryByLabelText("Image size · Auto size")).toBeNull();
   expect(picker.queryByLabelText("Filter by category")).not.toBeInTheDocument();
   expect(
     picker.queryByLabelText("Use template Bauhaus"),
@@ -197,6 +198,21 @@ test("Image filters the posters and sends the selected style with the original b
   });
 });
 
+const technicalStyles = [
+  { title: "Exploded View", slug: "exploded-view" },
+  { title: "Technical Blueprint", slug: "technical-blueprint" },
+  { title: "Wireframe 3D", slug: "wireframe-3d" },
+  { title: "Cutaway View", slug: "cutaway-view" },
+  { title: "Flow Visualization", slug: "flow-visualization" },
+  { title: "Point Cloud", slug: "point-cloud" },
+  { title: "Clay Render", slug: "clay-render" },
+  { title: "X-Ray View", slug: "x-ray-view" },
+  { title: "Parametric Design", slug: "parametric-design" },
+  { title: "Low Poly", slug: "low-poly" },
+  { title: "Voxel Art", slug: "voxel-art" },
+  { title: "Topographic Map", slug: "topographic-map" },
+] as const;
+
 test.each([
   { category: "Poster", title: "Ukiyo-e", slug: "ukiyo-e-poster" },
   { category: "Poster", title: "Surrealism", slug: "surrealism-poster" },
@@ -204,19 +220,9 @@ test.each([
   { category: "Poster", title: "Kinetic Type", slug: "kinetic-type-poster" },
   { category: "Poster", title: "Cyanotype", slug: "cyanotype-poster" },
   { category: "Poster", title: "Screen Print", slug: "screen-print" },
-  { category: "3D & Technical", title: "Exploded View", slug: "exploded-view" },
-  {
-    category: "3D & Technical",
-    title: "Technical Blueprint",
-    slug: "technical-blueprint",
-  },
-  { category: "3D & Technical", title: "Wireframe 3D", slug: "wireframe-3d" },
-  { category: "3D & Technical", title: "Cutaway View", slug: "cutaway-view" },
-  {
-    category: "3D & Technical",
-    title: "Flow Visualization",
-    slug: "flow-visualization",
-  },
+  ...technicalStyles.map((style) => {
+    return { category: "3D & Technical", ...style };
+  }),
   {
     category: "Product & Material",
     title: "Precision Minimalism",
@@ -277,6 +283,36 @@ test.each([
     title: "Carbon Fiber",
     slug: "carbon-fiber",
   },
+  {
+    category: "Product & Material",
+    title: "Natural Wood",
+    slug: "natural-wood",
+  },
+  {
+    category: "Product & Material",
+    title: "Grained Leather",
+    slug: "grained-leather",
+  },
+  {
+    category: "Product & Material",
+    title: "Frosted Glass",
+    slug: "frosted-glass",
+  },
+  {
+    category: "Product & Material",
+    title: "Silk Satin",
+    slug: "silk-satin",
+  },
+  {
+    category: "Product & Material",
+    title: "Pearlescent Finish",
+    slug: "pearlescent-finish",
+  },
+  {
+    category: "Product & Material",
+    title: "Embossed Paper",
+    slug: "embossed-paper",
+  },
 ])(
   "$category sends $title with the original brief",
   async ({ category, title, slug }) => {
@@ -310,7 +346,42 @@ test.each([
   },
 );
 
-test("Product & Material shows the twelve styles in order", async () => {
+test("3D & Technical shows all twelve styles in order with matching All covers", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  const titles = technicalStyles.map(({ title }) => {
+    return title;
+  });
+  const all = within(await picker.findByRole("tabpanel", { name: "All" }));
+  const allTitles = all.getAllByLabelText(/^Preview template /u).map((card) => {
+    return card.textContent;
+  });
+  const start = allTitles.indexOf("Exploded View");
+  expect(allTitles.slice(start, start + titles.length)).toStrictEqual(titles);
+  const covers = titles.map((title) => {
+    return all.getByLabelText(`Preview template ${title}`).querySelector("img")
+      ?.src;
+  });
+
+  click(getAction("tab", "3D & Technical", panel));
+  const technical = within(
+    await picker.findByRole("tabpanel", { name: "3D & Technical" }),
+  );
+  const cards = technical.getAllByLabelText(/^Preview template /u);
+  expect(
+    cards.map((card) => {
+      return card.textContent;
+    }),
+  ).toStrictEqual(titles);
+  expect(
+    cards.map((card) => {
+      return card.querySelector("img")?.src;
+    }),
+  ).toStrictEqual(covers);
+});
+
+test("Product & Material shows the eighteen styles in order", async () => {
   await setupImagePage();
   const panel = await openCreateTab("Image");
   const picker = within(panel);
@@ -319,8 +390,7 @@ test("Product & Material shows the twelve styles in order", async () => {
     .map((card) => {
       return card.textContent;
     });
-  const expectedBatchTitles = [
-    "Screen Print",
+  const productMaterialOrder = [
     "Precision Minimalism",
     "Functional Design",
     "Glassmorphism",
@@ -333,7 +403,14 @@ test("Product & Material shows the twelve styles in order", async () => {
     "Fluted Glass",
     "Soft Textile",
     "Carbon Fiber",
+    "Natural Wood",
+    "Grained Leather",
+    "Frosted Glass",
+    "Silk Satin",
+    "Pearlescent Finish",
+    "Embossed Paper",
   ];
+  const expectedBatchTitles = ["Screen Print", ...productMaterialOrder];
   expect(
     expectedBatchTitles.map((title) => {
       return [
@@ -348,6 +425,13 @@ test("Product & Material shows the twelve styles in order", async () => {
       return [title, 1];
     }),
   );
+  const productMaterialStart = allTitles.indexOf(productMaterialOrder[0]);
+  expect(
+    allTitles.slice(
+      productMaterialStart,
+      productMaterialStart + productMaterialOrder.length,
+    ),
+  ).toStrictEqual(productMaterialOrder);
   const tabs = await picker.findByRole("tablist", {
     name: "Filter by category",
   });
@@ -359,20 +443,7 @@ test("Product & Material shows the twelve styles in order", async () => {
     productMaterial.getAllByLabelText(/^Preview template /u).map((card) => {
       return card.textContent;
     }),
-  ).toStrictEqual([
-    "Precision Minimalism",
-    "Functional Design",
-    "Glassmorphism",
-    "Cyber Minimalism",
-    "Liquid Metal",
-    "Anodized Aluminium",
-    "Brushed Metal",
-    "Glazed Ceramic",
-    "Translucent Resin",
-    "Fluted Glass",
-    "Soft Textile",
-    "Carbon Fiber",
-  ]);
+  ).toStrictEqual(productMaterialOrder);
   expect(
     productMaterial.queryByLabelText("Preview template Screen Print"),
   ).not.toBeInTheDocument();
@@ -405,43 +476,62 @@ test("opening Image directly against an older catalog omits Product & Material",
   ).not.toBeInTheDocument();
 });
 
-test("Social media changes the layout on the inline template and sends the chosen size with the brief", async () => {
+async function chooseHeader() {
+  click(await findAction("button", "Image size · Auto size"));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Image size" }),
+  );
+  click(dialog.getByLabelText("X"));
+  click(dialog.getByLabelText("Header 1500 × 500"));
+  return findAction("button", "Image size · X · 1500 × 500");
+}
+
+test("a size applies to one image without a template and the next starts on Auto", async () => {
+  const chat = await setupImagePage();
+  const brief = "Introduce the new collection.";
+  await fill(await findComposerEditor(), brief);
+  await openCreateTab("Image");
+  await chooseHeader();
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.runPrompts).toStrictEqual([brief]);
+    expect(chat.selectedTemplates).toStrictEqual([]);
+    expect(chat.sentMessages[0]?.parts).toContainEqual(
+      expect.objectContaining({
+        type: "additional_info",
+        text: expect.stringContaining("1500x500 px (X header)"),
+      }),
+    );
+    expect(screen.queryByLabelText("Remove Image")).not.toBeInTheDocument();
+  });
+  await openCreateTab("Image");
+  await findAction("button", "Image size · Auto size");
+});
+
+test("replacing or removing a social design keeps the size selected in Image", async () => {
   const chat = await setupImagePage();
   const editor = await findComposerEditor();
   const brief = "Introduce the new collection.";
   await fill(editor, brief);
   const panel = await openCreateTab("Image");
-  const picker = within(panel);
   click(await findAction("tab", "Social media", panel));
   const cards = within(
-    await picker.findByRole("tabpanel", { name: "Social media" }),
+    await within(panel).findByRole("tabpanel", { name: "Social media" }),
   );
   expect(cards.getAllByLabelText(/^Preview template /u)).toHaveLength(16);
   await useImage(cards.getByLabelText("Preview template In Motion"));
   await expectInlineTemplate("In Motion");
+  await chooseHeader();
   await useImage(cards.getByLabelText("Preview template Solar Veil"));
-  const chip = await expectInlineTemplate("Solar Veil");
+  await expectInlineTemplate("Solar Veil");
   expect(editor).not.toHaveTextContent("In Motion");
-  click(within(chip).getByText("Solar Veil"));
-  const dialog = within(await screen.findByRole("dialog"));
-  click(dialog.getByLabelText("X"));
-  const header = dialog.getByLabelText("Header 1500 × 500");
-  expect(header.querySelector("img")?.src).toContain("solar-veil/header.webp");
-  click(header);
-  await findAction("button", "Solar Veil · X · Header 1500 × 500");
-  await useImage(cards.getByLabelText("Preview template In Motion"));
-  const inMotion = await findAction(
-    "button",
-    "In Motion · Instagram · Portrait post 1080 × 1350",
-  );
-  click(await findAction("button", "Remove template In Motion"));
+  click(await findAction("button", "Remove template Solar Veil"));
   await waitFor(() => {
-    expect(inMotion).not.toBeInTheDocument();
+    expect(editor).not.toHaveTextContent("Solar Veil");
   });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(editor).toHaveTextContent(brief);
+  await findAction("button", "Image size · X · 1500 × 500");
   await useImage(cards.getByLabelText("Preview template Solar Veil"));
-  await findAction("button", "Solar Veil · X · Header 1500 × 500");
+  await expectInlineTemplate("Solar Veil");
   expect(editor).toHaveTextContent(brief);
   click(await findAction("button", "Send"));
   await waitFor(() => {
@@ -449,23 +539,23 @@ test("Social media changes the layout on the inline template and sends the chose
     expect(chat.selectedTemplates).toStrictEqual([
       {
         type: "illustration",
-        selection: { illustrationStyleId: "social-image:solar-veil:X:header" },
+        selection: { illustrationStyleId: "social-image:solar-veil" },
       },
     ]);
+    expect(chat.sentMessages[0]?.parts).toContainEqual(
+      expect.objectContaining({
+        type: "additional_info",
+        text: expect.stringContaining("1500x500 px (X header)"),
+      }),
+    );
   });
 });
 
-test("Escape returns focus to the social template without changing the selected size", async () => {
-  await setupImagePage();
-  const panel = await openCreateTab("Image");
-  click(await findAction("tab", "Social media", panel));
-  await useImage(
-    await within(panel).findByLabelText("Preview template Solar Veil"),
-  );
-  const trigger = await findAction(
-    "button",
-    "Solar Veil · Instagram · Portrait post 1080 × 1350",
-  );
+test("Escape cancels browsing and Auto clears the chosen size", async () => {
+  const chat = await setupImagePage();
+  await fill(await findComposerEditor(), "Draw an ocean.");
+  await openCreateTab("Image");
+  const trigger = await chooseHeader();
   const user = userEvent.setup({ delay: null });
   await user.click(trigger);
   const dialog = await screen.findByRole("dialog");
@@ -477,8 +567,53 @@ test("Escape returns focus to the social template without changing the selected 
   });
   await user.keyboard("{Enter}");
   const reopened = within(await screen.findByRole("dialog"));
-  expect(reopened.getByLabelText("Portrait post 1080 × 1350")).toHaveAttribute(
+  expect(reopened.getByLabelText("Header 1500 × 500")).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  click(reopened.getByText("Auto size"));
+  await findAction("button", "Image size · Auto size");
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.sentMessages[0]?.parts).toContainEqual(
+      expect.objectContaining({
+        type: "additional_info",
+        text: "Create an image.",
+      }),
+    );
+  });
+});
+
+test("on mobile the model and size open independently and show the selected ratio", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(width < 640px)";
+  });
+  await setupImagePage(true, "/?compose=1");
+  await openCreateTab("Image");
+  const model = await findAction("button", "Image generation");
+  await waitFor(() => {
+    expect(model).toBeEnabled();
+  });
+  click(model);
+  const drawer = within(
+    await screen.findByRole("dialog", { name: "Image generation" }),
+  );
+  click(drawer.getByText("Qwen Image 3"));
+  await waitFor(() => {
+    expect(model).toHaveTextContent("Qwen Image 3");
+  });
+  click(await findAction("button", "Image size · Auto size"));
+  const size = within(
+    await screen.findByRole("dialog", { name: "Image size" }),
+  );
+  click(size.getByLabelText("Portrait post 1080 × 1350"));
+  const selected = await findAction(
+    "button",
+    "Image size · Instagram · 1080 × 1350",
+  );
+  expect(selected).toHaveTextContent("4:5");
+  expect(model).toHaveTextContent("Qwen Image 3");
+  click(await findAction("button", "Remove Image"));
+  await openCreateTab("Image");
+  await findAction("button", "Image size · Auto size");
 });

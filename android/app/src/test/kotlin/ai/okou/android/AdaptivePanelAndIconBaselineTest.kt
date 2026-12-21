@@ -62,6 +62,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -453,6 +454,56 @@ class AdaptivePanelAndIconBaselineTest {
     @Config(qualifiers = "en-rUS-w420dp-h800dp")
     fun paletteSelectionSheetKeepsTwoColumnsWithoutMidWordWrappingWhenUnconstrained() =
         assertPaletteLayout(twoColumns = true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.LEGACY)
+    fun illustratedGroupFitsTheResultViewportOrFallsBackToText() {
+        val height = mutableStateOf(360.dp)
+        setOkouContent {
+            ContentEmpty(
+                R.string.chat_empty_unread,
+                viewportHeight = height.value,
+                modifier = Modifier.width(300.dp).height(height.value).testTag("empty_viewport"),
+                horizontalInset = 16.dp,
+            )
+        }
+        val viewport = tag("empty_viewport")
+        val image = tag("content-empty-illustration")
+        val label = text("No unread chats")
+
+        val frame = viewport.bounds()
+        val art = image.assertIsDisplayed().bounds()
+        assertEquals(130f, (art.bottom - art.top).value, 1f)
+        assertTrue(art.right - art.left <= 160.dp)
+        val textBounds = label.bounds()
+        assertEquals(16.dp, textBounds.top - art.bottom)
+        val illustratedStyle = label.textLayoutResult().layoutInput.style
+        assertEquals(OkouTypography.titleMedium.fontSize, illustratedStyle.fontSize)
+        assertEquals(OkouTypography.titleMedium.lineHeight, illustratedStyle.lineHeight)
+        assertEquals(OkouTypography.titleMedium.letterSpacing, illustratedStyle.letterSpacing)
+        assertEquals(FontWeight.Medium, illustratedStyle.fontWeight)
+        val spareTop = art.top - frame.top - 16.dp
+        val spareBottom = frame.bottom - textBounds.bottom - 16.dp
+        assertEquals((spareTop * 1.5f).value, spareBottom.value, 1.dp.value)
+
+        compose.runOnIdle { height.value = 178.dp }
+        val compactArt = image.assertIsDisplayed().bounds()
+        assertEquals(91f, (compactArt.bottom - compactArt.top).value, 1f)
+        assertTrue(compactArt.right - compactArt.left <= 112.dp)
+        assertEquals(12.dp, label.bounds().top - compactArt.bottom)
+
+        compose.runOnIdle { height.value = 122.dp }
+        image.assertDoesNotExist()
+        val fallback = label.assertIsDisplayed().bounds()
+        val shortFrame = viewport.bounds()
+        assertEquals(16.dp, fallback.left - shortFrame.left)
+        assertEquals(24.dp, fallback.top - shortFrame.top)
+        assertEquals(
+            illustratedStyle.copy(textAlign = TextAlign.Start),
+            label.textLayoutResult().layoutInput.style,
+        )
+    }
 
     private fun setOkouContent(content: @Composable () -> Unit) {
         compose.setContent { OkouTheme(false, content = content) }

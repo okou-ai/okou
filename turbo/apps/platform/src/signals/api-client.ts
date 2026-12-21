@@ -4,8 +4,7 @@
  * Replaces raw fetch$ usage with typed tRPC-backed clients that provide
  * compile-time type checking for request/response shapes.
  */
-import { command, computed, state } from "ccstate";
-import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
+import { computed } from "ccstate";
 import type {
   ClientRouter,
   InitClientArgs,
@@ -48,41 +47,6 @@ function createClerkTokenProvider(
   };
 }
 
-function createApiClientFactory(
-  getToken: AuthTokenProvider,
-  useCloudflare: boolean,
-): ApiClientFactory {
-  return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
-    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
-    return createAuthedContractClient(contract, {
-      getToken: options?.getToken ?? getToken,
-      getTokenGuard: options?.getTokenGuard,
-      baseUrl: apiBaseUrl,
-      clientVersion: __OKOU_APP_VERSION__,
-      useCloudflare,
-      resolvePath: (path) => {
-        const url = new URL(path, apiBaseUrl);
-        return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
-      },
-      getVercelProtectionBypass: () => {
-        return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
-      },
-    });
-  };
-}
-
-// Keep bootstrap, update and reset independent of the route they control.
-export const featureSwitchClient$ = computed((get) => {
-  const getToken = createClerkTokenProvider(get(clerk$));
-  return createApiClientFactory(getToken, false)(featureSwitchesContract);
-});
-
-const cloudflareApi$ = state(false);
-
-export const setCloudflareApi$ = command(({ set }, enabled: boolean) => {
-  set(cloudflareApi$, enabled);
-});
-
 /**
  * Factory signal for creating typed tRPC-backed clients.
  *
@@ -102,5 +66,20 @@ export const setCloudflareApi$ = command(({ set }, enabled: boolean) => {
  */
 export const apiClient$ = computed((get) => {
   const getToken = createClerkTokenProvider(get(clerk$));
-  return createApiClientFactory(getToken, get(cloudflareApi$));
+  return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
+    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
+    return createAuthedContractClient(contract, {
+      getToken: options?.getToken ?? getToken,
+      getTokenGuard: options?.getTokenGuard,
+      baseUrl: apiBaseUrl,
+      clientVersion: __OKOU_APP_VERSION__,
+      resolvePath: (path) => {
+        const url = new URL(path, apiBaseUrl);
+        return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
+      },
+      getVercelProtectionBypass: () => {
+        return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
+      },
+    });
+  };
 });

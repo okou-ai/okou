@@ -18,7 +18,7 @@ node ios/Tools/ComputerClient/build.mjs
 
 Review the sources and all three resources together. Keep the generated JavaScript and WebAssembly from the same build. The bundler rejects desktop code in the terminal document.
 
-Xcode uses the compressed module as a build input. The app target expands it into `ComputerTunnel.wasm` and packages only the raw module. This avoids passing a gzip stream through the isolated WebKit world, which can reject the stream before the first connection. The hosted resource test compiles the bundled module in that world and verifies its iroh entry point.
+Xcode uses the compressed module as a build input. The app target expands it into `ComputerTunnel.wasm` and packages only the raw module. This avoids passing a gzip stream through the isolated WebKit world, which can reject the stream before the first connection.
 
 Check a new and an existing chat with the workspace's `computers` switch off and on. The composer has a single leading Add button. Open it and check that the connector tools still offer Cloud browser. Manage devices only from Settings → Connections. With the switch off, open Remote devices there. With it on, open Computers there.
 

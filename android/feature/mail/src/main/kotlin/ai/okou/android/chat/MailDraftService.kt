@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.bounded
+import ai.okou.android.api.generated.mail.GmailApproval as WireGmailApproval
 import ai.okou.android.api.generated.mail.MailApi
 import ai.okou.android.api.generated.mail.MailDraftBatch as WireMailDraftBatch
 import ai.okou.android.api.generated.mail.MailDraftBatchDraftsItem as WireMailDraftBatchItem
@@ -25,12 +26,15 @@ import ai.okou.android.api.generated.mail.MailReviewDraftBouncesItemReason as Wi
 import ai.okou.android.api.generated.mail.MailReviewDraftProvider as WireReviewProvider
 import ai.okou.android.api.generated.mail.MailReviewDraftStatus as WireReviewStatus
 import ai.okou.android.api.generated.mail.MailReviewItem as WireMailReviewItem
+import ai.okou.android.api.generated.mail.ReviewedSendRequest
+import ai.okou.android.api.generated.mail.ReviewedSendRequestAnswer
 import ai.okou.android.api.generated.mail.SendMailDraftsRequest as WireSendMailDraftsRequest
 import ai.okou.android.api.generated.mail.SendMailDraftsResponse as WireSendMailDraftsResponse
 import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItem as WireBatchSendResult
 import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItemOutcome as WireBatchSendOutcome
 import android.net.Uri
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
@@ -280,6 +284,8 @@ interface MailDraftService {
 
     suspend fun send(id: String): MailDraft
 
+    suspend fun sendReviewed(id: String, messageId: String, answer: GmailAnswer?): GmailSendResult
+
     suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse
 
     suspend fun delete(id: String)
@@ -308,6 +314,44 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
 
     override suspend fun send(id: String): MailDraft =
         transport.write(service) { sendMailDraft(it, id) }.draftFor(id)
+
+    override suspend fun sendReviewed(
+        id: String,
+        messageId: String,
+        answer: GmailAnswer?,
+    ): GmailSendResult =
+        transport.write(service) { token ->
+            val request =
+                ReviewedSendRequest(
+                    messageId,
+                    answer?.let { ReviewedSendRequestAnswer(it.requestId, it.choice) },
+                )
+            // Decode inside the non-retrying write boundary so malformed responses remain
+            // uncertain.
+            val response = sendReviewedDraft(token, id, request)
+            val result =
+                when (response.code()) {
+                    200 -> {
+                        val body = response.body() ?: throw ApiFailure.IncompatibleResponse()
+                        val draft =
+                            transport.json
+                                .decodeFromJsonElement(WireMailDraftResponse.serializer(), body)
+                                .draftFor(id)
+                        if (draft.provider != MailDraftProvider.GMAIL)
+                            throw ApiFailure.IncompatibleResponse()
+                        GmailSendResult.Updated(draft)
+                    }
+                    202 -> {
+                        val body = response.body() ?: throw ApiFailure.IncompatibleResponse()
+                        transport.json
+                            .decodeFromJsonElement(WireGmailApproval.serializer(), body)
+                            .approval()
+                    }
+                    204 -> GmailSendResult.Declined
+                    else -> throw ApiFailure.IncompatibleResponse()
+                }
+            Response.success(result)
+        }
 
     override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
         transport.write(service) { sendMailDrafts(it, WireSendMailDraftsRequest(ids)) }.toDomain()
@@ -396,6 +440,61 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
         return mailDraft.toDomain()
     }
 }
+
+private fun WireGmailApproval.approval(): GmailSendResult.Approval {
+    val schema = payload.requestedSchema
+    val field = schema.properties["approval_choice"]
+    if (
+        !runCatching { UUID.fromString(requestId).toString().equals(requestId, ignoreCase = true) }
+            .getOrDefault(false) ||
+            payload.source != "gmail" ||
+            payload.message.isBlank() ||
+            schema.type != "object" ||
+            schema.properties.size != 1 ||
+            field?.type != "string"
+    )
+        throw ApiFailure.IncompatibleResponse()
+
+    val names = field.enumNames
+    val values = field.enum
+    val titled = field.oneOf
+    val options =
+        when {
+            titled != null && values == null && names == null ->
+                titled.map { GmailChoice(it.const, it.title) }
+            values != null && titled == null && (names == null || names.size == values.size) ->
+                values.mapIndexed { index, value -> GmailChoice(value, names?.get(index) ?: value) }
+            else -> throw ApiFailure.IncompatibleResponse()
+        }
+    val allow =
+        options.singleOrNull { it.value == "ALLOW_ONCE" } ?: throw ApiFailure.IncompatibleResponse()
+    val deny =
+        options.singleOrNull { it.value == "DENY_ONCE" } ?: throw ApiFailure.IncompatibleResponse()
+    val persistent = options.filter { it.value in persistentGmailChoices }
+    if (
+        persistent.size + 2 != options.size ||
+            options.distinctBy { it.value }.size != options.size ||
+            options.any { it.label.isBlank() }
+    )
+        throw ApiFailure.IncompatibleResponse()
+    return GmailSendResult.Approval(
+        requestId,
+        payload.message,
+        field.title,
+        field.description,
+        allow,
+        deny,
+        persistent,
+    )
+}
+
+private val persistentGmailChoices =
+    setOf(
+        "ALLOW_RESOURCE_ALWAYS",
+        "ALLOW_TOOL_ALWAYS",
+        "ALLOW_AUDIENCE_ALWAYS",
+        "ALLOW_OWNER_ALWAYS",
+    )
 
 private fun WireMailDraftBatch.toDomain() =
     MailDraftBatch(title = title, drafts = drafts.map(WireMailDraftBatchItem::toDomain))

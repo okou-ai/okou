@@ -5,6 +5,7 @@ use api_contracts::generated::constants::client::headers::{
 use api_contracts::generated::constants::client::types::CLIENT_TYPE_GUEST_AGENT;
 use guest_agent::error::AgentError;
 use httpmock::prelude::*;
+use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, http_response};
 use serde::{Serialize, Serializer};
 use serde_json::json;
 use std::sync::{
@@ -258,20 +259,44 @@ async fn post_json_retry_then_succeed() {
 }
 
 #[tokio::test]
-async fn post_json_retry_exhausted() {
+async fn post_json_retry_exhaustion_reports_the_last_status() {
     let api = SharedApiMock::new().await;
     let server = api.server();
 
     let mock = server.mock(|when, then| {
         when.method(POST).path("/test/exhaust");
-        then.status(500);
+        then.respond_with(retry_then_response(2, http_status(429)));
     });
 
     let url = api.url("/test/exhaust");
     let result = http_client!().post_json(&url, &json!({}), 3).await;
 
     mock.assert_calls_async(3).await;
-    assert!(result.is_err());
+    assert!(matches!(
+        result,
+        Err(AgentError::Http(message)) if message.ends_with("(last attempt: HTTP 429)")
+    ));
+}
+
+#[tokio::test]
+async fn post_json_disconnect_supersedes_an_earlier_status() {
+    let _guard = lock_test_state().await;
+    let server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::Respond(http_response("503 Service Unavailable", b"")),
+        RawHttpAction::Disconnect,
+    ])
+    .await;
+    let url = server.url();
+    let error = http_client!()
+        .post_json(&url, &json!({}), 2)
+        .await
+        .unwrap_err();
+
+    server.assert_finished().await;
+    assert_eq!(
+        error.to_string(),
+        format!("http: POST failed after 2 attempts to {url} (last attempt: transport error)")
+    );
 }
 
 #[tokio::test]

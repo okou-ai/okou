@@ -20,6 +20,11 @@
   ],
   "templates": [
     {
+      "slug": "beauty-mistgallery",
+      "resourceId": "template:beauty-mistgallery",
+      "storageId": "9e40cd3d-5cfa-5017-bf82-435e1160a395"
+    },
+    {
       "slug": "beauty-riot",
       "resourceId": "template:beauty-riot",
       "storageId": "ce512599-0ccb-54f9-8c34-551baf497625"
@@ -30,9 +35,29 @@
       "storageId": "383682e1-c556-5851-9132-fe97fab27ce5"
     },
     {
+      "slug": "consumer-limelight",
+      "resourceId": "template:consumer-limelight",
+      "storageId": "725a4ebe-560f-5a5e-bb66-e2a12733b66f"
+    },
+    {
+      "slug": "creative-driftwall",
+      "resourceId": "template:creative-driftwall",
+      "storageId": "e948c7a9-3667-544f-9117-9965306cb5bf"
+    },
+    {
       "slug": "creative-orbit",
       "resourceId": "template:creative-orbit",
       "storageId": "0e6753bd-e926-5ef9-92ef-490c036d1366"
+    },
+    {
+      "slug": "creative-tearline",
+      "resourceId": "template:creative-tearline",
+      "storageId": "621e572c-aab7-5be7-b0c8-2825233a0a38"
+    },
+    {
+      "slug": "creator-posterfield",
+      "resourceId": "template:creator-posterfield",
+      "storageId": "423f4501-4a3e-52e7-8935-57b3f3766e20"
     },
     {
       "slug": "creator-signature",
@@ -45,14 +70,39 @@
       "storageId": "1e705452-a7b9-5263-a911-b22745f28cc9"
     },
     {
+      "slug": "culture-stillwater",
+      "resourceId": "template:culture-stillwater",
+      "storageId": "3fcd2b12-9ef5-510d-b1e7-bd64c61dde46"
+    },
+    {
+      "slug": "culture-understory",
+      "resourceId": "template:culture-understory",
+      "storageId": "eec577a2-94ee-5421-9917-27af1cae30b0"
+    },
+    {
+      "slug": "events-bigtop",
+      "resourceId": "template:events-bigtop",
+      "storageId": "71a06b9d-876b-571b-bf2c-81c58bd2f3a4"
+    },
+    {
       "slug": "events-cobalt",
       "resourceId": "template:events-cobalt",
       "storageId": "b496b987-b29b-5dc0-b215-64f6ce924f2c"
     },
     {
+      "slug": "events-frieze",
+      "resourceId": "template:events-frieze",
+      "storageId": "cb4bf64d-5698-5a43-a5e5-f36afbab6215"
+    },
+    {
       "slug": "health-monochrome",
       "resourceId": "template:health-monochrome",
       "storageId": "3c4b0286-2ff8-541c-bbc4-3cee4ca10903"
+    },
+    {
+      "slug": "health-nimbus",
+      "resourceId": "template:health-nimbus",
+      "storageId": "e195a503-bfe0-5edb-a279-a4f45c2943d0"
     },
     {
       "slug": "hotel-cumulus",
@@ -65,9 +115,19 @@
       "storageId": "175a8e0a-9f2f-5cdc-ab50-df8d5307c21c"
     },
     {
+      "slug": "professional-casefile",
+      "resourceId": "template:professional-casefile",
+      "storageId": "b987b402-6dca-51a2-bafa-369c6bd43089"
+    },
+    {
       "slug": "professional-halftone",
       "resourceId": "template:professional-halftone",
       "storageId": "4df9608c-a8d2-5e7e-b5f7-fe9f14ce6617"
+    },
+    {
+      "slug": "professional-tessera",
+      "resourceId": "template:professional-tessera",
+      "storageId": "c839b059-d45b-594d-9132-3ddd31da7d83"
     },
     {
       "slug": "realestate-axon",
@@ -78,6 +138,11 @@
       "slug": "restaurant-roundel",
       "resourceId": "template:restaurant-roundel",
       "storageId": "f9174a2d-48a2-5535-93c1-bca74a40f843"
+    },
+    {
+      "slug": "restaurant-stacker",
+      "resourceId": "template:restaurant-stacker",
+      "storageId": "7a957c03-7d79-5a61-af6b-fce87e221ba7"
     },
     {
       "slug": "saas-glassline",

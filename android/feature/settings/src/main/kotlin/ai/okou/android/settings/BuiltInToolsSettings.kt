@@ -7,6 +7,7 @@ import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.api.generated.settings.ImageToolOption
+import ai.okou.android.api.generated.settings.currentImageToolModel
 import ai.okou.android.api.generated.settings.defaultImageToolModel
 import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.httpRejection
@@ -295,7 +296,12 @@ class BuiltInToolsSettings(
         if (state.value.confirmedImage == null) {
             val saved = cache?.load(identity, imageModelCache, String.serializer())
             if (saved != null && authorized()) {
-                mutable.update { it.copy(confirmedImage = saved.value, imageUnavailable = false) }
+                mutable.update {
+                    it.copy(
+                        confirmedImage = currentImageToolModel(saved.value),
+                        imageUnavailable = false,
+                    )
+                }
             }
         }
         var terminalError: Exception? = null
@@ -305,7 +311,7 @@ class BuiltInToolsSettings(
                 revision = { imageRevision },
                 onTerminalError = { terminalError = it },
             ) {
-                service.imageModel() ?: defaultImageToolModel
+                currentImageToolModel(service.imageModel()) ?: defaultImageToolModel
             }
         if (!authorized()) return
         if (terminalError?.isAccessDeniedFailure() == true) {
@@ -514,7 +520,8 @@ class BuiltInToolsSettings(
                     awaitSuperseded = { state.first { it.pendingImage?.id != attempted } },
                     onError = { reportSessionFailure(it, callerJob) },
                 ) {
-                    service.selectImageModel(attempted) ?: defaultImageToolModel
+                    currentImageToolModel(service.selectImageModel(attempted))
+                        ?: defaultImageToolModel
                 }
             if (write == null || !authorized()) {
                 clearPendingImage()

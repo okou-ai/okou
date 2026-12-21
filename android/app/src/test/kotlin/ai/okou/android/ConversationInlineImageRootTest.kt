@@ -19,7 +19,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -95,27 +94,21 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
 
     protected fun openConversation() {
         app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
+        clickAfter("Personal chat")
     }
 
-    protected fun awaitAny(matcher: SemanticsMatcher, timeoutMs: Long = 8_000) {
-        compose.waitUntil(timeoutMs) {
-            compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    protected fun awaitAny(matcher: SemanticsMatcher, timeoutMs: Long = 8_000) =
+        waitAny(matcher, timeoutMs)
 
-    protected fun awaitOne(matcher: SemanticsMatcher, timeoutMs: Long = 8_000) {
-        compose.waitUntilExactlyOneExists(matcher, timeoutMs)
-    }
+    protected fun awaitOne(matcher: SemanticsMatcher, timeoutMs: Long = 8_000) =
+        waitExists(matcher, timeoutMs)
 
     protected fun currentThumbnail(source: String) = compose.runOnIdle {
         ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source)
     }
 
     protected fun interceptPath(targetPath: String, respond: () -> MockResponse?) {
-        val previous = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
+        interceptCommands { request, previous ->
             if (request.requestUrl?.encodedPath == targetPath) respond() ?: previous(request)
             else previous(request)
         }
@@ -188,7 +181,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             }
         }
         val references = fixture.references.toList()
-        compose.onNodeWithContentDescription("Copy reply").assertIsDisplayed().performClick()
+        desc("Copy reply").assertIsDisplayed().performClick()
         val clipboard =
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
         compose.waitUntil(5_000) { clipboard.primaryClip != null }
@@ -228,7 +221,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             assertTrue(fixture.originals.isEmpty())
         }
         awaitOriginalRequest(fixture)
-        pressBack()
+        back()
         awaitAny(image)
         compose.onNode(image).assertIsDisplayed().assertIsNotFocused()
         assertEquals(frame, compose.onNode(image).getUnclippedBoundsInRoot())
@@ -271,7 +264,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         awaitImage("List chart")
         pager.performTouchInput { swipeLeft() }
         awaitImage("Table chart")
-        pressBack()
+        back()
         awaitOne(first and isFocused())
 
         val card = hasText("List chart") and hasClickAction()
@@ -288,13 +281,13 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val previousAction = actions.single { it.label == "Previous image" }
         compose.runOnIdle { assertTrue(previousAction.action()) }
         awaitImage("First chart")
-        pressBack()
+        back()
         awaitOne(card and isFocused())
 
         val last = hasContentDescription("Table chart") and hasClickAction()
         compose.onNode(last).performScrollTo().performClick()
         awaitImage("Table chart")
-        pressBack()
+        back()
         awaitOne(last and isFocused())
     }
 
@@ -394,7 +387,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
 
         val unavailable = unavailableImage("Image")
         awaitOne(unavailable, 5_000)
-        compose.onNodeWithContentDescription(fixture.filename).assertDoesNotExist()
+        desc(fixture.filename).assertDoesNotExist()
         compose.onNode(unavailable).assert(!hasClickAction())
         assertEquals(frame, compose.onNode(unavailable).getUnclippedBoundsInRoot())
         assertEquals(
@@ -415,7 +408,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         fixture.readyReferenceDenied = true
         compose.onNode(image).performClick()
         awaitText("Image unavailable")
-        pressBack()
+        back()
         val unavailable = unavailableImage(fixture.readyAlt)
         awaitAny(unavailable)
         compose.onNode(unavailable).assert(!hasClickAction())
@@ -442,7 +435,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         compose.onNode(loaded).performClick()
         awaitOne(viewerImage(filename))
         compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
-        pressBack()
+        back()
         awaitOne(loaded)
         assertEquals(frame, compose.onNode(loaded).getUnclippedBoundsInRoot())
         assertEquals(listOf(filename), fixture.thumbnails.toList())
@@ -502,7 +495,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         compose.activityRule.scenario.recreate()
         awaitOne(viewer)
         compose.onNodeWithTag("artifact_preview").assertIsDisplayed()
-        pressBack()
+        back()
         awaitAny(loaded)
         compose.onNode(loaded).assertIsDisplayed().assertIsNotFocused()
     }
@@ -603,7 +596,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         awaitOne(viewerImage("staging-baseline.png"))
         waitUntilMainIdle(8_000) { fixture.earlierReference in fixture.originals }
         assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
-        pressBack()
+        back()
         awaitOne(link and isFocused())
     }
 
@@ -630,15 +623,10 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         assertEquals(names.sorted(), fixture.thumbnails.sorted())
     }
 
-    private fun pressBack() {
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    private fun openFind(text: String) = compose.run {
-        onNodeWithContentDescription("Chat actions").performClick()
-        onNodeWithText("Find messages").performClick()
-        onNodeWithTag("conversation_find_query").apply { performTextReplacement(text) }
-    }
+    private fun openFind(text: String) =
+        openChatAction("Find messages").let {
+            tag("conversation_find_query").apply { performTextReplacement(text) }
+        }
 
     private fun awaitSmallThumbnail(source: String): InlineImageRequest {
         val smallRequest = InlineImageRequest(CHAT_PERSONAL, source, 80)

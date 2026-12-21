@@ -14,6 +14,92 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1337.1](https://github.com/okou-ai/okou/compare/app-v0.1337.0...app-v0.1337.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+    * @okouai/core bumped to 8.1015.1
+    * @okouai/ui bumped to 1.33.5
+
+## [0.1337.0](https://github.com/okou-ai/okou/compare/app-v0.1336.0...app-v0.1337.0) (2026-12-21)
+
+
+### Features
+
+* **api:** support native gmail mcp forwarding with google approvals ([#58111](https://github.com/okou-ai/okou/issues/58111)) ([3db77d6](https://github.com/okou-ai/okou/commit/3db77d68dfb6d0f65493f5c745652b92304804a2))
+* **app:** add seven styles to the 3d & technical image category ([#57592](https://github.com/okou-ai/okou/issues/57592)) ([f0c7782](https://github.com/okou-ai/okou/commit/f0c7782edcd6499e1ca1bee60d3466d4bbb09f17))
+
+
+### Refactoring
+
+* **api:** move cron jobs to cloudflare and retire the traffic split ([#58085](https://github.com/okou-ai/okou/issues/58085)) ([98203bd](https://github.com/okou-ai/okou/commit/98203bd8ffb0e4378f7ffded94e15d34bad58a72))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.88.0
+    * @okouai/connectors bumped to 3.37.0
+    * @okouai/core bumped to 8.1015.0
+    * @okouai/ui bumped to 1.33.4
+
+## [0.1336.0](https://github.com/okou-ai/okou/compare/app-v0.1335.0...app-v0.1336.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
+
+### Bug Fixes
+
+* **app:** show readable form answers and option selections in chat ([#58112](https://github.com/okou-ai/okou/issues/58112)) ([a7c9462](https://github.com/okou-ai/okou/commit/a7c94624a5235c57c6dfd0d73c5e302e5b9e1709))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1014.0
+    * @okouai/ui bumped to 1.33.3
+
+## [0.1335.0](https://github.com/okou-ai/okou/compare/app-v0.1334.1...app-v0.1335.0) (2026-12-21)
+
+
+### Features
+
+* **core:** enable thread nodes by default for eligible runs ([#58077](https://github.com/okou-ai/okou/issues/58077)) ([5b7449d](https://github.com/okou-ai/okou/commit/5b7449d990e001cc2e8537008c612844aa88bf64))
+
+
+### Bug Fixes
+
+* **app:** prevent social image preview flicker on hover ([#58099](https://github.com/okou-ai/okou/issues/58099)) ([2dc58e1](https://github.com/okou-ai/okou/commit/2dc58e14087a31ad8d17ca818feca5f869a78744))
+* explain full google drive storage and keep uploads retryable ([#58091](https://github.com/okou-ai/okou/issues/58091)) ([664a6ac](https://github.com/okou-ai/okou/commit/664a6acc78ae7fdf275d21a9d94d931e1441026a))
+
+
+### Performance Improvements
+
+* **app:** show social image templates while the catalog loads ([#58087](https://github.com/okou-ai/okou/issues/58087)) ([e5ce4d4](https://github.com/okou-ai/okou/commit/e5ce4d4a7e5b412584472be0fd5376659f9a9511))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.87.0
+    * @okouai/core bumped to 8.1013.0
+    * @okouai/ui bumped to 1.33.2
+
 ## [0.1334.1](https://github.com/okou-ai/okou/compare/app-v0.1334.0...app-v0.1334.1) (2026-12-21)
 
 

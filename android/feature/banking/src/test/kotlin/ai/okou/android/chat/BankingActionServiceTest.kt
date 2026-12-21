@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -143,17 +142,9 @@ class BankingActionServiceTest {
         reverify: suspend () -> Unit = {},
         block: suspend (MockWebServer, CanonicalBankingActionService) -> Unit,
     ) = runTest {
-        MockWebServer().use { server ->
+        withMockApiTransport(tokens = { "test-token" }, version = "0.1.0") { server, transport ->
             responses.forEach(server::enqueue)
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    block(server, CanonicalBankingActionService(transport, reverify))
-                }
+            block(server, CanonicalBankingActionService(transport, reverify))
         }
     }
 

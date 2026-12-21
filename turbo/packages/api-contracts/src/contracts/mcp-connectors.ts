@@ -1,6 +1,8 @@
 import {
   array,
   boolean,
+  base64,
+  email,
   discriminatedUnion,
   iso,
   json,
@@ -35,7 +37,10 @@ import {
   mcpElicitationCreateSchema,
 } from "./mcp-elicitation-schemas";
 
-import { mcpElicitationPayloadSchema } from "../validators/mcp-elicitation";
+import {
+  mcpElicitationPayloadSchema,
+  toolGrantSchema,
+} from "../validators/mcp-elicitation";
 import { connectorSlugSchema } from "./connector-identity";
 const c = initContract();
 
@@ -78,7 +83,37 @@ const providerForm = strictObject({
   state: elicitationRequestStateSchema.optional(),
   payload: mcpElicitationPayloadSchema,
 });
+// https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/forward
+// Only new attachments carry bytes. Gmail keeps the original files by messageId.
+export const gmailForwardArgumentsSchema = strictObject({
+  messageId: string().regex(/^\S+$/u),
+  to: array(email()).optional(),
+  cc: array(email()).optional(),
+  bcc: array(email()).optional(),
+  forwardText: string().optional(),
+  htmlBody: string().optional(),
+  includeSignature: boolean().optional(),
+  attachments: array(
+    strictObject({
+      filename: string().optional(),
+      mimeType: string().optional(),
+      content: base64(),
+      inline: boolean().optional(),
+    }),
+  ).optional(),
+}).refine(({ to, cc, bcc }) => {
+  return Boolean(to?.length || cc?.length || bcc?.length);
+}, "Specify at least one recipient");
+
 export const toolRequestSchema = discriminatedUnion("action", [
+  // A permission probe from an older CLI must never trigger a delivery.
+  strictObject({
+    ...account,
+    action: literal("forward"),
+    server: serverId,
+    toolName: literal("forward"),
+    arguments: toolArguments.pipe(gmailForwardArgumentsSchema),
+  }),
   strictObject({
     ...account,
     action: literal("call"),
@@ -107,6 +142,7 @@ const toolCallbackSchema = object({ message: string(), refused: boolean() });
 export const toolConfirmationPayloadSchema = mcpElicitationPayloadSchema.extend(
   {
     toolContext: string().optional(),
+    grant: toolGrantSchema.optional(),
   },
 );
 const toolConfirmationSchema = union([
@@ -124,10 +160,20 @@ export type ToolConfirmation = zInfer<typeof toolConfirmationSchema>;
 export const toolAnswerSchema = strictObject({
   ...toolForm,
   token: uuid(),
+  grant: toolGrantSchema.optional(),
   answer: mcpElicitationConsumeSchema.shape.answer,
 });
 export type ToolAnswer = zInfer<typeof toolAnswerSchema>;
 export const toolResultSchema = discriminatedUnion("kind", [
+  object({
+    kind: literal("forwarded"),
+    message: object({
+      id: string().min(1),
+      threadId: string().min(1),
+      originalMessageId: string().min(1),
+      viewUrl: string().optional(),
+    }),
+  }),
   object({
     kind: literal("approval"),
     verifyToolOn: serverId.optional(),
@@ -217,7 +263,8 @@ export const mcpConnectorsContract = c.router({
     headers: authHeadersSchema,
     body: toolRequestSchema,
     responses: { 200: toolResultSchema, ...errors, 503: apiErrorSchema },
-    summary: "Read MCP tool grants and manage member confirmations",
+    summary:
+      "Check MCP grants, manage confirmations and forward Gmail messages",
   },
   toolForm: {
     method: "GET",

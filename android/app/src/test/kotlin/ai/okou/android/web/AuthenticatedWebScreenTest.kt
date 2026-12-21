@@ -1,7 +1,21 @@
 package ai.okou.android.web
 
+import ai.okou.android.BuildConfig
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.OkouThemeMode
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.BrowserSessionCard
+import ai.okou.android.chat.BrowserSessionModel
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
+import ai.okou.android.chat.LocalConversationActionCards
+import ai.okou.android.chat.browserSessionWire
+import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
+import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -21,10 +35,19 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -34,6 +57,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStoreOwner
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -43,19 +68,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
@@ -75,6 +104,13 @@ class AuthenticatedWebScreenTest {
             userId = "user-1",
             sessionId = "sess-1",
             workspaceId = "org-a",
+        )
+    private val cardSessionScope =
+        AuthenticatedWebSessionScope(
+            apiOrigin = BuildConfig.API_ORIGIN,
+            userId = "user-1",
+            sessionId = "sess-1",
+            workspaceId = "org-1",
         )
     private val destination = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
 
@@ -160,44 +196,104 @@ class AuthenticatedWebScreenTest {
             override fun getRequestHeaders(): Map<String, String> = emptyMap()
         }
 
-    private fun createStore(backend: FakeProfileBackend): AuthenticatedWebProfileStore =
-        AuthenticatedWebProfileStore(backend = backend, scope = testScope)
+    private data class RenderedWebScreen(
+        val backend: FakeProfileBackend,
+        val createdViews: CopyOnWriteArrayList<SpyWebView>,
+        val openedExternal: CopyOnWriteArrayList<HttpUrl>,
+    )
+
+    private fun renderScreen(
+        backend: FakeProfileBackend = FakeProfileBackend(),
+        initialTitle: String = "Cloud Browser",
+        fontScale: Float? = null,
+        onClose: () -> Unit = {},
+        allowExternalOpen: () -> Boolean = { true },
+        sessionTransfer: AuthenticatedWebSessionTransfer =
+            AuthenticatedWebSessionTransfer { _, _, _ ->
+                AuthenticatedWebTransferResult.Success
+            },
+    ): RenderedWebScreen {
+        val store = AuthenticatedWebProfileStore(backend = backend, scope = testScope)
+        val createdViews = CopyOnWriteArrayList<SpyWebView>()
+        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
+        compose.setContent {
+            val body: @Composable () -> Unit = {
+                OkouTheme(dark = false) {
+                    AuthenticatedWebScreen(
+                        destinationUrl = destination,
+                        initialTitle = initialTitle,
+                        sessionScope = sessionScope,
+                        policy = policy,
+                        profileStore = store,
+                        sessionTransfer = sessionTransfer,
+                        onClose = onClose,
+                        webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
+                        openExternalLink = { _, url ->
+                            openedExternal.add(url)
+                            allowExternalOpen()
+                        },
+                    )
+                }
+            }
+            if (fontScale != null) {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+                    content = body,
+                )
+            } else {
+                body()
+            }
+        }
+        return RenderedWebScreen(backend, createdViews, openedExternal)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun crashDetail(): RenderProcessGoneDetail =
+        object : RenderProcessGoneDetail() {
+            override fun didCrash(): Boolean = true
+
+            override fun rendererPriorityAtExit(): Int = 0
+        }
+
+    private fun requestPopup(mainView: SpyWebView): Pair<Boolean, WebView.WebViewTransport> {
+        val transport = mainView.WebViewTransport()
+        val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
+        val accepted = mainView.installedChrome!!.onCreateWindow(mainView, false, true, message)
+        return accepted to transport
+    }
+
+    private fun createPopup(mainView: SpyWebView): SpyWebView {
+        val (accepted, transport) = requestPopup(mainView)
+        assertTrue(accepted)
+        return transport.webView as SpyWebView
+    }
+
+    private fun openInBrowser(assertDisplayed: Boolean = false) {
+        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
+        val action = compose.onNodeWithText("Open in browser")
+        if (assertDisplayed) action.assertIsDisplayed()
+        action.performClick()
+    }
 
     @Test
     fun ssoLoadClearsProfileConfiguresSafeSettingsAndOverflowEscapeHatch() {
         val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferCalls = CopyOnWriteArrayList<String>()
-        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
         var allowExternalOpen = true
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, webView, url ->
-                        backend.events.add("transfer:$url")
-                        transferCalls.add(url)
-                        webView.loadUrl("https://clerk.okou.ai/v1/transfer?token=secret-1")
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                    openExternalLink = { _, url ->
-                        openedExternal.add(url)
-                        allowExternalOpen
-                    },
-                )
+        val screen =
+            renderScreen(
+                backend = backend,
+                allowExternalOpen = { allowExternalOpen },
+            ) { _, webView, url ->
+                backend.events.add("transfer:$url")
+                transferCalls.add(url)
+                webView.loadUrl("https://clerk.okou.ai/v1/transfer?token=secret-1")
+                AuthenticatedWebTransferResult.Success
             }
-        }
 
-        compose.waitUntil(5_000) { transferCalls.size == 1 && createdViews.isNotEmpty() }
-        val view = createdViews.first()
+        compose.waitUntil(5_000) { transferCalls.size == 1 && screen.createdViews.isNotEmpty() }
+        val view = screen.createdViews.first()
         val layoutParams = checkNotNull(view.layoutParams)
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
@@ -217,9 +313,8 @@ class AuthenticatedWebScreenTest {
         assertTrue(view.settings.supportMultipleWindows())
 
         // Overflow "Open in browser" uses the safe destination URL, never the Clerk transfer URL.
-        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
-        compose.onNodeWithText("Open in browser").assertIsDisplayed().performClick()
-        assertEquals(listOf(destination), openedExternal)
+        openInBrowser(assertDisplayed = true)
+        assertEquals(listOf(destination), screen.openedExternal)
 
         // Destination commit updates safe title and strips Clerk query params from overflow URL.
         compose.runOnIdle {
@@ -234,44 +329,25 @@ class AuthenticatedWebScreenTest {
         }
         compose.waitUntilAtLeastOneExists(hasText("Research browser"), 5_000)
 
-        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
-        compose.onNodeWithText("Open in browser").performClick()
-        assertEquals(listOf(destination, destination), openedExternal)
+        openInBrowser()
+        assertEquals(listOf(destination, destination), screen.openedExternal)
 
         // External browser launch failure reports the shared Snackbar message.
         allowExternalOpen = false
-        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
-        compose.onNodeWithText("Open in browser").performClick()
+        openInBrowser()
         compose.waitUntilAtLeastOneExists(hasText("Couldn’t open a browser."), 5_000)
     }
 
     @Test
     fun transferFailureAndAuthFormRedirectsFailClosedWithoutExposingWebSignIn() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferAttempts = AtomicInteger(0)
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        transferAttempts.incrementAndGet()
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
-            }
+        val screen = renderScreen { _, _, _ ->
+            transferAttempts.incrementAndGet()
+            AuthenticatedWebTransferResult.Success
         }
 
-        compose.waitUntil(5_000) { transferAttempts.get() == 1 && createdViews.isNotEmpty() }
-        val firstView = createdViews.first()
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 && screen.createdViews.isNotEmpty() }
+        val firstView = screen.createdViews.first()
         compose.runOnIdle {
             firstView.installedClient!!.onPageStarted(
                 firstView,
@@ -285,11 +361,11 @@ class AuthenticatedWebScreenTest {
 
         // Retry creates a fresh WebView, clears profile storage again, and starts a new transfer.
         compose.onNodeWithTag("authenticated-web-retry").performClick()
-        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && screen.createdViews.size == 2 }
         assertTrue(firstView.destroyed)
-        assertEquals(2, backend.cleared.size)
+        assertEquals(2, screen.backend.cleared.size)
 
-        val secondView = createdViews[1]
+        val secondView = screen.createdViews[1]
         compose.runOnIdle {
             assertTrue(
                 secondView.installedClient!!.shouldOverrideUrlLoading(
@@ -305,83 +381,37 @@ class AuthenticatedWebScreenTest {
 
     @Test
     fun transferApiFailureAndRenderProcessCrashRecoverCleanlyViaRetry() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferAttempts = AtomicInteger(0)
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        if (transferAttempts.incrementAndGet() == 1) {
-                            AuthenticatedWebTransferResult.Failed
-                        } else {
-                            AuthenticatedWebTransferResult.Success
-                        }
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
+        val screen = renderScreen { _, _, _ ->
+            if (transferAttempts.incrementAndGet() == 1) {
+                AuthenticatedWebTransferResult.Failed
+            } else {
+                AuthenticatedWebTransferResult.Success
             }
         }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         compose.onNodeWithTag("authenticated-web-retry").performClick()
-        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
-        assertTrue(createdViews[0].destroyed)
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && screen.createdViews.size == 2 }
+        assertTrue(screen.createdViews[0].destroyed)
 
-        val secondView = createdViews[1]
+        val secondView = screen.createdViews[1]
         compose.runOnIdle {
-            @Suppress("DEPRECATION")
-            val detail =
-                object : RenderProcessGoneDetail() {
-                    override fun didCrash(): Boolean = true
-
-                    override fun rendererPriorityAtExit(): Int = 0
-                }
-            assertTrue(secondView.installedClient!!.onRenderProcessGone(secondView, detail))
+            assertTrue(secondView.installedClient!!.onRenderProcessGone(secondView, crashDetail()))
             Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         compose.onNodeWithTag("authenticated-web-retry").performClick()
-        compose.waitUntil(5_000) { transferAttempts.get() == 3 && createdViews.size == 3 }
+        compose.waitUntil(5_000) { transferAttempts.get() == 3 && screen.createdViews.size == 3 }
         assertTrue(secondView.destroyed)
     }
 
     @Test
     fun externalLinksAndAsyncBlankPopupsRouteToCustomTabsWithoutLeakingTransportWebView() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
-        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
+        val screen = renderScreen()
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ -> AuthenticatedWebTransferResult.Success },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                    openExternalLink = { _, url ->
-                        openedExternal.add(url)
-                        true
-                    },
-                )
-            }
-        }
-
-        compose.waitUntil(5_000) { createdViews.isNotEmpty() }
-        val mainView = createdViews.first()
+        compose.waitUntil(5_000) { screen.createdViews.isNotEmpty() }
+        val mainView = screen.createdViews.first()
         compose.runOnIdle {
             assertTrue(
                 mainView.installedClient!!.shouldOverrideUrlLoading(
@@ -389,13 +419,10 @@ class AuthenticatedWebScreenTest {
                     mainFrameRequest("https://checkout.stripe.com/session-1"),
                 ),
             )
-            val attachCountBeforePopup = backend.attachedProfiles.size
-            val transport = mainView.WebViewTransport()
-            val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
-            assertTrue(mainView.installedChrome!!.onCreateWindow(mainView, false, true, message))
-            assertEquals(attachCountBeforePopup + 1, backend.attachedProfiles.size)
-            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME, backend.attachedProfiles.last())
-            val popup = transport.webView as SpyWebView
+            val attachCountBeforePopup = screen.backend.attachedProfiles.size
+            val popup = createPopup(mainView)
+            assertEquals(attachCountBeforePopup + 1, screen.backend.attachedProfiles.size)
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME, screen.backend.attachedProfiles.last())
             assertFalse(popup.settings.javaScriptEnabled)
             assertFalse(
                 popup.installedClient!!.shouldOverrideUrlLoading(
@@ -420,24 +447,12 @@ class AuthenticatedWebScreenTest {
             assertTrue(popup.destroyed)
 
             // Unnavigated about:blank popup closes cleanly via onCloseWindow.
-            val closeTransport = mainView.WebViewTransport()
-            val closeMessage =
-                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = closeTransport }
-            assertTrue(
-                mainView.installedChrome!!.onCreateWindow(mainView, false, true, closeMessage),
-            )
-            val closedPopup = closeTransport.webView as SpyWebView
+            val closedPopup = createPopup(mainView)
             closedPopup.installedChrome!!.onCloseWindow(closedPopup)
             assertTrue(closedPopup.destroyed)
 
             // Clerk FAPI popup URLs are blocked rather than forwarded to an external browser.
-            val clerkTransport = mainView.WebViewTransport()
-            val clerkMessage =
-                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = clerkTransport }
-            assertTrue(
-                mainView.installedChrome!!.onCreateWindow(mainView, false, true, clerkMessage),
-            )
-            val clerkPopup = clerkTransport.webView as SpyWebView
+            val clerkPopup = createPopup(mainView)
             assertTrue(
                 clerkPopup.installedClient!!.shouldOverrideUrlLoading(
                     clerkPopup,
@@ -447,35 +462,18 @@ class AuthenticatedWebScreenTest {
             assertTrue(clerkPopup.destroyed)
 
             // Popup renderer crash destroys transport cleanly.
-            val crashTransport = mainView.WebViewTransport()
-            val crashMessage =
-                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = crashTransport }
+            val crashedPopup = createPopup(mainView)
             assertTrue(
-                mainView.installedChrome!!.onCreateWindow(mainView, false, true, crashMessage),
-            )
-            val crashedPopup = crashTransport.webView as SpyWebView
-            @Suppress("DEPRECATION")
-            val crashDetail =
-                object : RenderProcessGoneDetail() {
-                    override fun didCrash(): Boolean = true
-
-                    override fun rendererPriorityAtExit(): Int = 0
-                }
-            assertTrue(
-                crashedPopup.installedClient!!.onRenderProcessGone(crashedPopup, crashDetail),
+                crashedPopup.installedClient!!.onRenderProcessGone(crashedPopup, crashDetail()),
             )
             assertTrue(crashedPopup.destroyed)
 
             // Profile attachment failure rejects and destroys popup immediately.
-            backend.attachSucceeds = false
-            val rejectedTransport = mainView.WebViewTransport()
-            val rejectedMessage =
-                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = rejectedTransport }
-            assertFalse(
-                mainView.installedChrome!!.onCreateWindow(mainView, false, true, rejectedMessage),
-            )
+            screen.backend.attachSucceeds = false
+            val (accepted, rejectedTransport) = requestPopup(mainView)
+            assertFalse(accepted)
             assertNull(rejectedTransport.webView)
-            assertTrue(createdViews.last().destroyed)
+            assertTrue(screen.createdViews.last().destroyed)
             Snapshot.sendApplyNotifications()
         }
         assertEquals(
@@ -483,38 +481,22 @@ class AuthenticatedWebScreenTest {
                 "https://checkout.stripe.com/session-1".toHttpUrl(),
                 "https://docs.example.com/guide".toHttpUrl(),
             ),
-            openedExternal,
+            screen.openedExternal,
         )
     }
 
     @Test
     fun backPrecedenceClearsPreSsoHistoryThenNavigatesWebHistoryBeforeClosing() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferCalls = AtomicInteger(0)
         var closedCount = 0
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        transferCalls.incrementAndGet()
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = { closedCount++ },
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
+        val screen =
+            renderScreen(onClose = { closedCount++ }) { _, _, _ ->
+                transferCalls.incrementAndGet()
+                AuthenticatedWebTransferResult.Success
             }
-        }
 
-        compose.waitUntil(5_000) { transferCalls.get() == 1 && createdViews.isNotEmpty() }
-        val view = createdViews.first()
+        compose.waitUntil(5_000) { transferCalls.get() == 1 && screen.createdViews.isNotEmpty() }
+        val view = screen.createdViews.first()
         compose.runOnIdle {
             // Clerk FAPI hop entries are cleared once when the authenticated destination commits.
             view.canGoBackOverride = true
@@ -543,27 +525,8 @@ class AuthenticatedWebScreenTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h568dp-mdpi")
     fun chromeAndErrorStateRemainReachableAt320dpAnd200PercentFontScale() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-
-        compose.setContent {
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(baseDensity.density, fontScale = 2f),
-            ) {
-                OkouTheme(dark = false) {
-                    AuthenticatedWebScreen(
-                        destinationUrl = destination,
-                        initialTitle = "Cloud Browser Session",
-                        sessionScope = sessionScope,
-                        policy = policy,
-                        profileStore = store,
-                        sessionTransfer = { _, _, _ -> AuthenticatedWebTransferResult.Failed },
-                        onClose = {},
-                        webViewFactory = { ctx -> SpyWebView(ctx) },
-                    )
-                }
-            }
+        renderScreen(initialTitle = "Cloud Browser Session", fontScale = 2f) { _, _, _ ->
+            AuthenticatedWebTransferResult.Failed
         }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
@@ -594,79 +557,39 @@ class AuthenticatedWebScreenTest {
 
     @Test
     fun profileAttachFailureFailsClosedWithoutLoadingDefaultProfile() {
-        val backend = FakeProfileBackend(attachSucceeds = false)
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferCalls = AtomicInteger(0)
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        transferCalls.incrementAndGet()
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
+        val screen =
+            renderScreen(backend = FakeProfileBackend(attachSucceeds = false)) { _, _, _ ->
+                transferCalls.incrementAndGet()
+                AuthenticatedWebTransferResult.Success
             }
-        }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         assertEquals(0, transferCalls.get())
-        assertTrue(createdViews.all { it.loadedUrls.isEmpty() })
+        assertTrue(screen.createdViews.all { it.loadedUrls.isEmpty() })
     }
 
     @Test
     fun renderProcessCrashDuringInitialTransferCancelsInFlightTransfer() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferStarted = CompletableDeferred<Unit>()
         val transferCancelled = AtomicBoolean(false)
         val transferGate = CompletableDeferred<Unit>()
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, webView, _ ->
-                        val _ = transferStarted.complete(Unit)
-                        try {
-                            transferGate.await()
-                            webView.loadUrl("https://clerk.okou.ai/v1/transfer?late=1")
-                            AuthenticatedWebTransferResult.Success
-                        } catch (cancelled: CancellationException) {
-                            transferCancelled.set(true)
-                            throw cancelled
-                        }
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
+        val screen = renderScreen { _, webView, _ ->
+            val _ = transferStarted.complete(Unit)
+            try {
+                transferGate.await()
+                webView.loadUrl("https://clerk.okou.ai/v1/transfer?late=1")
+                AuthenticatedWebTransferResult.Success
+            } catch (cancelled: CancellationException) {
+                transferCancelled.set(true)
+                throw cancelled
             }
         }
 
-        compose.waitUntil(5_000) { transferStarted.isCompleted && createdViews.isNotEmpty() }
-        val view = createdViews.first()
+        compose.waitUntil(5_000) { transferStarted.isCompleted && screen.createdViews.isNotEmpty() }
+        val view = screen.createdViews.first()
         compose.runOnIdle {
-            @Suppress("DEPRECATION")
-            val detail =
-                object : RenderProcessGoneDetail() {
-                    override fun didCrash(): Boolean = true
-
-                    override fun rendererPriorityAtExit(): Int = 0
-                }
-            assertTrue(view.installedClient!!.onRenderProcessGone(view, detail))
+            assertTrue(view.installedClient!!.onRenderProcessGone(view, crashDetail()))
             Snapshot.sendApplyNotifications()
         }
         compose.waitUntil(5_000) { transferCancelled.get() }
@@ -676,31 +599,14 @@ class AuthenticatedWebScreenTest {
 
     @Test
     fun mainFrameHttpErrorsFailClosedAndIgnoreSubresourceErrors() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferAttempts = AtomicInteger(0)
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        transferAttempts.incrementAndGet()
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
-            }
+        val screen = renderScreen { _, _, _ ->
+            transferAttempts.incrementAndGet()
+            AuthenticatedWebTransferResult.Success
         }
 
-        compose.waitUntil(5_000) { transferAttempts.get() == 1 && createdViews.isNotEmpty() }
-        val firstView = createdViews.first()
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 && screen.createdViews.isNotEmpty() }
+        val firstView = screen.createdViews.first()
         compose.runOnIdle {
             firstView.installedClient!!.onReceivedHttpError(
                 firstView,
@@ -731,8 +637,8 @@ class AuthenticatedWebScreenTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
 
         compose.onNodeWithTag("authenticated-web-retry").performClick()
-        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
-        val secondView = createdViews[1]
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && screen.createdViews.size == 2 }
+        val secondView = screen.createdViews[1]
         compose.runOnIdle {
             secondView.installedClient!!.onReceivedHttpError(
                 secondView,
@@ -747,36 +653,14 @@ class AuthenticatedWebScreenTest {
 
     @Test
     fun spaVisitedHistoryUpdatesBrowserUrlAndFailsClosedOnSignInRoute() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
-        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
         val transferAttempts = AtomicInteger(0)
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        transferAttempts.incrementAndGet()
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                    openExternalLink = { _, url ->
-                        openedExternal.add(url)
-                        true
-                    },
-                )
-            }
+        val screen = renderScreen { _, _, _ ->
+            transferAttempts.incrementAndGet()
+            AuthenticatedWebTransferResult.Success
         }
 
-        compose.waitUntil(5_000) { transferAttempts.get() == 1 && createdViews.isNotEmpty() }
-        val view = createdViews.first()
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 && screen.createdViews.isNotEmpty() }
+        val view = screen.createdViews.first()
         val updatedSpaUrl = "$destination?panel=logs"
         compose.runOnIdle {
             view.installedClient!!.onPageCommitVisible(view, destination.toString())
@@ -789,9 +673,8 @@ class AuthenticatedWebScreenTest {
             Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasText("Logs panel"), 5_000)
-        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
-        compose.onNodeWithText("Open in browser").performClick()
-        assertEquals(listOf(updatedSpaUrl.toHttpUrl()), openedExternal)
+        openInBrowser()
+        assertEquals(listOf(updatedSpaUrl.toHttpUrl()), screen.openedExternal)
 
         // SPA navigation to /sign-in fails closed; retrying resets currentBrowserUrl and pageTitle
         // back to the initial destination.
@@ -805,41 +688,23 @@ class AuthenticatedWebScreenTest {
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         compose.onNodeWithTag("authenticated-web-retry").performClick()
-        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && screen.createdViews.size == 2 }
         compose.waitUntilAtLeastOneExists(hasText("Cloud Browser"), 5_000)
-        compose.onNodeWithTag("authenticated-web-more-actions").performClick()
-        compose.onNodeWithText("Open in browser").performClick()
-        assertEquals(listOf(updatedSpaUrl.toHttpUrl(), destination), openedExternal)
+        openInBrowser()
+        assertEquals(listOf(updatedSpaUrl.toHttpUrl(), destination), screen.openedExternal)
     }
 
     @Test
     fun firstPartySslErrorsFailClosedWhileThirdPartySubresourceSslErrorsAreIgnored() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val transferAttempts = AtomicInteger(0)
         val certificate = SslCertificate(HeldCertificate.Builder().build().certificate)
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ ->
-                        transferAttempts.incrementAndGet()
-                        AuthenticatedWebTransferResult.Success
-                    },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                )
-            }
+        val screen = renderScreen { _, _, _ ->
+            transferAttempts.incrementAndGet()
+            AuthenticatedWebTransferResult.Success
         }
 
-        compose.waitUntil(5_000) { transferAttempts.get() == 1 && createdViews.isNotEmpty() }
-        val firstView = createdViews.first()
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 && screen.createdViews.isNotEmpty() }
+        val firstView = screen.createdViews.first()
         compose.runOnIdle {
             firstView.installedClient!!.onReceivedSslError(
                 firstView,
@@ -867,8 +732,8 @@ class AuthenticatedWebScreenTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
 
         compose.onNodeWithTag("authenticated-web-retry").performClick()
-        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
-        val secondView = createdViews[1]
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && screen.createdViews.size == 2 }
+        val secondView = screen.createdViews[1]
         compose.runOnIdle {
             secondView.installedClient!!.onReceivedSslError(
                 secondView,
@@ -883,39 +748,14 @@ class AuthenticatedWebScreenTest {
 
     @Test
     fun failedAttemptDestroysPendingPopupAndCancelsPendingFileChooserOnRelease() {
-        val backend = FakeProfileBackend()
-        val store = createStore(backend)
-        val createdViews = CopyOnWriteArrayList<SpyWebView>()
-        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
         val fileChooserInvocations = AtomicInteger(0)
         var receivedFileUris: Array<Uri>? = arrayOf(Uri.parse("content://sentinel"))
+        val screen = renderScreen()
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                AuthenticatedWebScreen(
-                    destinationUrl = destination,
-                    initialTitle = "Cloud Browser",
-                    sessionScope = sessionScope,
-                    policy = policy,
-                    profileStore = store,
-                    sessionTransfer = { _, _, _ -> AuthenticatedWebTransferResult.Success },
-                    onClose = {},
-                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
-                    openExternalLink = { _, url ->
-                        openedExternal.add(url)
-                        true
-                    },
-                )
-            }
-        }
-
-        compose.waitUntil(5_000) { createdViews.isNotEmpty() }
-        val mainView = createdViews.first()
+        compose.waitUntil(5_000) { screen.createdViews.isNotEmpty() }
+        val mainView = screen.createdViews.first()
         compose.runOnIdle {
-            val transport = mainView.WebViewTransport()
-            val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
-            assertTrue(mainView.installedChrome!!.onCreateWindow(mainView, false, true, message))
-            val pendingPopup = transport.webView as SpyWebView
+            val pendingPopup = createPopup(mainView)
 
             val params =
                 object : WebChromeClient.FileChooserParams() {
@@ -961,8 +801,156 @@ class AuthenticatedWebScreenTest {
         }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
-        assertTrue(openedExternal.isEmpty())
+        assertTrue(screen.openedExternal.isEmpty())
         assertEquals(1, fileChooserInvocations.get())
         assertNull(receivedFileUris)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun supportedCardRenders24dpChevronLaunchesAuthenticatedWebActivityAndRefreshesOnResume() {
+        val reads = AtomicInteger(0)
+        ChatListApiFixture().use { api ->
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser") {
+                    val count = reads.incrementAndGet()
+                    jsonResponse(
+                        browserSessionWire(
+                            name = if (count == 1) "Initial browser" else "Refreshed browser",
+                        ),
+                    )
+                } else null
+            }
+            compose.withViewModelStore { store ->
+                val owner =
+                    object : ViewModelStoreOwner {
+                        override val viewModelStore = store
+                    }
+                compose.setContent {
+                    val cards =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            ConversationActionCards.forTesting(changes = emptyFlow()) { scope ->
+                                ConversationActionCardStores(
+                                    browserSessions =
+                                        BrowserSessionModel(
+                                            checkNotNull(api.service.browserSessions),
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
+                        }
+                    val opener =
+                        rememberAuthenticatedWebOpener(
+                            sessionScope = cardSessionScope,
+                            themeMode = { OkouThemeMode.DARK },
+                            colorPalette = { OkouColorPalette.BLUE_HORIZON },
+                            supportedOverride = true,
+                        )
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalConversationActionCards provides cards,
+                            LocalAuthenticatedWebOpener provides opener,
+                        ) {
+                            Box(Modifier.fillMaxWidth()) {
+                                BrowserSessionCard(
+                                    originalUrl = "/browsers/$CHAT_PERSONAL",
+                                    threadId = CHAT_PERSONAL,
+                                    model = cards.browserSessions,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                compose.waitUntilAtLeastOneExists(hasText("Initial browser"), 5_000)
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+                val trailingIcon =
+                    compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+                trailingIcon.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+                assertTrue(
+                    "In-app trailing chevron should render in OnSurfaceVariant",
+                    colors.onSurfaceVariant.toArgb() in
+                        trailingIcon.captureToImage().toPixelMap().buffer,
+                )
+
+                compose.onNodeWithTag("browser-session-card").performClick()
+                val launched = shadowOf(compose.activity).nextStartedActivity
+                assertNotNull(launched)
+                assertEquals(
+                    AuthenticatedWebActivity::class.java.name,
+                    launched.component?.className,
+                )
+                val app = compose.activity.application as TestOkouApplication
+                val request =
+                    AuthenticatedWebActivity.extractLaunchRequest(
+                        intent = launched,
+                        policy = app.authenticatedWebPolicy,
+                        expectedLaunchToken = app.authenticatedWebLaunchToken,
+                        expectedApiOrigin = BuildConfig.API_ORIGIN,
+                    )
+                assertEquals(
+                    AuthenticatedWebLaunchRequest(
+                        url = "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL".toHttpUrl(),
+                        title = "Initial browser",
+                        sessionScope = cardSessionScope,
+                        themeMode = OkouThemeMode.DARK,
+                        colorPalette = OkouColorPalette.BLUE_HORIZON,
+                    ),
+                    request,
+                )
+
+                // Returning from AuthenticatedWebActivity resumes the host Activity and triggers
+                // BrowserSessionCard's LifecycleResumeEffect refresh.
+                compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.waitUntilAtLeastOneExists(hasText("Refreshed browser"), 5_000)
+                assertEquals(2, reads.get())
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    fun mismatchedOriginCardFallsBackTo20dpOpenInNewAndCustomTabs() {
+        val previewUrl = "https://pr-42-app.vm6.ai/browsers/$CHAT_PERSONAL"
+
+        compose.setContent {
+            val opener =
+                rememberAuthenticatedWebOpener(
+                    sessionScope = cardSessionScope,
+                    themeMode = { OkouThemeMode.SYSTEM },
+                    colorPalette = { OkouColorPalette.DEFAULT },
+                    supportedOverride = true,
+                )
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalAuthenticatedWebOpener provides opener) {
+                    Box(Modifier.fillMaxWidth()) {
+                        BrowserSessionCard(
+                            originalUrl = previewUrl,
+                            threadId = CHAT_PERSONAL,
+                            model = null,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose
+            .onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+            .assertWidthIsEqualTo(20.dp)
+            .assertHeightIsEqualTo(20.dp)
+        compose.onNodeWithTag("browser-session-card").performClick()
+        assertEquals(previewUrl, shadowOf(compose.activity).nextStartedActivity.dataString)
+    }
+
+    @Test
+    fun blankInitialTitleFallsBackToOkou() {
+        renderScreen(initialTitle = "")
+        compose.waitUntilAtLeastOneExists(hasText("Okou"), 5_000)
+        compose.onNodeWithText("Cloud Browser").assertDoesNotExist()
     }
 }

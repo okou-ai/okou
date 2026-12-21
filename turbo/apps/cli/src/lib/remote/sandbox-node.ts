@@ -18,14 +18,14 @@ interface SandboxPublication {
   readonly ready: (
     runId: string,
     targets: readonly string[],
-    threadId?: string,
+    threadId: string,
   ) => void;
 }
 
 const readySchema = object({
   runId: uuid(),
   targets: array(string()),
-  threadId: uuid().optional(),
+  threadId: uuid(),
 });
 
 // Keep the local registration open only for the lifetime of this service.

@@ -180,7 +180,6 @@ internal class ArtifactApiFixture(
     val requestedReferences = CopyOnWriteArrayList<String>()
     val requestedSiteGrants = CopyOnWriteArrayList<String>()
     val requestedSiteCovers = CopyOnWriteArrayList<String>()
-    private val currentDispatcher = api.commandResponse
 
     fun installInlineHistory() {
         val intro = title("The release summary is ready.", "发布摘要已准备好。")
@@ -196,7 +195,7 @@ internal class ArtifactApiFixture(
                 )
             } else chatEvents(request)
         }
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             when (val path = checkNotNull(request.requestUrl).encodedPath) {
                 "/api/artifacts/catalog" -> page(request)
                 "/api/host/sites/fixture/preview" -> {
@@ -211,6 +210,19 @@ internal class ArtifactApiFixture(
                     beforeSitePreview()
                     val cover = siteCoverUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
                     jsonResponse("""{"url":"$grant","expiresAt":null$cover}""")
+                }
+                "/api/host/sites/coverless/preview" -> {
+                    assertEquals(
+                        "coverless.okou.app",
+                        request.requestUrl?.queryParameter("hostname"),
+                    )
+                    val grant =
+                        api.server
+                            .url("/artifact-bytes/site")
+                            .newBuilder()
+                            .addQueryParameter("grant", UUID.randomUUID().toString())
+                            .build()
+                    jsonResponse("""{"url":"$grant","expiresAt":null,"previewImageUrl":null}""")
                 }
                 "/artifact-bytes/site" ->
                     MockResponse()
@@ -261,7 +273,7 @@ internal class ArtifactApiFixture(
                                     )
                                     .setResponseCode(402)
                         }
-                        else -> currentDispatcher(request)
+                        else -> null
                     }
                 }
             }
@@ -365,13 +377,15 @@ internal class ArtifactApiFixture(
                 when (item) {
                     site,
                     coverlessSite,
-                    slides ->
+                    slides -> {
+                        val slug = if (item == coverlessSite) "coverless" else "fixture"
                         put(
                             "site",
                             Json.parseToJsonElement(
-                                """{"id":"${item.id}","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}""",
+                                """{"id":"${item.id}","slug":"$slug","publicSlug":"$slug","url":"https://$slug.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}""",
                             ),
                         )
+                    }
                     else -> {
                         val path =
                             when (item) {

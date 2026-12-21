@@ -143,6 +143,26 @@ final class ComputerDesktopTests: XCTestCase {
       watching: watching, write: peer.channel.write, disconnected: { XCTFail("Unexpected close") })
   }
 
+  func testDirectTouchUsesTheVisiblePictureAndClampsOnlyDuringDrags() async {
+    let anchor = CGPoint(x: 0.25, y: 0.75)
+    let portrait = CGRect(x: 0, y: 140, width: 320, height: 180)
+    let landscape = CGRect(x: 80, y: 0, width: 640, height: 360)
+    for fitted in [portrait, landscape] {
+      let fit = DesktopGeometry(fitted: fitted, scale: 1, anchor: anchor)
+      XCTAssertNil(fit.point(.zero))
+      let focus = CGPoint(
+        x: fitted.minX + fitted.width / 4, y: fitted.minY + fitted.height * 3 / 4)
+      let zoom = DesktopGeometry(fitted: fitted, scale: 2, anchor: anchor)
+      XCTAssertEqual(fit.point(focus), anchor)
+      XCTAssertEqual(zoom.point(focus), anchor)
+      XCTAssertEqual(
+        zoom.point(CGPoint(x: fitted.midX, y: fitted.midY)), CGPoint(x: 0.375, y: 0.625))
+      let outside = CGPoint(x: zoom.video.minX - 1, y: zoom.video.maxY + 1)
+      XCTAssertNil(zoom.point(outside))
+      XCTAssertEqual(zoom.point(outside, clamp: true), CGPoint(x: 0, y: 1))
+    }
+  }
+
   func testScrollUsesNegotiatedPixelOrWheelEvents() async {
     let mac = DesktopPeer()
     let linux = DesktopPeer()

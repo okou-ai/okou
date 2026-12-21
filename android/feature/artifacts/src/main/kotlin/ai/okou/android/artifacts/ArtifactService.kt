@@ -224,7 +224,11 @@ sealed interface ArtifactContent {
     }
 
     // A successful authorization can return the same URL as the previous read.
-    class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent {
+    class HostedPresentation(
+        val url: HttpUrl,
+        val remainingRetries: Int,
+        val browserUrl: HttpUrl = url,
+    ) : ArtifactContent {
         val presentation: ai.okou.android.artifacts.HostedPresentation =
             ai.okou.android.artifacts.HostedPresentation(url, remainingRetries)
     }
@@ -1429,16 +1433,17 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
         version: Double?,
         thumbnail: String? = null,
     ): ArtifactInfo {
-        val browser = artifactHttpsUrl(url)
+        val canonical = artifactHttpsUrl(url)
+        val browser = canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) }
         return entry(
             id,
             title,
             kind,
             created,
             source,
-            browser?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
+            canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
             browser,
-            browser?.let {
+            canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
             },
             thumbnail,

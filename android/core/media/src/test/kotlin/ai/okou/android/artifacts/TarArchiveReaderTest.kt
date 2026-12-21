@@ -1,13 +1,17 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.imageVersion
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
 import java.util.Random
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CancellationException
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1007,5 +1011,156 @@ class TarArchiveReaderTest {
             ZipInspectResult.Corrupt,
             ZipArchiveReader.inspect(zeroTarGz, format = ArchiveFormat.TarGz),
         )
+    }
+}
+
+class MediaPureParsingTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    private fun tempFile(name: String, bytes: ByteArray): File =
+        temporary.newFile(name).apply { writeBytes(bytes) }
+
+    private fun tempFile(name: String, text: String): File =
+        temporary.newFile(name).apply { writeText(text) }
+
+    @Test
+    fun decodesPlainUtf8StripsBomAndRejectsNulBytes() {
+        val withBom =
+            byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "hello".encodeToByteArray()
+        assertEquals("hello", decodeBoundedUtf8Text(withBom, truncated = false))
+        assertEquals("", decodeBoundedUtf8Text(byteArrayOf(), truncated = false))
+        assertNull(
+            decodeBoundedUtf8Text(
+                byteArrayOf('a'.code.toByte(), 0, 'b'.code.toByte()),
+                truncated = false,
+            ),
+        )
+        assertNull(decodeBoundedUtf8Text(byteArrayOf(0), truncated = true))
+    }
+
+    @Test
+    fun trimsIncompleteTrailingMultiByteUtf8SequencesOnlyWhenTruncated() {
+        // 2-byte UTF-8: 'é' = C3 A9
+        val twoByteFull = "aé".encodeToByteArray()
+        val twoByteCut = twoByteFull.copyOf(twoByteFull.size - 1)
+        assertEquals("aé", decodeBoundedUtf8Text(twoByteFull, truncated = true))
+        assertEquals("a", decodeBoundedUtf8Text(twoByteCut, truncated = true))
+
+        // 3-byte UTF-8: '中' = E4 B8 AD
+        val threeByteFull = "hi中".encodeToByteArray()
+        assertEquals("hi中", decodeBoundedUtf8Text(threeByteFull, truncated = true))
+        assertEquals(
+            "hi",
+            decodeBoundedUtf8Text(threeByteFull.copyOf(threeByteFull.size - 1), truncated = true),
+        )
+        assertEquals(
+            "hi",
+            decodeBoundedUtf8Text(threeByteFull.copyOf(threeByteFull.size - 2), truncated = true),
+        )
+
+        // 4-byte UTF-8: '😀' = F0 9F 98 80
+        val fourByteFull = "ok😀".encodeToByteArray()
+        assertEquals("ok😀", decodeBoundedUtf8Text(fourByteFull, truncated = true))
+        assertEquals(
+            "ok",
+            decodeBoundedUtf8Text(fourByteFull.copyOf(fourByteFull.size - 1), truncated = true),
+        )
+        assertEquals(
+            "ok",
+            decodeBoundedUtf8Text(fourByteFull.copyOf(fourByteFull.size - 2), truncated = true),
+        )
+        assertEquals(
+            "ok",
+            decodeBoundedUtf8Text(fourByteFull.copyOf(fourByteFull.size - 3), truncated = true),
+        )
+
+        // Non-truncated input keeps standard replacement handling rather than dropping bytes.
+        assertEquals("a\uFFFD", decodeBoundedUtf8Text(twoByteCut, truncated = false))
+
+        // Buffer containing only an incomplete lead/continuation sequence decodes to empty.
+        assertEquals(
+            "",
+            decodeBoundedUtf8Text(byteArrayOf(0xE4.toByte(), 0xB8.toByte()), truncated = true),
+        )
+    }
+
+    @Test
+    fun signaturesRotateIndependentlyOfContentAndTransformParameters() {
+        val first =
+            "https://storage.test/file?versionId=one&width=120&X-Amz-Date=first&X-Amz-Signature=first"
+                .toHttpUrl()
+        val renewed =
+            first
+                .newBuilder()
+                .setQueryParameter("X-Amz-Signature", "renewed")
+                .setQueryParameter("X-Amz-Date", "later")
+                .build()
+        val version = imageVersion("file", first)
+        assertEquals(version, imageVersion("file", renewed))
+        assertNotEquals(
+            version,
+            imageVersion(
+                "file",
+                renewed.newBuilder().setQueryParameter("versionId", "two").build(),
+            ),
+        )
+        assertNotEquals(
+            version,
+            imageVersion("file", renewed.newBuilder().setQueryParameter("width", "480").build()),
+        )
+        assertNotEquals(version, imageVersion("other-file", first))
+        val transformed =
+            "https://cdn.test/cdn-cgi/image/width=120/https://storage.test/file?X-Amz-Signature=first"
+                .toHttpUrl()
+        assertEquals(
+            imageVersion("file", transformed),
+            imageVersion(
+                "file",
+                transformed.newBuilder().setQueryParameter("X-Amz-Signature", "renewed").build(),
+            ),
+        )
+        assertNotEquals(
+            imageVersion("file", transformed),
+            imageVersion(
+                "file",
+                transformed
+                    .newBuilder()
+                    .encodedPath(transformed.encodedPath.replace("width=120", "width=480"))
+                    .build(),
+            ),
+        )
+    }
+
+    @Test
+    fun isSvgDocumentMatchesRootSvgAndRejectsHtmlXmlMarkdownAndBinary() {
+        val prologSvg =
+            "\uFEFF  <?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<!-- icon -->\n" +
+                "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" " +
+                "\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n" +
+                "<svg viewBox=\"0 0 10 10\"/>"
+        listOf(
+                "plain.svg" to
+                    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect/></svg>""",
+                "prolog.svg" to prologSvg,
+                "subset.svg" to "<!DOCTYPE svg[<!ENTITY a \"b\">]><svg viewBox=\"0 0 4 4\"/>",
+            )
+            .forEach { (name, content) -> assertTrue(name, isSvgDocument(tempFile(name, content))) }
+
+        listOf(
+                "upper.svg" to "<SVG viewBox=\"0 0 10 10\"/>",
+                "page.html" to "<!DOCTYPE html><html><body><svg></svg></body></html>",
+                "frag.html" to "<html><svg/></html>",
+                "doc.md" to "# Title\n<svg></svg>",
+                "data.xml" to """<?xml version="1.0"?><root><svg/></root>""",
+                "prefix.txt" to "<svgfoo></svgfoo>",
+                "pdf.bin" to "%PDF-1.7",
+                "empty.bin" to "",
+            )
+            .forEach { (name, content) ->
+                assertFalse(name, isSvgDocument(tempFile(name, content)))
+            }
+        assertFalse(isSvgDocument(tempFile("nul.bin", byteArrayOf('<'.code.toByte(), 0))))
+        assertFalse(isSvgDocument(File(temporary.root, "missing.svg")))
     }
 }

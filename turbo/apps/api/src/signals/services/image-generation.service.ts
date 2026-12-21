@@ -8,7 +8,7 @@ import { command, computed, type Computed } from "ccstate";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import {
   DEFAULT_IMAGE_MODEL,
-  IMAGE_MODEL_ALIASES,
+  IMAGE_MODEL_PICKER_ALIASES,
   resolveImageModel,
   type ImageModel as SelectableImageModel,
 } from "@okouai/core/image-model-catalog";
@@ -639,10 +639,6 @@ function hasString(values: readonly string[], value: string): boolean {
   return values.includes(value);
 }
 
-function imageModelList(): string {
-  return Object.keys(IMAGE_MODEL_ALIASES).join(", ");
-}
-
 function imagePricingKey(
   model: ImageModel,
   category: ImagePricingCategory,
@@ -779,7 +775,7 @@ function parseImageModel(
   const model = resolveImageModel(rawModel);
   if (!model) {
     return badRequest(
-      `Unsupported image model: ${rawModel}. Available models: ${imageModelList()}`,
+      `Unsupported image model: ${rawModel}. Available models: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}`,
     );
   }
 

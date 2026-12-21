@@ -785,6 +785,239 @@
       ]
     },
     {
+      "name": "follow-up-confirmed-after-final-reply",
+      "rows": [
+        {
+          "id": "start",
+          "chatThreadId": "11111111-1111-4111-8111-111111111111",
+          "runId": "99999999-9999-4999-8999-999999999999",
+          "revokesEventId": null,
+          "contextType": "web",
+          "contextId": null,
+          "runEventSequenceNumber": null,
+          "runEventId": null,
+          "seqId": 1,
+          "createdAt": "2026-11-13T00:00:00.000Z",
+          "payload": {
+            "userMessage": {
+              "version": 1,
+              "parts": [
+                {
+                  "type": "text",
+                  "text": "start"
+                }
+              ]
+            }
+          },
+          "eventType": "input.prompt"
+        },
+        {
+          "id": "pending",
+          "chatThreadId": "11111111-1111-4111-8111-111111111111",
+          "runId": null,
+          "revokesEventId": null,
+          "contextType": "web",
+          "contextId": null,
+          "runEventSequenceNumber": null,
+          "runEventId": null,
+          "seqId": 8,
+          "createdAt": "2026-11-13T00:00:00.000Z",
+          "payload": {
+            "userMessage": {
+              "version": 1,
+              "parts": [
+                {
+                  "type": "text",
+                  "text": "pending"
+                }
+              ]
+            }
+          },
+          "eventType": "input.prompt"
+        },
+        {
+          "id": "answer",
+          "chatThreadId": "11111111-1111-4111-8111-111111111111",
+          "runId": "99999999-9999-4999-8999-999999999999",
+          "revokesEventId": null,
+          "contextType": "web",
+          "contextId": null,
+          "runEventSequenceNumber": null,
+          "runEventId": null,
+          "seqId": 15,
+          "createdAt": "2026-11-13T00:00:00.000Z",
+          "payload": {
+            "content": "Reply 含中文 🐈"
+          },
+          "eventType": "output.message"
+        },
+        {
+          "id": "delivered",
+          "chatThreadId": "11111111-1111-4111-8111-111111111111",
+          "runId": "99999999-9999-4999-8999-999999999999",
+          "revokesEventId": "pending",
+          "contextType": "web",
+          "contextId": null,
+          "runEventSequenceNumber": null,
+          "runEventId": null,
+          "seqId": 22,
+          "createdAt": "2026-11-13T00:00:00.000Z",
+          "payload": {
+            "userMessage": {
+              "version": 1,
+              "parts": [
+                {
+                  "type": "text",
+                  "text": "pending"
+                }
+              ]
+            }
+          },
+          "eventType": "input.prompt"
+        },
+        {
+          "id": "done",
+          "chatThreadId": "11111111-1111-4111-8111-111111111111",
+          "runId": "99999999-9999-4999-8999-999999999999",
+          "revokesEventId": null,
+          "contextType": "web",
+          "contextId": null,
+          "runEventSequenceNumber": null,
+          "runEventId": null,
+          "seqId": 29,
+          "createdAt": "2026-11-13T00:00:00.000Z",
+          "payload": null,
+          "eventType": "run.completed"
+        }
+      ],
+      "checkpoints": [
+        {
+          "length": 0,
+          "expected": {
+            "activeRunId": null,
+            "events": [],
+            "execution": "idle",
+            "workSteps": 0
+          }
+        },
+        {
+          "length": 1,
+          "expected": {
+            "activeRunId": "99999999-9999-4999-8999-999999999999",
+            "events": [
+              {
+                "id": "start",
+                "type": "input.prompt",
+                "queued": false
+              }
+            ],
+            "execution": "running",
+            "workSteps": 0
+          }
+        },
+        {
+          "length": 2,
+          "expected": {
+            "activeRunId": "99999999-9999-4999-8999-999999999999",
+            "events": [
+              {
+                "id": "start",
+                "type": "input.prompt",
+                "queued": false
+              },
+              {
+                "id": "pending",
+                "type": "input.prompt",
+                "queued": false
+              }
+            ],
+            "execution": "running",
+            "workSteps": 0
+          }
+        },
+        {
+          "length": 3,
+          "expected": {
+            "activeRunId": "99999999-9999-4999-8999-999999999999",
+            "events": [
+              {
+                "id": "start",
+                "type": "input.prompt",
+                "queued": false
+              },
+              {
+                "id": "answer",
+                "type": "output.message",
+                "queued": false
+              },
+              {
+                "id": "pending",
+                "type": "input.prompt",
+                "queued": false
+              }
+            ],
+            "execution": "running",
+            "workSteps": 1
+          }
+        },
+        {
+          "length": 4,
+          "expected": {
+            "activeRunId": "99999999-9999-4999-8999-999999999999",
+            "events": [
+              {
+                "id": "start",
+                "type": "input.prompt",
+                "queued": false
+              },
+              {
+                "id": "answer",
+                "type": "output.message",
+                "queued": false
+              },
+              {
+                "id": "delivered",
+                "type": "input.prompt",
+                "queued": false
+              }
+            ],
+            "execution": "running",
+            "workSteps": 1
+          }
+        },
+        {
+          "length": 5,
+          "expected": {
+            "activeRunId": null,
+            "events": [
+              {
+                "id": "start",
+                "type": "input.prompt",
+                "queued": false
+              },
+              {
+                "id": "delivered",
+                "type": "input.prompt",
+                "queued": false
+              },
+              {
+                "id": "answer",
+                "type": "output.message",
+                "queued": false
+              },
+              {
+                "id": "done",
+                "type": "run.completed",
+                "queued": false
+              }
+            ],
+            "execution": "completed",
+            "workSteps": 1
+          }
+        }
+      ]
+    },
+    {
       "name": "replacement-chain",
       "rows": [
         {

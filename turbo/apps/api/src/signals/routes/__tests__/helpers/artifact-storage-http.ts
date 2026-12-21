@@ -16,6 +16,7 @@ export function installArtifactStorageHttp(
   mockEnv("S3_FORCE_PATH_STYLE", "true");
   context.mocks.s3.useRealGetObject.mockReturnValue(true);
   context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  context.mocks.s3.useRealListObjects.mockReturnValue(true);
   context.mocks.s3.useRealUploads.mockReturnValue(true);
   const grants = new Map<string, string>();
   const signedPuts: {
@@ -50,7 +51,11 @@ export function installArtifactStorageHttp(
   const objects = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
   const puts: { key: string; body: string }[] = [];
   const headPaths: string[] = [];
-  function read(method: "HEAD" | "GET", pathname: string) {
+  function read(method: "HEAD" | "GET", url: URL) {
+    if (method === "GET" && url.searchParams.get("list-type") === "2") {
+      return list(url);
+    }
+    const { pathname } = url;
     if (method === "HEAD") {
       headPaths.push(pathname);
     }
@@ -66,6 +71,22 @@ export function installArtifactStorageHttp(
       headers: object.headers,
     });
   }
+  function list(url: URL) {
+    const root = decodeURIComponent(url.pathname).replace(/\/$/u, "") + "/";
+    const prefix = url.searchParams.get("prefix") ?? "";
+    const contents = [];
+    for (const [path, object] of objects) {
+      if (path.startsWith(root + prefix)) {
+        const key = escapeUTF8(path.slice(root.length));
+        contents.push(
+          `<Contents><Key>${key}</Key><Size>${object.bytes.byteLength}</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>`,
+        );
+      }
+    }
+    return HttpResponse.xml(
+      `<ListBucketResult><IsTruncated>false</IsTruncated>${contents.join("")}</ListBucketResult>`,
+    );
+  }
   server.use(
     http.all(`${endpoint}/*`, async ({ request }) => {
       const url = new URL(request.url);
@@ -76,7 +97,7 @@ export function installArtifactStorageHttp(
         return new HttpResponse(null, { status: 403 });
       }
       if (request.method === "HEAD" || request.method === "GET") {
-        return read(request.method, url.pathname);
+        return read(request.method, url);
       }
       if (request.method === "POST" && url.searchParams.has("delete")) {
         const body = parseDocument(await request.text(), { xmlMode: true });

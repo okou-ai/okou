@@ -163,6 +163,20 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "1376d0ce-8986-4d39-ad8c-ff7c792f57bd/ref-polar-research-ship.png",
     "refs/flow-visualization/ref-slipstream.png":
       "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
+    "refs/point-cloud/ref-sailboat.png":
+      "b2fd9314-8fe6-4371-908d-c5732677b9aa/ref-sailboat.png",
+    "refs/clay-render/ref-coupe.png":
+      "b057fdf9-e921-4317-9d57-69a07128a6dc/ref-coupe.png",
+    "refs/x-ray-view/ref-film-camera.png":
+      "98eac2cd-ae86-43d3-84bf-f79b7878d855/ref-film-camera.png",
+    "refs/parametric-design/ref-pavilion.png":
+      "bcad46de-38c6-4d23-87bb-dbccab86c560/ref-pavilion.png",
+    "refs/low-poly/ref-fox.png":
+      "230dcfd0-0bcb-4746-9d12-28ecf674991a/ref-fox.png",
+    "refs/voxel-art/voxel-art-lunar.png":
+      "5df255f4-d6ee-4576-9820-bd84beb9909b/voxel-art-lunar.png",
+    "refs/topographic-map/ref-alpine-lake.png":
+      "9a9cdab9-da5f-4d4f-a0de-950a6ba9be72/ref-alpine-lake.png",
     "refs/precision-minimalism/ref-camera.png":
       "5f094ec7-03b4-4593-826a-f1eaf261a3d4/ref-camera.png",
     "refs/functional-design/ref-table-radio.png":
@@ -189,6 +203,18 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "930a50c6-d2a7-431a-a758-9c0e8a1fa083/soft-textile.png",
     "refs/carbon-fiber/carbon-fiber.png":
       "823300f6-2227-4309-baf3-437b903eeeb8/carbon-fiber.png",
+    "refs/natural-wood/ref-natural-wood-cube.png":
+      "bac6b212-d394-4645-8097-b8c38ad525e1/ref-natural-wood-cube.png",
+    "refs/grained-leather/ref-grained-leather-cube.png":
+      "82c0c284-ac0c-4fa0-b2f1-a2408db5d53f/ref-grained-leather-cube.png",
+    "refs/frosted-glass/ref-frosted-glass-cube.png":
+      "85acd47f-1046-4763-a48a-94017c1305fb/ref-frosted-glass-cube.png",
+    "refs/silk-satin/ref-silk-satin-cube.png":
+      "0c8c8f95-e48b-4ada-ae20-5bdb33df2279/ref-silk-satin-cube.png",
+    "refs/pearlescent-finish/ref-pearlescent-finish-cube.png":
+      "d18ceb12-2ed3-4b21-96d1-f503681f5da9/ref-pearlescent-finish-cube.png",
+    "refs/embossed-paper/ref-embossed-paper-cube.png":
+      "ce811adb-c8b8-4f4f-9529-4dea84adcd2e/ref-embossed-paper-cube.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

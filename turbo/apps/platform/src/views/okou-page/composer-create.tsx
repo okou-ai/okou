@@ -175,11 +175,13 @@ const TASK_LINE = {
  */
 export function ComposerTaskControls({
   projectPicker,
+  imageOptions,
   signals,
   children,
 }: {
   readonly signals: ComposerSignals;
   readonly projectPicker: boolean;
+  readonly imageOptions: boolean;
   readonly children?: ReactNode;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
@@ -210,7 +212,13 @@ export function ComposerTaskControls({
         ? "fitted"
         : "above";
   return (
-    <div className={TASK_LINE[line]}>
+    <div
+      className={
+        imageOptions
+          ? "flex min-w-0 flex-1 items-center gap-0.5 composer-wide:order-last composer-wide:flex-initial composer-wide:gap-1.5"
+          : TASK_LINE[line]
+      }
+    >
       <div
         className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
         aria-hidden
@@ -220,7 +228,7 @@ export function ComposerTaskControls({
         <ComposerPresentationOptions signals={signals} />
       )}
       {task === "image" && (
-        <ComposerImageModelOptions upgrade={signals.imageModelUpgrade} />
+        <ComposerImageModelOptions signals={signals} showSize={imageOptions} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

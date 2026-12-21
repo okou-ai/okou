@@ -466,6 +466,8 @@ integration_doppler_json="$(
       BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret",
       DISCORD_APPLICATION_ID: "123456789012345678",
       DISCORD_PUBLIC_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      NOTION_WEBHOOK_STAGING_ID: "b3f1c055-dae5-45ca-9bfc-19cf121e5e0f",
+      NOTION_WEBHOOK_TRUSTED_IDS: "39b9ca54-20a8-4191-94b9-6489ec8e1b43,2cc33db3-a84a-46a2-b7d1-ba0a81916db5",
       GITHUB_APP_SLUG: " doppler-integration-slug ",
       LINK_APPROVAL_WORKER_URL: "https://link-approval.example.test",
       WECHAT_GATEWAY_URL: "https://wechat.example.test"
@@ -530,6 +532,8 @@ for integration_app in api web; do
     assert_env_absent_value "$integration_env_file" "doppler-axiom-usage-query-token"
     assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
     assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
+    assert_env_key_absent "$integration_env_file" NOTION_WEBHOOK_STAGING_ID
+    assert_env_key_absent "$integration_env_file" NOTION_WEBHOOK_TRUSTED_IDS
     assert_env_key_absent "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
     assert_api_backend_url_absent "$integration_env_file"
     assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL

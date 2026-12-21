@@ -1834,6 +1834,9 @@ const signAuthorizedHostedFiles$ = command(
           manifest: deployment.manifest,
           prefix: deployment.r2Prefix,
           viewerId: viewerId,
+          ownerDeployment:
+            site.userId === viewerId &&
+            deployment.manifest.immutableContent === true,
         },
         signal,
       ),

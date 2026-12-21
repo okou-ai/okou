@@ -1727,6 +1727,8 @@
       "add": "Ajouter",
       "configureModel": "Configurer le modèle",
       "create": {
+        "imageSize": "Taille de l’image",
+        "imageSizeAuto": "Taille automatique",
         "slideCount": "Nombre de diapositives",
         "slideCountAuto": "Automatique",
         "slideCountRange": "{{range}} diapositives"
@@ -1863,12 +1865,23 @@
     },
     "documentTitle": "Discussion",
     "elicitation": {
+      "allowAndContinue": "Autoriser et continuer",
       "cancelRequest": "Annuler la demande",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Refuser",
       "declineAnswer": "Refuser de répondre",
-      "defaultTitle": "Action requise",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.",
+        "readConversation": "Lire une conversation par e-mail",
+        "readEmail": "Lire un e-mail",
+        "reviewRequest": "Examiner cette demande Gmail",
+        "searchEmails": "Rechercher dans vos e-mails"
+      },
+      "grantScope": "S’applique à tous vos comptes et chats de cet espace de travail et à toutes les routes portant ce nom d’outil.",
+      "grantTitle": "Autoriser {{slug}} à utiliser {{toolName}} ?",
       "loadFailed": "Impossible de charger cette demande.",
+      "loading": "Chargement de la demande…",
       "nextQuestion": "Question suivante",
       "no": "Non",
       "notifyApproval": "Envoyer l’accord enregistré dans la discussion",
@@ -2354,8 +2367,9 @@
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
-      "goodResponse": "Bonne réponse",
       "label": "Évaluer la réponse",
+      "like": "J’aime",
+      "liked": "Aimé",
       "reasons": {
         "formatting": "Mise en forme peu soignée",
         "inaccurate": "Résultat inexact",
@@ -2367,7 +2381,6 @@
       "reasonsLabel": "Motifs (facultatifs)",
       "submit": "Envoyer mon avis",
       "submitFailed": "Impossible d’envoyer votre avis. Réessayez.",
-      "thanks": "Merci pour votre avis",
       "title": "Que pourrait-on améliorer ?"
     },
     "run": {

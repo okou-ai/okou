@@ -13,6 +13,7 @@ import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
+import ai.okou.android.withTestFontScale
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -58,6 +60,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -66,12 +69,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.width
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -350,11 +355,235 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             style.item.color,
         )
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class WorkspaceSearchReturnTest : WorkspaceSearchScreenTestFixture() {
+    private fun setDirectoryContent(
+        search: ChatSearchState,
+        chats: List<ConfirmedChat> = emptyList(),
+        workflowCount: () -> Int? = { null },
+        connectedCount: () -> Int? = { null },
+        computerCount: () -> Int? = { null },
+        enabled: Boolean = true,
+        artifactsAvailable: () -> Boolean = { true },
+        computersAvailable: Boolean = false,
+        width: Dp? = null,
+        dark: Boolean = false,
+        onSelectType: (WorkspaceSearchType) -> Boolean = { true },
+    ) {
+        compose.setContent {
+            OkouTheme(dark) {
+                val screen: @Composable () -> Unit = {
+                    WorkspaceSearchScreen(
+                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
+                        search = search,
+                        focusOnEntry = true,
+                        onFocused = {},
+                        onClose = {},
+                        onOpen = {},
+                        recentlyOpened = chats.map { it.id },
+                        onOpenWorkflow = {},
+                        onOpenArtifact = if (artifactsAvailable()) ({ _, _ -> }) else null,
+                        onOpenConnector = {},
+                        onOpenComputer = if (computersAvailable) ({ _ -> }) else null,
+                        workflowCount = workflowCount(),
+                        connectedServiceCount = connectedCount(),
+                        computerCount = computerCount(),
+                        typesEnabled = enabled,
+                        onSelectType = onSelectType,
+                    )
+                }
+                if (width != null) Box(Modifier.width(width)) { screen() } else screen()
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactCardsAboveRecentsKeepTheirBoundsWhenCountsArrive() {
+        val search = ChatSearchState()
+        var workflowCount by mutableStateOf<Int?>(null)
+        var connectedCount by mutableStateOf<Int?>(null)
+        val recent =
+            confirmedChat(
+                id = "release",
+                title = "Release checklist",
+                date = "2026-12-08T00:00:00Z",
+            )
+        setDirectoryContent(
+            search,
+            chats = listOf(recent),
+            workflowCount = { workflowCount },
+            connectedCount = { connectedCount },
+        )
+        val workflows = tag("search_directory_Workflows")
+        val connectors = tag("search_directory_Connectors")
+        val artifacts = tag("search_directory_Artifacts")
+        workflows.assertIsDisplayed().assertTextContains("Yours & shared")
+        connectors.assertIsDisplayed().assertTextContains("Apps & MCP")
+        artifacts.assertIsDisplayed().assertTextContains("Files & sites")
+        val cards = listOf(workflows, connectors, artifacts)
+        val coldBounds = cards.map { it.bounds() }
+        assertTrue(coldBounds.all { it.top == coldBounds.first().top })
+        assertTrue(coldBounds.zipWithNext().all { (a, b) -> a.right < b.left })
+        assertTrue(coldBounds.all { abs(it.width.value - coldBounds.first().width.value) <= 1f })
+        val heading = text("Recently opened").assertIsDisplayed()
+        val headingBounds = heading.bounds()
+        assertEquals(8.dp, headingBounds.top - coldBounds.first().bottom)
+        text("Release checklist").assertIsDisplayed()
+
+        compose.runOnIdle {
+            workflowCount = 1
+            connectedCount = 0
+        }
+        workflows.assertTextContains("1 workflow")
+        connectors.assertTextContains("0 connected")
+        artifacts.assertTextContains("Files & sites")
+        assertEquals(coldBounds, cards.map { it.bounds() })
+        assertEquals(headingBounds, heading.bounds())
+    }
+
+    @Test
+    @Config(qualifiers = "b+zh+Hans-w320dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun stackedDarkDirectoryRowsAtTwoHundredPercentFitLocalizedText() =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            val search = ChatSearchState()
+            setDirectoryContent(search, enabled = false, width = 320.dp, dark = true)
+            val categories =
+                listOf(
+                    Triple("Workflows", "工作流", "个人与共享"),
+                    Triple("Connectors", "连接器", "应用与 MCP"),
+                    Triple("Artifacts", "成果", "文件与站点"),
+                )
+            val bounds = categories.map { (name, title, subtitle) ->
+                val tagName = "search_directory_$name"
+                val row = tag(tagName).assertIsDisplayed().assertIsNotEnabled()
+                for (label in listOf(title, subtitle)) {
+                    val node =
+                        compose
+                            .onNode(
+                                hasText(label) and hasAnyAncestor(hasTestTag(tagName)),
+                                useUnmergedTree = true,
+                            )
+                            .assertIsDisplayed()
+                    val layout = node.textLayoutResult()
+                    // String text can reconstruct a semantics paragraph wider than its measured
+                    // node. Check the actual lines and the visible viewport for clipping.
+                    assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+                    for (line in 0 until layout.lineCount) {
+                        assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+                        assertTrue(
+                            "$label extends beyond its measured text bounds",
+                            layout.getLineLeft(line) >= -1f &&
+                                layout.getLineRight(line) <= layout.size.width + 1f,
+                        )
+                    }
+                    val visible = node.fetchSemanticsNode().boundsInRoot
+                    assertEquals(
+                        "$label width was clipped",
+                        layout.size.width.toFloat(),
+                        visible.width,
+                        1f,
+                    )
+                    assertEquals(
+                        "$label height was clipped",
+                        layout.size.height.toFloat(),
+                        visible.height,
+                        1f,
+                    )
+                    assertEquals(
+                        label.length,
+                        layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
+                    )
+                }
+                row.bounds()
+            }
+            assertTrue(bounds.all { it.left == 16.dp && it.right == 304.dp })
+            assertTrue(bounds.zipWithNext().all { (a, b) -> a.bottom < b.top })
+        }
+
+    @Test
+    fun cardsUseCategorySelectionAndHideForCommittedQueries() {
+        val search = ChatSearchState()
+        var artifactsAvailable by mutableStateOf(true)
+        val selected = mutableListOf<WorkspaceSearchType>()
+        setDirectoryContent(
+            search,
+            artifactsAvailable = { artifactsAvailable },
+            onSelectType = {
+                selected += it
+                true
+            },
+        )
+        val all = typeTab("All")
+        val field = tag("chat_search_query")
+        for (type in
+            listOf(
+                WorkspaceSearchType.Workflows,
+                WorkspaceSearchType.Connectors,
+                WorkspaceSearchType.Artifacts,
+            )) {
+            val entry = tag("search_directory_${type.name}")
+            entry.assertIsDisplayed().performClick()
+            typeTab(type.name).assertIsSelected()
+            field.assertIsNotFocused()
+            entry.assertDoesNotExist()
+            all.performScrollTo().performClick()
+            entry.assertIsDisplayed()
+        }
+        assertEquals(
+            listOf(
+                WorkspaceSearchType.Workflows,
+                WorkspaceSearchType.All,
+                WorkspaceSearchType.Connectors,
+                WorkspaceSearchType.All,
+                WorkspaceSearchType.Artifacts,
+                WorkspaceSearchType.All,
+            ),
+            selected,
+        )
+
+        field.requestFocus().performTextInput("release")
+        val workflows = tag("search_directory_Workflows")
+        workflows.assertDoesNotExist()
+        desc("Clear search").performClick()
+        workflows.assertIsDisplayed()
+        compose.runOnIdle { artifactsAvailable = false }
+        tag("search_directory_Artifacts").assertDoesNotExist()
+        workflows.assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun fourDirectoryCardsFormTwoByTwoGridAndKeepBoundsWhenCountsArrive() {
+        val search = ChatSearchState()
+        var computerCount by mutableStateOf<Int?>(null)
+        setDirectoryContent(
+            search,
+            computersAvailable = true,
+            computerCount = { computerCount },
+        )
+        val workflows = tag("search_directory_Workflows")
+        val connectors = tag("search_directory_Connectors")
+        val artifacts = tag("search_directory_Artifacts")
+        val computers = tag("search_directory_Computers")
+        computers.assertIsDisplayed().assertTextContains("Cloud & devices")
+
+        val bounds = listOf(workflows, connectors, artifacts, computers).map { it.bounds() }
+        assertEquals(bounds[0].top, bounds[1].top)
+        assertTrue(bounds[0].right < bounds[1].left)
+        assertEquals(bounds[2].top, bounds[3].top)
+        assertTrue(bounds[2].right < bounds[3].left)
+        assertEquals(8.dp, bounds[2].top - bounds[0].bottom)
+        assertTrue(bounds.all { abs(it.width.value - bounds.first().width.value) <= 1f })
+
+        compose.runOnIdle { computerCount = 2 }
+        computers.assertTextContains("2 computers")
+        assertEquals(
+            bounds,
+            listOf(workflows, connectors, artifacts, computers).map { it.bounds() },
+        )
+    }
 
     @Test
     fun aLateResultDoesNotTakeFocusFromTheSearchField() {

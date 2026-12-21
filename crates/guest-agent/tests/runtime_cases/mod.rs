@@ -1,4 +1,4 @@
-mod execution_timeout_recovery;
+mod control_failure_recovery;
 mod native_continuation;
 mod native_reasoning_effort;
 mod process_control_channel;

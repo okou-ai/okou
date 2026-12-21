@@ -9,7 +9,9 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsMenuTrigger
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsTrigger
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,27 +88,33 @@ internal fun ConnectAccountPicker(
 }
 
 @Composable
-internal fun AddModelAccount(
+internal fun ConnectModelAccountRow(
     provider: String,
-    empty: Boolean,
+    atLimit: Boolean,
     enabled: Boolean,
     connect: () -> Unit,
 ) {
-    val label =
-        stringResource(
-            if (empty) R.string.settings_account_connect else R.string.settings_account_add,
-        )
+    val label = stringResource(R.string.settings_account_connect)
     val description = stringResource(UiR.string.artifact_metadata, label, provider)
-    OkouActionButton(
-        label,
-        connect,
+    val limitMessage =
+        if (atLimit) {
+            stringResource(
+                R.string.settings_account_limit_reached,
+                MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
+            )
+        } else null
+    SettingsRow(
+        title = label,
+        leading = { SettingsIcon(UiR.drawable.okou_ic_add) },
         modifier =
-            Modifier.padding(horizontal = 4.dp).semantics { contentDescription = description },
-        enabled = enabled,
-        treatment = OkouActionTreatment.Text,
-        leadingIcon = {
-            Icon(painterResource(UiR.drawable.okou_ic_add), null, Modifier.size(18.dp))
-        },
+            Modifier.semantics {
+                contentDescription = description
+                if (limitMessage != null) stateDescription = limitMessage
+            },
+        onClick = connect,
+        enabled = enabled && !atLimit,
+        showChevron = false,
+        supportingText = limitMessage,
     )
 }
 

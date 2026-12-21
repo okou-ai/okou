@@ -8,12 +8,14 @@ import {
   number,
   object,
   record,
+  strictObject,
   string,
   union,
   uuid,
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
+import { connectorSlugSchema } from "../contracts/connector-identity";
 
 export const MCP_ELICITATION_PATH_PREFIX = "/elicitation" as const;
 export const MCP_ELICITATION_MAX_URL_BYTES = 8192;
@@ -515,9 +517,20 @@ export function decodeBase64UrlUtf8(encoded: string): string | null {
 
 // Only links can request member verification. A provider's form cannot
 // choose how the client submits an answer.
-const elicitationActionPayloadSchema = mcpElicitationPayloadSchema.extend({
-  confirmation: literal("member").optional(),
+export const toolGrantSchema = strictObject({
+  slug: connectorSlugSchema,
+  toolName: string().regex(/^[A-Za-z0-9_.-]{1,128}$/u),
 });
+export type ToolGrant = zInfer<typeof toolGrantSchema>;
+
+const elicitationActionPayloadSchema = union([
+  mcpElicitationPayloadSchema,
+  strictObject({
+    v: literal(1),
+    confirmation: literal("member"),
+    grant: toolGrantSchema.optional(),
+  }),
+]);
 type ElicitationActionPayload = zInfer<typeof elicitationActionPayloadSchema>;
 
 export interface BuildElicitationActionUrlArgs {
@@ -534,10 +547,16 @@ export function buildElicitationActionUrl(
 ): string {
   const parsedRequestId = idSchema.parse(args.requestId);
   const parsedThreadId = idSchema.parse(args.threadId);
-  const parsedPayload = elicitationActionPayloadSchema.parse({
-    ...args.payload,
-    requestedSchema: normalizeRequestedSchema(args.payload.requestedSchema),
-  });
+  const parsedPayload = elicitationActionPayloadSchema.parse(
+    "confirmation" in args.payload
+      ? args.payload
+      : {
+          ...args.payload,
+          requestedSchema: normalizeRequestedSchema(
+            args.payload.requestedSchema,
+          ),
+        },
+  );
 
   const encodedPayload = encodeBase64UrlUtf8(JSON.stringify(parsedPayload));
   const url = new URL(

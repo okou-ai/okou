@@ -9,23 +9,8 @@ import SwiftUI
 /// Upload state lives in the owning composer's graph, so its send rules and views read one source.
 @MainActor
 final class AttachmentDraftStore {
-  struct Item: Identifiable, Equatable {
-    let id: UUID
-    init(id: UUID = UUID(), file: ImportedAttachmentFile, state: UploadState = .waiting) {
-      self.id = id
-      self.file = file
-      self.state = state
-    }
-    let file: ImportedAttachmentFile
-    var state: UploadState = .waiting
-  }
-  enum UploadState: Equatable {
-    case waiting
-    case uploading(Double)
-    case ready(ChatAttachment)
-    case checking(ChatAttachment)
-    case failed(String)
-  }
+  typealias Item = ComposerAttachment
+  typealias UploadState = ComposerAttachment.UploadState
 
   struct SavedItem: Codable, Equatable {
     let file: ImportedAttachmentFile

@@ -5,7 +5,6 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.withKeyboardInput
@@ -144,20 +143,15 @@ class RemoteDeviceBatchOverlayTest {
                             execAction = RemoteDevicePolicyAction.ALLOW
                         },
                     )
-                val composer =
-                    object : ChatComposerService by TestChatComposerService() {
-                        override suspend fun sendInput(
-                            request: SendRequestVariant1,
-                        ): AcceptedInput {
-                            if (failFirstSend) {
-                                failFirstSend = false
-                                firstSendGate.await()
-                                throw ApiFailure.Network(ConnectException("Offline"))
-                            }
-                            retrySendGate.await()
-                            return AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
-                        }
+                val composer = TestChatComposerService {
+                    if (failFirstSend) {
+                        failFirstSend = false
+                        firstSendGate.await()
+                        throw ApiFailure.Network(ConnectException("Offline"))
                     }
+                    retrySendGate.await()
+                    AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
+                }
                 setHostedContent(service = service, composer = composer) {
                     RemoteDeviceConversationCard(request)
                 }
@@ -284,12 +278,9 @@ class RemoteDeviceBatchOverlayTest {
                     },
                     approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
                 )
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        throw ApiFailure.Network(ConnectException("Offline"))
-                    }
-                }
+            val composer = TestChatComposerService {
+                throw ApiFailure.Network(ConnectException("Offline"))
+            }
             setHostedContent(service = service, composer = composer, changes = changes) {
                 RemoteDeviceConversationCard(request)
             }
@@ -405,22 +396,12 @@ class RemoteDeviceBatchOverlayTest {
                 error("Unexpected approval")
             },
     ): RemoteDeviceActionService =
-        object : RemoteDeviceActionService {
-            override suspend fun remoteDeviceDirectory() = directory()
-
-            override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
-                error("Unexpected connection approval")
-
-            override suspend fun approveRemoteDeviceService(
-                deviceId: String,
-                target: RemoteDeviceAccessTarget,
-                threadId: String,
-                duration: RemoteDeviceDuration,
-                batch: RemoteDeviceRequest?,
-            ) {
+        testRemoteDeviceService(
+            directory = directory,
+            approveService = { deviceId, target, threadId, duration, _ ->
                 approveService(deviceId, target, threadId, duration)
-            }
-        }
+            },
+        )
 
     private fun setHostedContent(
         service: RemoteDeviceActionService,

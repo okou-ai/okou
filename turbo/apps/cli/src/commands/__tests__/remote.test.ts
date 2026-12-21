@@ -193,66 +193,6 @@ it("shows publish in remote help only for Runs with Sandbox publication", () => 
   }
 });
 
-it("only claims an explicit peer loopback port without resolving a device", async () => {
-  const payload = Buffer.from(
-    JSON.stringify({
-      runId: chatThreadId,
-      scope: "okou",
-      capabilities: ["sandbox-node:publish"],
-    }),
-  ).toString("base64url");
-  vi.stubEnv("OKOU_TOKEN", "vm0_sandbox_header." + payload + ".signature");
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  const requests: unknown[] = [];
-  server.use(
-    http.post(
-      "http://localhost:3000/api/node-tunnel/sandbox/port",
-      async ({ request }) => {
-        requests.push(await request.json());
-        return HttpResponse.json(
-          {
-            error: {
-              code: "NOT_FOUND",
-              message: "No matching published Sandbox service",
-            },
-          },
-          { status: 404 },
-        );
-      },
-    ),
-  );
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(process, "exit").mockImplementation(() => {
-    throw new Error("process.exit called");
-  });
-  const peer = "a0000000-0000-4000-8000-000000000002";
-  for (const [extra, message] of [
-    [["--connection-id", desktopConnectionId], "either"],
-    [["--remote-host", "example.com"], "127.0.0.1"],
-    [[], "No matching published Sandbox service"],
-  ] as const) {
-    error.mockClear();
-    await expect(
-      createRemoteCommand().parseAsync(
-        [
-          "pipe",
-          "38658",
-          "--run-id",
-          peer,
-          "--remote-port",
-          "38657",
-          "--reason",
-          "Test peer",
-          ...extra,
-        ],
-        { from: "user" },
-      ),
-    ).rejects.toThrow("process.exit called");
-    expect(error.mock.calls.flat().join("\n")).toContain(message);
-  }
-  expect(requests).toEqual([{ runId: peer, port: 38657 }]);
-});
-
 it("limits Thread pipes to exact authorized loopback and agent targets", async () => {
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const threadId = "a0000000-0000-4000-8000-000000000002";
@@ -278,7 +218,10 @@ it("limits Thread pipes to exact authorized loopback and agent targets", async (
     [["sandbox-node:publish"], ["--service", "svc:agent"]],
     [["chat-event:write"], ["--service", "svc:agent"]],
     [["sandbox-node:publish"], ["--remote-host", "example.com"]],
-    [["sandbox-node:publish"], ["--run-id", threadId]],
+    [
+      ["sandbox-node:publish", "chat-event:write"],
+      ["--service", "svc:agent", "--remote-port", "3000"],
+    ],
     [["sandbox-node:publish"], ["--connection-id", desktopConnectionId]],
     [["sandbox-node:publish"], ["--remote-port", "3000"]],
     [
@@ -310,63 +253,6 @@ it("limits Thread pipes to exact authorized loopback and agent targets", async (
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },
   ]);
-});
-
-it("claims only the peer agent with chat-event:write and rejects ambiguous destinations", async () => {
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  const requests: unknown[] = [];
-  server.use(
-    http.post(
-      "http://localhost:3000/api/node-tunnel/sandbox/context",
-      async ({ request }) => {
-        requests.push(await request.json());
-        return HttpResponse.json(
-          { error: { code: "NOT_FOUND", message: "Peer agent is offline" } },
-          { status: 404 },
-        );
-      },
-    ),
-  );
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(process, "exit").mockImplementation(() => {
-    throw new Error("process.exit called");
-  });
-  const peer = "a0000000-0000-4000-8000-000000000002";
-  const service = ["--service", "svc:agent"];
-  const run = ["--run-id", peer];
-  for (const [capability, args, message] of [
-    ["sandbox-node:publish", [...run, ...service], "chat-event:write"],
-    ["chat-event:write", [...run, "--service", "svc:exec"], "svc:agent"],
-    [
-      "chat-event:write",
-      [...service, "--connection-id", desktopConnectionId],
-      "--run-id",
-    ],
-    [
-      "chat-event:write",
-      [...run, ...service, "--remote-port", "3000"],
-      "--remote-port",
-    ],
-    ["chat-event:write", [...run, ...service], "Peer agent is offline"],
-  ] as const) {
-    const payload = Buffer.from(
-      JSON.stringify({
-        runId: chatThreadId,
-        scope: "okou",
-        capabilities: [capability],
-      }),
-    ).toString("base64url");
-    vi.stubEnv("OKOU_TOKEN", "vm0_sandbox_header." + payload + ".signature");
-    error.mockClear();
-    await expect(
-      createRemoteCommand().parseAsync(
-        ["pipe", "38658", "--reason", "Peer agent", ...args],
-        { from: "user" },
-      ),
-    ).rejects.toThrow("process.exit called");
-    expect(error.mock.calls.flat().join("\n")).toContain(message);
-  }
-  expect(requests).toEqual([{ runId: peer }]);
 });
 
 it("guides unapproved access and rejects unsupported computer services", async () => {

@@ -29,6 +29,10 @@
 		0000000000000000000000D1 /* OkouShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D5 /* OkouShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		0000000000000000000000A2 /* ChatData in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000002D /* ChatData */; };
 		0000000000000000000000D2 /* ChatData in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000002D /* ChatData */; };
+		0000000000000000000000E1 /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000000E /* ClerkKit */; };
+		0000000000000000000000E2 /* CCState in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000081 /* CCState */; };
+		0000000000000000000000E3 /* CCStateSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000083 /* CCStateSwiftUI */; };
+		0000000000000000000000E4 /* ChatDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000029 /* ChatDomain */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -127,7 +131,72 @@
 		0000000000000000000000E0 /* Exceptions for "Okou" folder in "OkouShare" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				App/WorkspaceChatPresentation.swift,
+				DesignSystem/Components/Actions/OkouButtonStyle.swift,
+				DesignSystem/Components/Actions/OkouCloseButton.swift,
+				DesignSystem/Components/Identity/OkouAvatar.swift,
+				DesignSystem/Components/Identity/OkouAvatarArtwork.swift,
+				DesignSystem/Components/Identity/OkouAvatarArtwork.generated.swift,
+				DesignSystem/Components/Identity/OkouAvatarRig.swift,
+				DesignSystem/Components/Identity/OkouSVGPath.swift,
+				DesignSystem/Components/SelectionAndInput/OkouSuggestionPanel.swift,
+				DesignSystem/Components/SelectionAndInput/OkouNameDialog.swift,
+				DesignSystem/Components/StatusAndFeedback/OkouEmptyState.swift,
+				DesignSystem/Components/StatusAndFeedback/OkouFeedback.swift,
+				DesignSystem/Components/StatusAndFeedback/OkouStatusRows.swift,
+				DesignSystem/Foundations/OkouSurfaceStyle.swift,
+				Features/ChatDetail/AttachmentFileImporter.swift,
+				Features/ChatDetail/AIDataSharingDisclosure.swift,
+				Features/ChatDetail/ChatAttachmentChips.swift,
+				Features/ChatDetail/ChatComposerLayout.swift,
+				Features/ChatDetail/ChatComposerPrimaryAction.swift,
+				Features/ChatDetail/ChatComposerTextInput.swift,
+				Features/ChatDetail/ComposerAttachment.swift,
+				Features/ChatDetail/ComposerAttributedDocument.swift,
+				Features/ChatDetail/ComposerEditor.swift,
+				Features/ChatDetail/ComposerInputContainer.swift,
+				Features/ChatDetail/ComposerMentionSuggestions.swift,
+				Features/ChatDetail/ComposerSuggestionTable.swift,
+				Features/ChatDetail/ComposerWorkflowResources.swift,
+				Features/ChatDetail/ComposerWorkflowSource.swift,
+				Features/ChatDetail/ComposerWorkflowSuggestions.swift,
+				Features/ChatDetail/MessageImagePager.swift,
+				Features/ChatDetail/MessagePreviewComponents.swift,
+				Features/ChatDetail/MessageWebImage.swift,
+				Features/ChatDetail/MessageZoomableImage.swift,
+				Features/ChatDetail/NewChatGreeting.swift,
+				Features/ChatDetail/NewChatHome.swift,
+				Features/ChatDetail/PhotoLibraryRequest.swift,
+				Resources/Localizable.xcstrings,
+				Resources/AIDataSharing.xcstrings,
+				App/AppConfiguration.swift,
+				DesignSystem/Components/SelectionAndInput/OkouComposerSurface.swift,
+				DesignSystem/Foundations/OkouBrand.swift,
+				DesignSystem/Foundations/OkouColor.generated.swift,
+				DesignSystem/Foundations/OkouIcon.swift,
+				DesignSystem/Foundations/OkouIconAssets.generated.swift,
+				DesignSystem/Foundations/OkouMetrics.swift,
+				DesignSystem/Foundations/OkouPlatformColor.swift,
+				DesignSystem/Foundations/OkouTypography.swift,
+				Features/ChatDetail/ShareAttachmentSelection.swift,
+				Features/ChatDetail/ShareChatStore.swift,
+				Features/ChatDetail/ShareChatView.swift,
+				Resources/Assets.xcassets,
+				Resources/Fonts/Geist.ttf,
+				Resources/Fonts/GeistMono.ttf,
+				Resources/Fonts/Geist-LICENSE.txt,
+				Resources/Fonts/GeistMono-LICENSE.txt,
+				Resources/ShareChat.xcstrings,
 				Features/ChatDetail/ShareInbox.swift,
+			);
+			target = 0000000000000000000000DB /* OkouShare */;
+		};
+		0000000000000000000000E5 /* Exceptions for "Push" folder in "OkouShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				ExtensionAuthentication.swift,
+				InstallationDistribution.swift,
+				PushConfiguration.swift,
 			);
 			target = 0000000000000000000000DB /* OkouShare */;
 		};
@@ -164,6 +233,9 @@
 		};
 		000000000000000000000055 /* Push */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0000000000000000000000E5 /* Exceptions for "Push" folder in "OkouShare" target */,
+			);
 			path = Push;
 			sourceTree = "<group>";
 		};
@@ -237,6 +309,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				0000000000000000000000D2 /* ChatData in Frameworks */,
+				0000000000000000000000E1 /* ClerkKit in Frameworks */,
+				0000000000000000000000E2 /* CCState in Frameworks */,
+				0000000000000000000000E3 /* CCStateSwiftUI in Frameworks */,
+				0000000000000000000000E4 /* ChatDomain in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -403,6 +479,10 @@
 			);
 			name = OkouShare;
 			packageProductDependencies = (
+				00000000000000000000000E /* ClerkKit */,
+				000000000000000000000081 /* CCState */,
+				000000000000000000000083 /* CCStateSwiftUI */,
+				000000000000000000000029 /* ChatDomain */,
 				00000000000000000000002D /* ChatData */,
 			);
 			productName = OkouShare;

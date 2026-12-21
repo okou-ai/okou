@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import { and, desc, eq, gt } from "drizzle-orm";
-import { array, boolean, literal, object, string, unknown } from "zod";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { array, literal, object, string } from "zod";
+import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
@@ -73,20 +74,6 @@ const pendingSchema = object({
   state: string(),
   choices: array(string()),
 });
-const promptSchema = object({
-  resultType: literal("input_required"),
-  requestState: string().min(1).max(65_536),
-  inputRequests: object({
-    approval_choice: object({
-      method: literal("elicitation/create"),
-      params: object({
-        mode: literal("form").optional(),
-        message: string(),
-        requestedSchema: unknown(),
-      }),
-    }),
-  }).strict(),
-});
 const messageSchema = object({
   id: string().min(1),
   threadId: string().min(1),
@@ -98,107 +85,29 @@ const messageSchema = object({
   plaintextBody: string().optional(),
   htmlBody: string().optional(),
 });
-const resultSchema = object({
-  isError: boolean().optional(),
-  structuredContent: unknown().optional(),
-  content: array(
-    object({ type: string(), text: string().optional() }),
-  ).optional(),
-});
 const stale = {
   kind: "blocked",
   message:
     "This review expired or the draft changed. Refresh the draft before sending.",
 } as const;
 
-function decodedResult(value: unknown) {
-  const result = resultSchema.parse(value);
-  if (result.isError) {
-    return null;
-  }
-  if (result.structuredContent) {
-    return result.structuredContent;
-  }
-  const text = result.content?.find((part) => {
-    return part.type === "text";
-  })?.text;
-  return text ? (JSON.parse(text) as unknown) : null;
-}
-
-async function callGmail(
+function callGmail(
   args: Pick<Send, "draftId" | "accessToken">,
   name: "get_draft" | "send_message",
   replay: object,
   signal: AbortSignal,
   messageFormat: "METADATA_ONLY" | "MINIMAL" = "METADATA_ONLY",
 ) {
-  const id = randomUUID();
-  const version = "2026-07-28";
-  const response = await fetch("https://gmailmcp.googleapis.com/mcp/v1", {
-    method: "POST",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-    headers: {
-      Authorization: "Bearer " + args.accessToken,
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      "MCP-Protocol-Version": version,
+  return callGmailMcp(
+    args.accessToken,
+    name,
+    {
+      draftId: args.draftId,
+      ...(name === "get_draft" ? { messageFormat } : {}),
     },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id,
-      method: "tools/call",
-      params: {
-        name,
-        arguments: {
-          draftId: args.draftId,
-          ...(name === "get_draft" ? { messageFormat } : {}),
-        },
-        ...replay,
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": version,
-          "io.modelcontextprotocol/clientInfo": {
-            name: "Okou",
-            version: "1.0.0",
-          },
-          "io.modelcontextprotocol/clientCapabilities": {
-            elicitation: { form: {} },
-          },
-        },
-      },
-    }),
-  });
-  if (!response.ok) {
-    throw new Error("Gmail MCP request failed (" + response.status + ")");
-  }
-  const text = await response.text();
-  const frames = response.headers
-    .get("content-type")
-    ?.includes("text/event-stream")
-    ? text.split(/\r?\n\r?\n/u).map((frame) => {
-        return frame
-          .split(/\r?\n/u)
-          .filter((line) => {
-            return line.startsWith("data:");
-          })
-          .map((line) => {
-            return line.slice(5);
-          })
-          .join("\n");
-      })
-    : [text];
-  for (const frame of frames) {
-    if (!frame.trim()) {
-      continue;
-    }
-    const parsed = object({
-      id: literal(id),
-      result: object({}).passthrough(),
-    }).safeParse(JSON.parse(frame));
-    if (parsed.success) {
-      return parsed.data.result;
-    }
-  }
-  throw new Error("No matching Gmail MCP result");
+    replay,
+    signal,
+  );
 }
 
 // Linking persists only the draft identity and display metadata. Never treat
@@ -241,7 +150,14 @@ const restoreApproval$ = command(
     const rows = await set(writeDb$)
       .select()
       .from(mcpElicitations)
-      .where(activeReview(args))
+      .where(
+        and(
+          activeReview(args),
+          // The UUID version nibble starts the third group. Exclude forward
+          // receipts and forms (v5) before limiting the draft review window.
+          sql`substring(${mcpElicitations.id}::text from 15 for 1) <> '5'`,
+        ),
+      )
       .orderBy(desc(mcpElicitations.expiresAt))
       .limit(20);
     signal.throwIfAborted();
@@ -343,7 +259,7 @@ const saveApproval$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const request = promptSchema.parse(challenge.result);
+    const request = gmailPromptSchema.parse(challenge.result);
     const params = request.inputRequests.approval_choice.params;
     const payload = mcpElicitationPayloadSchema.parse({
       v: 1,

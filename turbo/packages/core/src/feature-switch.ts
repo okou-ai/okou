@@ -48,12 +48,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.CloudflareApi]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Send Web API requests to Cloudflare Workers. Turn off to restore normal traffic routing.",
-    enabled: false,
-  },
   [FeatureSwitchKey.OnDemandConnectorSkills]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -145,12 +139,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ThreadNodes]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Allow eligible Runs to register and connect to temporary nodes by Thread.",
     enabled: true,
   },
   [FeatureSwitchKey.RemoteBatchApproval]: {
@@ -296,6 +284,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Connect Gmail through Google's official MCP server.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.GmailFilterScope]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Request filter access when connecting or reconnecting Gmail or Gmail MCP.",
+    enabled: false,
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
