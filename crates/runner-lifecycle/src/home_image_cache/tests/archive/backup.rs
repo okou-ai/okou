@@ -270,6 +270,58 @@ async fn failure_backs_off_until_actual_reserve_demand_requires_eviction() {
 }
 
 #[tokio::test]
+async fn foreground_demand_survives_a_background_scan_with_backups_enabled() {
+    use super::super::support::reclamation_deadline;
+    use std::os::unix::fs::MetadataExt;
+    use std::time::Duration;
+
+    let fixture = Fixture::new().await;
+    let active = format!("thread:{}", Uuid::new_v4());
+    promote_real_ext4_at(&fixture, &active, "active", 0).await;
+    promote_real_ext4_at(&fixture, THREAD, "available", 1).await;
+    let server = MockServer::start();
+    let cache = collector(&fixture.cache, server.base_url());
+    space(&cache, 65);
+    let gate = HomeImagePrepareLockTestGate::default();
+    let (mode, rx) = watch::channel(RunnerMode::Running);
+    let background = cache
+        .clone()
+        .with_background_gc_lifecycle(rx)
+        .with_pressure_turn_test_gate(gate.clone());
+    let worker = tokio::spawn(async move { background.probe_home_cache_pressure().await });
+    gate.wait_entered(Duration::from_secs(5)).await;
+
+    let device = fs::metadata(cache.home_image_cache_dir()).unwrap().dev();
+    let foreground = cache.clone();
+    let demand = tokio::spawn(async move {
+        foreground
+            .reclaim_home_image_headroom(device, 66 * GIB, reclamation_deadline())
+            .await
+    });
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        cache.inner.pressure_demand_accepted.notified(),
+    )
+    .await
+    .unwrap();
+    let lease = cache
+        .prepare_with_policy(
+            prepare_req(&active, EXT4_SIZE),
+            HomeImagePreparePolicy::TryCacheWithoutLockWait,
+            None,
+        )
+        .await;
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+    mode.send(RunnerMode::Draining).unwrap();
+    gate.release();
+    worker.await.unwrap().unwrap();
+    let outcome = demand.await.unwrap().unwrap();
+    cache.drain_pressure_reclamation().await;
+    assert_ne!(outcome.status, HomeCacheReclaimStatus::Contended);
+    assert!(!entry(&cache).metadata().exists());
+}
+
+#[tokio::test]
 async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_authority() {
     enum Change {
         Checkout,

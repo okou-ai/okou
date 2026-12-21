@@ -66,6 +66,7 @@ impl PressureWork {
 pub(super) struct PressureReclamation {
     accepted: Mutex<Option<Arc<PressureWork>>>,
     foreground: Mutex<Option<Arc<PressureWork>>>,
+    turn: tokio::sync::Mutex<()>,
     io: TaskTracker,
 }
 
@@ -82,6 +83,7 @@ impl PressureReclamation {
         Self {
             accepted: Mutex::new(None),
             foreground: Mutex::new(None),
+            turn: tokio::sync::Mutex::new(()),
             io: TaskTracker::new(),
         }
     }
@@ -329,6 +331,9 @@ impl HomeImageCache {
         let mut attempts = 0;
         let mut initial_available = None;
         loop {
+            // A local probe must not make accepted foreground demand lose
+            // the try-only collector race. Share only the filesystem turn.
+            let turn = self.inner.pressure_reclamation.turn.lock().await;
             let Some(required) = work.required() else {
                 return Ok(HomeCacheReclaimOutcome {
                     status: HomeCacheReclaimStatus::BackgroundStopped,
@@ -405,6 +410,7 @@ impl HomeImageCache {
             removed = removed.saturating_add(outcome.removed_allocated_bytes);
             attempts += outcome.victim_attempts;
             drop(routine);
+            drop(turn);
             if outcome.status == HomeCacheReclaimStatus::BudgetExhausted {
                 current_continuation.finish_backup(self).await;
                 tracing::info!(

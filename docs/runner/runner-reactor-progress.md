@@ -239,11 +239,16 @@ Interrupted maintenance does not advance its completion marker, and teardown
 still joins accepted work.
 
 Shared pressure work retains foreground demand separately from background
-watermarks. An interrupted pressure inventory is discarded; later accepted
-demand restarts complete discovery. Expiring a background request removes only that target; accepted
-foreground demand keeps its own required free-space target and physical owner.
-Explicit manual and publication collection retain their caller authority. These
-are per-Runner lifecycle boundaries; other host collectors remain independent.
+watermarks. With Session backups enabled, the foreground worker and background
+probe take turns using the collector within one Runner. They release the turn
+before extraction or network I/O. Checkout never waits for this turn.
+The host collector and entry locks remain try-only for GC.
+
+An interrupted pressure inventory is discarded. Later accepted demand restarts
+complete discovery. Expiring a background request removes only that target.
+Accepted foreground demand keeps its own free-space target and physical owner.
+Explicit manual and publication collection retain their caller authority.
+Other host collectors remain independent.
 
 Stopped publishers share four process-local physical IO slots, separate from
 Guest reclamation admission. Accepted attempts retain entry ownership, pinned
