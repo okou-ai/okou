@@ -414,8 +414,21 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             val failedRefresh = model.state.first { it.catalog.unavailable }
             assertNull(failedRefresh.pending)
             assertTrue(failedRefresh.switchEnabled("futureFeature"))
-            assertTrue(SettingsNotice.FeatureSwitchRefreshFailed in notices)
-            assertFalse(SettingsNotice.FeatureSwitchSaveFailed in notices)
+            val failure = checkNotNull(failedRefresh.catalog.refreshFailure)
+            assertTrue(notices.isEmpty())
+
+            model.dismissRefreshFailure(failure)
+            assertNull(model.state.value.catalog.refreshFailure)
+
+            model.setForeground(false)
+            model.setForeground(true)
+            val secondFailure =
+                checkNotNull(
+                    model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
+                )
+            assertTrue(secondFailure !== failure)
+            model.hide()
+            assertNull(model.state.value.catalog.refreshFailure)
         }
     }
 
@@ -576,6 +589,59 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertNull(evicted.catalog.value)
             assertTrue(evicted.catalog.unavailable)
             assertEquals(1, fixture.labReads.get())
+        }
+    }
+
+    @Test
+    fun read403EvictsCatalogWithoutRefreshNoticeAndWrite403ClearsQueuedRefresh() = runTest {
+        val notices = mutableListOf<SettingsNotice>()
+        withFeatureSwitches(
+            enabled = listOf("_debug", "futureFeature"),
+            notices = notices,
+        ) { _, fixture, model ->
+            fixture.labReadStatus = 403
+            model.setForeground(false)
+            model.setForeground(true)
+            val readDenied = model.state.first { it.catalog.initialFailure }
+            assertNull(readDenied.catalog.value)
+            assertNull(readDenied.catalog.refreshFailure)
+            assertTrue(notices.isEmpty())
+        }
+
+        val writeNotices = mutableListOf<SettingsNotice>()
+        withRelease { release ->
+            val writeEntered = gate()
+            withFeatureSwitches(
+                enabled = listOf("_debug", "futureFeature"),
+                notices = writeNotices,
+                serviceFactory = { api ->
+                    object : WorkspaceSession by api.service {
+                        override suspend fun updateFeatureSwitches(
+                            switches: Map<String, Boolean>,
+                        ): EffectiveFeatureSwitches {
+                            writeEntered.complete(Unit)
+                            release.await()
+                            throw ApiFailure.Http(403, null, null, null)
+                        }
+                    }
+                },
+            ) { _, fixture, model ->
+                model.toggle("futureFeature", false)
+                writeEntered.await()
+                // Queue a refreshAfterWrite while the write is in flight.
+                model.setForeground(false)
+                model.setForeground(true)
+                release.complete(Unit)
+                val denied =
+                    model.state.first {
+                        it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in writeNotices
+                    }
+                runCurrent()
+                assertNull(denied.catalog.value)
+                assertTrue(denied.catalog.initialFailure)
+                assertNull(denied.catalog.refreshFailure)
+                assertEquals(1, fixture.labReads.get())
+            }
         }
     }
 
