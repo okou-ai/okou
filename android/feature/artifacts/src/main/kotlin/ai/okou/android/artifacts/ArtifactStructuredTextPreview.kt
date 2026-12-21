@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.chat.ConversationBlockHeader
 import ai.okou.android.chat.codeHighlight
 import ai.okou.android.chat.pagerAwareHorizontalScroll
@@ -100,6 +101,7 @@ fun ArtifactStructuredTextPreview(
             ArtifactCodePreview(
                 label = "JSON",
                 language = "json",
+                structure = structured.structure,
                 displayText = structured.formatted,
                 copyText = structured.formatted,
                 previewTag = "artifact_json_preview",
@@ -115,6 +117,7 @@ fun ArtifactStructuredTextPreview(
                 label = structured.label,
                 language = structured.language,
                 diff = structured.diff,
+                structure = structured.structure,
                 displayText = structured.displayText,
                 copyText = structured.copyText,
                 previewTag = "artifact_code_preview",
@@ -324,12 +327,17 @@ private fun ArtifactCodePreview(
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
     diff: UnifiedDiff? = null,
+    structure: DocumentStructure? = null,
     active: Boolean = true,
     find: PreviewFindController? = null,
     selectionActive: () -> Boolean = { false },
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
+    val outline = remember(structure) { structure?.let(::StructureState) }
+    val tree = outline?.takeIf { it.showing }
+    val searchText = tree?.document?.searchText ?: displayText
+    val interactive = active && LocalDestinationInteractive.current && LocalPagerSettled.current
     BindPreviewFindMode(
         find = find,
         enabled = active && find != null && displayText.isNotEmpty(),
@@ -338,17 +346,17 @@ private fun ArtifactCodePreview(
     val activeFind = find?.takeIf { active && it.isOpen }
     val findQuery = activeFind?.debouncedQuery.orEmpty()
     var findState by
-        remember(displayText) {
+        remember(searchText) {
             mutableStateOf(CodeTextFindState("", TextFindMatches(emptyList())))
         }
-    LaunchedEffect(displayText, activeFind, findQuery) {
+    LaunchedEffect(searchText, activeFind, findQuery) {
         if (activeFind == null || findQuery.isBlank()) {
             findState = CodeTextFindState("", TextFindMatches(emptyList()))
             activeFind?.updateStatus(PreviewFindStatus.Idle)
             return@LaunchedEffect
         }
         val found =
-            withContext(Dispatchers.Default) { findTextMatchesSuspend(displayText, findQuery) }
+            withContext(Dispatchers.Default) { findTextMatchesSuspend(searchText, findQuery) }
         findState = CodeTextFindState(findQuery, found)
         val activeIdx =
             if (found.ranges.isEmpty()) 0
@@ -371,18 +379,28 @@ private fun ArtifactCodePreview(
     var wrapLines by remember(language, displayText) { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
     val resolvedBaseText =
-        if (diff != null) remember(displayText) { AnnotatedString(displayText) }
+        if (diff != null || tree != null) remember(searchText) { AnnotatedString(searchText) }
         else rememberHighlightedCode(language, displayText, colors, background)
-    val retainedBaseText = remember(displayText) { RetainedTextHolder(resolvedBaseText) }
+    val retainedBaseText = remember(searchText) { RetainedTextHolder(resolvedBaseText) }
     val hasActiveSelection by remember(selectionActive) { derivedStateOf { selectionActive() } }
     // Hold style-only highlight swaps while text is selected so Compose's SelectionController
     // does not reset the active selection or dismiss the context menu.
     val baseText = if (hasActiveSelection) retainedBaseText.value else resolvedBaseText
     SideEffect { retainedBaseText.value = baseText }
+    val target = outline?.sourceTarget?.takeIf { tree == null && activeFind == null && interactive }
     val currentMatches =
-        if (activeFind != null && findState.query == findQuery) findState.matches.ranges
-        else emptyList()
-    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
+        when {
+            activeFind != null && findState.query == findQuery -> findState.matches.ranges
+            target != null -> {
+                val end =
+                    displayText.indexOf('\n', target).let {
+                        if (it == -1) displayText.length else it
+                    }
+                listOf(target until end)
+            }
+            else -> emptyList()
+        }
+    val activeMatchIndex = activeFind?.activeMatchIndex ?: -1
     val shownText =
         remember(baseText, currentMatches, activeMatchIndex, colors) {
             if (currentMatches.isEmpty()) {
@@ -400,18 +418,21 @@ private fun ArtifactCodePreview(
             }
         }
     val bringIntoView = remember { BringIntoViewRequester() }
-    var textLayout by remember(wrapLines, displayText) { mutableStateOf<TextLayoutResult?>(null) }
+    var textLayout by
+        remember(wrapLines, displayText, tree) { mutableStateOf<TextLayoutResult?>(null) }
     val activeRange =
         if (currentMatches.isNotEmpty()) {
             currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
         } else null
-    BringTextRangeIntoView(
-        bringIntoView = bringIntoView,
-        textLayout = textLayout,
-        activeRange = activeRange,
-        navigationKey =
-            Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0) to wrapLines,
-    )
+    val navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0)
+    if (tree == null) {
+        BringTextRangeIntoView(
+            bringIntoView = bringIntoView,
+            textLayout = textLayout,
+            activeRange = target?.let { it..it } ?: activeRange,
+            navigationKey = target ?: (navigationKey to wrapLines),
+        )
+    }
     val navigation = LocalDiffNavigation.current
     if (navigation != null) {
         val jump = navigation.jump
@@ -432,54 +453,76 @@ private fun ArtifactCodePreview(
     ) {
         Column {
             DisableSelection {
-                ConversationBlockHeader(
-                    label = label,
-                    copyLabel = UiR.string.conversation_code_copy,
-                    onCopy = copy,
-                    extraAction = {
-                        val interactive = active && LocalDestinationInteractive.current
-                        IconToggleButton(
-                            checked = wrapLines,
-                            onCheckedChange = { wrapLines = it },
-                            enabled = interactive,
-                            modifier =
-                                if (interactive) Modifier else Modifier.clearAndSetSemantics {},
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_wrap_text),
-                                stringResource(R.string.artifact_wrap_lines),
-                                Modifier.size(24.dp),
-                            )
-                        }
-                    },
-                )
-            }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                val scrolling =
-                    if (wrapLines) Modifier
-                    else Modifier.pagerAwareHorizontalScroll(horizontalScroll)
-                Box(
-                    Modifier.fillMaxWidth()
-                        .then(scrolling)
-                        .diffBackgrounds(diff, navigation) { textLayout }
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                        .testTag(sourceTag),
-                ) {
-                    Text(
-                        text = shownText,
-                        modifier = Modifier.bringIntoViewRequester(bringIntoView),
-                        softWrap = wrapLines,
-                        onTextLayout = { textLayout = it },
-                        style =
-                            MaterialTheme.typography.bodyMedium.copy(
-                                color = colors.onSurface,
-                                fontFamily = FontFamily.Monospace,
-                                textDirection = TextDirection.Ltr,
-                                textAlign = TextAlign.Start,
-                            ),
+                if (outline != null) StructureTabs(outline, interactive)
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    ConversationBlockHeader(
+                        label = label,
+                        copyLabel = UiR.string.conversation_code_copy,
+                        onCopy = copy,
+                        extraAction = {
+                            if (tree != null) {
+                                StructureActions(tree)
+                            } else {
+                                IconToggleButton(
+                                    checked = wrapLines,
+                                    onCheckedChange = { wrapLines = it },
+                                    enabled = interactive,
+                                    modifier =
+                                        if (interactive) Modifier
+                                        else Modifier.clearAndSetSemantics {},
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_wrap_text),
+                                        stringResource(R.string.artifact_wrap_lines),
+                                        Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        },
                     )
+                    if (tree != null) {
+                        StructureRows(
+                            tree,
+                            shownText,
+                            activeRange,
+                            navigationKey,
+                            interactive,
+                            onCopyFeedback,
+                        ) { node ->
+                            find?.close()
+                            tree.sourceTarget = node.sourceOffset
+                            tree.showing = false
+                        }
+                    }
                 }
             }
+            if (tree == null)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    val scrolling =
+                        if (wrapLines) Modifier
+                        else Modifier.pagerAwareHorizontalScroll(horizontalScroll)
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .then(scrolling)
+                            .diffBackgrounds(diff, navigation) { textLayout }
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                            .testTag(sourceTag),
+                    ) {
+                        Text(
+                            text = shownText,
+                            modifier = Modifier.bringIntoViewRequester(bringIntoView),
+                            softWrap = wrapLines,
+                            onTextLayout = { textLayout = it },
+                            style =
+                                MaterialTheme.typography.bodyMedium.copy(
+                                    color = colors.onSurface,
+                                    fontFamily = FontFamily.Monospace,
+                                    textDirection = TextDirection.Ltr,
+                                    textAlign = TextAlign.Start,
+                                ),
+                        )
+                    }
+                }
         }
     }
 }
@@ -491,16 +534,26 @@ internal fun rememberStructuredCopyAction(
     @StringRes failedMessage: Int,
     onFeedback: ((CopyFeedbackNotice) -> Unit)?,
 ): () -> Unit {
+    val copy = rememberStructuredPayloadCopy(copiedMessage, failedMessage, onFeedback)
+    val latestText by rememberUpdatedState(text)
+    return { copy { latestText() } }
+}
+
+@Composable
+internal fun rememberStructuredPayloadCopy(
+    @StringRes copiedMessage: Int,
+    @StringRes failedMessage: Int,
+    onFeedback: ((CopyFeedbackNotice) -> Unit)?,
+): (() -> String) -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val copyJob = remember { LatestCopyJob() }
     val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
-    val latestText by rememberUpdatedState(text)
     val latestFeedback by rememberUpdatedState(onFeedback)
-    return {
+    return { text ->
         if (latestInteractive) {
             copyJob.launch(scope) {
-                val payload = withContext(Dispatchers.Default) { latestText() }
+                val payload = withContext(Dispatchers.Default) { text() }
                 clipboard.copyPlainTextWithFeedback(payload, copiedMessage, failedMessage)?.let {
                     notice ->
                     latestFeedback?.invoke(notice)

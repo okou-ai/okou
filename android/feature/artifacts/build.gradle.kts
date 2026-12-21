@@ -26,6 +26,8 @@ dependencies {
     implementation(libs.androidx.pdf.document.service)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
+    implementation(libs.snakeyaml.engine)
+    implementation(libs.tomlj)
     debugImplementation(libs.compose.ui.test.manifest)
     testFixturesApi(libs.androidx.pdf.compose)
     testFixturesImplementation(libs.core.ktx)

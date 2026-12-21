@@ -1,0 +1,103 @@
+package ai.okou.android.artifacts
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DocumentStructureTest {
+    @Test
+    fun jsonKeepsSiblingIdentityOrderedLiteralsAndQuotedPaths() {
+        val raw = """{"a.b":[{"x":9007199254740993,"x":2.00e-10},true,[],{}],"s":"\u263a"}"""
+        val json = checkNotNull(formatJsonForPreview(raw))
+        val tree = checkNotNull(documentStructure("json", json))
+        val items = tree.nodes
+        assertEquals(
+            listOf("a.b", "[0]", "x", "x", "[1]", "[2]", "[3]", "s"),
+            items.map { it.label },
+        )
+        assertEquals("""$["a.b"][0].x""", items[2].path)
+        assertEquals("9007199254740993", items[2].copy())
+        assertEquals("2.00e-10", items[3].copy())
+        assertEquals(json.lastIndexOf("\"x\""), items[3].sourceOffset)
+        assertEquals("\"\\u263a\"", items.last().copy())
+        assertEquals(
+            "{\n      \"x\": 9007199254740993,\n      \"x\": 2.00e-10\n    }",
+            items[1].copy(),
+        )
+        assertEquals(2, items[1].childCount)
+        assertFalse(items[5].isBranch)
+        assertEquals(listOf(items.first(), items.last()), tree.visible(emptySet()))
+        assertEquals(items, tree.visible(setOf(items[0], items[1])))
+        assertEquals(items[3], tree.at(tree.searchText.indexOf("e-10")))
+    }
+
+    @Test
+    fun yamlMarksHandleSurrogatesAndAliasesAreReferences() {
+        val raw = "base: &deploy 🚀\njobs:\n  - name: build\n    ref: *deploy\n  - name: ship\n"
+        val tree = checkNotNull(documentStructure("yaml", raw))
+        val job = tree.nodes.single { it.path == "$.jobs[0]" }
+        val ship = tree.nodes.single { it.path == "$.jobs[1].name" }
+        assertEquals("name: build\nref: *deploy", job.copy())
+        assertEquals(raw.lastIndexOf("name:"), ship.sourceOffset)
+        assertEquals("*deploy", tree.nodes.single { it.label == "ref" }.copy())
+        assertEquals(2, tree.visible(emptySet()).size)
+        assertEquals(6, tree.visible(setOf(checkNotNull(job.parent), job)).size)
+        assertEquals(ship, tree.at(tree.searchText.indexOf("ship")))
+    }
+
+    @Test
+    fun tomlGroupsDottedKeysAndArrayTablesAndMapsDisplayPositions() {
+        val raw =
+            "[libs]\r\n\t\"a.b\" = { flags = [1, 2] }\r\n[[jobs]]\r\nname = 'build'\r\n[[jobs]]\r\nname = 'test'"
+        val code = checkNotNull(prepareCodeForPreview(raw, "toml"))
+        val tree = checkNotNull(code.structure)
+        assertEquals(raw, code.copyText)
+        val second = tree.nodes.single { it.path == "libs.\"a.b\".flags[1]" }
+        assertEquals("2", second.copy())
+        assertEquals(code.displayText.indexOf('2'), second.sourceOffset)
+        assertEquals("[1, 2]", second.parent?.copy?.invoke())
+        val test = tree.nodes.single { it.path == "jobs[1].name" }
+        assertEquals("\"test\"", test.copy())
+        assertEquals(code.displayText.lastIndexOf("name"), test.sourceOffset)
+    }
+
+    @Test
+    fun invalidOrUnsupportedDocumentsRetainTheExistingSourcePreview() {
+        for ((language, source) in
+            listOf(
+                "yaml" to "items: [one,",
+                "yaml" to "a: *missing",
+                "yaml" to "one: 1\n---\ntwo: 2",
+                "yaml" to "plain value",
+                "toml" to "a = 2\na = 3",
+                "jsonc" to """{"items": []}""",
+                "yaml" to "[".repeat(68) + "1" + "]".repeat(68),
+                "toml" to "a = " + "[".repeat(68) + "1" + "]".repeat(68),
+                "yaml" to (1..4001).joinToString("\n") { "- $it" },
+            )) {
+            val code = checkNotNull(prepareCodeForPreview(source, language))
+            assertNull(code.structure)
+            assertEquals(source, code.copyText)
+        }
+        for (scalar in listOf("{}", "[]", "null", "true", "\"hello\"")) {
+            assertNull(documentStructure("json", scalar))
+        }
+    }
+
+    @Test
+    fun truncatedCompleteLookingPrefixesNeverOfferStructure() {
+        val json = """{"a": 1}"""
+        val prepared =
+            prepareArtifactDocumentText(ArtifactDocumentFormat.Json, json, byteTruncated = true)
+        val formatted = prepared.structured as ArtifactStructuredText.FormattedJson
+        assertTrue(formatted.truncated)
+        assertNull(formatted.structure)
+        val code = checkNotNull(prepareCodeForPreview("name: one", "yaml", byteTruncated = true))
+        assertNull(code.structure)
+        val truncated =
+            parseArtifactStructuredText(ArtifactDocumentFormat.Json, """{"a": 1, "b": """, true)
+        assertNull((truncated as ArtifactStructuredText.FormattedJson).structure)
+    }
+}
