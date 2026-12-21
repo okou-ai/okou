@@ -1654,7 +1654,7 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
   }
 
-  it("cron-connector-catalog-013a restores a pruned baseline and isolates stale accounts after promotion", async () => {
+  it("cron-connector-catalog-013a isolates stale accounts after promotion", async () => {
     const catalog = (
       await setupApp({
         context,
@@ -1666,15 +1666,18 @@ describe("Connector tool catalog promotion", () => {
       slugs: ["gmail", "jira", "figma", "datadog"],
     });
     const workspace = await prepareWorkspace("legacy-accounts");
-    await restorePrunedBaseline(setup);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+    // Promote directly from the release that accepted the old keys and region.
+    const release = await accept(catalog.release({ headers }), [200]);
+    const baseline = release.body.catalog;
+    if (!baseline) {
+      throw new Error("Missing catalog for the legacy accounts");
+    }
+    setup.restoreCandidate();
+    const promoted = await accept(
+      setup.promote({ baselineHash: baseline.catalogDigest }),
       [200],
     );
-    expect(restored.body.connector.slug).toBe("gmail");
-
-    setup.restoreCandidate();
-    await accept(setup.promote(), [200]);
+    expect(promoted.body).toStrictEqual({ success: true });
     await checkAccountIsolation(workspace);
   });
 
@@ -2098,16 +2101,22 @@ describe("Connector tool catalog promotion", () => {
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
   });
 
-  it("cron-connector-catalog-013a-renewal renews credentials and applies approvals to a Run with migrated HTTP grants", async () => {
-    await setupApp({
-      context,
-      routes: connectorPermissionsRoutes,
-      isolatePg: true,
-    });
+  it("cron-connector-catalog-013a-renewal restores a pruned baseline, migrates HTTP grants and renews Run credentials", async () => {
+    const catalog = (
+      await setupApp({
+        context,
+        routes: connectorCatalogRoutes,
+        isolatePg: true,
+      })
+    )(connectorCatalogContract);
     const setup = workspaceCatalog(context, { slugs: ["gmail"] });
-    expect((await setup.sync()).body.outcome).toBe("accepted");
-    await flushWaitUntilForTest();
     const httpGrantOwner = await prepareWorkspace();
+    await restorePrunedBaseline(setup);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
     await grantHttpTools();
     setup.restoreCandidate();
     await accept(setup.promote(), [200]);
