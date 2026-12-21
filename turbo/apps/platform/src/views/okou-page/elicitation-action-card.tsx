@@ -266,7 +266,7 @@ function ToolGrantCard({
           return $.chat.elicitation.grantScope;
         })}
       </p>
-      <div className="flex h-24 overflow-y-auto @sm:h-14">
+      <div className="flex h-28 overflow-y-auto @xs:h-24 @md:h-14">
         <div className="my-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
           {!decided && form !== null && (
             <GrantDuration grant={grant} disabled={locked} />
