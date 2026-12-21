@@ -10,11 +10,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -24,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -35,10 +31,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -125,28 +117,6 @@ fun SettingsChoicePanel(
                 inputMode,
                 selectionPending,
                 content = content,
-            )
-        }
-    }
-}
-
-/** Reserve the same space while the choice is idle, saving or showing a failure. */
-@Composable
-fun SettingsChoiceFeedback(message: String, failed: Boolean) {
-    val style = MaterialTheme.typography.bodyMedium
-    val inset = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    Box(Modifier.fillMaxWidth()) {
-        // Measure real lines at the current font scale without creating a hidden scroll target.
-        Text(message, inset.clearAndSetSemantics {}.alpha(0f), maxLines = 2, style = style)
-        if (failed) {
-            Text(
-                message,
-                Modifier.matchParentSize()
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .keyboardReadingScroll(rememberScrollState())
-                    .then(inset),
-                color = MaterialTheme.colorScheme.error,
-                style = style,
             )
         }
     }

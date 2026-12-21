@@ -1,26 +1,28 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalSettingsSheetExpanded
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
-import ai.okou.android.SettingsChoiceFeedback
-import ai.okou.android.SettingsChoicePanel
+import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.showFeedbackFailure
+import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -94,11 +96,20 @@ internal fun ChatStatusForm(
         LaunchedEffect(editor) { close() }
         return
     }
+    val snackbar = remember { SnackbarHostState() }
+    if (failure != null && submitted != null && failure.renameEventId == submitted.eventId) {
+        val message = stringResource(R.string.chat_status_failed)
+        LaunchedEffect(failure, message) {
+            snackbar.showFeedbackFailure(message)
+            // Keep the failure for the replacement panel if this one leaves during a resize.
+            chats.dismissRowActionFailure(failure)
+        }
+    }
     ChatStatusSheet(
         title = title,
         enabled = ChatRowAction.Rename in list.rowActions(thread) && id !in list.pendingRowActions,
         pending = pending,
-        failed = submitted != null && submitted.eventId == failure?.renameEventId,
+        snackbar = snackbar,
         dismiss = close,
         select = { emoji ->
             chats.setChatStatus(id, emoji, target.fromConversation)?.let {
@@ -113,49 +124,54 @@ internal fun ChatStatusSheet(
     title: String,
     enabled: Boolean,
     pending: ChatStatusSubmission?,
-    failed: Boolean,
+    snackbar: SnackbarHostState,
     dismiss: () -> Unit,
     select: (String?) -> Unit,
 ) {
     val parts = remember(title) { chatStatusTitle(title) }
     val options = remember(parts) { parts.choices() }
-    val initialKey = parts.emoji ?: options.first().key
-    val scroll =
-        rememberLazyListState(
-            initialFirstVisibleItemIndex = options.indexOfFirst { it.key == initialKey },
-        )
-    SettingsChoicePanel(
+    val focusedKey = rememberSettingsChoiceFocus()
+    SettingsSheet(
         title = stringResource(R.string.chat_status),
-        dismiss = dismiss,
-        initialKey = initialKey,
-        isAvailable = { key -> options.any { it.key == key } },
-        selectionPending = pending != null,
-    ) { position ->
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LazyColumn(
-                Modifier.fillMaxWidth().weight(1f, fill = false).selectableGroup(),
-                state = scroll,
-            ) {
-                items(options, key = { it.key }) { option ->
-                    val selected = option.emoji != null && option.emoji == parts.emoji
-                    val savingChoice = pending != null && pending.emoji == option.emoji
-                    SettingsChoiceRow(
-                        label = stringResource(option.label),
-                        selected = selected,
-                        enabled = enabled,
-                        onClick = { if (selected) dismiss() else select(option.emoji) },
-                        modifier = position(option.key),
-                        leading = { StatusIcon(option) },
-                        // Clear also needs a stable slot while its request is pending.
-                        selectionIndicator =
-                            if (savingChoice || option.emoji == null) {
-                                { if (savingChoice) SavingIndicator() }
-                            } else null,
-                        selectable = option.emoji != null,
-                    )
+        onDismiss = dismiss,
+        dismissible = pending == null,
+        feedback = SettingsSheetFeedback(snackbar),
+    ) {
+        SettingsChoiceFocus(
+            focusedKey,
+            initialKey = parts.emoji ?: options.first().key,
+            isAvailable = { key -> options.any { it.key == key } },
+            selectionPending = pending != null || !LocalSettingsSheetExpanded.current,
+            revealOnOpen = true,
+        ) { position ->
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                for (option in options) {
+                    key(option.key) {
+                        val selected = option.emoji != null && option.emoji == parts.emoji
+                        val savingChoice = pending != null && pending.emoji == option.emoji
+                        SettingsChoiceRow(
+                            label = stringResource(option.label),
+                            selected = selected,
+                            enabled = enabled,
+                            onClick = {
+                                if (selected) dismiss()
+                                else {
+                                    focusedKey.value = option.key
+                                    select(option.emoji)
+                                }
+                            },
+                            modifier = position(option.key),
+                            leading = { StatusIcon(option) },
+                            // Clear also needs a stable slot while its request is pending.
+                            selectionIndicator =
+                                if (savingChoice || option.emoji == null) {
+                                    { if (savingChoice) SavingIndicator() }
+                                } else null,
+                            selectable = option.emoji != null,
+                        )
+                    }
                 }
             }
-            SettingsChoiceFeedback(stringResource(R.string.chat_status_failed), failed)
         }
     }
 }

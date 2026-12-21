@@ -1070,7 +1070,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                         title = "\uFEFF🚀\uFEFF",
                         enabled = true,
                         pending = null,
-                        failed = false,
+                        snackbar = remember { SnackbarHostState() },
                         dismiss = {},
                         select = { chosen = it },
                     )
@@ -1085,39 +1085,31 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(qualifiers = "en-rUS-w320dp-h400dp")
-    fun onlyVisibleChatStatusErrorsTakeKeyboardFocusAtLargeFontSize() = withTouchModeDisabled {
-        withTestFontScale(2f) {
-            val failed = mutableStateOf(false)
-            compose.setContent {
-                OkouTheme {
-                    ChatStatusSheet(
-                        title = "🚀",
-                        enabled = true,
-                        pending = null,
-                        failed = failed.value,
-                        dismiss = {},
-                        select = {},
-                    )
+    @Config(qualifiers = "en-rUS-w320dp-h180dp")
+    fun chatStatusKeepsChoicesReachableInAnUltraShortWindowAtLargeFontSize() =
+        withTouchModeDisabled {
+            withTestFontScale(2f) {
+                var chosen: String? = null
+                compose.setContent {
+                    OkouTheme {
+                        ChatStatusSheet(
+                            title = "🚀",
+                            enabled = true,
+                            pending = null,
+                            snackbar = remember { SnackbarHostState() },
+                            dismiss = {},
+                            select = { chosen = it },
+                        )
+                    }
                 }
+                val last = text("Shipped").assertIsDisplayed().assertIsFocused()
+                last.performKeyInput { pressKey(Key.DirectionUp) }
+                text("Watching").assertIsDisplayed().assertIsFocused().performKeyInput {
+                    pressKey(Key.Enter)
+                }
+                assertEquals("👀", chosen)
             }
-            val last = text("Shipped")
-            val bounds = last.assertIsFocused().displayedBounds()
-            last.performKeyInput { pressKey(Key.DirectionDown) }
-            last.assertIsFocused()
-
-            failed.setOnIdle(true)
-            assertEquals(bounds, last.displayedBounds())
-            last.performKeyInput { pressKey(Key.DirectionDown) }
-            val error = text("Couldn’t confirm the change to chat status.")
-            error.assertIsDisplayed().assertIsFocused()
-            val layout = error.textLayoutResult()
-            val viewport = error.fetchSemanticsNode().boundsInRoot
-            assertTrue(layout.lineCount > 2)
-            assertTrue(viewport.height > layout.getLineBottom(1))
-            assertTrue(viewport.width > layout.size.width)
         }
-    }
 
     @Test
     fun chatRowMenuClosesWithoutReopeningWhenRowBecomesPendingOrIneligible() {

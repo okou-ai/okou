@@ -160,13 +160,13 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
 - Apply a change immediately using the latest title. While saving, keep the
   panel's choices and selection in place even if a synced title would remove
   the chosen action. Show progress in that row's reserved slot and prevent
-  dismissal and repeat actions. Close on confirmation. On failure, show
-  `Couldn’t confirm the change to chat status.` once in the reserved feedback
-  space and let the user retry against the latest title. Keep the error
-  visible in the open panel if resizing hides the originating pane. Allow
-  keyboard scrolling for long errors. Reserve up to two measured lines
-  with the focus outline outside the text. The reserved space takes no
-  focus while the message is hidden.
+  dismissal and repeat actions. Close on confirmation.
+- On failure, keep the panel open for retry against the latest title. Show
+  `Couldn’t confirm the change to chat status.` once in the panel’s
+  [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo), even if
+  resizing hides the originating pane. Reserve no space for an absent
+  message. Keep choices reachable at large font sizes and in short windows.
+  Retrying or closing the panel clears the notice.
 
 ## New chat action and list bottom
 
@@ -258,4 +258,5 @@ with one pane Snackbar.
   failure recovery, focus restoration, and narrow/`200%` font wrapping.
 - Verify status selection, replacement and removal from both menus, including
   combined emoji, custom and emoji-only titles, retry, and keyboard access to
-  the last choice in a short window.
+  the last choice in a short window at `200%` font scale. Check notice timeout
+  and retry when resizing hides the originating pane.
