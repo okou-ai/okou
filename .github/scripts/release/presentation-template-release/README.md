@@ -2,8 +2,10 @@
 
 `publish-presentation-template-archives.mjs` builds, verifies and publishes the
 configured `Template-artifact/main` presentation runbooks. Build and publish
-tooling must come from the same dispatched Okou commit. The production workflow
-serializes publications; never rerun a publisher pinned to retired tooling.
+tooling must come from the same dispatched Okou commit. PPTX releases run in a
+dedicated queue because their registry HEADs are independent. HTML and website
+releases share the original queue. Production approval still applies to every
+release. Never rerun a publisher pinned to retired tooling.
 
 ## Formats and CI updates
 
