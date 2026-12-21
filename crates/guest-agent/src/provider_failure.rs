@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use crate::failure_patterns;
 
+pub(crate) const PI_GENERIC_STREAM_ERROR: &str = "Provider finish_reason: error";
+
 pub(crate) fn http_failure_reason(status: u16) -> Option<FailureReason> {
     match status {
         429 => Some(FailureReason::ProviderRateLimited),
@@ -271,6 +273,13 @@ pub(crate) fn provider_error_reason(value: &Value) -> Option<FailureReason> {
         .get("error")
         .filter(|error| error.is_object())
         .unwrap_or(value);
+    // Pi synthesizes only this message when a failed choice has no error detail.
+    if value.get("native_finish_reason").and_then(Value::as_str) == Some("SAFETY")
+        && error.get("message").and_then(Value::as_str) == Some(PI_GENERIC_STREAM_ERROR)
+        && error.as_object().is_some_and(|fields| fields.len() == 1)
+    {
+        return Some(FailureReason::SafetyPolicyRefusal);
+    }
     if error.get("error").and_then(Value::as_str) == Some("insufficient_credits") {
         return Some(FailureReason::InsufficientCredits);
     }
