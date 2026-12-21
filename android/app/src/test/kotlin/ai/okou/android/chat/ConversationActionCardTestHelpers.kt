@@ -206,7 +206,7 @@ internal fun testRemoteDeviceService(
     }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal open class ActionCardModelEnv<M>(
+internal class ActionCardModelEnv<M>(
     val scope: TestScope,
     val api: RecordingChatComposerService,
     val model: M,

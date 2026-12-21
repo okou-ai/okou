@@ -629,10 +629,9 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
 internal fun TestScope.openWith(
     h: RemoteDeviceDirectoryFixture.Harness,
     vararg devices: RemoteDeviceItem,
-    catalogOpen: Boolean = true,
 ) {
     h.service.listDevicesHandler = { devices.toList() }
-    h.model.setOpen(open = true, catalogOpen = catalogOpen)
+    h.model.setOpen(open = true, catalogOpen = true)
     runCurrent()
 }
 

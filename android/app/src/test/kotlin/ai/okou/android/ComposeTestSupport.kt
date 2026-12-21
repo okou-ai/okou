@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
@@ -427,19 +426,7 @@ internal fun runWithCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
 }
 
 internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
-    .closeAndDrainReadyJobs(
-    timeoutMillis: Long = 10_000,
-    select: (ReadyWorkspace) -> List<Job> = { ready ->
-        listOfNotNull(
-            ready.chats.viewModelScope.coroutineContext[Job],
-            ready.composer.viewModelScope.coroutineContext[Job],
-            ready.search.viewModelScope.coroutineContext[Job],
-            ready.workflows?.viewModelScope?.coroutineContext?.get(Job),
-            ready.connectors?.viewModelScope?.coroutineContext?.get(Job),
-            ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
-        )
-    },
-) {
+    .closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) {
     val jobs =
         activityRule.scenario.use {
             runOnIdle {
@@ -447,7 +434,16 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                     .uiState
                     .value
                     .ready
-                    ?.let(select)
+                    ?.let { ready ->
+                        listOfNotNull(
+                            ready.chats.viewModelScope.coroutineContext[Job],
+                            ready.composer.viewModelScope.coroutineContext[Job],
+                            ready.search.viewModelScope.coroutineContext[Job],
+                            ready.workflows?.viewModelScope?.coroutineContext?.get(Job),
+                            ready.connectors?.viewModelScope?.coroutineContext?.get(Job),
+                            ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                        )
+                    }
                     .orEmpty()
             }
         }
@@ -457,19 +453,8 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
     }
 }
 
-internal fun MainActivityComposeFixture.closeAndDrainReadyJobs(
-    timeoutMillis: Long = 10_000,
-    select: (ReadyWorkspace) -> List<Job> = { ready ->
-        listOfNotNull(
-            ready.chats.viewModelScope.coroutineContext[Job],
-            ready.composer.viewModelScope.coroutineContext[Job],
-            ready.search.viewModelScope.coroutineContext[Job],
-            ready.workflows?.viewModelScope?.coroutineContext?.get(Job),
-            ready.connectors?.viewModelScope?.coroutineContext?.get(Job),
-            ready.forYou?.viewModelScope?.coroutineContext?.get(Job),
-        )
-    },
-) = compose.closeAndDrainReadyJobs(timeoutMillis, select)
+internal fun MainActivityComposeFixture.closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) =
+    compose.closeAndDrainReadyJobs(timeoutMillis)
 
 internal class TestMotionDurationScale(private val state: MutableFloatState) : MotionDurationScale {
     constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))

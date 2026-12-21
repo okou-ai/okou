@@ -441,15 +441,24 @@ class AndroidUpdateClientTest {
         directory: File,
         useServerArtifacts: Boolean = false,
     ) =
-        AndroidUpdateClient(
-            ApplicationProvider.getApplicationContext(),
-            server.url("/"),
-            "0.12.0",
-            directory,
-            artifactOrigin =
-                if (useServerArtifacts) server.url("/") else "https://static.okou.io/".toHttpUrl(),
-            allowLoopbackCleartext = true,
-        )
+        if (useServerArtifacts) {
+            AndroidUpdateClient(
+                ApplicationProvider.getApplicationContext(),
+                server.url("/"),
+                "0.12.0",
+                directory,
+                artifactOrigin = server.url("/"),
+                allowLoopbackCleartext = true,
+            )
+        } else {
+            AndroidUpdateClient(
+                ApplicationProvider.getApplicationContext(),
+                server.url("/"),
+                "0.12.0",
+                directory,
+                allowLoopbackCleartext = true,
+            )
+        }
 
     private fun releaseOn(server: MockWebServer) =
         updateRelease()
