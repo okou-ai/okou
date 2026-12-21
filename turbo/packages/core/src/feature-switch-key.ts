@@ -14,7 +14,6 @@ export enum FeatureSwitchKey {
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
-  ThreadNodes = "threadNodes",
   RemoteBatchApproval = "remoteBatchApproval",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",

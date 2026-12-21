@@ -25,7 +25,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.ThreadNodes,
     FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
@@ -295,7 +294,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.ThreadNodes].rolloutStage).toBe("beta");
   });
 });
 

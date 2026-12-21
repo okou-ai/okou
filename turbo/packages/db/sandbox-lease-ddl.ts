@@ -10,14 +10,10 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
-import { activeAgentRuns } from "./active-agent-run";
+import { activeAgentRuns } from "./src/schema/active-agent-run";
 
-/**
- * One pending lease per live sandbox. The historical pipe_id and pipe_exp
- * columns store a lease identifier and expiry.
- * Completion removes the lease with the Run. A new publisher cannot take
- * over an existing publisher's address or extend its lease.
- */
+// Drizzle Kit only. Keep the physical tables in generated schemas until
+// the separate post-drain drop. Neither table is part of the runtime ORM.
 export const sandboxNodes = pgTable("sandbox_nodes", {
   runId: uuid("run_id")
     .primaryKey()
@@ -38,8 +34,6 @@ export const sandboxNodes = pgTable("sandbox_nodes", {
   leaseUntil: timestamp("lease_until").notNull(),
 });
 
-// Each loopback port has its own single-use publication, independent of Agent Context.
-// nodeId identifies the publisher so a late release cannot remove its successor.
 export const sandboxPorts = pgTable(
   "sandbox_ports",
   {

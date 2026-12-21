@@ -11,7 +11,6 @@ use tokio_util::sync::CancellationToken;
 use super::TUNNEL_V3_ALPN;
 use super::endpoint::describe_connection_path;
 use crate::node::context::NodeContext;
-use crate::node::sandbox::Publication;
 use crate::node::session;
 
 /// Handle to a running inbound `iroh` QUIC accept loop.
@@ -44,25 +43,6 @@ pub fn spawn_server(
     ctx: Arc<NodeContext>,
     shutdown: CancellationToken,
 ) -> IrohServerHandle {
-    spawn_server_inner(endpoint, ctx, None, shutdown)
-}
-
-/// Spawns an inbound `iroh` QUIC accept loop dedicated to a Sandbox [`Publication`].
-pub fn spawn_server_sandbox(
-    endpoint: Endpoint,
-    ctx: Arc<NodeContext>,
-    publication: Arc<Publication>,
-    shutdown: CancellationToken,
-) -> IrohServerHandle {
-    spawn_server_inner(endpoint, ctx, Some(publication), shutdown)
-}
-
-fn spawn_server_inner(
-    endpoint: Endpoint,
-    ctx: Arc<NodeContext>,
-    sandbox_publication: Option<Arc<Publication>>,
-    shutdown: CancellationToken,
-) -> IrohServerHandle {
     let cancel = shutdown.child_token();
     let local_endpoint_id = endpoint.id().to_string();
     let loop_endpoint = endpoint.clone();
@@ -81,7 +61,6 @@ fn spawn_server_inner(
             let ctx_conn = ctx.clone();
             let endpoint = loop_endpoint.clone();
             let local_id = local_endpoint_id.clone();
-            let publication_conn = sandbox_publication.clone();
             tokio::spawn(async move {
                 let conn = match incoming.await {
                     Ok(conn) => conn,
@@ -129,14 +108,8 @@ fn spawn_server_inner(
                     }
                 });
 
-                let reason = match publication_conn {
-                    Some(publication) => {
-                        session::run_iroh_sandbox(conn, ctx_conn, publication).await
-                    }
-                    // Keep this endpoint alive for existing direct sessions even
-                    // after a relay credential refresh retires its accept loop.
-                    None => session::run_iroh(conn, ctx_conn, endpoint.clone()).await,
-                };
+                // Keep the endpoint alive when relay credential refresh retires the accept loop.
+                let reason = session::run_iroh(conn, ctx_conn, endpoint.clone()).await;
                 drop(endpoint);
                 path_monitor.abort();
                 tracing::info!(
