@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1014.0](https://github.com/okou-ai/okou/compare/core-v8.1013.0...core-v8.1014.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
 ## [8.1013.0](https://github.com/okou-ai/okou/compare/core-v8.1012.0...core-v8.1013.0) (2026-12-21)
 
 

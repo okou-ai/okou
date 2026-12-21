@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1336.0](https://github.com/okou-ai/okou/compare/app-v0.1335.0...app-v0.1336.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
+
+### Bug Fixes
+
+* **app:** show readable form answers and option selections in chat ([#58112](https://github.com/okou-ai/okou/issues/58112)) ([a7c9462](https://github.com/okou-ai/okou/commit/a7c94624a5235c57c6dfd0d73c5e302e5b9e1709))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1014.0
+    * @okouai/ui bumped to 1.33.3
+
 ## [0.1335.0](https://github.com/okou-ai/okou/compare/app-v0.1334.1...app-v0.1335.0) (2026-12-21)
 
 
