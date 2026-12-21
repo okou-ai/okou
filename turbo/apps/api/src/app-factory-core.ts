@@ -665,8 +665,8 @@ function handleError(error: unknown, context: Context): Response {
   return context.json({ error: "Internal server error" }, 500);
 }
 
-interface CreateAppWithRoutesOptions {
-  readonly signal: AbortSignal;
+export interface CreateAppWithRoutesOptions {
+  readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
 }
 
@@ -766,13 +766,20 @@ export function createAppWithRoutes({
     app.get(`${path}/*`, redirectToApp);
   }
 
+  const getSignal =
+    typeof signal === "function"
+      ? signal
+      : () => {
+          return signal;
+        };
+
   // A route is registered at the path its contract declares. Registration
   // does not reject a repeated method and path, because test apps
   // deliberately compose overlapping route slices; Hono answers a duplicate
   // with its first registration.
   for (const entry of routes) {
     const { route } = entry;
-    const routeHandler = honoSignalHandler(entry.handler, route, signal, {
+    const routeHandler = honoSignalHandler(entry.handler, route, getSignal, {
       initializeServices$: initializeApiServices$,
 
       requestBodyPolicy: entry.requestBodyPolicy,
