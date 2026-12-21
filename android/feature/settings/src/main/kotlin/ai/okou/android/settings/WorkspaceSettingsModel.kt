@@ -82,6 +82,7 @@ data class ConversationSwitches(
     val debug: Boolean = false,
     val usageSubscriptionTokens: Boolean = false,
     val markdownHtmlPreview: Boolean = false,
+    val googleAi: Boolean = false,
 )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -89,6 +90,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         debug = "_debug" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
         markdownHtmlPreview = "markdownHtmlPreview" in enabled,
+        googleAi = "_geminiAntigravity" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -157,6 +159,16 @@ class WorkspaceSettingsModel(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(WorkspaceSettingsState())
     val uiState = mutable.asStateFlow()
+    internal val accountAccess =
+        ModelAccountAccess(
+            viewModelScope,
+            service.modelAccountService,
+            { mutable.value },
+            authorized,
+            monotonicMillis,
+            ::reportSessionFailure,
+            ::onAccountsChanged,
+        )
     val conversationSwitches: StateFlow<ConversationSwitches> =
         uiState
             .map { it.conversationOptions.value ?: ConversationSwitches() }
@@ -217,8 +229,7 @@ class WorkspaceSettingsModel(
     private var visible: SettingsDestination? = null
     private var conversationVisible = false
 
-    private val settingsDebugObserved: Boolean
-        get() = visible in switchVisibleDestinations
+    private var settingsDebugObserved = false
 
     private val debugObserved: Boolean
         get() = settingsDebugObserved || conversationVisible
@@ -342,14 +353,15 @@ class WorkspaceSettingsModel(
             viewModelScope.launch {
                 shared.snapshot
                     .map {
-                        Triple(
+                        listOf(
                             it["_debug"],
                             it["usageSubscriptionTokens"],
                             it["markdownHtmlPreview"],
+                            it["_geminiAntigravity"],
                         )
                     }
                     .distinctUntilChanged()
-                    .collect { (debug, usage, htmlPreview) ->
+                    .collect { (debug, usage, htmlPreview, googleAi) ->
                         if (
                             !authorized() ||
                                 !debugRestored ||
@@ -359,7 +371,13 @@ class WorkspaceSettingsModel(
                         ) {
                             return@collect
                         }
-                        if (debug == null && usage == null && htmlPreview == null) return@collect
+                        if (
+                            debug == null &&
+                                usage == null &&
+                                htmlPreview == null &&
+                                googleAi == null
+                        )
+                            return@collect
                         val current = mutable.value.conversationOptions
                         if (current.value == null && (debug == null || usage == null)) {
                             return@collect
@@ -370,6 +388,7 @@ class WorkspaceSettingsModel(
                                 debug = debug ?: base.debug,
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
                                 markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
+                                googleAi = googleAi ?: base.googleAi,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect
@@ -393,14 +412,20 @@ class WorkspaceSettingsModel(
         }
     }
 
-    fun visible(destination: SettingsDestination?) {
-        if (visible == destination) return
+    fun visible(destination: SettingsDestination?, fromSettings: Boolean = false) {
+        val observeSwitches =
+            destination in switchVisibleDestinations ||
+                (destination == SettingsDestination.ModelAccounts && fromSettings)
+        if (visible == destination && settingsDebugObserved == observeSwitches) return
         visible = destination
+        settingsDebugObserved = observeSwitches
         if (destination == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
-        if (destination != SettingsDestination.ModelAccounts) clearAccountRefreshFailure()
+        if (destination != null && destination != SettingsDestination.ModelAccounts)
+            accountAccess.dismiss()
         if (destination != SettingsDestination.ModelAccounts) {
+            clearAccountRefreshFailure()
             accountsRefreshRequested = false
             accountsRead?.cancel()
         }
@@ -428,6 +453,7 @@ class WorkspaceSettingsModel(
 
     fun leaveSettings() {
         visible(null)
+        accountAccess.dismiss()
         creditBalance.leaveSettings()
     }
 
@@ -567,6 +593,27 @@ class WorkspaceSettingsModel(
         refreshAccounts()
     }
 
+    private fun onAccountsChanged(removedId: String?) {
+        // A read started on browser return can predate the authorization receipt.
+        accountsRead?.cancel()
+        accountsRead = null
+        if (removedId != null) {
+            pendingResetKeys.remove(removedId)
+            mutable.update {
+                it.copy(
+                    accounts =
+                        it.accounts.copy(
+                            value =
+                                it.accounts.value?.filterNot { account -> account.id == removedId },
+                        ),
+                )
+            }
+            saveCachedAccounts()
+        }
+        refreshAccounts()
+        defaultModel.accountsChanged()
+    }
+
     private fun refreshAccounts(forceRefresh: Boolean = false) {
         if (visible != SettingsDestination.ModelAccounts) return
         if (mutable.value.switching.isNotEmpty() || mutable.value.resetting.isNotEmpty()) {
@@ -603,6 +650,7 @@ class WorkspaceSettingsModel(
                         onAccessDenied = { accountsRefreshRequested = false },
                     ) { data ->
                         mutable.update { it.copy(accounts = data) }
+                        accountAccess.reconcileAccounts()
                     }
                 } finally {
                     if (accountsRead === currentCoroutineContext()[Job]) {
@@ -636,6 +684,7 @@ class WorkspaceSettingsModel(
         val provider = account.provider ?: return
         if (
             !authorized() ||
+                accountAccess.prompt.value != null ||
                 account.isActive == true ||
                 account.needsReconnect ||
                 provider in state.switching
@@ -713,7 +762,12 @@ class WorkspaceSettingsModel(
         val account = state.accounts.value?.find { it.id == accountId } ?: return
         val provider = account.provider ?: return
         val baselineCredits = account.availableResetCredits() ?: return
-        if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
+        if (
+            !authorized() ||
+                accountAccess.prompt.value != null ||
+                accountId in state.resetting ||
+                state.switching[provider] == accountId
+        )
             return
 
         val pending =
@@ -933,6 +987,7 @@ class WorkspaceSettingsModel(
 
     private fun synchronizeAfterSessionFailure() {
         if (authorized()) return
+        accountAccess.dismiss()
         accountsRefreshRequested = false
         settingsDebugRefreshedForVisit = false
         conversationDebugRefreshedForVisit = false

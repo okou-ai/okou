@@ -104,15 +104,14 @@ class DefaultModelSettingTest {
                 model.showSettings(SettingsDestination.Overview)
                 displayedModel.value = model
             }
-            val currentValue = compose.activity.getString(SettingsR.string.settings_auto_model)
-            waitForText(currentValue)
-            row.assertIsNotEnabled().assertHasNoClickAction()
+            awaitState { record != null && catalogReadStartedAt != null }
+            row.assertIsNotEnabled().assertHasNoClickAction().assertTextEquals("Default model")
             finishCatalogRead.complete(Unit)
             val failure = compose.activity.getString(UiR.string.chat_list_first_load_failed)
             waitForText(failure)
             row.assertIsNotEnabled()
                 .assertHasNoClickAction()
-                .assertTextEquals("Default model", failure, currentValue)
+                .assertTextEquals("Default model", failure)
                 .assert(
                     SemanticsMatcher.expectValue(
                         SemanticsProperties.LiveRegion,
@@ -416,9 +415,10 @@ class DefaultModelSettingTest {
             val row = compose.onNodeWithText("Default model")
             row.assertIsDisplayed().assertHasNoClickAction()
             awaitState { record != null }
-            compose.onNodeWithText("Okou").assertIsDisplayed()
+            row.assertTextEquals("Default model")
             initialCatalog.complete(Unit)
             awaitState { options != null }
+            row.assertTextEquals("Default model", "GPT 5.6 Sol")
             row.performClick()
 
             val gpt = selectable("GPT 5.6 Sol")
@@ -462,7 +462,10 @@ class DefaultModelSettingTest {
         withSettingFixture(
             gptModel = "gemini-4-neon",
             gptLabel = "Gemini 4 Neon",
-            configureFixture = { reconnectRequired = true },
+            configureFixture = {
+                selectAutoElsewhere()
+                reconnectRequired = true
+            },
         ) {
             awaitLoaded()
             compose.onNodeWithText("Default model").performClick()

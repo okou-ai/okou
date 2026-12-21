@@ -436,8 +436,12 @@ class BuiltInToolsCatalogCacheTest {
                 checkNotUnavailable = true,
             ) {
                 m.showSettings(null)
+                advanceTimeBy(ContentReadFreshnessMillis)
             }
-            checkCatalogError(403, expectedAuth = true, unavailable = true) { m.showSettings(null) }
+            checkCatalogError(403, expectedAuth = true, unavailable = true) {
+                m.showSettings(null)
+                advanceTimeBy(ContentReadFreshnessMillis)
+            }
             assertNull(m.ui.record)
         }
     }
@@ -516,7 +520,7 @@ class BuiltInToolsCatalogCacheTest {
             tools.show()
             val _ = tools.state.first { it.catalog.value == finance && it.disabled != null }
             tools.toggle(webSearchTool, false)
-            dm.select("gpt-test")
+            dm.select("claude-test")
             runCurrent()
             assertEquals(1, toolSaves)
             assertEquals(1, modelSaves)

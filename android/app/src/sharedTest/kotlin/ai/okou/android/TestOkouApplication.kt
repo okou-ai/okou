@@ -390,6 +390,9 @@ open class TestOkouApplication : OkouApplication() {
             override suspend fun resetFeatureSwitches() =
                 (fixture ?: canonical.value).resetFeatureSwitches()
 
+            override val modelAccountService
+                get() = (fixture ?: canonical.value).modelAccountService
+
             override suspend fun activateModelAccount(accountId: String) =
                 (fixture ?: canonical.value).activateModelAccount(accountId)
 

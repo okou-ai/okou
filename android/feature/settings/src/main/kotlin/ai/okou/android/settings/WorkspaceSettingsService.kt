@@ -159,6 +159,8 @@ interface WorkspaceSettingsService :
     ModelUsageService,
     CreditBalanceService,
     CreditUsageService {
+    val modelAccountService: ModelAccountService
+
     val proactivePreferences: ProactivePreferencesService?
         get() = null
 
@@ -184,6 +186,7 @@ class CanonicalWorkspaceSettingsService(
     private val readOrgMembers: suspend () -> List<WorkspaceMemberProfile> = { emptyList() },
 ) : WorkspaceSettingsService, AutoCloseable {
     private val api = transport.createService<SettingsApi>()
+    override val modelAccountService = ModelAccountService(transport, api)
     override val proactivePreferences = ProactivePreferencesService(transport, api)
     private val builtInToolsService = CanonicalBuiltInToolsService(transport, api, origin)
     override val builtInTools: BuiltInToolsService
@@ -310,6 +313,7 @@ private fun UserModels.toDomain(): UserModelCatalog =
 
 private fun UserModelsPreference.toDomain(): DefaultModelPreference =
     DefaultModelPreference(
+        updatedAt = updatedAt?.let(::parseIsoInstantOrNull),
         selectedModel = selectedModel,
         serviceTier = serviceTier?.toDomain(),
         modelSettings =
@@ -395,6 +399,7 @@ private fun UserModelsModelsItemTiersItem.toDomain(): ModelTier =
 
 private fun WireDefaultModelPreference.toDomain(): DefaultModelPreference =
     DefaultModelPreference(
+        updatedAt = updatedAt?.let(::parseIsoInstantOrNull),
         selectedModel = selectedModel,
         serviceTier = serviceTier?.toDomain(),
         modelSettings =

@@ -221,7 +221,6 @@ class ModelProviderIconsTest {
                     state = state.value,
                     viewportHeight = 800.dp,
                     activateAccount = {},
-                    openOnWeb = {},
                 )
             }
         }
