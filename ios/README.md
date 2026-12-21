@@ -443,6 +443,43 @@ Release-only merge groups can reuse App test evidence only when exact input fing
 the verified prior result; missing evidence and mixed groups run the tests.
 See [archive promotion](ARCHIVE_PROMOTION.md).
 
+### Investigate a hosted simulator timeout
+
+Set `JOB_ID` to the original `build-test` ID from `/actions/runs/<run>/job/<id>`.
+A rerun gets a new job ID and a partial rerun can compile on the simulator
+runner. Run locally with Bash, `jq` and `gh` authenticated for Actions and
+Checks read access.
+
+```bash
+job="repos/okou-ai/okou/actions/jobs/${JOB_ID:?Set JOB_ID}"
+evidence=$(mktemp -d)
+printf 'Private evidence directory: %s\n' "$evidence"
+gh api "$job" > "${evidence:?}/job.json"
+check=$(jq -er '.check_run_url' "$evidence/job.json")
+gh api --paginate --slurp "$check/annotations" > "$evidence/annotations.json"
+jq -c '.steps[] | {number, name, started_at, completed_at, status, conclusion}' "$evidence/job.json"
+```
+
+Check `annotations.json` for an execution limit or a superseding run.
+Even when the job log returns 404 and the run archive omits the job,
+GitHub may retain [individual step logs](https://docs.github.com/en/rest/actions/workflow-jobs#download-step-logs-for-a-workflow-run-job).
+Set `STEP` to the reported `number` for each step of interest. Numbers can
+have gaps. Start with setup, the simulator step and the last started step.
+Keep raw logs private and open them as untrusted text.
+
+```bash
+log="${evidence:?}/step-${STEP:?Set STEP}.txt"
+gh api --allow-escape-sequences "$job/steps/$STEP/logs" > "$log.part" && mv "$log.part" "$log"
+```
+
+Compare the image in **Set up job** and the UTC times of simulator preparation,
+`iOS starting test-without-building`, Xcode's `Command line invocation` and
+the first test suite. After tests pass, compare the post-checkout and
+**Complete job** timestamps with the job end time. A step can still show
+`in_progress` after cancellation. A 404 leaves that log unavailable.
+For GitHub Support, record the last confirmed milestone, job URL, attempt,
+head SHA, runner name and UTC window. A cancelled job still fails `ci-gate-ios`.
+
 ### PR staging device builds
 
 Selected iOS PRs and manual `ios.yml` runs also build an optimized, unsigned
