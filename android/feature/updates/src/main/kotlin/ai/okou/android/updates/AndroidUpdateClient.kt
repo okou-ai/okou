@@ -214,9 +214,9 @@ class AndroidUpdateClient(
     }
 
     private fun verify(file: File, release: AndroidUpdatesRelease) {
-        if (file.length() != release.size) throw UpdateException(UpdateProblem.Integrity)
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
+            if (input.channel.size() != release.size) throw UpdateException(UpdateProblem.Integrity)
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val count = input.read(buffer)

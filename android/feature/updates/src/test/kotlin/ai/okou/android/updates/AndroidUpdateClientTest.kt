@@ -223,6 +223,24 @@ class AndroidUpdateClientTest {
     }
 
     @Test
+    fun losingTheStagedApkBeforeVerificationReportsStorageFailure() = runBlocking {
+        withUpdateServer { server, directory ->
+            val release = releaseOn(server).copy(size = 3)
+            server.enqueue(MockResponse().setBody("apk"))
+            updateClient(server, directory, useServerArtifacts = true).use { updater ->
+                assertUpdateFailure(UpdateProblem.Storage, "Expected a missing staged APK") {
+                    updater.download(release) { bytes ->
+                        if (bytes == release.size) {
+                            assertTrue(directory.listFiles()!!.single().delete())
+                        }
+                    }
+                }
+                assertTrue(directory.listFiles()!!.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun tamperedAndTruncatedTransfersNeverPublishAnInstallableFile() = runBlocking {
         withUpdateServer { server, directory ->
             val release = releaseOn(server).copy(size = 4)
