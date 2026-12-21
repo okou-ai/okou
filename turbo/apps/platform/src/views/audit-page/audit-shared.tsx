@@ -42,6 +42,18 @@ async function awaitVoid(promise: Promise<unknown>): Promise<void> {
   await promise;
 }
 
+// Every audit tab lists the same collapsible row. An open row becomes one tile
+// around its header and panel, hovering its header layers the ordinary hover
+// over that whole tile, and the hairlines touching it step aside. A header-only
+// hover would detach the header from its open panel. Collapsed rows keep the
+// plain header hover. The hairline takes its 1px whether or not it shows, so
+// opening a row never moves the rows around it.
+export const AUDIT_ROW_CLASS =
+  "rounded-xl transition-colors not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50 max-sm:not-first:before:mx-2.5 data-open:bg-state-hover/70 data-open:before:invisible [[data-open]+&]:before:invisible [@media(hover:hover)]:data-open:has-[>button:hover]:bg-state-hover-overlay";
+
+export const AUDIT_ROW_TRIGGER_CLASS =
+  "group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors not-data-panel-open:hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:gap-2.5 max-sm:px-2.5";
+
 export function runAuditCommand(promise: Promise<unknown>): void {
   detach(awaitVoid(promise), Reason.DomCallback);
 }

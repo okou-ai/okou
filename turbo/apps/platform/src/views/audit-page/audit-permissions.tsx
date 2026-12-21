@@ -43,6 +43,8 @@ import {
 } from "./audit-event-detail.tsx";
 import { permissionName } from "./audit-event-row.tsx";
 import {
+  AUDIT_ROW_CLASS,
+  AUDIT_ROW_TRIGGER_CLASS,
   AuditRowsSkeleton,
   AuditStateSurface,
   ViewConnectorsLink,
@@ -87,8 +89,8 @@ function PermissionRow({
   readonly children: ReactNode;
 }) {
   return (
-    <Collapsible.Root className="not-first:before:mx-3 not-first:before:block not-first:before:h-px not-first:before:bg-divider/50 max-sm:not-first:before:mx-2.5">
-      <Collapsible.Trigger className="group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:gap-2.5 max-sm:px-2.5">
+    <Collapsible.Root className={AUDIT_ROW_CLASS}>
+      <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
         <span
           aria-hidden="true"
           className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
