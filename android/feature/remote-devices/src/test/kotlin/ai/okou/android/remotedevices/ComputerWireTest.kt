@@ -9,6 +9,8 @@ import ai.okou.android.requireRequest
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +35,15 @@ internal class WireFixture(bytes: ByteArray = byteArrayOf()) : ComputerStream {
 
 internal fun json(body: String) = Json.parseToJsonElement(body).jsonObject
 
-internal class ComputerWireTest {
+internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
+    private fun MockWebServer.transport() =
+        ApiTransport(
+            url("/"),
+            WorkspaceTokenProvider { "test-token" },
+            "1.0.0",
+            allowLoopbackCleartext = true,
+        )
+
     @Test
     fun requiresMatchingOnlineCapabilityAndAllowsSharedWithoutOwnerProbe() {
         val terminal = RemoteDeviceConnectionInfo("t", "Shell", null, supportsTerminal = true)
@@ -62,64 +72,108 @@ internal class ComputerWireTest {
         assertFalse(ComputerMode.Desktop.supportedBy(device.copy(serviceSessions = false)))
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun sharedSessionDistinguishesLostAccessFromOfflineAndDisconnection() = runHarness { h ->
+        val host = RemoteDeviceConnectionInfo("host", "Mac", null, supportsTerminal = true)
+        val device =
+            sharedDevice()
+                .copy(
+                    supportsTunnelV3 = true,
+                    serviceSessions = true,
+                    connections = listOf(host),
+                )
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(true)
+        h.model.select(device.id)
+        h.model.refreshSessionSwitches()
+        runCurrent()
+
+        MockWebServer().use { server ->
+            server.transport().use { api ->
+                h.service.sessions =
+                    ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
+                suspend fun open(status: Int, code: String): ViewerFailure {
+                    server.enqueue(
+                        jsonResponse("""{"error":{"code":"$code","message":"Unavailable"}}""")
+                            .setResponseCode(status),
+                    )
+                    val viewer = ComputerViewerState()
+                    viewer.open(ComputerMode.Terminal)
+                    val attempt = checkNotNull(viewer.page.value).attempt
+                    viewer.connect(attempt) { acquired ->
+                        h.model.withSession(device.id, attempt.mode, TerminalSession(), acquired)
+                    }
+                    assertEquals(
+                        "/api/node-tunnel/v3/connect?service=control",
+                        server.requireRequest().path,
+                    )
+                    return (viewer.page.value as ComputerViewerState.Recovery).reason
+                }
+
+                assertEquals(ViewerFailure.Access, open(403, "FORBIDDEN"))
+                assertEquals(ViewerFailure.Access, open(404, "NOT_FOUND"))
+                assertEquals(ViewerFailure.Offline, open(409, "HOST_OFFLINE"))
+                assertEquals(ViewerFailure.Unsupported, open(409, "HOST_UNSUPPORTED"))
+                assertEquals(ViewerFailure.Disconnected, open(503, "UNAVAILABLE"))
+                assertEquals(5, server.requestCount)
+                assertTrue(h.sessionFailures.isEmpty())
+            }
+        }
+    }
+
     @Test
     fun workspaceCallsBindEachGrantToHostSessionAndOperation() = runTest {
         val host = "11111111-1111-4111-8111-111111111111"
         val sessionId = "22222222-2222-4222-8222-222222222222"
         MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test-token" },
-                    "1.0.0",
-                    allowLoopbackCleartext = true,
+            server.transport().use { api ->
+                val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
+                server.enqueue(
+                    jsonResponse(
+                        """{"service":"control","ticket":"t","ticketExp":1234,"target":{"nodeId":"$host","endpointId":"peer","relayUrls":[],"directAddrs":[]}}""",
+                    ),
                 )
-                .use { api ->
-                    val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
-                    server.enqueue(
-                        jsonResponse(
-                            """{"service":"control","ticket":"t","ticketExp":1234,"target":{"nodeId":"$host","endpointId":"peer","relayUrls":[],"directAddrs":[]}}""",
-                        ),
-                    )
-                    assertEquals(host, access.connect(host).target.nodeId)
-                    val connect = server.requireRequest()
-                    assertEquals("/api/node-tunnel/v3/connect?service=control", connect.path)
-                    assertEquals("Bearer test-token", connect.getHeader("Authorization"))
+                assertEquals(host, access.connect(host).target.nodeId)
+                val connect = server.requireRequest()
+                assertEquals("/api/node-tunnel/v3/connect?service=control", connect.path)
+                assertEquals("Bearer test-token", connect.getHeader("Authorization"))
+                assertEquals(
+                    json(
+                        """{"connectionId":"$host","services":["svc:meta","svc:fs","svc:resources"]}""",
+                    ),
+                    json(connect.body.readUtf8()),
+                )
+
+                for ((mode, operation) in
+                    listOf(
+                        ComputerMode.Desktop to "desktop",
+                        ComputerMode.Terminal to "terminal",
+                    )) {
+                    server.enqueue(jsonResponse("""{"id":"grant","ticket":"signed"}"""))
+                    val grant = access.authorize(host, mode, sessionId)
+                    assertEquals("signed", grant.ticket)
+                    val request = server.requireRequest()
+                    assertEquals("/api/node-tunnel/v3/authorize-stream", request.path)
                     assertEquals(
                         json(
-                            """{"connectionId":"$host","services":["svc:meta","svc:fs","svc:resources"]}""",
+                            """{"connectionId":"$host","sessionId":"$sessionId","operation":"$operation"}""",
                         ),
-                        json(connect.body.readUtf8()),
+                        json(request.body.readUtf8()),
                     )
-
-                    for ((mode, operation) in
-                        listOf(
-                            ComputerMode.Desktop to "desktop",
-                            ComputerMode.Terminal to "terminal",
-                        )) {
-                        server.enqueue(jsonResponse("""{"id":"grant","ticket":"signed"}"""))
-                        val grant = access.authorize(host, mode, sessionId)
-                        assertEquals("signed", grant.ticket)
-                        val request = server.requireRequest()
-                        assertEquals("/api/node-tunnel/v3/authorize-stream", request.path)
-                        assertEquals(
-                            json(
-                                """{"connectionId":"$host","sessionId":"$sessionId","operation":"$operation"}""",
-                            ),
-                            json(request.body.readUtf8()),
-                        )
-                    }
-
-                    server.enqueue(
-                        jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
-                            .setResponseCode(403),
-                    )
-                    val rejection = runCatching {
-                        access.authorize(host, ComputerMode.Terminal, sessionId)
-                    }
-                        .exceptionOrNull()
-                    assertEquals(403, (rejection as ApiFailure.Http).status)
-                    assertEquals(4, server.requestCount)
                 }
+
+                server.enqueue(
+                    jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
+                        .setResponseCode(403),
+                )
+                val rejection = runCatching {
+                    access.authorize(host, ComputerMode.Terminal, sessionId)
+                }
+                    .exceptionOrNull()
+                assertEquals(403, (rejection as ApiFailure.Http).status)
+                assertEquals(4, server.requestCount)
+            }
         }
     }
 

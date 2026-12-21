@@ -152,7 +152,9 @@ the screen private in system previews.
 - **Recovery.** Disconnect the active session on pause, even if the app
   resumes before the next frame. Clear live output on interruption. Offer
   explicit `Reconnect` on interruption, with fresh access checks. Never replay
-  input. Explain denial, offline or unsupported hosts at the viewer. Retire
+  input. Explain denial, offline or unsupported hosts at the viewer. A
+  missing or no longer shared connection shows the same access message as
+  a denied session, without disclosing whether the computer exists. Retire
   the viewer on loss of workspace access, device removal or leaving detail.
   System Back dismisses the keyboard, panel or fullscreen mode before closing
   the viewer and restoring detail. The app bar Back button also dismisses a

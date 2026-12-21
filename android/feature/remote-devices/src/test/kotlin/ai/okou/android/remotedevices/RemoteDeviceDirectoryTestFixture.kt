@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 @OptIn(ExperimentalCoroutinesApi::class)
 internal open class RemoteDeviceDirectoryFixture {
     class FakeService : RemoteDeviceDirectoryService {
+        override var sessions: ComputerSessionAccess? = null
         var listDevicesHandler: suspend () -> List<RemoteDeviceItem> = { emptyList() }
         var releasesHandler: suspend () -> RemoteDeviceReleasesInfo = { RemoteDeviceReleasesInfo() }
         var hostStatusHandler: suspend (String) -> RemoteDeviceHostPresence = {

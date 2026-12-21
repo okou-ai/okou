@@ -7,6 +7,7 @@ import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.api.targetUnavailable
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
@@ -288,7 +289,9 @@ class RemoteDeviceDirectoryModel(
             if (error is SessionException) throw error
             val failure =
                 when {
-                    error.isUnavailableFailure() -> ViewerFailure.Access
+                    // Both tunnel routes hide a revoked share behind a missing connection.
+                    error.isWorkspaceSessionFailure() ||
+                        (error is ApiFailure && error.targetUnavailable()) -> ViewerFailure.Access
                     error is ApiFailure.Http && error.code == "HOST_OFFLINE" ->
                         ViewerFailure.Offline
                     error is ApiFailure.Http && error.code == "HOST_UNSUPPORTED" ->
