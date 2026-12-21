@@ -225,6 +225,35 @@ class ForYouSingleShotReadRetryTest {
         assertNull(model.state.value.refreshFailure)
     }
 
+    @Test
+    fun transientDeckFailureWithQueuedReloadSuppressesPrematureRefreshFailure() =
+        check { service, model ->
+            service.cardsRead = { cards(suggestion("live")) }
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+            assertEquals(1, service.cardsAttempts)
+
+            val firstGate = CompletableDeferred<ForYouCards>()
+            val secondGate = CompletableDeferred<ForYouCards>()
+            var attempts = 0
+            service.cardsRead = { if (++attempts == 1) firstGate.await() else secondGate.await() }
+            model.load()
+            runCurrent()
+            model.load()
+            runCurrent()
+            assertEquals(2, service.cardsAttempts)
+
+            firstGate.completeExceptionally(ApiFailure.Http(400, "BAD_REQUEST", "Transient", null))
+            runCurrent()
+            assertEquals(3, service.cardsAttempts)
+            assertNull(model.state.value.refreshFailure)
+
+            secondGate.complete(cards(suggestion("live")))
+            runCurrent()
+            assertNull(model.state.value.refreshFailure)
+        }
+
     private fun TestScope.step(ms: Long) {
         advanceTimeBy(ms)
         runCurrent()

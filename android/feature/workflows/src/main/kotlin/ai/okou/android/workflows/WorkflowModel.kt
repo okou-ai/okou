@@ -789,9 +789,10 @@ class WorkflowModel(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 started()
                 try {
+                    fun canRerunRange() = isActive && authorized() && range.pendingRefresh
                     do {
                         range.pendingRefresh = false
-                        retryReads(failure) {
+                        retryReads(failure, shouldPublishFailure = { !canRerunRange() }) {
                             val attempt = WorkflowRangeAttempt(++readSequence)
                             range.pending = attempt
                             val result =
@@ -823,7 +824,7 @@ class WorkflowModel(
                                 }
                             }
                         }
-                    } while (isActive && authorized() && range.pendingRefresh)
+                    } while (canRerunRange())
                 } finally {
                     if (range.job === currentCoroutineContext()[Job]) range.job = null
                     if (isActive) finished()
@@ -951,10 +952,20 @@ class WorkflowModel(
                         detailReadStart = WorkflowReadStart(id, markContentReadStart(readClock)),
                     )
                 try {
+                    fun canRerunDetail() =
+                        isActive &&
+                            authorized() &&
+                            foreground &&
+                            visible &&
+                            selected == id &&
+                            !mutable.value.writing
                     do {
                         detailPending = false
                         prepareDetailRead()
-                        retryReads(::publishDetailFailure) {
+                        retryReads(
+                            ::publishDetailFailure,
+                            shouldPublishFailure = { !(detailPending && canRerunDetail()) },
+                        ) {
                             val sequence = ++readSequence
                             val response = read {
                                 operations.workflow(id).also {
@@ -988,15 +999,7 @@ class WorkflowModel(
                                 }
                             }
                         }
-                    } while (
-                        isActive &&
-                            authorized() &&
-                            foreground &&
-                            visible &&
-                            selected == id &&
-                            !mutable.value.writing &&
-                            detailPending
-                    )
+                    } while (canRerunDetail() && detailPending)
                 } finally {
                     if (detailLoad === currentCoroutineContext()[Job]) {
                         detailLoad = null
@@ -1047,10 +1050,11 @@ class WorkflowModel(
 
     private suspend fun retryReads(
         publishFailure: (WorkflowReadFailure) -> Unit,
+        shouldPublishFailure: () -> Boolean = { true },
         attempt: suspend () -> Throwable?,
     ) {
         retryBoundedRead(canRead = authorized, attempt = attempt) ?: return
-        publishFailure(WorkflowReadFailure.Failed(++readSequence))
+        if (shouldPublishFailure()) publishFailure(WorkflowReadFailure.Failed(++readSequence))
     }
 
     fun clearEdit() = edit(null)

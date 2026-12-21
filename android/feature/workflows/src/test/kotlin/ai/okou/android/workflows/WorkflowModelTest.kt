@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -177,6 +178,14 @@ internal abstract class WorkflowModelTestFixture {
             get() = scope.testScheduler.currentTime
 
         fun rulesFor() = ui.rules?.get(workflowId)
+
+        fun recordDetailFailures(): List<WorkflowReadFailure> {
+            val failures = mutableListOf<WorkflowReadFailure>()
+            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) {
+                model.state.collect { state -> state.detailFailure?.let(failures::add) }
+            }
+            return failures
+        }
 
         fun runCurrent() = scope.runCurrent()
 
@@ -2549,4 +2558,54 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertTrue(model.ruleStore.forWorkflow(otherWorkflow.id).isEmpty())
             assertEquals(listOf(detailRule), model.ruleStore.forWorkflow(workflowId))
         }
+
+    @Test
+    fun transientDetailFailureWithQueuedRefreshSuppressesPrematureFailure() = workflowTest {
+        openDetail(workflowId, WorkflowTab.Instructions)
+        assertEquals(1, service.detailReads)
+
+        val observedFailures = recordDetailFailures()
+        val firstDetail = CompletableDeferred<WorkflowDetail>()
+        val secondDetail = CompletableDeferred<WorkflowDetail>()
+        var attempts = 0
+        service.detailRead = {
+            if (++attempts == 1) firstDetail.await() else secondDetail.await()
+        }
+        model.select(workflowId, WorkflowTab.Automations)
+        runCurrent()
+        assertEquals(2, service.detailReads)
+
+        model.select(workflowId, WorkflowTab.Instructions)
+        runCurrent()
+        failAndRun(firstDetail, httpError(400))
+        assertEquals(3, service.detailReads)
+        assertTrue(observedFailures.isEmpty())
+        assertNull(ui.detailFailure)
+
+        completeAndRun(secondDetail, service.detail.copy(displayName = "Recovered detail"))
+        assertEquals("Recovered detail", ui.detail?.displayName)
+        assertTrue(observedFailures.isEmpty())
+        assertNull(ui.detailFailure)
+
+        val thirdDetail = CompletableDeferred<WorkflowDetail>()
+        val fourthDetail = CompletableDeferred<WorkflowDetail>()
+        attempts = 0
+        service.detailRead = {
+            if (++attempts == 1) thirdDetail.await() else fourthDetail.await()
+        }
+        model.select(workflowId, WorkflowTab.Automations)
+        runCurrent()
+        assertEquals(4, service.detailReads)
+
+        model.select(workflowId, WorkflowTab.Instructions)
+        runCurrent()
+        failAndRun(thirdDetail, httpError(400))
+        assertEquals(5, service.detailReads)
+        assertTrue(observedFailures.isEmpty())
+        assertNull(ui.detailFailure)
+
+        failAndRun(fourthDetail, httpError(400))
+        assertEquals(1, observedFailures.distinct().size)
+        assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+    }
 }

@@ -239,6 +239,7 @@ internal constructor(
                 if (error.isAuthorizationLostFailure()) deckDirty = false
                 report(error)
                 if (!canReadDeck()) return
+                if (!error.isAccessDeniedFailure() && deckDirty) return
                 val state = mutable.value
                 mutable.value =
                     if (error.isAccessDeniedFailure())
