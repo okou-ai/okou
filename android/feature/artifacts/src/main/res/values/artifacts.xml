@@ -33,6 +33,11 @@
     <string name="chat_resources_related_load_failed">Couldn’t load related chats</string>
     <string name="chat_resources_workflows_load_failed">Couldn’t load related workflows</string>
     <string name="artifact_copy_link">Copy link</string>
+    <string name="artifact_copy_content">Copy content</string>
+    <string name="artifact_copy_preview">Copy preview</string>
+    <string name="artifact_content_copied">Content copied</string>
+    <string name="artifact_content_copy_failed">Couldn’t copy content.</string>
+    <string name="artifact_wrap_lines">Wrap lines</string>
     <string name="artifact_share_link">Share link</string>
     <string name="artifact_manage_access">Manage access</string>
     <string name="artifact_link_private">Invited people</string>
