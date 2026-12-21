@@ -1899,6 +1899,64 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun projectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
+        chatApp.fixture.indicators = { unreadIndicatorsResponse(null) }
+        startList()
+        val expansion = readySession().projectExpansion
+        waitFor { expansion.state.value.expandedIds != null }
+        val project = text("Research")
+        val header = project.bounds()
+        val title = text("Research", useUnmergedTree = true).bounds()
+
+        // Sample just the two icon slots, independent of the title and trailing activity.
+        fun icons() =
+            with(compose.density) {
+                val image = project.captureToImage().toPixelMap()
+                fun slot(left: Int, size: Int) = buildList {
+                    val top = (image.height - size) / 2
+                    for (y in top until top + size) {
+                        for (x in left until left + size) add(image[x, y])
+                    }
+                }
+                listOf(
+                    slot((title.left - header.left - 26.dp).roundToPx(), 18.dp.roundToPx()),
+                    slot((title.right - header.left + 6.dp).roundToPx(), 16.dp.roundToPx()),
+                )
+            }
+
+        val closed = icons()
+        withManualClock {
+            project.performSemanticsAction(SemanticsActions.Expand)
+            advance(80)
+            val opening = icons()
+            advance(250)
+            val open = icons()
+            project.performSemanticsAction(SemanticsActions.Collapse)
+            advance(80)
+            val closing = icons()
+            for (i in closed.indices) {
+                assertTrue("Icon $i changes on expansion", closed[i] != open[i])
+                for (frame in listOf(opening, closing)) {
+                    assertTrue("Icon $i is moving", frame[i] != closed[i] && frame[i] != open[i])
+                }
+            }
+
+            project.performSemanticsAction(SemanticsActions.Expand)
+            advance(48)
+            val reversing = icons()
+            assertTrue(reversing != closed && reversing != open)
+            compose.runOnIdle { animationScale.floatValue = 0f }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(open, icons())
+            project.performSemanticsAction(SemanticsActions.Collapse)
+            advance(48)
+            assertEquals(closed, icons())
+            assertEquals(header, project.bounds())
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w280dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun workspaceSearchPillOpensUnifiedHubCategoriesOnNarrowScreen() {

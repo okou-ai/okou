@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from Material Symbols Outlined folder and folder_open. Apache-2.0 in assets/licenses.
+     The front retraces the back at rest and flattens at 40% of the fold. Both share a fixed
+     80-unit stroke. Compose applies easing once when it seeks this linear timeline. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="24dp"
+            android:height="24dp"
+            android:viewportWidth="960"
+            android:viewportHeight="960">
+            <path
+                android:name="folder"
+                android:fillColor="@android:color/transparent"
+                android:strokeColor="@android:color/black"
+                android:strokeWidth="80"
+                android:strokeLineCap="butt"
+                android:strokeLineJoin="miter"
+                android:pathData="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L800,760C822.09,760 840,742.09 840,720L840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720" />
+        </vector>
+    </aapt:attr>
+    <target android:name="folder">
+        <aapt:attr name="android:animation">
+            <set android:ordering="sequentially">
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:duration="100"
+                    android:interpolator="@android:interpolator/linear"
+                    android:valueFrom="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L800,760C822.09,760 840,742.09 840,720L840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720"
+                    android:valueTo="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L784.08,760C804.402,760 821.372,744.618 823.404,724.596L858.496,358C858.496,350.16 852.336,344 844.496,344L482,344L370,344L214,344C206.16,344 200,350.16 200,358L148,736" />
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:duration="150"
+                    android:interpolator="@android:interpolator/linear"
+                    android:valueFrom="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L784.08,760C804.402,760 821.372,744.618 823.404,724.596L858.496,358C858.496,350.16 852.336,344 844.496,344L482,344L370,344L214,344C206.16,344 200,350.16 200,358L148,736"
+                    android:valueTo="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L760.2,760C777.87,760 793.43,748.41 798.51,731.49L886.24,440C859,440 829,440 800,440L500,440L410,440L367,440C324,440 300,440 286,440L190,760" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>
