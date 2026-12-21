@@ -300,7 +300,7 @@ class ModelAccountQuotaUiTest {
             .assertTextEquals("Connect account")
             .assertIsEnabled()
         val claude = compose.onNodeWithContentDescription("Connect account · Claude")
-        val reason = "You’ve reached the limit of 10 accounts."
+        val reason = "You’ve reached the 10-account limit."
         claude
             .performScrollTo()
             .assertIsDisplayed()

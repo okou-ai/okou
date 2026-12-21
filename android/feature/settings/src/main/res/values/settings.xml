@@ -40,7 +40,7 @@
     <string name="settings_accounts_empty">No model accounts connected</string>
     <string name="settings_accounts_empty_help">Connect a subscription to view quotas and choose an account.</string>
     <string name="settings_account_connect">Connect account</string>
-    <string name="settings_account_limit_reached">You’ve reached the limit of %1$d accounts.</string>
+    <string name="settings_account_limit_reached">You’ve reached the %1$d-account limit.</string>
     <string name="settings_account_more">More actions for %1$s, %2$s</string>
     <string name="settings_account_disconnect">Disconnect</string>
     <string name="settings_account_disconnect_title">Disconnect %1$s account?</string>

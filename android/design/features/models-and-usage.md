@@ -87,7 +87,7 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   with a full-width `Connect account` row, even before its first account.
   Use a leading `add` icon, no chevron and one tap target for the entire row.
   Include the provider in the accessible name. At ten accounts for that
-  provider, keep the row disabled and show `You’ve reached the limit of 10 accounts.`
+  provider, keep the row disabled and show `You’ve reached the 10-account limit.`
   as supporting text. Announce the reason with the row. Clear it and restore
   the action when the count drops below ten.
 - **Authorization:** Open one adaptive panel titled by action and provider.
