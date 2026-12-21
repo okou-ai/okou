@@ -6,6 +6,7 @@ import Foundation
 final class ComputerDesktopInput {
   private enum Packet {
     case acknowledgement
+    case command(Data)
     case release(Data)
     case input(Data)
     case move(Data)
@@ -14,7 +15,7 @@ final class ComputerDesktopInput {
     var bytes: Data {
       switch self {
       case .acknowledgement: return Data([0])
-      case .release(let data), .input(let data), .move(let data): return data
+      case .command(let data), .release(let data), .input(let data), .move(let data): return data
       case .scroll(let position, let dx, let dy):
         var result = Data([5]) + position
         result.appendInteger(Int16(dx))
@@ -24,7 +25,10 @@ final class ComputerDesktopInput {
     }
   }
 
-  private let format: DesktopFormat
+  private var format: DesktopFormat
+  private(set) var displays: ComputerDisplays?
+  private var selection = 0
+  var awaitingSelection: Bool { (displays?.selection ?? 0) != selection }
   private let write: @Sendable (Data) async throws -> Void
   private let disconnected: () -> Void
   private var queue: [Packet] = []
@@ -52,13 +56,51 @@ final class ComputerDesktopInput {
       // Never replay input from an earlier control period, even on a quick resume.
       queue.removeAll {
         switch $0 {
-        case .acknowledgement, .release: false
+        case .acknowledgement, .release, .command: false
         default: true
         }
       }
       endDrag()
       remainder = .zero
     }
+  }
+
+  private func command(_ kind: UInt8, _ value: Int) {
+    var bytes = Data([kind])
+    bytes.appendInteger(UInt32(value))
+    enqueue(.command(bytes))
+  }
+
+  func select(_ id: Int) -> Bool {
+    guard let displays, displays.displays.contains(where: { $0.id == id }),
+      awaitingSelection || id != displays.active
+    else { return false }
+    control(false)
+    selection += 1
+    command(4, id)
+    return true
+  }
+
+  /// Only a new capture needs a ready packet. An update to another monitor keeps
+  /// the current decoder, zoom and input intact.
+  func configure(_ next: ComputerDisplays) throws -> Bool {
+    guard next.selection <= selection else { throw ComputerConnectionFailure.invalidVideo }
+    if let old = displays, old.epoch == next.epoch {
+      guard old.active == next.active, old.width == next.width, old.height == next.height,
+        old.selection == next.selection
+      else { throw ComputerConnectionFailure.invalidVideo }
+      displays = next
+      return false
+    }
+    control(false)
+    displays = next
+    guard next.active != 0, !awaitingSelection else { return false }
+    position = CGPoint(x: 0.5, y: 0.5)
+    format = DesktopFormat(
+      width: next.width, height: next.height, codec: format.codec,
+      pixelScroll: format.pixelScroll)
+    command(6, next.epoch)
+    return true
   }
 
   func close() {

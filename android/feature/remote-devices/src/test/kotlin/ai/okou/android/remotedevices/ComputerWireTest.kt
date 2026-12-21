@@ -181,7 +181,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
     fun acceptsOnlyExpectedPeerAndControlServiceAndReadsOpenedBeforePayload() = runTest {
         val message =
             json(
-                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll"]}""",
+                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitchV1"]}""",
             )
         val wire = WireFixture()
         wire.writeFrame(message)
@@ -189,7 +189,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
         wire.write("OKS2".encodeToByteArray())
         val stream = WireFixture(wire.sent)
         val welcome = stream.hello("host", "peer", "ticket", "1.2.3")
-        assertEquals(ComputerWelcome("id", true), welcome)
+        assertEquals(ComputerWelcome("id", true, displaySwitch = true), welcome)
         stream.openOperation(ComputerMode.Desktop, "once")
         assertEquals("OKS2", stream.read(4).decodeToString())
         val sent = WireFixture(stream.sent)

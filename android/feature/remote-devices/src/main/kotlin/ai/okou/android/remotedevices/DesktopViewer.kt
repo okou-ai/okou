@@ -113,7 +113,8 @@ internal fun DesktopViewer(
     val display by session.display.collectAsStateWithLifecycle()
     val input by session.input.collectAsStateWithLifecycle()
     val controls = input
-    val zoom = remember { DesktopZoom() }
+    val catalog by session.targets.catalog.collectAsStateWithLifecycle()
+    val zoom = remember(catalog?.epoch) { DesktopZoom() }
     val owner = controls?.control?.collectAsStateWithLifecycle()?.value
     val controlling = owner != null
     var keyboard by remember(owner) { mutableStateOf(false) }
@@ -146,18 +147,40 @@ internal fun DesktopViewer(
                     if (spec != null) {
                         DesktopSurface(session, spec, controls?.takeIf { controlling }, zoom)
                     }
-                    if (controls == null) ViewerConnecting()
+                    if (controls == null) {
+                        Box(
+                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (catalog?.active == 0) {
+                                Text(
+                                    stringResource(
+                                        if (catalog?.showChoices == true)
+                                            R.string.computer_viewer_display_removed
+                                        else R.string.computer_viewer_display_waiting,
+                                    ),
+                                    modifier = Modifier.padding(24.dp),
+                                    textAlign = TextAlign.Center,
+                                )
+                            } else ViewerConnecting()
+                        }
+                    }
                     if (fullscreen) {
                         Surface(
                             Modifier.align(Alignment.TopEnd).padding(8.dp),
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
-                            ViewerIcon(
-                                UiR.drawable.okou_ic_fullscreen_exit,
-                                R.string.computer_viewer_exit_fullscreen,
-                                toggleFullscreen,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                catalog
+                                    ?.takeIf { it.showChoices }
+                                    ?.let { FullscreenDisplays(it, session.targets) }
+                                ViewerIcon(
+                                    UiR.drawable.okou_ic_fullscreen_exit,
+                                    R.string.computer_viewer_exit_fullscreen,
+                                    toggleFullscreen,
+                                )
+                            }
                         }
                     }
                 }
@@ -237,7 +260,7 @@ internal fun DesktopSurface(
                     }
                 }
             }
-            .pointerInput(display) {
+            .pointerInput(display, zoom) {
                 detectTransformGestures { center, pan, factor, _ ->
                     zoom.transform(size, display.aspect, center, pan, factor)
                 }

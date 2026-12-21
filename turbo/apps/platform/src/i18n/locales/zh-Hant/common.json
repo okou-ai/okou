@@ -5157,6 +5157,9 @@
     "denied": "請在遠端裝置中允許存取後重試。",
     "disconnect": "中斷連線",
     "disconnected": "已中斷連線。請檢查裝置授權後重新連線。",
+    "displayNumber": "顯示器 {{number}}",
+    "displayRemoved": "顯示器已中斷連線，請選擇其他顯示器。",
+    "displays": "顯示器",
     "download": "下載速率",
     "expired": "工作階段已過期。請檢查裝置授權後重新連線。",
     "frames": "畫面更新",
@@ -5169,6 +5172,7 @@
     "options": "桌面選項",
     "pathRelay": "目前路徑中繼",
     "popout": "在新分頁開啟",
+    "primaryDisplay": "主螢幕",
     "received": "已接收",
     "release": "停止控制",
     "resolution": "擷取解析度",
@@ -5184,6 +5188,7 @@
     "upload": "上傳速率",
     "video": "影片",
     "visibility": "任何有權存取這台電腦的人都能看到此桌面的內容。",
+    "waitingForDisplay": "正在等待顯示器連線…",
     "watching": "唯讀"
   },
   "remoteDevices": {

@@ -65,7 +65,7 @@ On Ubuntu, install the following packages.
 
 ```sh
 sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1 libxfixes3 gir1.2-gdkpixbuf-2.0
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1 libxfixes3 libxrandr2 gir1.2-gdkpixbuf-2.0
 ```
 
 A new connection requests display wake through X11 (including DPMS where
@@ -78,15 +78,18 @@ On systems without the portal, it requests an idle inhibitor from logind.
 X11 also uses libXss to pause screen blanking for the connection. These
 requests end with the helper and leave the configured timeouts unchanged.
 
-X11 uses ximagesrc and XTest. For optional clipboard sharing, install
+X11 uses ximagesrc and XTest. RandR 1.5 enables display selection and hotplug.
+The separately installed GDM helper continues to serve the login desktop
+as one X root until sign-in. For optional clipboard sharing, install
 `gir1.2-gtk-3.0`. Sharing requires an active, unlocked X11 user session
 on seat0 with a matching display and a logind lock state. It is disabled
 on the login screen and on Wayland.
 
 On GNOME Wayland, install
 `gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
-Approve the system prompt on the host and select one monitor with keyboard
-and pointer access. A compositor without a RemoteDesktop portal cannot
+Approve the system prompt on the host and select the monitors to share with
+keyboard and pointer access. Switch between granted monitors in the viewer.
+Reconnect to authorize an additional monitor. A compositor without a RemoteDesktop portal cannot
 provide this session. Headless hosts still need a graphical session.
 Linux requires H.264 support in the viewer and either `x264enc` or
 `openh264enc` on the host. The helper prefers `x264enc` from plugins-ugly.
@@ -144,7 +147,7 @@ service. Removing the user service alone leaves system-level access in
 place. Disable lingering only if no other services need it.
 
 Run the Linux screen and clipboard tests on Ubuntu with the capture
-dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`, `ffmpeg`
+dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `x11-xserver-utils`, `xclip`, `ffmpeg`
 and `gir1.2-gtk-3.0` installed.
 
 ```sh

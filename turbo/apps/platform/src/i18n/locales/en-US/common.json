@@ -5183,6 +5183,9 @@
     "denied": "Allow access in Remote Devices, then try again.",
     "disconnect": "Disconnect",
     "disconnected": "Disconnected. Check your device access before reconnecting.",
+    "displayNumber": "Display {{number}}",
+    "displayRemoved": "Display disconnected. Choose another display.",
+    "displays": "Displays",
     "download": "Download",
     "expired": "This session expired. Check device access and reconnect.",
     "frames": "Display updates",
@@ -5195,6 +5198,7 @@
     "options": "Desktop options",
     "pathRelay": "Selected path relay",
     "popout": "Open in a new tab",
+    "primaryDisplay": "Primary",
     "received": "Received",
     "release": "Stop control",
     "resolution": "Capture resolution",
@@ -5210,6 +5214,7 @@
     "upload": "Upload",
     "video": "Video",
     "visibility": "Anyone with access to this computer can see this desktop.",
+    "waitingForDisplay": "Waiting for a display…",
     "watching": "View only"
   },
   "remoteDevices": {

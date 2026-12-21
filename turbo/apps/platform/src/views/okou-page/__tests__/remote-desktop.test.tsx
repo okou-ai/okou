@@ -314,6 +314,126 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
+test.each([false, true])(
+  "a desktop can hotplug, switch and recover without restoring control or reconnecting (shared %s)",
+  async (shared) => {
+    context.mocks.browser.secureContext();
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, shared);
+    const connection =
+      context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+    arrangeDesktop(
+      undefined,
+      async (stream) => {
+        const peer = await quicPeer(stream);
+        if (!connection.settled()) {
+          connection.resolve(peer);
+        }
+        return undefined;
+      },
+      ["displaySwitchV1"],
+    );
+    await setupPage({
+      context,
+      path: `/connectors?scope=remote-control&desktop=${connectionId}`,
+    });
+    const { send, receive } = await connection.promise;
+    await send(Buffer.from("OKS2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(33));
+    await send(Buffer.of(0, 8, 0, 8, 1, 0));
+    await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
+    click(await screen.findByLabelText("Remote input"));
+    async function catalog(
+      epoch: number,
+      selection: number,
+      active: number,
+      two: boolean,
+    ) {
+      const primary = [0, 0, 0, 1, 0, 8, 0, 8, 1];
+      const other = [0, 0, 0, 2, 0, 16, 0, 8, 0];
+      await send(
+        Buffer.of(
+          4,
+          0,
+          0,
+          0,
+          two ? 34 : 25,
+          0,
+          0,
+          0,
+          epoch,
+          0,
+          0,
+          0,
+          selection,
+          0,
+          0,
+          0,
+          active,
+          0,
+          active * 8,
+          0,
+          active ? 8 : 0,
+          ...primary,
+          ...(two ? other : []),
+        ),
+      );
+    }
+    async function draw(epoch: number) {
+      await expect(receive()).resolves.toStrictEqual(
+        Buffer.of(6, 0, 0, 0, epoch),
+      );
+      await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
+      await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+    }
+    await catalog(1, 0, 1, false);
+    await draw(1);
+    const initial = await screen.findByRole("application");
+    click(screen.getByLabelText("Capture resolution"));
+    const choices = within(await screen.findByRole("menu"));
+    expect(choices.queryByText("Displays")).toBeNull();
+    await catalog(1, 0, 1, true);
+    click(await choices.findByText("Display 2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+    expect(initial).not.toBeInTheDocument();
+    await catalog(2, 1, 2, true);
+    await draw(2);
+    await expect(screen.findByRole("application")).resolves.toHaveAttribute(
+      "width",
+      "16",
+    );
+    // Ask for the previous display, then change our mind before it arrives.
+    // Only the latest mapping may receive READY, even when returning to display 2.
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 1"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+    await catalog(3, 2, 1, true);
+    await catalog(4, 3, 2, true);
+    await draw(4);
+    await catalog(5, 3, 0, false);
+    await expect(
+      screen.findByText("Display disconnected. Choose another display."),
+    ).resolves.toBeVisible();
+    expect(screen.queryByRole("application")).toBeNull();
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 1"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+    await catalog(6, 4, 1, false);
+    await draw(6);
+    await expect(screen.findByRole("application")).resolves.toHaveAttribute(
+      "width",
+      "8",
+    );
+    expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  },
+);
+
 test("changing the capture limit opens a new desktop without taking control", async () => {
   const requests: number[] = [];
   context.mocks.browser.secureContext();
@@ -903,7 +1023,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string) {
+function mockDevice(connectionId: string, shared = false) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -911,6 +1031,7 @@ function mockDevice(connectionId: string) {
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
+          sharedWithMe: shared,
           serviceSessions: true,
           supportsTunnelV3: true,
           accessAllowed: false,

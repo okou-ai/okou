@@ -143,6 +143,11 @@
     <string name="computer_viewer_end_body">Perintah yang berjalan akan berhenti untuk semua pengguna terminal ini.</string>
     <string name="computer_viewer_shell">Terminal %1$d</string>
     <string name="computer_viewer_missing">Terminal ini tidak tersedia.</string>
+    <string name="computer_viewer_displays">Layar</string>
+    <string name="computer_viewer_display">Layar %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">Layar %1$d · Utama\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">Layar terputus. Pilih layar lain.</string>
+    <string name="computer_viewer_display_waiting">Menunggu layar terhubung…</string>
     <string name="computer_viewer_fullscreen">Layar penuh</string>
     <string name="computer_viewer_exit_fullscreen">Keluar dari layar penuh</string>
     <string name="computer_viewer_fit">Sesuaikan dengan layar</string>

@@ -2,6 +2,11 @@ import {
   startClipboard,
   type ClipboardEvents,
 } from "../lib/desktop/clipboard.ts";
+import {
+  displayCommand,
+  readDisplays,
+  type DesktopDisplays,
+} from "../lib/desktop/displays.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities } from "./remote-desktop-video.ts";
 import { interactiveChannel } from "@okouai/core/node-tunnel/browser";
@@ -30,6 +35,7 @@ export interface DesktopClient {
   readonly resolution: CaptureHeight;
   clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
+  selectDisplay(id: number): boolean;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
@@ -79,14 +85,15 @@ type Channel = ReturnType<typeof interactiveChannel>;
 async function negotiate(
   channel: Channel,
   resolution: CaptureHeight,
-  nativeCodecs?: number,
+  switching: boolean,
 ) {
   if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
   const flags =
-    (nativeCodecs ?? (await desktopCapabilities())) |
-    (captureHeights.indexOf(resolution) << 3);
+    (await desktopCapabilities()) |
+    (captureHeights.indexOf(resolution) << 3) |
+    (switching ? 32 : 0);
   await channel.write(Uint8Array.of(flags));
   const header = new DataView((await channel.read(6)).buffer);
   const width = header.getUint16(0);
@@ -107,8 +114,11 @@ async function negotiate(
 
 async function receiveFrames(
   channel: Channel,
-  decode: (data: ArrayBuffer, key: boolean) => void | Promise<void>,
-  input: ReturnType<typeof desktopInput>,
+  video: {
+    configure: ((next: DesktopDisplays) => void) | undefined;
+    picture(data: ArrayBuffer, key: boolean): void;
+    shape(data: Uint8Array<ArrayBuffer>): void;
+  },
   send: ReturnType<typeof sender>,
   lifetime: AbortSignal,
 ) {
@@ -119,10 +129,20 @@ async function receiveFrames(
     if (kind === 0 && !size) {
       send(Uint8Array.of(0));
     } else if (kind === 3 && size <= 65_536) {
-      input.shape(await channel.read(size));
+      video.shape(await channel.read(size));
+    } else if (
+      kind === 4 &&
+      video.configure &&
+      size >= 16 &&
+      size <= 16 + 64 * 9 &&
+      (size - 16) % 9 === 0
+    ) {
+      const next = readDisplays(await channel.read(size));
+      lifetime.throwIfAborted();
+      video.configure(next);
     } else if ((kind === 1 || kind === 2) && size && size <= 16 * 1024 * 1024) {
       const data = (await channel.read(size)).buffer;
-      await decode(data, kind === 1);
+      video.picture(data, kind === 1);
     } else {
       throw new Error("Invalid desktop packet");
     }
@@ -166,7 +186,7 @@ function workerDecoder(
       once: true,
     },
   );
-  listenWorker(worker, element, send, owner.stop);
+  listenWorker(worker, element, send, owner);
   const surface = canvas.transferControlToOffscreen();
   worker.postMessage({ surface, codec }, [surface]);
   return (data: ArrayBuffer, key: boolean) => {
@@ -195,11 +215,14 @@ function listenWorker(
   worker: Worker,
   element: HTMLElement,
   send: ReturnType<typeof sender>,
-  stop: () => void,
+  { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
 ) {
-  worker.addEventListener("error", stop);
-  worker.addEventListener("messageerror", stop);
+  worker.addEventListener("error", stop, { signal: lifetime });
+  worker.addEventListener("messageerror", stop, { signal: lifetime });
   worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    if (lifetime.aborted) {
+      return;
+    }
     if (data === "paint") {
       element.dispatchEvent(new Event("desktop-frame"));
     } else if (data === "ack") {
@@ -218,12 +241,239 @@ interface DesktopOptions {
   readonly grantId: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
-  // A native viewer supplies its own display. Resolve only after decoding:
-  // OKS2 grants the host another frame for each acknowledgement.
-  readonly nativeVideo?: {
-    readonly codecs: 1 | 2 | 3;
-    decode(data: ArrayBuffer, codec: number, key: boolean): Promise<void>;
+  resetSurface(): AbortSignal;
+  displays(catalog: DesktopDisplays): void;
+}
+
+interface SurfaceOptions {
+  readonly width: number;
+  readonly height: number;
+  readonly element: HTMLElement;
+  readonly localCursor: boolean;
+  readonly session: NodeTunnelSession;
+  readonly send: ReturnType<typeof sender>;
+  readonly codec: number;
+  readonly switching: boolean;
+  stop(): void;
+}
+
+function startSurface(
+  surface: SurfaceOptions,
+  w: number,
+  h: number,
+  signal: AbortSignal,
+  onReady: (
+    canvas: HTMLCanvasElement,
+    input: ReturnType<typeof desktopInput>,
+  ) => void,
+) {
+  const { element, localCursor, session, send, codec, stop, switching } =
+    surface;
+  const canvas = createDisplay(w, h, signal);
+  const input = desktopInput(
+    canvas,
+    localCursor && !window.matchMedia("(pointer: coarse)").matches,
+    send,
+    signal,
+    session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
+  );
+  element.append(canvas);
+  const decode = workerDecoder(element, canvas, codec, send, {
+    lifetime: signal,
+    stop,
+  });
+  let first = true;
+  let ready = !switching;
+  if (!ready) {
+    element.addEventListener(
+      "desktop-frame",
+      () => {
+        ready = true;
+        onReady(canvas, input);
+      },
+      { once: true, signal },
+    );
+  }
+  return {
+    canvas,
+    input,
+    signal,
+    get ready() {
+      return ready;
+    },
+    picture(data: ArrayBuffer, key: boolean) {
+      if (first && !key) {
+        throw new Error("Expected desktop keyframe");
+      }
+      first = false;
+      return decode(data, key);
+    },
   };
+}
+
+function desktopServices(
+  options: DesktopOptions,
+  { element, session }: SurfaceOptions,
+  traffic: ReturnType<typeof desktopTraffic>,
+  lifetime: AbortSignal,
+  current: () => ReturnType<typeof startSurface> | undefined,
+): Pick<DesktopClient, "clipboard" | "monitor"> {
+  return {
+    clipboard(owner, events) {
+      const surface = current();
+      if (!surface?.ready) {
+        return;
+      }
+      startClipboard(
+        {
+          session,
+          grantId: options.grantId,
+          ensureFresh: options.ensureFresh,
+          canvas: surface.canvas,
+          input: surface.input,
+          ...events,
+        },
+        AbortSignal.any([surface.signal, owner]),
+      );
+    },
+    monitor(owner, publish) {
+      monitorDesktop(
+        element,
+        session,
+        traffic,
+        AbortSignal.any([owner, lifetime]),
+        publish,
+      );
+    },
+  };
+}
+
+async function streamDesktop(
+  options: DesktopOptions,
+  settings: SurfaceOptions,
+  channel: Channel,
+  lifetime: AbortSignal,
+  update: (phase: DesktopPhase, client?: DesktopClient) => void,
+) {
+  const { width, height, codec, send, switching } = settings;
+  let signal = options.resetSurface();
+  const traffic = desktopTraffic(channel, { width, height, codec });
+  let controlling = !options.watching;
+  let catalog: DesktopDisplays | undefined;
+  let selection = 0;
+  let restoreFocus = false;
+  let surface: ReturnType<typeof startSurface> | undefined;
+  const client: DesktopClient = {
+    resolution: options.resolution,
+    selectDisplay(id) {
+      if (
+        !catalog ||
+        (catalog.active === id && catalog.selection === selection) ||
+        !catalog.displays.some((display) => {
+          return display.id === id;
+        })
+      ) {
+        return false;
+      }
+      selection += 1;
+      retireSurface();
+      send(displayCommand(4, id));
+      return true;
+    },
+    ...desktopServices(options, settings, traffic, lifetime, () => {
+      return surface;
+    }),
+    control(enabled) {
+      controlling = enabled;
+      if (surface?.ready) {
+        surface.input.control(enabled);
+        if (enabled) {
+          surface.canvas.focus({ preventScroll: true });
+        } else {
+          surface.canvas.blur();
+        }
+      }
+      publish();
+    },
+  };
+  function publish() {
+    update(controlling ? "controlling" : "watching", client);
+  }
+  function retireSurface() {
+    if (surface) {
+      restoreFocus = document.activeElement === surface.canvas;
+      surface.input.control(false);
+      signal = options.resetSurface();
+      surface = undefined;
+      publish();
+    }
+  }
+  function onReady(
+    canvas: HTMLCanvasElement,
+    input: ReturnType<typeof desktopInput>,
+  ) {
+    input.control(controlling);
+    if (
+      restoreFocus &&
+      controlling &&
+      document.activeElement === document.body
+    ) {
+      canvas.focus({ preventScroll: true });
+    }
+    restoreFocus = false;
+    publish();
+  }
+  function configure(next: DesktopDisplays) {
+    const changed = next.epoch !== catalog?.epoch;
+    if (changed) {
+      retireSurface();
+    }
+    catalog = next;
+    if (next.selection < selection) {
+      return;
+    }
+    options.displays(next);
+    lifetime.throwIfAborted();
+    if (changed && next.active && next.selection === selection) {
+      traffic.width = next.width;
+      traffic.height = next.height;
+      surface = startSurface(
+        settings,
+        next.width,
+        next.height,
+        signal,
+        onReady,
+      );
+      send(displayCommand(6, next.epoch));
+    }
+  }
+  if (!switching) {
+    surface = startSurface(settings, width, height, signal, onReady);
+    surface.input.control(controlling);
+  }
+  publish();
+  await receiveFrames(
+    channel,
+    {
+      configure: switching ? configure : undefined,
+      shape(data) {
+        surface?.input.shape(data);
+      },
+      picture(data, key) {
+        if (surface) {
+          return surface.picture(data, key);
+        }
+        if (catalog && selection > catalog.selection) {
+          // Retire pictures already in flight before our SELECT arrived.
+          send(Uint8Array.of(0));
+          return;
+        }
+        throw new Error("Unexpected desktop picture");
+      },
+    },
+    send,
+    lifetime,
+  );
 }
 
 export async function runDesktopClient(
@@ -242,80 +492,37 @@ export async function runDesktopClient(
     lifetime.addEventListener("abort", close, { once: true });
     failure = "nativeUnavailable";
     const channel = interactiveChannel(stream);
-    const { resolution, nativeVideo } = options;
+    const { resolution } = options;
+    const switching =
+      session.welcome.screenFeatures?.includes("displaySwitchV1") ?? false;
     const { codec, width, height, localCursor } = await negotiate(
       channel,
       resolution,
-      nativeVideo?.codecs,
+      switching,
     );
     lifetime.throwIfAborted();
     const send = sender(channel, stop, lifetime);
     // OKS2 selects the in-stream video channel with a zero-length offer.
     await channel.write(new Uint8Array(4));
     lifetime.throwIfAborted();
-    const canvas = createDisplay(width, height, lifetime);
-    const input = desktopInput(
-      canvas,
-      localCursor && !window.matchMedia("(pointer: coarse)").matches,
-      send,
-      lifetime,
-      // Linux uses X11 wheel buttons. Only macOS accepts pixel deltas.
-      session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
-    );
-    const traffic = desktopTraffic(channel, {
-      width,
-      height,
-      codec,
-    });
-    const client: DesktopClient = {
-      resolution,
-      clipboard(owner, events) {
-        startClipboard(
-          {
-            session,
-            grantId: options.grantId,
-            ensureFresh: options.ensureFresh,
-            canvas,
-            input,
-            ...events,
-          },
-          AbortSignal.any([lifetime, owner]),
-        );
-      },
-      monitor(owner, publish) {
-        monitorDesktop(
-          element,
-          session,
-          traffic,
-          AbortSignal.any([owner, lifetime]),
-          publish,
-        );
-      },
-      control(enabled) {
-        input.control(enabled);
-        if (enabled) {
-          canvas.focus({ preventScroll: true });
-        } else {
-          canvas.blur();
-        }
-        update(enabled ? "controlling" : "watching", client);
-      },
-    };
-    element.append(canvas);
-    const decode = nativeVideo
-      ? async (data: ArrayBuffer, key: boolean) => {
-          await nativeVideo.decode(data, codec, key);
-          if (!lifetime.aborted) {
-            send(Uint8Array.of(0));
-          }
-        }
-      : workerDecoder(element, canvas, codec, send, { lifetime, stop });
-    // Connecting must not redirect typing from the chat. Only click or an
-    // explicit switch to control focuses the remote desktop.
-    input.control(!options.watching);
     failure = "disconnected";
-    update(options.watching ? "watching" : "controlling", client);
-    await receiveFrames(channel, decode, input, send, lifetime);
+    await streamDesktop(
+      options,
+      {
+        element,
+        localCursor,
+        session,
+        send,
+        codec,
+        switching,
+        width,
+        height,
+        stop,
+      },
+      channel,
+      lifetime,
+      update,
+    );
   }
   await Promise.allSettled([run()]);
   stop();

@@ -5157,6 +5157,9 @@
     "denied": "リモートデバイスでアクセスを許可してから再試行してください。",
     "disconnect": "切断",
     "disconnected": "切断されました。デバイスのアクセス権を確認して再接続してください。",
+    "displayNumber": "ディスプレイ {{number}}",
+    "displayRemoved": "ディスプレイが切断されました。別のディスプレイを選択してください。",
+    "displays": "ディスプレイ",
     "download": "ダウンロード",
     "expired": "セッションが期限切れです。アクセス権を確認して再接続してください。",
     "frames": "画面更新",
@@ -5169,6 +5172,7 @@
     "options": "デスクトップのオプション",
     "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
+    "primaryDisplay": "メイン",
     "received": "受信済み",
     "release": "操作を終了",
     "resolution": "キャプチャ解像度",
@@ -5184,6 +5188,7 @@
     "upload": "アップロード",
     "video": "映像",
     "visibility": "このコンピューターにアクセスできる人は誰でも、このデスクトップの内容を見ることができます。",
+    "waitingForDisplay": "ディスプレイの接続を待っています…",
     "watching": "表示のみ"
   },
   "remoteDevices": {

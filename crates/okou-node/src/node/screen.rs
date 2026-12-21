@@ -1,6 +1,7 @@
 //! One screen protocol. The helper writes a display header followed
 //! by complete access units, never a network socket. See docs/node-tunnel-protocol.md.
 mod iroh_rate;
+use bytes::Buf;
 use iroh_rate::IrohRate;
 use std::io;
 use std::process::Stdio;
@@ -8,7 +9,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::process::Command;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 const MAX_PENDING: usize = 6;
@@ -23,16 +24,27 @@ const HEVC: u8 = 2;
 const KEY: u8 = 1;
 const DELTA: u8 = 2;
 const CURSOR: u8 = 3;
+const DISPLAYS: u8 = 4;
+const SWITCH: u8 = 0x20;
+const MAX_DISPLAY_PACKET: u32 = 16 + 64 * 9;
 type Size = (u16, u16);
 
 pub(super) fn features() -> Vec<String> {
     vec![
+        "displaySwitchV1".into(),
         "resolution".into(),
         #[cfg(target_os = "macos")]
         "pixelScroll".into(),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         "clipboard".into(),
     ]
+}
+
+fn validate_flags(flags: u8) -> io::Result<()> {
+    if flags > 0x3f || flags & (AVC | HEVC) == 0 {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn invalid() -> io::Error {
@@ -170,10 +182,7 @@ pub(super) async fn serve(
     stream.write_all(b"OKS2").await?;
     stream.flush().await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
-    // Bits 3–4 select the capture ceiling.
-    if flags > 0x1f || flags & (AVC | HEVC) == 0 {
-        return Err(invalid());
-    }
+    validate_flags(flags)?;
     let mut child = helper()?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -222,23 +231,27 @@ async fn serve_after_flags(
     stream.flush().await?;
     let (next_frame, requests) = mpsc::channel(4);
     let feedback = IrohRate::new(connection, size);
+    let (geometry, current) = watch::channel((0, size));
+    let switch = flags & SWITCH != 0;
     input.write_all(b"V\n").await?;
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
         _ = clipboard(streams) => Ok(()),
-        result = events(reader, input, size, pending, requests, feedback) => result,
-        result = frames(output, writer, sent, next_frame) => result,
+        result = events(reader, input, size, pending, requests, feedback, switch.then_some(current)) => result,
+        result = frames(output, writer, sent, next_frame, switch.then_some(geometry)) => result,
     }
 }
 
 async fn events(
     mut reader: impl AsyncRead + Unpin,
     mut input: impl AsyncWrite + Unpin,
-    (w, h): Size,
+    (mut w, mut h): Size,
     mut pending: mpsc::Receiver<PendingFrame>,
     mut requests: mpsc::Receiver<()>,
     mut feedback: IrohRate,
+    geometry: Option<watch::Receiver<(u32, Size)>>,
 ) -> io::Result<()> {
+    let mut ready = 0;
     loop {
         let kind = tokio::select! {
             Some(()) = requests.recv() => {
@@ -279,6 +292,23 @@ async fn events(
                 let y = reader.read_u16().await?.min(h - 1);
                 format!("P {mask} {x} {y}\n")
             }
+            4 if geometry.is_some() => format!("S {}\n", reader.read_u32().await?),
+            6 => {
+                let current = geometry.as_ref().ok_or_else(invalid)?;
+                let epoch = reader.read_u32().await?;
+                let (latest, size) = *current.borrow();
+                if epoch != latest || epoch <= ready || size.0 == 0 {
+                    continue;
+                }
+                // The old decoder has stopped. The helper cannot send a new
+                // picture until it receives R, so every queued ACK is obsolete.
+                ready = epoch;
+                while pending.try_recv().is_ok() {}
+                while requests.try_recv().is_ok() {}
+                (w, h) = size;
+                feedback.reset(size);
+                format!("R {epoch}\n")
+            }
             5 if cfg!(target_os = "macos") => {
                 let x = reader.read_u16().await?.min(w - 1);
                 let y = reader.read_u16().await?.min(h - 1);
@@ -297,11 +327,16 @@ async fn frames(
     mut writer: impl AsyncWrite + Unpin,
     sent: mpsc::Sender<PendingFrame>,
     next_frame: mpsc::Sender<()>,
+    geometry: Option<watch::Sender<(u32, Size)>>,
 ) -> io::Result<()> {
     loop {
         let kind = output.read_u8().await?;
         let len = output.read_u32().await?;
-        if !matches!(kind, KEY | DELTA | CURSOR)
+        if !matches!(kind, KEY | DELTA | CURSOR | DISPLAYS)
+            || (kind == DISPLAYS
+                && (geometry.is_none()
+                    || !(16..=MAX_DISPLAY_PACKET).contains(&len)
+                    || !(len - 16).is_multiple_of(9)))
             || !(1..=16 * 1024 * 1024).contains(&len)
             || (kind == CURSOR && len > 65536)
         {
@@ -309,13 +344,28 @@ async fn frames(
         }
         // Stall the raw frame producer before reading another encoded frame.
         // Never discard reference pictures or block the independent input loop.
-        let slot = if kind != CURSOR {
+        let slot = if matches!(kind, KEY | DELTA) {
             Some(sent.reserve().await.map_err(|_| invalid())?)
         } else {
             None
         };
         let mut data = vec![0; len as usize];
         output.read_exact(&mut data).await?;
+        if kind == DISPLAYS {
+            // The fixed prefix was length-checked before allocation.
+            let mut header = data.as_slice();
+            let epoch = header.get_u32();
+            header.advance(8); // Completed selections and active display ID.
+            let width = header.get_u16();
+            let height = header.get_u16();
+            if epoch == 0 || width > 3840 || height > 2160 || (width == 0) != (height == 0) {
+                return Err(invalid());
+            }
+            geometry
+                .as_ref()
+                .ok_or_else(invalid)?
+                .send_replace((epoch, (width, height)));
+        }
         if let Some(slot) = slot {
             slot.send(PendingFrame::Picture);
         }
@@ -323,7 +373,7 @@ async fn frames(
         writer.write_u32(len).await?;
         writer.write_all(&data).await?;
         writer.flush().await?;
-        if kind != CURSOR {
+        if matches!(kind, KEY | DELTA) {
             next_frame.send(()).await.map_err(|_| invalid())?;
         }
     }
@@ -400,6 +450,45 @@ mod tests {
         });
         (connected.unwrap(), accepted.unwrap(), client, server)
     }
+    #[test]
+    fn display_extension_preserves_the_ceiling_and_reserved_bits() {
+        assert!(features().contains(&"displaySwitchV1".into()));
+        assert!(validate_flags(0x1f).is_ok());
+        assert!(validate_flags(SWITCH | 0x1f).is_ok());
+        assert!(validate_flags(SWITCH).is_err());
+        assert!(validate_flags(0x40 | AVC).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_the_latest_geometry_retires_pending_pictures_and_remaps_input() {
+        let (host, mut client) = duplex(64);
+        let (input, mut helper) = duplex(64);
+        let (sent, pending) = mpsc::channel(1);
+        sent.try_send(PendingFrame::Picture).unwrap();
+        let (_tx, current) = watch::channel((3, (24, 6)));
+        client
+            .write_all(&[
+                4, 0, 0, 0, 1, 6, 0, 0, 0, 2, 6, 0, 0, 0, 3, 3, 1, 0, 18, 0, 10, 0,
+            ])
+            .await
+            .unwrap();
+        let result = events(
+            host,
+            input,
+            (8, 8),
+            pending,
+            mpsc::channel(1).1,
+            IrohRate::new(screen_connections().await.1, (8, 8)),
+            Some(current),
+        )
+        .await;
+        // The final ACK has no picture left to acknowledge.
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let mut text = String::new();
+        helper.read_to_string(&mut text).await.unwrap();
+        assert_eq!(text, "S 1\nR 3\nP 1 18 5\n");
+    }
+
     #[tokio::test]
     async fn input_clamps_coordinates_and_rejects_unknown_commands() {
         let (host, mut client) = duplex(64);
@@ -415,7 +504,8 @@ mod tests {
                 (8, 8),
                 mpsc::channel(1).1,
                 mpsc::channel(1).1,
-                IrohRate::new(screen_connections().await.1, (8, 8))
+                IrohRate::new(screen_connections().await.1, (8, 8)),
+                None
             )
             .await
             .unwrap_err()
@@ -495,6 +585,7 @@ mod tests {
             mpsc::channel(1).1,
             mpsc::channel(1).1,
             IrohRate::new(screen_connections().await.1, (8, 8)),
+            None,
         )
         .await;
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -517,7 +608,7 @@ mod tests {
             .await
             .unwrap();
         let (next, requests) = mpsc::channel(1);
-        let send = frames(output, writer, sent, next);
+        let send = frames(output, writer, sent, next, None);
         let receive = events(
             reader,
             input,
@@ -525,6 +616,7 @@ mod tests {
             pending,
             requests,
             IrohRate::new(screen_connections().await.1, (8, 8)),
+            None,
         );
         let exercise = async {
             let mut frame = [0; 12];
@@ -556,7 +648,7 @@ mod tests {
         let (writer, _client) = duplex(128);
         helper.write_all(&[KEY, 255, 255, 255, 255]).await.unwrap();
         assert_eq!(
-            frames(output, writer, mpsc::channel(1).0, mpsc::channel(1).0)
+            frames(output, writer, mpsc::channel(1).0, mpsc::channel(1).0, None)
                 .await
                 .unwrap_err()
                 .kind(),

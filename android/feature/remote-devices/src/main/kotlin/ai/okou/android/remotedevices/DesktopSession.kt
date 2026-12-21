@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -37,9 +38,9 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
     private val surface = CompletableDeferred<Surface>()
     private val destroyed = CompletableDeferred<Unit>()
     private val spec = MutableStateFlow<DisplaySpec?>(null)
-    private val ready = MutableStateFlow<DesktopInput?>(null)
+    val targets = DesktopTargets(preferences.control)
     val display = spec.asStateFlow()
-    val input = ready.asStateFlow()
+    val input = targets.input
 
     fun attach(value: Surface) {
         surface.complete(value)
@@ -55,8 +56,59 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
             CaptureLimit.entries.associateWith { choice ->
                 decoders.codecs(choice.width, choice.height)
             }
-        val display = stream.negotiateDesktop(codecs.getValue(limit), limit)
-        limits.value = codecs.filterValues { it and display.codec != 0 }.keys.toList()
+        val initial = stream.negotiateDesktop(codecs.getValue(limit), limit, welcome.displaySwitch)
+        limits.value = codecs.filterValues { it and initial.codec != 0 }.keys.toList()
+        spec.value = initial
+        val output = handshake { surface.await() }
+        val sender = DesktopInput(initial, welcome.pixelScroll)
+        val meter = DesktopMeter(stream, SystemClock.elapsedRealtime())
+        try {
+            coroutineScope {
+                launch {
+                    destroyed.await()
+                    throw SessionException(ViewerFailure.Disconnected)
+                }
+                launch { while (isActive) sender.writeNext(meter) }
+                if (welcome.clipboard && welcome.desktopLink != null) {
+                    launch {
+                        input.collectLatest { current ->
+                            if (current != null) clipboard.run(welcome.desktopLink, current.control)
+                        }
+                    }
+                }
+                suspend fun nextCatalog() =
+                    meter.readDesktopPacket(true, sender::acknowledge) as DisplayCatalog
+                var catalog = if (welcome.displaySwitch) handshake { nextCatalog() } else null
+                while (isActive) {
+                    val current = catalog
+                    if (current != null && !targets.configure(current, sender)) {
+                        // Wait without a picture timeout while unplugged or superseded.
+                        catalog = nextCatalog()
+                        continue
+                    }
+                    val display =
+                        if (current == null) initial
+                        else DisplaySpec(current.width, current.height, initial.codec)
+                    require(display.width <= limit.width && display.height <= limit.height)
+                    spec.value = display
+                    catalog = decode(meter, welcome, sender, output, decoders, display, current)
+                }
+            }
+        } finally {
+            targets.close()
+            stats.value = null
+        }
+    }
+
+    private suspend fun decode(
+        meter: DesktopMeter,
+        welcome: ComputerWelcome,
+        sender: DesktopInput,
+        output: Surface,
+        decoders: MediaCodecList,
+        display: DisplaySpec,
+        catalog: DisplayCatalog?,
+    ): DisplayCatalog {
         val mime =
             if (display.codec == Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC
             else MediaFormat.MIMETYPE_VIDEO_AVC
@@ -64,11 +116,6 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
         val decoder =
             decoders.findDecoderForFormat(format)
                 ?: throw SessionException(ViewerFailure.Unsupported)
-        spec.value = display
-        val output = handshake { surface.await() }
-        val input = DesktopInput(display, welcome.pixelScroll)
-        input.setControl(preferences.control)
-        val meter = DesktopMeter(stream, SystemClock.elapsedRealtime())
         val codec = MediaCodec.createByCodecName(decoder)
         try {
             if (
@@ -81,13 +128,9 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
             }
             codec.configure(format, output, null, 0)
             codec.start()
-            coroutineScope {
-                launch {
-                    destroyed.await()
-                    throw SessionException(ViewerFailure.Disconnected)
-                }
-                launch { while (isActive) input.writeNext(meter) }
-                launch {
+            if (catalog != null) sender.ready(catalog.epoch)
+            return coroutineScope {
+                val statisticsJob = launch {
                     stats.subscriptionCount.collectLatest { readers ->
                         if (readers == 0) return@collectLatest
                         // Avoid posting a callback for every frame while the panel is closed.
@@ -112,13 +155,8 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
                     }
                 }
                 val firstPicture = CompletableDeferred<Unit>()
-                launch {
-                    handshake { firstPicture.await() }
-                    if (welcome.clipboard && welcome.desktopLink != null) {
-                        clipboard.run(welcome.desktopLink, input.control)
-                    }
-                }
-                launch {
+                val timeout = launch { handshake { firstPicture.await() } }
+                val drain = launch {
                     // Drain independently. The host waits for this ack before sending picture two.
                     val info = MediaCodec.BufferInfo()
                     while (isActive) {
@@ -127,24 +165,37 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
                         val picture = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
                         codec.releaseOutputBuffer(index, picture)
                         if (picture) {
-                            input.acknowledge()
-                            if (firstPicture.complete(Unit)) ready.value = input
+                            sender.acknowledge()
+                            if (firstPicture.complete(Unit))
+                                targets.present(sender, display, catalog)
                         }
                         check((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0)
                     }
                 }
                 var first = true
-                while (isActive) {
-                    val frame = meter.readVideoFrame(input::acknowledge)
-                    require(!first || frame.key)
-                    first = false
-                    codec.submit(frame)
+                var next: DisplayCatalog? = null
+                while (next == null) {
+                    when (
+                        val packet = meter.readDesktopPacket(catalog != null, sender::acknowledge)
+                    ) {
+                        is VideoFrame -> {
+                            require(!first || packet.key)
+                            first = false
+                            codec.submit(packet)
+                        }
+                        is DisplayCatalog -> {
+                            targets.configure(packet, sender)
+                            if (packet.epoch != catalog?.epoch) next = packet
+                        }
+                    }
                 }
+                // No old decoder may enqueue an ACK after the next READY.
+                statisticsJob.cancel()
+                timeout.cancel()
+                drain.cancelAndJoin()
+                next
             }
         } finally {
-            ready.value = null
-            stats.value = null
-            input.setControl(false)
             codec.release()
         }
     }

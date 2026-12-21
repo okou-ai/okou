@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class DesktopTool(@StringRes val label: Int) {
+    Displays(R.string.computer_viewer_displays),
     Resolution(R.string.computer_resolution),
     Statistics(R.string.computer_stats),
     Clipboard(R.string.computer_clipboard),
@@ -48,7 +49,9 @@ internal fun ViewerMenu(
     val input = session?.input?.collectAsStateWithLifecycle()?.value
     val owner = input?.control?.collectAsStateWithLifecycle()?.value
     val clipboard = session?.clipboard?.exchange?.collectAsStateWithLifecycle()?.value
-    val available = input != null
+    val catalog = session?.targets?.catalog?.collectAsStateWithLifecycle()?.value
+    val displays = catalog?.takeIf { it.showChoices }
+    val available = input != null || displays != null
     if (switch == null && !available) return
     var panel by remember(session) { mutableStateOf<DesktopTool?>(null) }
     Box {
@@ -57,6 +60,8 @@ internal fun ViewerMenu(
                 val items = buildList {
                     if (available) {
                         for (tool in DesktopTool.entries) {
+                            if (tool == DesktopTool.Displays && displays == null) continue
+                            if (tool != DesktopTool.Displays && input == null) continue
                             if (
                                 tool == DesktopTool.Clipboard &&
                                     (clipboard == null || owner == null)
@@ -91,10 +96,14 @@ internal fun ViewerMenu(
             )
         }
     }
-    if (session == null || input == null) return
+    if (session == null) return
     val tool = panel ?: return
     val dismiss: () -> Unit = { panel = null }
     when (tool) {
+        DesktopTool.Displays ->
+            if (displays != null) {
+                DisplaySheet(displays, session.targets, dismiss)
+            }
         DesktopTool.Resolution -> {
             val supported by session.supported.collectAsStateWithLifecycle()
             ResolutionSheet(session.limit, supported, dismiss) { limit ->
@@ -122,6 +131,40 @@ internal fun ViewerMenu(
                         session.clipboard.exchange.value === clipboard
                 }
             }
+    }
+}
+
+@Composable
+internal fun FullscreenDisplays(catalog: DisplayCatalog, targets: DesktopTargets) {
+    var open by remember { mutableStateOf(false) }
+    ViewerIcon(R.drawable.ic_desktop_windows, R.string.computer_viewer_displays, { open = true })
+    if (open) DisplaySheet(catalog, targets) { open = false }
+}
+
+@Composable
+private fun DisplaySheet(catalog: DisplayCatalog, targets: DesktopTargets, dismiss: () -> Unit) {
+    SettingsSheet(
+        title = stringResource(R.string.computer_viewer_displays),
+        onDismiss = dismiss,
+        secure = true,
+        actions = { MetricActions(dismiss) },
+    ) {
+        Column(Modifier.selectableGroup()) {
+            for (display in catalog.displays) {
+                val label =
+                    stringResource(
+                        if (display.primary) R.string.computer_viewer_display_primary
+                        else R.string.computer_viewer_display,
+                        display.id,
+                        display.width,
+                        display.height,
+                    )
+                OkouFieldRadio(label, display.id == catalog.active, true) {
+                    dismiss()
+                    targets.select(display.id)
+                }
+            }
+        }
     }
 }
 

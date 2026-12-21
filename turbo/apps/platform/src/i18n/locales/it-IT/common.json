@@ -5237,6 +5237,9 @@
     "denied": "Consenti l’accesso in Dispositivi remoti e riprova.",
     "disconnect": "Disconnetti",
     "disconnected": "Disconnesso. Verifica l’accesso prima di riconnetterti.",
+    "displayNumber": "Schermo {{number}}",
+    "displayRemoved": "Schermo scollegato. Scegli un altro schermo.",
+    "displays": "Schermi",
     "download": "Download",
     "expired": "Sessione scaduta. Verifica l’accesso e riconnettiti.",
     "frames": "Aggiornamenti schermo",
@@ -5249,6 +5252,7 @@
     "options": "Opzioni desktop",
     "pathRelay": "Relay del percorso attivo",
     "popout": "Apri in una nuova scheda",
+    "primaryDisplay": "Principale",
     "received": "Ricevuti",
     "release": "Rilascia",
     "resolution": "Risoluzione di acquisizione",
@@ -5264,6 +5268,7 @@
     "upload": "Upload",
     "video": "Video",
     "visibility": "Chiunque abbia accesso a questo computer può vedere questo desktop.",
+    "waitingForDisplay": "In attesa di uno schermo…",
     "watching": "Sola lettura"
   },
   "remoteDevices": {

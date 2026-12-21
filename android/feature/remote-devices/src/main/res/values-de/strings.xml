@@ -146,6 +146,11 @@
     <string name="computer_viewer_end_body">Laufende Befehle werden für alle Benutzer dieses Terminals beendet.</string>
     <string name="computer_viewer_shell">Terminal %1$d</string>
     <string name="computer_viewer_missing">Dieses Terminal ist nicht verfügbar.</string>
+    <string name="computer_viewer_displays">Bildschirme</string>
+    <string name="computer_viewer_display">Bildschirm %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">Bildschirm %1$d · Hauptbildschirm\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">Bildschirm getrennt. Wähle einen anderen Bildschirm.</string>
+    <string name="computer_viewer_display_waiting">Warte auf einen Bildschirm…</string>
     <string name="computer_viewer_fullscreen">Vollbild</string>
     <string name="computer_viewer_exit_fullscreen">Vollbild verlassen</string>
     <string name="computer_viewer_fit">An Bildschirm anpassen</string>

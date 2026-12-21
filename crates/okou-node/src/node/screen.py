@@ -8,6 +8,8 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
+from typing import NamedTuple
 from queue import SimpleQueue
 
 import gi
@@ -101,8 +103,17 @@ def inhibit_sleep():
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
+class Monitor(NamedTuple):
+    source: int
+    primary: bool
+    width: int
+    height: int
+    x: int = 0
+    y: int = 0
+
+
 class Portal:
-    def __init__(self, loop):
+    def __init__(self, loop, multiple):
         self.cursor = None
         self.loop = loop
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -116,27 +127,38 @@ class Portal:
             GLib.Variant("(s)", (CAST,)), None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
         # The portal fixes the mode at consent. Only request metadata when
         # we can also composite it for observers without a second grant.
-        separate = (properties.get("AvailableCursorModes", 0) & 4 and GdkPixbuf
+        self.separate = (properties.get("AvailableCursorModes", 0) & 4 and GdkPixbuf
                     and Gst.version() >= (1, 20, 0, 0) and Gst.ElementFactory.find("gdkpixbufoverlay")
                     and "PipeWire" in globals())
         self.request(CAST, "SelectSources", self.session, types=GLib.Variant("u", 1),
-                     cursor_mode=GLib.Variant("u", 4 if separate else 2))
+                     multiple=GLib.Variant("b", multiple),
+                     cursor_mode=GLib.Variant("u", 4 if self.separate else 2))
         grant = self.request(REMOTE, "Start", self.session, "")
         if grant.get("devices", 0) & 3 != 3:
             raise PermissionError("Keyboard and pointer access are required")
-        [(self.stream, props)] = grant["streams"]
-        self.size = props["size"]  # NotifyPointerMotionAbsolute uses logical coordinates.
+        # Never enumerate the compositor outside the user's portal grant.
+        self.monitors = [Monitor(node, False, *props["size"]) for node, props in grant["streams"]]
+        self.bus.signal_subscribe(BUS, "org.freedesktop.portal.Session", "Closed", self.session,
+                                  None, Gio.DBusSignalFlags.NONE, lambda *_: loop.quit())
+
+    def open(self, monitor):
+        self.stream = monitor.source
+        self.size = monitor.width, monitor.height  # NotifyPointerMotionAbsolute uses logical coordinates.
         handle, fds = self.bus.call_with_unix_fd_list_sync(
             BUS, PATH, CAST, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (self.session, {})),
             GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, 10000, None, None)
         self.fd = fds.get(handle.unpack()[0])
-        if separate:
-            self.cursor = PipeWire(self.fd, self.stream, loop)
+        if self.separate:
+            self.cursor = PipeWire(self.fd, self.stream, self.loop)
             self.source = self.cursor.source
         else:
             self.source = f"pipewiresrc fd={self.fd} path={self.stream}"
-        self.bus.signal_subscribe(BUS, "org.freedesktop.portal.Session", "Closed", self.session,
-                                  None, Gio.DBusSignalFlags.NONE, lambda *_: loop.quit())
+
+    def close(self):
+        if self.cursor:
+            self.cursor.stop()
+        else:
+            os.close(self.fd)
 
     def request(self, interface, method, *args, **options):
         token = "okou_" + secrets.token_hex(8)
@@ -271,8 +293,16 @@ class XCursor:
             self.desktop.x.XFree(ptr)
 
 
+class XRRMonitorInfo(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_ulong), ("primary", ctypes.c_int),
+                ("automatic", ctypes.c_int), ("noutput", ctypes.c_int),
+                ("x", ctypes.c_int), ("y", ctypes.c_int),
+                ("width", ctypes.c_int), ("height", ctypes.c_int),
+                ("mwidth", ctypes.c_int), ("mheight", ctypes.c_int),
+                ("outputs", ctypes.POINTER(ctypes.c_ulong))]
+
+
 class X11:
-    source = "ximagesrc name=capture use-damage=true show-pointer=true ! video/x-raw,framerate=60/1"
 
     def __init__(self):
         self.x = ctypes.CDLL("libX11.so.6")
@@ -283,7 +313,7 @@ class X11:
         if not self.d:
             raise RuntimeError("Cannot open X display")
         self.screen = self.x.XDefaultScreen(self.d)
-        self.size = self.x.XDisplayWidth(self.d, self.screen), self.x.XDisplayHeight(self.d, self.screen)
+        self.root_size = self.x.XDisplayWidth(self.d, self.screen), self.x.XDisplayHeight(self.d, self.screen)
         self.x.XKeysymToKeycode.restype = ctypes.c_ubyte
         self.wake_display()
         fixes = None
@@ -297,6 +327,57 @@ class X11:
             if candidate.XFixesQueryExtension(self.d, ctypes.byref(base), ctypes.byref(error)):
                 fixes, event = candidate, base.value + 1  # XFixesCursorNotify
         self.cursor = XCursor(self, fixes, event)
+
+    def watch_monitors(self):
+        try:
+            rr = ctypes.CDLL("libXrandr.so.2")
+        except OSError:
+            return False
+        major, minor = ctypes.c_int(), ctypes.c_int()
+        if not rr.XRRQueryVersion(self.d, ctypes.byref(major), ctypes.byref(minor)) or (
+                major.value, minor.value) < (1, 5):
+            return False
+        self.rr = rr
+        self.x.XDefaultRootWindow.restype = ctypes.c_ulong
+        self.root = ctypes.c_ulong(self.x.XDefaultRootWindow(self.d))
+        rr.XRRGetMonitors.restype = ctypes.POINTER(XRRMonitorInfo)
+        # Consume RandR changes before applying more input, even if Xlib
+        # has already buffered the event while reading cursor shapes.
+        base, error = ctypes.c_int(), ctypes.c_int()
+        rr.XRRQueryExtension(self.d, ctypes.byref(base), ctypes.byref(error))
+        self.event = base.value
+        rr.XRRSelectInput(self.d, self.root, 1 | 2 | 4 | 64)
+        return True
+
+    def changed(self):
+        event = (ctypes.c_long * 24)()
+        changed = False
+        for kind in (self.event, self.event + 1):
+            while self.x.XCheckTypedEvent(self.d, kind, event):
+                changed = True
+        return changed
+
+    def monitors(self):
+        count = ctypes.c_int()
+        items = self.rr.XRRGetMonitors(self.d, self.root, True, ctypes.byref(count))
+        result = {}
+        if items:
+            try:
+                for m in items[:count.value]:
+                    bounds = (m.width, m.height, m.x, m.y)
+                    if m.width and m.height and (bounds not in result or m.primary):
+                        result[bounds] = Monitor(m.name, bool(m.primary), *bounds)
+            finally:
+                self.rr.XRRFreeMonitors(items)
+        return list(result.values())
+
+    def open(self, monitor):
+        self.size = monitor.width, monitor.height
+        self.origin = monitor.x, monitor.y
+        crop = (f"startx={monitor.x} starty={monitor.y} "
+                f"endx={monitor.x + monitor.width - 1} endy={monitor.y + monitor.height - 1}")
+        self.source = (f"ximagesrc name=capture {crop} use-damage=true show-pointer=true "
+                       "! video/x-raw,framerate=60/1")
 
     def wake_display(self):
         self.x.XResetScreenSaver(self.d)
@@ -327,7 +408,8 @@ class X11:
             self.x.XFlush(self.d)
 
     def move(self, x, y):
-        self.test.XTestFakeMotionEvent(self.d, self.screen, int(x), int(y), 0)
+        self.test.XTestFakeMotionEvent(self.d, self.screen,
+                                       self.origin[0] + int(x), self.origin[1] + int(y), 0)
         self.x.XFlush(self.d)
 
     def button(self, number, down):
@@ -384,6 +466,14 @@ def pipeline(source, width, height):
         f"! {codec} ! appsink name=frames sync=false emit-signals=true max-buffers=1")
 
 
+output_lock = threading.Lock()
+
+
+def packet(kind, data):
+    with output_lock:
+        sys.stdout.buffer.write(struct.pack(">BI", kind, len(data)) + data)
+
+
 def send_frames(pipe, cursor, grants):
     def send(sink):
         sample = sink.emit("pull-sample")
@@ -394,9 +484,9 @@ def send_frames(pipe, cursor, grants):
             if cursor and cursor.enabled:
                 shape = cursor.changed()
                 if shape:
-                    sys.stdout.buffer.write(struct.pack(">BI", 3, len(shape)) + shape)
+                    packet(3, shape)
             kind = 2 if buffer.has_flags(Gst.BufferFlags.DELTA_UNIT) else 1
-            sys.stdout.buffer.write(struct.pack(">BI", kind, size) + buffer.extract_dup(0, size))
+            packet(kind, buffer.extract_dup(0, size))
         except BrokenPipeError:
             return Gst.FlowReturn.ERROR
         # Only the encoder thread waits. The leaky queue keeps the newest
@@ -465,11 +555,169 @@ def bridge_greeter(path):
     # can read the greeter's Xauthority. EOF in either direction ends both.
     with socket.socket(socket.AF_UNIX) as client:
         client.connect(path)
+        # The privileged service is installed separately and may predate
+        # display switching. Keep the login desktop as its single X root.
+        commands = sys.stdin.buffer.raw
+        capabilities = commands.readline()
+        if not capabilities:
+            return
+        flags = int(capabilities)
+        client.sendall(f"{flags & 31}\n".encode())
+        if flags & 32:
+            header = client.recv(5, socket.MSG_WAITALL)
+            if len(header) != 5:
+                return
+            sys.stdout.buffer.write(header)
+            if commands.readline() != b"V\n":
+                return
+            w, h, _ = struct.unpack(">HHB", header)
+            packet(4, struct.pack(">IIIHHIHHB", 1, 0, 1, w, h, 1, w, h, 1))
+            if commands.readline() != b"R 1\n":
+                return
+            client.sendall(b"V\n")
         fd = client.fileno()
         while True:
             for src in select.select([0, fd], [], [])[0]:
                 if not os.splice(src, fd if src == 0 else 1, 65536):
                     return
+
+
+def capture_size(monitor, flags):
+    if monitor is None:
+        return 0, 0
+    limit = (2160 if flags & 4 else 1080, 1080, 1440, 2160)[(flags >> 3) & 3]
+    w, h = monitor.width, monitor.height
+    scale = min(1, (limit * 16 // 9) / w, limit / h)
+    return max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
+
+
+class Screen:
+    def __init__(self, desktop, flags, loop):
+        self.desktop = desktop
+        self.flags = flags
+        self.loop = loop
+        self.pipe = None
+        self.local_cursor = False
+        self.epoch = 1
+        self.selection = 0
+        self.sources = {}
+        self.next_id = 1
+        self.portal = isinstance(desktop, Portal)
+        self.watch = not self.portal and flags & 32 and desktop.watch_monitors()
+        self.sources = self.enumerate()
+        if not self.sources:
+            raise RuntimeError("No active display")
+        self.active = next((i for i, m in self.sources.items() if m.primary), next(iter(self.sources)))
+
+    def enumerate(self):
+        if self.portal:
+            monitors = self.desktop.monitors
+        elif self.watch:
+            monitors = self.desktop.monitors()
+        else:
+            monitors = [Monitor(0, True, *self.desktop.root_size)]
+        # Keep IDs only while the source is continuously present.
+        previous = {m.source: i for i, m in self.sources.items()}
+        sources = {}
+        for monitor in monitors:
+            ident = previous.get(monitor.source)
+            if ident is None:
+                ident = self.next_id
+                self.next_id += 1
+            sources[ident] = monitor
+        return sources
+
+    def announce(self):
+        w, h = capture_size(self.sources.get(self.active), self.flags)
+        data = struct.pack(">IIIHH", self.epoch, self.selection, self.active, w, h)
+        for ident, m in sorted(self.sources.items()):
+            data += struct.pack(">IHHB", ident, m.width, m.height, m.primary)
+        packet(4, data)
+
+    def update(self, requested=None):
+        sources = self.enumerate()
+        if requested is None and sources == self.sources:
+            return True
+        if requested is not None:
+            self.selection += 1
+        active = requested if requested in sources else self.active
+        if active not in sources:
+            active = 0
+        before, after = self.sources.get(self.active), sources.get(active)
+        # A primary flag change alone is a catalog update.
+        if requested is not None or (before and before._replace(primary=False)) != (
+                after and after._replace(primary=False)):
+            self.stop()
+            self.epoch += 1
+        self.sources, self.active = sources, active
+        self.announce()
+        return True
+
+    def start(self):
+        monitor = self.sources[self.active]
+        width, height = capture_size(monitor, self.flags)
+        self.desktop.open(monitor)
+        source = self.desktop.source
+        if self.flags & 4 and not self.portal:
+            source = source.replace("framerate=60/1", "framerate=120/1")
+        self.pipe = pipe = pipeline(source, width, height)
+        self.controls = Input(self.desktop, width, height)
+        self.grants = SimpleQueue()
+        cursor = self.desktop.cursor
+        send_frames(pipe, cursor, self.grants)
+        bus = pipe.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message::error", self.failed)
+        bus.connect("message::eos", self.failed)
+        if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            self.loop.quit()
+            return False
+        if self.portal and cursor:
+            cursor.start(pipe)
+        if cursor:
+            cursor.control(pipe, self.local_cursor)
+        return True
+
+    def failed(self, bus, _message):
+        if self.pipe and bus == self.pipe.get_bus():
+            # An X root resize can invalidate the pipeline before the
+            # monitor notification reaches the GLib thread.
+            if self.watch:
+                self.update()
+            if self.pipe:
+                self.loop.quit()
+
+    def stop(self):
+        if self.pipe is None:
+            return
+        self.controls.release()
+        self.grants.put(False)
+        self.pipe.get_bus().remove_signal_watch()
+        self.pipe.set_state(Gst.State.NULL)
+        if self.portal:
+            self.desktop.close()
+        self.pipe = None
+
+    def command(self, line):
+        if line.startswith(b"S ") and self.flags & 32:
+            self.update(int(line[2:]))
+        elif line.startswith(b"R ") and self.active and self.pipe is None:
+            if int(line[2:]) == self.epoch:
+                self.start()
+        elif line in (b"C 0", b"C 1"):
+            self.local_cursor = line == b"C 1"
+            if self.pipe and self.desktop.cursor:
+                self.desktop.cursor.control(self.pipe, self.local_cursor)
+        elif self.pipe:
+            if line.startswith(b"B "):
+                encoder = self.pipe.get_by_name("encoder")
+                kbps = encoder.get_factory().get_name() == "x264enc"
+                bps = int(line[2:])
+                encoder.set_property("bitrate", bps // 1000 if kbps else bps)
+            elif line == b"G":
+                self.grants.put(True)
+            else:
+                self.controls.apply(line)
 
 
 def main():
@@ -490,33 +738,14 @@ def main():
         raise RuntimeError("Linux screen capture requires an H.264 decoder")
     wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
     Gst.init(None)
-    desktop = Portal(loop) if wayland else X11()
+    desktop = Portal(loop, bool(flags & 32)) if wayland else X11()
     desktop.inhibitor = inhibit_sleep()
-    w, h = desktop.size
-    fast = flags & 4
-    limit = (2160 if fast else 1080, 1080, 1440, 2160)[flags >> 3]
-    scale = min(1, (limit * 16 // 9) / w, limit / h)
-    width, height = max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
-    source = desktop.source
-    if fast and not wayland:
-        source = source.replace("framerate=60/1", "framerate=120/1")
-    cursor = desktop.cursor
-    pipe = pipeline(source, width, height)
-    # The private helper header marks portals locked to embedded cursors.
-    # Keep the X11 greeter socket and its five-byte header unchanged.
-    embedded_only = 0x80 if wayland and cursor is None else 0
+    screen = Screen(desktop, flags, loop)
+    width, height = capture_size(screen.sources[screen.active], flags)
+    embedded_only = 0x80 if wayland and not desktop.separate else 0
     sys.stdout.buffer.write(struct.pack(">HHB", width, height, 1 | embedded_only))
     if commands.readline() != b"V\n":
         return
-    grants = SimpleQueue()
-    send_frames(pipe, cursor, grants)
-    encoder = pipe.get_by_name("encoder")
-
-    def bitrate(bps):
-        kbps = encoder.get_factory().get_name() == "x264enc"
-        encoder.set_property("bitrate", bps // 1000 if kbps else bps)
-
-    controls = Input(desktop, width, height)
     pending = bytearray()
 
     def read_input(*_):
@@ -525,36 +754,29 @@ def main():
             loop.quit()
             return False
         pending.extend(chunk)
-        while b"\n" in pending:
-            line, _, rest = pending.partition(b"\n")
-            pending[:] = rest
-            if line.startswith(b"B "):
-                bitrate(int(line[2:]))
-            elif line == b"G":
-                grants.put(True)
-            elif line in (b"C 0", b"C 1") and cursor:
-                cursor.control(pipe, line == b"C 1")
-            else:
-                controls.apply(line)
+        try:
+            if screen.watch and desktop.changed():
+                screen.update()
+            while b"\n" in pending:
+                line, _, rest = pending.partition(b"\n")
+                pending[:] = rest
+                screen.command(line)
+        except Exception:
+            loop.quit()
+            raise
         return True
 
     GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, read_input)
-    bus = pipe.get_bus()
-    bus.add_signal_watch()
-    bus.connect("message::error", lambda *_: loop.quit())
-    bus.connect("message::eos", lambda *_: loop.quit())
     try:
-        if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+        if flags & 32:
+            screen.announce()
+            if screen.watch:
+                GLib.timeout_add(500, screen.update)
+        elif not screen.start():
             return
-        if wayland and cursor:
-            cursor.start(pipe)
         loop.run()
     finally:
-        grants.put(False)
-        if wayland and cursor:
-            cursor.stop()
-        controls.release()
-        pipe.set_state(Gst.State.NULL)
+        screen.stop()
 
 
 if __name__ == "__main__" and sys.argv[1:2] != ["--clipboard"]:

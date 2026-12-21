@@ -147,10 +147,20 @@ final class ComputerViewport: UIView {
   }
 
   func clear() {
+    resetDisplay()
+    stream = nil
+  }
+
+  func resetDisplay() {
     stopWaiting()
     latest = nil
     input = nil
-    stream = nil
+    dimensions = .zero
+    fit()
+    for gesture in gestureRecognizers ?? [] {
+      gesture.isEnabled = false
+      gesture.isEnabled = true
+    }
     layerForVideo.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
   }
 

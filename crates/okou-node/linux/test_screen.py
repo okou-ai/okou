@@ -238,6 +238,63 @@ class ScreenTest(unittest.TestCase):
         proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
         self.clip_read(proc, 7)
 
+    def test_display_hotplug_switch_and_input_on_one_stream(self):
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        display = ctypes.c_void_p(x.XOpenDisplay(None))
+        self.addCleanup(x.XCloseDisplay, display)
+        root = x.XDefaultRootWindow(display)
+        subprocess.run(["xrandr", "--setmonitor", "left", "640/100x720/120+0+0", "screen"],
+                       check=True)
+        self.addCleanup(subprocess.run, ["xrandr", "--delmonitor", "left"])
+        node = self.helper()
+
+        def command(text):
+            node.stdin.write((text + "\n").encode())
+            node.stdin.flush()
+
+        def read(kind):
+            self.assertTrue(select.select([node.stdout], [], [], 5)[0])
+            actual, length = struct.unpack(">BI", node.stdout.read(5))
+            self.assertEqual(actual, kind)
+            return node.stdout.read(length)
+
+        command("41")
+        self.assertEqual(struct.unpack(">HHB", node.stdout.read(5)), (640, 720, 1))
+        command("V")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (1, 0, 1, 640, 720))
+        command("R 1")
+        read(1)
+        add = ["xrandr", "--setmonitor", "right", "600/100x800/120+640+0", "none"]
+        subprocess.run(add, check=True)
+        catalog = read(4)
+        self.assertEqual(struct.unpack_from(">IIIHH", catalog), (1, 0, 1, 640, 720))
+        self.assertEqual(struct.unpack_from(">IHHB", catalog, 25)[:3], (2, 600, 800))
+        command("S 2")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (2, 1, 2, 600, 800))
+        command("R 1\nG")
+        self.assertFalse(select.select([node.stdout], [], [], 0.1)[0])
+        command("R 2")
+        read(1)
+        command("P 0 20 30\nS 2")
+        read(4)
+        fields = [ctypes.c_int() for _ in range(5)]
+        root_return, child = ctypes.c_ulong(), ctypes.c_ulong()
+        x.XQueryPointer(display, root, ctypes.byref(root_return), ctypes.byref(child),
+                        *(ctypes.byref(f) for f in fields))
+        self.assertEqual((fields[0].value, fields[1].value), (660, 30))
+        subprocess.run(["xrandr", "--delmonitor", "right"], check=True)
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (4, 2, 0, 0, 0))
+        subprocess.run(add, check=True)
+        self.addCleanup(subprocess.run, ["xrandr", "--delmonitor", "right"])
+        self.assertEqual(struct.unpack_from(">IHHB", read(4), 25)[0], 3)
+        command("S 2")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (5, 3, 0, 0, 0))
+        command("S 1")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (6, 4, 1, 640, 720))
+        command("R 6")
+        read(1)
+
     def test_v3_grants_one_picture_at_a_time_and_closes_while_waiting(self):
         node = self.helper()
         node.stdin.write(b"1\nV\n")
@@ -546,6 +603,29 @@ class ScreenTest(unittest.TestCase):
                     timeout=10,
                 )
                 self.assertEqual(struct.unpack(">HHB", header)[:2], expected)
+
+    def test_display_extension_works_with_a_separately_installed_login_helper(self):
+        with tempfile.TemporaryDirectory() as root, socket.socket(socket.AF_UNIX) as listener:
+            path = root + "/screen"
+            listener.bind(path)
+            listener.listen()
+            listener.settimeout(5)
+            node = self.helper("--seat", path)
+            node.stdin.write(b"41\nV\n")
+            node.stdin.flush()
+            with listener.accept()[0] as channel:
+                channel.settimeout(5)
+                self.assertEqual(channel.recv(2, socket.MSG_WAITALL), b"9\n")
+                header = struct.pack(">HHB", 640, 480, 1)
+                channel.sendall(header)
+                self.assertEqual(node.stdout.read(5), header)
+                self.assertEqual(node.stdout.read(5), struct.pack(">BI", 4, 25))
+                self.assertEqual(node.stdout.read(25), struct.pack(">IIIHHIHHB",
+                                 1, 0, 1, 640, 480, 1, 640, 480, 1))
+                node.stdin.write(b"R 1\n")
+                node.stdin.flush()
+                self.assertEqual(channel.recv(2, socket.MSG_WAITALL), b"V\n")
+            self.assertEqual(node.wait(timeout=5), 0)
 
     def test_greeter_frame_and_seat_change(self):
         with (

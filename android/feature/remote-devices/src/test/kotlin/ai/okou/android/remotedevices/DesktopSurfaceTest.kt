@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -26,6 +28,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class DesktopSurfaceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun moreMenuWorksWithoutATerminalAndKeepsTheLastChoiceAfterUnplug() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val output = DesktopInput(DisplaySpec(320, 180, Avc), false)
+        val first = RemoteDisplay(1, 320, 180, true)
+        val second = RemoteDisplay(2, 180, 320, false)
+        val single = DisplayCatalog(1, 0, 1, 320, 180, listOf(first))
+        targets.configure(single, output)
+        compose.setContent { OkouTheme(false) { ViewerMenu(null, session) {} } }
+        val more = compose.onNodeWithContentDescription("More actions")
+        more.assertDoesNotExist()
+        compose.runOnIdle {
+            targets.configure(single.copy(displays = listOf(first, second)), output)
+        }
+        more.performClick()
+        compose.onNodeWithText("Displays").performClick()
+        compose.onNodeWithText("Display 2\n180 × 320").assertExists()
+        compose.runOnIdle {
+            targets.configure(single.copy(epoch = 2, active = 0, width = 0, height = 0), output)
+        }
+        compose.onNodeWithText("Display 1 · Primary\n320 × 180").performClick()
+        runTest {
+            val wire = WireFixture()
+            output.writeNext(wire)
+            assertArrayEquals(byteArrayOf(4, 0, 0, 0, 1), wire.sent)
+        }
+    }
 
     @Test
     fun aLargerViewportClampsThePanWithoutResettingZoom() {

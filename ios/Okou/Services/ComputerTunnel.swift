@@ -12,7 +12,8 @@ struct ComputerTunnel: Sendable {
   enum Viewer: Sendable {
     case desktop(
       display: @Sendable (DesktopFormat, Data, Bool) async throws -> Void,
-      connected: @Sendable (DesktopFormat, ComputerChannel) async throws -> Void)
+      connected: @Sendable (DesktopFormat, ComputerChannel) async throws -> ComputerDesktopInput,
+      configure: @Sendable (ComputerDisplays) async throws -> Bool)
     case terminal(@Sendable (ComputerChannel) async throws -> Void)
 
     var operation: ComputerChannel.Operation {
@@ -71,25 +72,29 @@ struct ComputerTunnel: Sendable {
     try Task.checkCancellation()
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
+    let switching = welcome.screenFeatures?.contains("displaySwitchV1") == true
     let channel = try await handshake(abort: close) {
       let channel = try await ComputerChannel(connection.openBi())
-      try await channel.open(grant, operation: viewer.operation)
+      try await channel.open(grant, operation: viewer.operation, displaySwitch: switching)
       return channel
     }
     switch viewer {
     case .terminal(let connected):
       try await connected(channel)
-    case .desktop(let display, let connected):
-      let format = try await startVideo(channel, welcome: welcome, close: close, display: display)
-      try await connected(format, channel)
+    case .desktop(let display, let connected, let configure):
+      try await video(
+        channel, welcome: welcome, switching: switching, close: close,
+        display: display, connected: connected, configure: configure)
     }
   }
 
-  private func startVideo(
-    _ channel: ComputerChannel, welcome: ComputerChannel.Welcome,
+  private func video(
+    _ channel: ComputerChannel, welcome: ComputerChannel.Welcome, switching: Bool,
     close: @escaping @Sendable () -> Void,
-    display: @escaping @Sendable (DesktopFormat, Data, Bool) async throws -> Void
-  ) async throws -> DesktopFormat {
+    display: @escaping @Sendable (DesktopFormat, Data, Bool) async throws -> Void,
+    connected: @escaping @Sendable (DesktopFormat, ComputerChannel) async throws -> ComputerDesktopInput,
+    configure: @escaping @Sendable (ComputerDisplays) async throws -> Bool
+  ) async throws {
     // Linux can show a system screen-sharing consent dialog during capture setup.
     let format: DesktopFormat
     do {
@@ -97,18 +102,44 @@ struct ComputerTunnel: Sendable {
         try await channel.negotiate(
           pixelScroll: welcome.screenFeatures?.contains("pixelScroll") == true)
       }
-      try await handshake(abort: close) {
-        try await channel.receivePicture(
-          first: true,
-          display: { try await display(format, $0, $1) },
-          acknowledge: { try await channel.write(Data([0])) })
-      }
     } catch {
       try Task.checkCancellation()
       throw ComputerConnectionFailure.invalidVideo
     }
     try Task.checkCancellation()
-    return format
+    let desktop = try await connected(format, channel)
+    var first = true
+    var epoch: Int?
+    while true {
+      let keyRequired = first
+      let needsCatalog = switching && epoch == nil
+      let read: @Sendable () async throws -> ComputerDisplays? = {
+        try await channel.receivePicture(
+          first: keyRequired, displaySwitch: switching,
+          display: { bytes, key in
+            guard !needsCatalog else { throw ComputerConnectionFailure.invalidVideo }
+            try await display(format, bytes, key)
+          },
+          acknowledge: { await desktop.acknowledge() })
+      }
+      // A disconnected display may remain paused indefinitely. Bound setup
+      // and the wait for the first keyframe after each ready packet.
+      let next: ComputerDisplays?
+      if first {
+        next = try await handshake(abort: close, perform: read)
+      } else {
+        next = try await read()
+      }
+      if let next {
+        let ready = try await configure(next)
+        if next.epoch != epoch {
+          first = ready
+          epoch = next.epoch
+        }
+      } else {
+        first = false
+      }
+    }
   }
 
   /// UniFFI reads do not observe Swift cancellation. Close the transport before the

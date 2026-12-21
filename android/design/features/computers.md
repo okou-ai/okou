@@ -198,6 +198,17 @@ the screen private in system previews.
 - **Desktop tools.** Keep the same More menu for desktop-only computers.
   Open each tool in a private shared adaptive panel above the viewer. Back
   returns to the same desktop.
+  - **Displays** lets owners and sharing recipients switch between authorized
+    displays on the same stream, including in view-only mode. Show this tool
+    when more than one is available. In fullscreen, open the same panel from
+    a display icon beside Exit fullscreen. Use single-choice rows with the
+    display number, primary marker and logical size. Check the active display.
+    Refresh choices as displays change. Keep the current view when only
+    another display changes. If the active display disappears, cover the old
+    picture, stop input and let the member pick even one remaining display.
+    Show `Waiting for a display…` when none remain. Fit each new capture,
+    discard old gestures and preserve control or view-only mode. Resume
+    input only after the first new picture.
   - **Resolution** uses single-choice rows for Auto, 1080p (default), 1440p
     and 4K where decoding is supported. Changing the capture ceiling starts
     a new stream and retains view-only mode. Keep the host display unchanged.
@@ -321,6 +332,9 @@ the screen private in system previews.
 - Exercise new chat with a draft, offline and shared computers, resource
   updates and missing disk data, capture changes in view-only, performance
   samples, clipboard privacy, upload failures and superseded file offers.
+- Check single-display and multi-display sessions for both owners and shared
+  members. Exercise fullscreen selection, rapid switching, view-only mode and
+  removing and reconnecting displays while the panel is open.
 - Check per-connection mode availability, owner vs. shared access, verification,
   Back, mode switching, revocation and reconnect without stale frames or input.
 - Exercise desktop pointer positions at zoom, keyboard, touchpad and view-only

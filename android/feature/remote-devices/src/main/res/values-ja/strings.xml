@@ -143,6 +143,11 @@
     <string name="computer_viewer_end_body">このターミナルを使用しているすべてのユーザーの実行中のコマンドが停止します。</string>
     <string name="computer_viewer_shell">ターミナル %1$d</string>
     <string name="computer_viewer_missing">このターミナルは使用できません。</string>
+    <string name="computer_viewer_displays">ディスプレイ</string>
+    <string name="computer_viewer_display">ディスプレイ %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">ディスプレイ %1$d · メイン\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">ディスプレイが切断されました。別のディスプレイを選択してください。</string>
+    <string name="computer_viewer_display_waiting">ディスプレイの接続を待っています…</string>
     <string name="computer_viewer_fullscreen">全画面表示</string>
     <string name="computer_viewer_exit_fullscreen">全画面表示を終了</string>
     <string name="computer_viewer_fit">画面に合わせる</string>

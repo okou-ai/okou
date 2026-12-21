@@ -40,13 +40,105 @@ internal class DesktopWireTest {
         assertEquals(DisplaySpec(1920, 1080, Hevc), channel.negotiateDesktop(Avc or Hevc))
         assertArrayEquals(byteArrayOf(11, 0, 0, 0, 0), channel.sent)
         var acks = 0
-        val frame = channel.readVideoFrame { acks++ }
+        val frame = channel.readDesktopPacket(false) { acks++ } as VideoFrame
         assertTrue(frame.key)
         assertArrayEquals(byteArrayOf(0, 0, 0, 1), frame.bytes)
         assertEquals(1, acks)
         assertTrue(runCatching { WireFixture(prefix + display).negotiateDesktop(Avc) }.isFailure)
         val invalid = WireFixture(byteArrayOf(2, 1, 0, 0, 1))
-        assertTrue(runCatching { invalid.readVideoFrame {} }.exceptionOrNull() is SessionException)
+        assertTrue(
+            runCatching { invalid.readDesktopPacket(false) {} }.exceptionOrNull()
+                is SessionException,
+        )
+    }
+
+    @Test
+    fun displayUpdatesRequireNegotiationAndAListedTarget() = runTest {
+        val header = "OKS2".encodeToByteArray() + byteArrayOf(1, 64, 0, -76, 1, 0)
+        val catalog =
+            byteArrayOf(
+                4,
+                0,
+                0,
+                0,
+                25,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2,
+                1,
+                64,
+                0,
+                -76,
+                0,
+                0,
+                0,
+                2,
+                7,
+                -128,
+                4,
+                56,
+                1,
+            )
+        val stream = WireFixture(header + catalog)
+        stream.negotiateDesktop(Avc, displaySwitch = true)
+        assertArrayEquals(byteArrayOf(41, 0, 0, 0, 0), stream.sent)
+        val packet = stream.readDesktopPacket(true) { error("Unexpected ACK") } as DisplayCatalog
+        assertEquals(listOf(RemoteDisplay(2, 1920, 1080, true)), packet.displays)
+        assertFalse(packet.showChoices)
+        assertTrue(runCatching { WireFixture(catalog).readDesktopPacket(false) {} }.isFailure)
+        catalog[16] = 3
+        assertTrue(runCatching { WireFixture(catalog).readDesktopPacket(true) {} }.isFailure)
+    }
+
+    @Test
+    fun switchingRejectsOldGesturesAndKeepsViewOnlyThroughHotplugAndRapidSelection() = runTest {
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val targets = DesktopTargets()
+        val first = RemoteDisplay(1, 320, 180, true)
+        val second = RemoteDisplay(2, 180, 320, false)
+        val original = DisplayCatalog(1, 0, 1, 320, 180, listOf(first))
+        assertTrue(targets.configure(original, sender))
+        targets.present(sender, spec, original)
+        val old = checkNotNull(targets.input.value)
+        val both = original.copy(displays = listOf(first, second))
+        targets.configure(both, sender)
+        assertTrue(targets.input.value === old)
+        old.tap(12, 34, false)
+        old.setControl(false)
+        targets.select(2)
+        targets.select(1)
+        val intermediate = both.copy(epoch = 2, selection = 1, active = 2)
+        assertFalse(targets.configure(intermediate, sender))
+        targets.present(sender, spec, intermediate)
+        assertEquals(null, targets.input.value)
+        val removed = original.copy(epoch = 3, selection = 2, active = 0, width = 0, height = 0)
+        assertTrue(removed.showChoices)
+        assertFalse(targets.configure(removed, sender))
+        targets.select(1)
+        val latest = original.copy(epoch = 4, selection = 3)
+        assertTrue(targets.configure(latest, sender))
+        sender.ready(4)
+        targets.present(sender, spec, latest)
+        assertEquals(null, checkNotNull(targets.input.value).control.value)
+        old.setControl(true)
+        old.key(13)
+        sender.acknowledge()
+        val wire = WireFixture()
+        repeat(6) { sender.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4, 0),
+            wire.sent,
+        )
     }
 
     @Test
@@ -118,6 +210,23 @@ internal class DesktopWireTest {
         assertArrayEquals(
             byteArrayOf(5, 0, 51, 0, 50, 0, 0, 0, 10),
             wire.sent.drop(6).toByteArray(),
+        )
+    }
+
+    @Test
+    fun switchedPointerNeverMergesIntoSentMotionOrAcrossAnAcknowledgement() = runTest {
+        val sender = DesktopInput(DisplaySpec(320, 180, Avc), true)
+        val input = sender.forDisplay(DisplaySpec(100, 100, Avc), true)
+        val wire = WireFixture()
+        input.move(1, 0)
+        sender.writeNext(wire)
+        input.move(2, 0)
+        sender.acknowledge()
+        input.move(3, 0)
+        repeat(3) { sender.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(3, 0, 0, 51, 0, 50, 3, 0, 0, 53, 0, 50, 0, 3, 0, 0, 56, 0, 50),
+            wire.sent,
         )
     }
 

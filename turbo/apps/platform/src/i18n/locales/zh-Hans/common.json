@@ -5157,6 +5157,9 @@
     "denied": "请在远程设备中允许访问后重试。",
     "disconnect": "断开连接",
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
+    "displayNumber": "显示器 {{number}}",
+    "displayRemoved": "显示器已断开，请选择其他显示器。",
+    "displays": "显示器",
     "download": "下行速率",
     "expired": "会话已过期。请检查设备授权后重新连接。",
     "frames": "画面更新",
@@ -5169,6 +5172,7 @@
     "options": "桌面选项",
     "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
+    "primaryDisplay": "主屏",
     "received": "已接收",
     "release": "停止控制",
     "resolution": "采集分辨率",
@@ -5184,6 +5188,7 @@
     "upload": "上行速率",
     "video": "视频",
     "visibility": "有权访问这台电脑的人都能看到此桌面。",
+    "waitingForDisplay": "正在等待显示器接入…",
     "watching": "只读"
   },
   "remoteDevices": {

@@ -5185,6 +5185,9 @@
     "denied": "Erlaube den Zugriff unter „Remotegeräte“ und versuche es erneut.",
     "disconnect": "Trennen",
     "disconnected": "Verbindung getrennt. Prüfe den Gerätezugriff vor dem erneuten Verbinden.",
+    "displayNumber": "Bildschirm {{number}}",
+    "displayRemoved": "Bildschirm getrennt. Wähle einen anderen Bildschirm.",
+    "displays": "Bildschirme",
     "download": "Download",
     "expired": "Sitzung abgelaufen. Prüfe den Zugriff und verbinde dich erneut.",
     "frames": "Bildaktualisierungen",
@@ -5197,6 +5200,7 @@
     "options": "Desktopoptionen",
     "pathRelay": "Relay des aktiven Pfads",
     "popout": "In neuem Tab öffnen",
+    "primaryDisplay": "Hauptbildschirm",
     "received": "Empfangen",
     "release": "Freigeben",
     "resolution": "Aufnahmeauflösung",
@@ -5212,6 +5216,7 @@
     "upload": "Upload",
     "video": "Video",
     "visibility": "Alle mit Zugriff auf diesen Computer können diesen Desktop sehen.",
+    "waitingForDisplay": "Warte auf einen Bildschirm…",
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
