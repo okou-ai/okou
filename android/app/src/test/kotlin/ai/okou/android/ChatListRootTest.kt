@@ -1900,7 +1900,12 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h800dp")
+    @Config(
+        qualifiers = "ar-rEG-ldrtl-w320dp-h800dp",
+        // On the JVM the animator otherwise cannot invoke setPathData on the non-public path
+        // class, so the seek time changes but every intermediate frame shows the same folder.
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
         chatApp.fixture.indicators = { unreadIndicatorsResponse(null) }
