@@ -102,8 +102,10 @@ final class ShareChatTests: XCTestCase {
     let pasted = try XCTUnwrap(draft.snapshot.files.last).file.url
     XCTAssertNotEqual(pasted, source)
     XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
+    XCTAssertTrue(input.isFirstResponder)
     input.insertText("First\nSecond ")
     input.setMarkedText("研究", selectedRange: NSRange(location: 2, length: 0))
+    XCTAssertNotNil(input.markedTextRange)
 
     let sent = await draft.send()
     XCTAssertTrue(sent)
