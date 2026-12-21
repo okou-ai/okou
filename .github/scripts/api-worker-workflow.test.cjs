@@ -115,7 +115,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   const names = [
     contractName,
     workerName,
-    "Verify API Worker health and serving revision",
+    "Verify API Worker serving revision",
     "Post API preview URL",
   ];
   assert.match(
@@ -159,7 +159,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   assert.deepEqual(executionOwners, ["deploy-api"]);
 });
 
-test("preview health requires the correct origin and live revision before advertising it", () => {
+test("preview verification requires the correct origin and live revision before advertising it", () => {
   const sha = "a".repeat(40);
   const url = "https://okou-api-preview-pr-42.vm0.workers.dev";
   const verify = (overrides = {}) =>
@@ -168,13 +168,11 @@ test("preview health requires the correct origin and live revision before advert
       [
         "-c",
         `
-      sleep() { :; }
       curl() {
         echo "probe" >&2
         read -r header
         [[ "$header" == "x-vercel-protection-bypass: fixture-only" ]] || return 1
         case "$*" in
-          *"$API_PREVIEW_URL/health") echo '{"status":"ok"}' ;;
           *"$API_PREVIEW_URL/api/build-info") printf '{"commitSha":"%s"}' "$SERVED_SHA" ;;
           *) return 1 ;;
         esac
@@ -203,6 +201,7 @@ test("preview health requires the correct origin and live revision before advert
   assert.equal(current.status, 0, current.stderr);
   const stale = verify({ SERVED_SHA: "b".repeat(40) });
   assert.equal(stale.status, 1);
+  assert.equal(stale.stderr.match(/^probe$/gm)?.length, 1);
   assert.match(stale.stdout, /did not serve/);
   const other = url.replace("pr-42", "pr-43");
   const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });

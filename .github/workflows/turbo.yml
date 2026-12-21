@@ -1524,7 +1524,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
 
-      - name: Verify API Worker health and serving revision
+      - name: Verify API Worker serving revision
         env:
           JOB_REF: ${{ needs.prepare.outputs.job-ref }}
           API_PREVIEW_URL: ${{ needs.prepare.outputs.api-preview-url }}

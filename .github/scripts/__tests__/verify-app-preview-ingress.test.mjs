@@ -10,11 +10,11 @@ const script = fileURLToPath(
 );
 const artifactSha = "a".repeat(40);
 
-async function probe(handler, attempts = 1) {
+async function probe(handler) {
   const requests = [];
   const server = createServer((request, response) => {
     requests.push({ url: request.url, headers: request.headers });
-    handler(response, requests.length);
+    handler(response);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -24,7 +24,6 @@ async function probe(handler, attempts = 1) {
       script,
       `http://127.0.0.1:${port}`,
       artifactSha,
-      String(attempts),
     ]);
     let output = "";
     child.stdout.on("data", (data) => {
@@ -42,21 +41,20 @@ async function probe(handler, attempts = 1) {
   }
 }
 
-test("public preview readiness retries a stale alias until the uploaded artifact is served", async () => {
-  const result = await probe((response, count) => {
+test("public preview serves the uploaded artifact through the gateway", async () => {
+  const result = await probe((response) => {
     response.writeHead(200, {
       "x-vm0-preview-gateway": "1",
-      "x-okou-preview-build-sha": count === 1 ? "b".repeat(40) : artifactSha,
+      "x-okou-preview-build-sha": artifactSha,
     });
     response.end("sign-in");
-  }, 2);
+  });
   assert.equal(result.code, 0, result.output);
-  assert.equal(result.requests.length, 2);
-  for (const request of result.requests) {
-    assert.equal(request.url, "/sign-in");
-    assert.equal(request.headers["sec-fetch-mode"], "navigate");
-    assert.equal(request.headers["sec-fetch-dest"], "document");
-  }
+  assert.equal(result.requests.length, 1);
+  const [request] = result.requests;
+  assert.equal(request.url, "/sign-in");
+  assert.equal(request.headers["sec-fetch-mode"], "navigate");
+  assert.equal(request.headers["sec-fetch-dest"], "document");
 });
 
 test("public preview readiness fails when the gateway still serves another artifact", async () => {

@@ -25,16 +25,15 @@ elif [[ "$format" != html && "$format" != website ]]; then
   exit 1
 fi
 
-for origin in https://api.vm0.ai https://api.okou.ai; do
-  build=$(curl -fsS --connect-timeout 10 --max-time 30 "${origin}/api/build-info")
-  commit=$(jq -er '.commitSha | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$build")
-  if ! git merge-base --is-ancestor "$floor" "$commit"; then
-    echo "::error::${origin} does not serve the independent Registry reader: ${commit}." >&2
-    exit 1
-  fi
-  if [[ -n "$native_floor" ]] && ! git merge-base --is-ancestor "$native_floor" "$commit"; then
-    echo "::error::${origin} does not serve the native presentation reader: ${commit}." >&2
-    exit 1
-  fi
-  printf '%s serves the compatible %s Registry reader: %s\n' "$origin" "$format" "$commit"
-done
+origin=https://api.okou.ai
+build=$(curl -fsS --connect-timeout 10 --max-time 30 "${origin}/api/build-info")
+commit=$(jq -er '.commitSha | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$build")
+if ! git merge-base --is-ancestor "$floor" "$commit"; then
+  echo "::error::${origin} does not serve the independent Registry reader: ${commit}." >&2
+  exit 1
+fi
+if [[ -n "$native_floor" ]] && ! git merge-base --is-ancestor "$native_floor" "$commit"; then
+  echo "::error::${origin} does not serve the native presentation reader: ${commit}." >&2
+  exit 1
+fi
+printf '%s serves the compatible %s Registry reader: %s\n' "$origin" "$format" "$commit"
