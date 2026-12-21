@@ -391,8 +391,8 @@ struct ChatSidebarView: View {
   /// the chat, so the shortcuts work whether or not it is open.
   @ViewBuilder private var chatNumberShortcuts: some View {
     if case .hasData(let contents) = presentation {
-      ForEach(Array(contents.chats.threads.prefix(9).enumerated()), id: \.element.id) {
-        index, thread in
+      let shortcuts = Array(contents.chats.threads.prefix(9).enumerated())
+      ForEach(shortcuts, id: \.element.id) { index, thread in
         Button(thread.displayTitle) {
           store.selectChat(thread.id)
           close()
