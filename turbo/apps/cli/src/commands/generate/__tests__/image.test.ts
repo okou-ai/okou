@@ -41,7 +41,7 @@ const IMAGE_RESULT = {
   size: 19,
   url: "http://localhost:3000/f/user-1/image-file-id/image-image-fi.png",
   creditsCharged: 65,
-  model: "gpt-image-2",
+  model: "openai/gpt-image-2.6-sunburst",
   provider: "fal",
   imageSize: "1024x1024",
   quality: "medium",
@@ -299,7 +299,7 @@ describe("okou generate image command", () => {
     expect(stdout).toContain("Compression: 50");
     expect(stdout).toContain("Moderation: low");
     expect(stdout).toContain("Credits charged: 65");
-    expect(stdout).toContain("Model: gpt-image-2");
+    expect(stdout).toContain("Model: openai/gpt-image-2.6-sunburst");
     expect(stdout).toContain("Provider: fal");
     expect(stdout).toContain(
       `[${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)`,
@@ -619,7 +619,7 @@ describe("okou generate image command", () => {
     expect(stdout).toContain("Provider: fal");
   });
 
-  it("should pass Nano Banana 2 edit controls to the image API", async () => {
+  it("should pass Nano Banana 3 edit controls to the image API", async () => {
     let capturedBody: unknown;
     server.use(
       http.post(IMAGE_URL, async ({ request }) => {
@@ -629,7 +629,7 @@ describe("okou generate image command", () => {
       }),
       completeImage({
         ...IMAGE_RESULT,
-        model: "fal-ai/nano-banana-2",
+        model: "google/gemini-nano-banana-3",
         provider: "fal",
         outputFormat: "webp",
         sourceImageUrls: [
@@ -651,10 +651,8 @@ describe("okou generate image command", () => {
       "https://example.com/reference-2.png",
       "--format",
       "webp",
-      "--seed",
-      "456",
-      "--safety-tolerance",
-      "5",
+      "--mask-image-url",
+      "https://example.com/mask.png",
       "--wait",
     ]);
 
@@ -664,15 +662,15 @@ describe("okou generate image command", () => {
       background: "auto",
       outputFormat: "webp",
       moderation: "auto",
-      seed: 456,
-      safetyTolerance: "5",
+      safetyTolerance: "4",
+      maskImageUrl: "https://example.com/mask.png",
       imageUrls: [
         "https://example.com/reference-1.png",
         "https://example.com/reference-2.png",
       ],
     });
     const stdout = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(stdout).toContain("Model: fal-ai/nano-banana-2");
+    expect(stdout).toContain("Model: google/gemini-nano-banana-3");
     expect(stdout).toContain("Provider: fal");
   });
 
@@ -715,7 +713,7 @@ describe("okou generate image command", () => {
       stdout.indexOf("## Requested Parameters"),
     );
     expect(stdout).toContain(
-      "Image model if direct image generation is used: the user's Settings › Built-in tools image model (default gpt-image-2)",
+      "Image model if direct image generation is used: the user's Settings › Built-in tools image model (default nano-banana-3)",
     );
     expect(stdout).toContain(
       "Requested size: model default (1024x1024, or auto with --image-url)",
@@ -1580,12 +1578,10 @@ describe("okou generate image command", () => {
     imageCommand.outputHelp();
     const normalizedHelpOutput = helpOutput.replace(/\s+/g, " ");
 
-    expect(helpOutput).toContain("gpt-image-2");
-    expect(helpOutput).toContain("gpt-image-2.5-flare");
-    expect(helpOutput).toContain("gpt-image-2.5-sunburst");
+    expect(helpOutput).toContain("gpt-image-2.6-sunburst");
     expect(normalizedHelpOutput).toContain("xhigh and max");
     expect(normalizedHelpOutput).toContain(
-      "The image model is not a command option. Built-in generation uses the image model selected in Settings › Built-in tools, or gpt-image-2 when none is selected.",
+      "The image model is not a command option. Built-in generation uses the image model selected in Settings › Built-in tools, or nano-banana-3 when none is selected.",
     );
     expect(normalizedHelpOutput).toContain(
       "(default: 1024x1024, or auto with --image-url)",
@@ -1594,23 +1590,22 @@ describe("okou generate image command", () => {
       "depends on the image model selected in Settings",
     );
     expect(helpOutput).toContain("flux-pro-1.1");
-    expect(helpOutput).toContain("nano-banana-2");
+    expect(helpOutput).toContain("nano-banana-3");
     expect(helpOutput).toContain("3840x2160");
     expect(helpOutput).toContain("edges divisible by 16");
     expect(helpOutput).toContain("--compression <0-100>");
     expect(helpOutput).toContain("Moderation strictness: auto or low");
     expect(helpOutput).toContain(
-      "Uses OpenAI and fal.ai for built-in image model execution",
+      "Uses fal.ai for the current built-in image models",
     );
     expect(helpOutput).toContain("--seed");
     expect(helpOutput).toContain("--safety-tolerance");
     expect(helpOutput).toContain("--image-url");
     expect(helpOutput).toContain("--image-prompt-strength");
-    expect(helpOutput).toContain("Nano Banana 2 models accept up to 14");
+    expect(helpOutput).toContain("up to 14 reference images");
     expect(helpOutput).toContain("qwen-image-3");
-    expect(helpOutput).toContain("nano-banana-2-lite");
     expect(helpOutput).toContain("flux-2-pro");
-    expect(helpOutput).toContain("ideogram-4");
+    expect(helpOutput).toContain("seedream-5.5");
     expect(helpOutput).toContain("--style <id>");
     expect(helpOutput).toContain("--style-source <source>");
     expect(helpOutput).toContain("--compile");

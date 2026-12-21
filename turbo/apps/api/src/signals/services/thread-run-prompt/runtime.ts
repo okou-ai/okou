@@ -1,5 +1,5 @@
 import { readImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { currentImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -79,7 +79,7 @@ export function createRuntimePrompt(
       const model =
         (await get(requestedImageModel$)) ??
         (await get(memberMetadata$)).preferences?.selectedImageModel;
-      selectedImageModel = isImageModelId(model) ? model : DEFAULT_IMAGE_MODEL;
+      selectedImageModel = currentImageModelId(model) ?? DEFAULT_IMAGE_MODEL;
       if (
         isImageModelRestrictedForPlan(selectedImageModel, null) &&
         isImageModelRestrictedForPlan(

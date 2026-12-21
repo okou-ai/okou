@@ -136,7 +136,7 @@ class BuiltInToolsSettingsTest {
             fixture.paidModels = false
             showAndRun()
             assertEquals(initialImage, ui.confirmedImage)
-            assertEquals("gpt-image-2", ui.displayedImage)
+            assertEquals("google/gemini-nano-banana-3", ui.displayedImage)
 
             chooseAndRun(otherImage)
             assertTrue(fixture.imageWrites.isEmpty())
@@ -276,7 +276,7 @@ class BuiltInToolsSettingsTest {
             fixture.applyImageModel(id)
         }
         chooseAndRun(otherImage)
-        settings.chooseImage("gpt-image-2")
+        settings.chooseImage("google/gemini-nano-banana-3")
         settings.chooseImage(initialImage)
         assertEquals(listOf(otherImage), fixture.imageWrites)
         assertEquals(initialImage, ui.displayedImage)
@@ -299,11 +299,11 @@ class BuiltInToolsSettingsTest {
             fixture.applyImageModel(id)
         }
         chooseAndRun(otherImage)
-        settings.chooseImage("gpt-image-2")
+        settings.chooseImage("google/gemini-nano-banana-3")
         release(gate)
 
-        assertEquals(listOf(otherImage, "gpt-image-2"), fixture.imageWrites)
-        assertEquals("gpt-image-2", ui.confirmedImage)
+        assertEquals(listOf(otherImage, "google/gemini-nano-banana-3"), fixture.imageWrites)
+        assertEquals("google/gemini-nano-banana-3", ui.confirmedImage)
         assertEquals(1, fixture.imageReads)
         assertNull(ui.pendingImage)
         assertTrue(notices.isEmpty())
@@ -562,7 +562,7 @@ class BuiltInToolsSettingsTest {
     }
 
     private companion object {
-        const val initialImage = "gpt-image-2.5-flare"
-        const val otherImage = "gpt-image-2.5-sunburst"
+        const val initialImage = "openai/gpt-image-2.6-sunburst"
+        const val otherImage = "recraft/recraft-v4.1-vector"
     }
 }
