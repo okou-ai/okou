@@ -532,7 +532,7 @@ test("website purpose and search narrow the gallery before using an example", as
   ).resolves.toBeInTheDocument();
 });
 
-test("Add > Create in an ongoing conversation keeps the transcript and composer mounted", async () => {
+async function openOngoingConversation() {
   const runId = crypto.randomUUID();
   createChatRunFixtures(context).installRunChat({
     chatEvents: [
@@ -554,10 +554,35 @@ test("Add > Create in an ongoing conversation keeps the transcript and composer 
   await setupPage({
     context,
     path: "/chats/" + RUN_THREAD_ID,
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      [FeatureSwitchKey.SlashActions]: true,
+      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+    },
   });
   const reply = await screen.findByText("Your brief is ready.");
   const editor = await screen.findByLabelText("Message");
+  return { reply, editor };
+}
+
+test("switching from /presentation to /website keeps the same draft and only restores the thread on close", async () => {
+  const { reply, editor } = await openOngoingConversation();
+  await fill(editor, "Keep this brief. ");
+  for (const name of ["Presentation", "Website"]) {
+    await userEvent.keyboard("/" + name.toLowerCase());
+    const menu = await screen.findByTestId("slash-workflow-menu");
+    click(await within(menu).findByText(name, { exact: true }));
+    await screen.findByRole("heading", { name });
+    expect(reply.closest("[inert]")).not.toBeNull();
+    expect(editor).toHaveTextContent("Keep this brief.");
+  }
+  click(await findAction("button", "All capabilities"));
+  expect(reply).toBeInTheDocument();
+  expect(reply.closest("[inert]")).toBeNull();
+});
+
+test("Add > Create in an ongoing conversation keeps the transcript and composer mounted", async () => {
+  const { reply, editor } = await openOngoingConversation();
   await fill(editor, "Use the brief.");
   await clickComposerAddMenuItem("Create");
   await findAction("button", deck.title);
