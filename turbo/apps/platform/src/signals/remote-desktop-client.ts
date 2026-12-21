@@ -76,12 +76,17 @@ function sender(
 
 type Channel = ReturnType<typeof interactiveChannel>;
 
-async function negotiate(channel: Channel, resolution: CaptureHeight) {
+async function negotiate(
+  channel: Channel,
+  resolution: CaptureHeight,
+  nativeCodecs?: number,
+) {
   if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
   const flags =
-    (await desktopCapabilities()) | (captureHeights.indexOf(resolution) << 3);
+    (nativeCodecs ?? (await desktopCapabilities())) |
+    (captureHeights.indexOf(resolution) << 3);
   await channel.write(Uint8Array.of(flags));
   const header = new DataView((await channel.read(6)).buffer);
   const width = header.getUint16(0);
@@ -215,11 +220,10 @@ interface DesktopOptions {
   readonly watching: boolean;
   // A native viewer supplies its own display. Resolve only after decoding:
   // OKS2 grants the host another frame for each acknowledgement.
-  readonly decodeFrame?: (
-    data: ArrayBuffer,
-    codec: number,
-    key: boolean,
-  ) => Promise<void>;
+  readonly nativeVideo?: {
+    readonly codecs: 1 | 2 | 3;
+    decode(data: ArrayBuffer, codec: number, key: boolean): Promise<void>;
+  };
 }
 
 export async function runDesktopClient(
@@ -238,10 +242,11 @@ export async function runDesktopClient(
     lifetime.addEventListener("abort", close, { once: true });
     failure = "nativeUnavailable";
     const channel = interactiveChannel(stream);
-    const { resolution } = options;
+    const { resolution, nativeVideo } = options;
     const { codec, width, height, localCursor } = await negotiate(
       channel,
       resolution,
+      nativeVideo?.codecs,
     );
     lifetime.throwIfAborted();
     const send = sender(channel, stop, lifetime);
@@ -297,10 +302,9 @@ export async function runDesktopClient(
       },
     };
     element.append(canvas);
-    const native = options.decodeFrame;
-    const decode = native
+    const decode = nativeVideo
       ? async (data: ArrayBuffer, key: boolean) => {
-          await native(data, codec, key);
+          await nativeVideo.decode(data, codec, key);
           if (!lifetime.aborted) {
             send(Uint8Array.of(0));
           }

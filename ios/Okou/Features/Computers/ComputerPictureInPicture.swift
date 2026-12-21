@@ -8,7 +8,7 @@ import WebKit
 @MainActor @Observable
 final class ComputerViewer {
   var current: ComputerStream?
-  var restored: ComputerStream?
+  private weak var restored: UIViewController?
 
   var floating: ComputerStream? {
     guard let current, current.pip.isFloating else { return nil }
@@ -21,27 +21,44 @@ final class ComputerViewer {
     current = stream
   }
 
+  // A root SwiftUI cover cannot present while Settings or a chat sheet
+  // is open. Restore over the visible presenter in the original window.
+  func restore(_ stream: ComputerStream, in window: UIWindow?) -> Bool {
+    guard current === stream, let resources = stream.resources,
+      var presenter = window?.rootViewController
+    else { return false }
+    while let next = presenter.presentedViewController { presenter = next }
+    guard !presenter.isBeingDismissed, !(presenter is UIAlertController) else { return false }
+    let session = ComputerSessionView(
+      resources: resources, selection: stream.selection, restored: stream
+    )
+    .environment(\.computerOrientation, stream.input.orientation)
+    let host = UIHostingController(rootView: session)
+    host.modalPresentationStyle = .fullScreen
+    // AVKit animates the transition from the system window.
+    presenter.present(host, animated: false)
+    guard host.presentingViewController != nil else { return false }
+    restored = host
+    return true
+  }
+
   func close() {
+    restored?.dismiss(animated: false)
     restored = nil
     current?.close()
   }
 }
 
-struct ComputerRestoration: ViewModifier {
+struct ComputerViewerPrivacy: ViewModifier {
   let resources: RemoteDeviceResources
 
   func body(content: Content) -> some View {
-    @Bindable var viewer = resources.viewer
-    content
-      .fullScreenCover(item: $viewer.restored) { stream in
-        ComputerSessionView(resources: resources, selection: stream.selection, restored: stream)
-      }
-      .onReceive(
-        NotificationCenter.default.publisher(
-          for: UIApplication.protectedDataWillBecomeUnavailableNotification)
-      ) { _ in
-        viewer.close()
-      }
+    content.onReceive(
+      NotificationCenter.default.publisher(
+        for: UIApplication.protectedDataWillBecomeUnavailableNotification)
+    ) { _ in
+      resources.viewer.close()
+    }
   }
 }
 
@@ -52,6 +69,7 @@ final class ComputerPictureInPicture: NSObject {
   private enum Phase { case inline, starting, floating, restoring, closed }
 
   private weak var stream: ComputerStream?
+  private weak var window: UIWindow?
   private var controller: AVPictureInPictureController?
   private var phase = Phase.inline
   private var activation: Task<Void, Never>?
@@ -116,6 +134,7 @@ final class ComputerPictureInPicture: NSObject {
           startFailed()
           return
         }
+        window = view.window
         controller.startPictureInPicture()
       } catch {
         if !Task.isCancelled { startFailed() }
@@ -211,7 +230,9 @@ extension ComputerPictureInPicture: @MainActor AVPictureInPictureControllerDeleg
     }
     phase = .restoring
     restoration = completionHandler
-    viewer.restored = stream
+    if !viewer.restore(stream, in: window) {
+      stream.close()
+    }
   }
 
   func pictureInPictureControllerDidStopPictureInPicture(

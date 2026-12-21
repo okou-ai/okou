@@ -30,7 +30,7 @@
           .onChange(of: resources.remoteDevices.viewer.floating?.id) { _, id in
             if id != nil { settings = false }
           }
-          .modifier(ComputerRestoration(resources: resources.remoteDevices))
+          .modifier(ComputerViewerPrivacy(resources: resources.remoteDevices))
           .task { _ = try? await resources.featureSnapshot.refresh() }
         }
       case .failure(let error):
@@ -67,7 +67,7 @@
         "wADQAAgNmQcAA0AAIDZkQCVCWsDkMSWHIYkvBiUsolLM889ddddrC6gOAAIHAAAgOAAgGJYHAANg" +
         "ACA0ZHAANgACA0ZxwADYAAgNGRwADYAAgNGf/EASoRaDiGLLDiGLL8qnLKpy/T111111xWAIAAED" +
         "gAAQHAASDJwcHJzHgltgOg5AGxxALHXXgA=="
-      ];
+      ].map(data => Uint8Array.fromBase64(data));
       let timer;
       window.startComputer = async config => {
         await bridge.postMessage({sessionId: "12300000-0000-4000-8000-000000000001"});
@@ -82,12 +82,14 @@
         let count = 0;
         await update();
         async function tick() {
-          await bridge.postMessage({video: frames[count++ % frames.length], key: true, codec: 1});
+          const video = frames[count++ % frames.length].toBase64();
+          await bridge.postMessage({video, key: true, codec: 1});
           timer = setTimeout(tick, 700);
         }
         tick();
       };
       window.stopComputer = () => clearTimeout(timer);
+      window.addEventListener("pagehide", window.stopComputer, {once: true});
       """
   }
 

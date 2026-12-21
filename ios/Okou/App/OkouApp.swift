@@ -288,7 +288,7 @@ private struct WorkspaceRootView: View {
       OkouWidgetPublishing.clear()
     }
     .modifier(ChatListActionAlert(list: store.list))
-    .modifier(ComputerRestoration(resources: store.settingsResources.remoteDevices))
+    .modifier(ComputerViewerPrivacy(resources: store.settingsResources.remoteDevices))
     .modifier(RequiredUpdateCover(store: store))
   }
 

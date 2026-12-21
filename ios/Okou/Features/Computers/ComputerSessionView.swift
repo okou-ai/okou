@@ -163,6 +163,8 @@ struct ComputerSessionView: View {
         stream.pip.start()
       } label: {
         Image(uiImage: AVPictureInPictureController.pictureInPictureButtonStartImage)
+          .renderingMode(.template)
+          .foregroundStyle(OkouColor.foreground)
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
       }
       .accessibilityLabel(computerText("Start Picture in Picture"))
