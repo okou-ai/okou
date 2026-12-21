@@ -52,7 +52,8 @@ const RESPONSE_ID = "b0000000-0000-4000-a000-000000000813";
 const COMPLETED_ID = "b0000000-0000-4000-a000-000000000814";
 const RESPONSE = "The release checklist is ready for review.";
 const FEEDBACK_LABEL = "Response feedback";
-const GOOD_RESPONSE = "Good response" as const;
+const LIKE = "Like" as const;
+const LIKED = "Liked" as const;
 const BAD_RESPONSE = "Bad response" as const;
 const DIALOG_TITLE = "What could be better?";
 const COMMENT_LABEL = "Additional feedback (optional)";
@@ -198,7 +199,7 @@ function findRating(
   rating?: Rating,
 ): Promise<RatingButtons> {
   return waitFor(() => {
-    const good = queryButton(GOOD_RESPONSE, actions);
+    const good = queryButton(rating === "up" ? LIKED : LIKE, actions);
     const bad = queryButton(BAD_RESPONSE, actions);
     for (const button of [good, bad]) {
       expect(button).toBeEnabled();
@@ -212,7 +213,7 @@ function findRating(
 
 async function rate(
   actions: HTMLElement,
-  name: typeof GOOD_RESPONSE | typeof BAD_RESPONSE,
+  name: typeof LIKE | typeof LIKED | typeof BAD_RESPONSE,
 ): Promise<void> {
   await userEvent.click(await findEnabledButton(name, actions));
 }
@@ -342,11 +343,8 @@ test("The first output of an initially active run can be liked without waiting f
     // Stop before rating: a write may legitimately disable actions.
     observer.disconnect();
     expect(disabledTransitions).toStrictEqual([]);
-    await rate(actions, GOOD_RESPONSE);
+    await rate(actions, LIKE);
     await findRating(actions, "up");
-    await expect(
-      within(actions).findByText("Thanks for your feedback"),
-    ).resolves.toBeInTheDocument();
   } finally {
     observer.disconnect();
     listed.resolve();
@@ -378,7 +376,7 @@ test("A new reply can be liked while an older reply loads its rating, and a late
   try {
     await openConversation();
     const historicalActions = await responseActions();
-    expect(queryButton(GOOD_RESPONSE, historicalActions)).toBeDisabled();
+    expect(queryButton(LIKE, historicalActions)).toBeDisabled();
     expect(queryButton(BAD_RESPONSE, historicalActions)).toBeDisabled();
 
     events.push(
@@ -404,9 +402,9 @@ test("A new reply can be liked while an older reply loads its rating, and a late
 
     const actions = await responseActions(newResponse);
     await findRating(actions);
-    await rate(actions, GOOD_RESPONSE);
+    await rate(actions, LIKE);
     await findRating(actions, "up");
-    expect(queryButton(GOOD_RESPONSE, historicalActions)).toBeDisabled();
+    expect(queryButton(LIKE, historicalActions)).toBeDisabled();
     expect(queryButton(BAD_RESPONSE, historicalActions)).toBeDisabled();
 
     listed.resolve();
@@ -590,11 +588,8 @@ test("A home composer's first canonical batch keeps its claimed reply unrated an
     const actions = await responseActions();
     expect(screen.getAllByText(prompt)).toHaveLength(1);
     await findRating(actions);
-    await rate(actions, GOOD_RESPONSE);
+    await rate(actions, LIKE);
     await findRating(actions, "up");
-    await expect(
-      within(actions).findByText("Thanks for your feedback"),
-    ).resolves.toBeInTheDocument();
   } finally {
     if (!initialHistory.settled()) {
       initialHistory.resolve();
@@ -623,42 +618,99 @@ test("Response ratings are available alongside copy, share and PDF actions", asy
   await findRating(actions);
 });
 
-test("Liking shows a background-free happy avatar, settles to a filled thumb after three seconds and can be undone", async () => {
-  installConversation();
+test("An icon-only like fills the thumb and shows a heart immediately without a spinner or avatar", async () => {
+  const saving = context.mocks.deferred<void>();
+  installConversation({ waitForSubmission: saving.promise });
   await openConversation();
   const actions = await responseActions();
-  await findRating(actions);
+  const { good } = await findRating(actions);
+  expect(good).toHaveTextContent(/^$/);
 
-  await rate(actions, GOOD_RESPONSE);
-  const thanks = await within(actions).findByText("Thanks for your feedback");
-  expect(thanks.closest('[role="status"]')).toBeInTheDocument();
-  const avatar = thanks.parentElement?.querySelector("[data-okou-avatar]");
-  expect(avatar).toBeInTheDocument();
-  expect(avatar?.querySelector("image")).not.toBeInTheDocument();
-  const { good: selected } = await findRating(actions, "up");
-  expect(selected.querySelector("svg")).not.toBeInTheDocument();
-
-  const finished = context.mocks.deferred<void>();
-  const observer = new MutationObserver(() => {
-    if (!thanks.isConnected) {
-      finished.resolve();
-    }
-  });
-  observer.observe(actions, { childList: true, subtree: true });
   try {
-    await finished.promise;
+    click(good);
+    const selected = queryButton(LIKED, actions);
+    expect(selected).toHaveTextContent(/^$/);
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(selected).not.toHaveAttribute("aria-busy");
+    expect(selected?.querySelector("svg")).toHaveAttribute(
+      "fill",
+      "currentColor",
+    );
+    expect(
+      selected?.querySelector('[data-slot="response-like-heart"]'),
+    ).toBeInTheDocument();
+    expect(actions.querySelector("[data-okou-avatar]")).not.toBeInTheDocument();
   } finally {
-    observer.disconnect();
+    saving.resolve();
   }
-  expect(selected.querySelector("svg")).toHaveAttribute("fill", "currentColor");
-  expect(
-    within(actions).queryByText("Thanks for your feedback"),
-  ).not.toBeInTheDocument();
-  expect(selected).toHaveAttribute("aria-pressed", "true");
-
-  await rate(actions, GOOD_RESPONSE);
+  const { good: liked } = await findRating(actions, "up");
+  expect(liked).toHaveTextContent(/^$/);
+  click(liked);
   const { good: unrated } = await findRating(actions);
+  expect(unrated).toHaveTextContent(/^$/);
   expect(unrated.querySelector("svg")).toHaveAttribute("fill", "none");
+  expect(
+    unrated.querySelector('[data-slot="response-like-heart"]'),
+  ).not.toBeInTheDocument();
+});
+
+test("Undoing a like before it saves immediately restores Like and keeps the last choice", async () => {
+  const saving = context.mocks.deferred<void>();
+  const removing = context.mocks.deferred<void>();
+  const submitted = context.mocks.deferred<FeedbackSubmission>();
+  installConversation({
+    waitForSubmission: saving.promise,
+    waitForRemoval: removing.promise,
+    captureSubmission: submitted.resolve,
+  });
+  await openConversation();
+  const actions = await responseActions();
+  const { good } = await findRating(actions);
+  try {
+    click(good);
+    await rate(actions, LIKED);
+    const unliked = queryButton(LIKE, actions);
+    expect(unliked).toHaveAttribute("aria-pressed", "false");
+    expect(unliked).not.toHaveAttribute("aria-busy");
+    expect(
+      actions.querySelector('[data-slot="response-like-heart"]'),
+    ).not.toBeInTheDocument();
+
+    saving.resolve();
+    await submitted.promise;
+    expect(queryButton(LIKE, actions)).toHaveAttribute("aria-pressed", "false");
+    removing.resolve();
+    await findRating(actions);
+  } finally {
+    if (!saving.settled()) {
+      saving.resolve();
+    }
+    if (!removing.settled()) {
+      removing.resolve();
+    }
+  }
+});
+
+test("An unsuccessful like restores the previous dislike and can be retried", async () => {
+  installConversation({
+    saved: [{ runId: RUN_ID, rating: "down", reasons: ["slow"], comment: "" }],
+    failFirstSubmission: true,
+  });
+  await openConversation();
+  const actions = await responseActions();
+  const { good } = await findRating(actions, "down");
+  click(good);
+  expect(queryButton(LIKED, actions)).toHaveAttribute("aria-pressed", "true");
+  expect(queryButton(BAD_RESPONSE, actions)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  const { good: restored } = await findRating(actions, "down");
+  expect(
+    restored.querySelector('[data-slot="response-like-heart"]'),
+  ).not.toBeInTheDocument();
+  click(restored);
+  await findRating(actions, "up");
 });
 
 test.each([
@@ -755,11 +807,12 @@ test("Opening another chat beside the same thread settles its active like reacti
   });
   const actions = await responseActions();
   const user = userEvent.setup({ delay: null });
-  await rate(actions, GOOD_RESPONSE);
-  await expect(
-    within(actions).findByText("Thanks for your feedback"),
-  ).resolves.toBeInTheDocument();
-  expect(actions.querySelector("[data-okou-avatar]")).toBeInTheDocument();
+  const { good } = await findRating(actions);
+  click(good);
+  expect(
+    actions.querySelector('[data-slot="response-like-heart"]'),
+  ).toBeInTheDocument();
+  await findRating(actions, "up");
   const sideLink = continuitySidebarLink(side.id);
 
   await user.keyboard("{Alt>}");
@@ -772,11 +825,9 @@ test("Opening another chat beside the same thread settles its active like reacti
   expect(new URLSearchParams(location.search).get("sidebar")).toBe(side.id);
   const retainedActions = await responseActions();
   const { good: selected } = await findRating(retainedActions, "up");
-  await waitFor(() => {
-    expect(
-      within(retainedActions).queryByText("Thanks for your feedback"),
-    ).not.toBeInTheDocument();
-  });
+  expect(
+    retainedActions.querySelector('[data-slot="response-like-heart"]'),
+  ).not.toBeInTheDocument();
   expect(selected.querySelector("svg")).toHaveAttribute("fill", "currentColor");
 });
 
@@ -1173,7 +1224,7 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
   await findRating(earlierActions, "up");
   await findRating(actions, "down");
 
-  await rate(actions, GOOD_RESPONSE);
+  await rate(actions, LIKE);
   await findRating(actions, "up");
   await findRating(earlierActions, "up");
   await expect(submission.promise).resolves.toStrictEqual({
@@ -1193,7 +1244,7 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
   await findRating(restoredActions, "up");
   await findRating(restoredEarlierActions, "up");
 
-  await rate(restoredActions, GOOD_RESPONSE);
+  await rate(restoredActions, LIKED);
   await findRating(restoredActions);
   await findRating(restoredEarlierActions, "up");
 });
@@ -1252,7 +1303,7 @@ test("A same-run consumed input ending in failure keeps the prior response's rat
   await expectDialogClosed();
   const retainedActions = await responseActions();
   await findRating(retainedActions, "up");
-  await rate(retainedActions, GOOD_RESPONSE);
+  await rate(retainedActions, LIKED);
   await findRating(retainedActions);
 });
 
@@ -1288,7 +1339,7 @@ test("A run keeps its rating and one open feedback draft when later output group
   await openConversation();
   const initialActions = await responseActions(intermediateResponse);
 
-  await rate(initialActions, GOOD_RESPONSE);
+  await rate(initialActions, LIKE);
   await findRating(initialActions, "up");
   const initialDialog = await openNegativeFeedback(initialActions);
   click(await findEnabledButton("Incomplete content", initialDialog));
@@ -1319,7 +1370,7 @@ test("A run keeps its rating and one open feedback draft when later output group
   const actions = await responseActions();
   // The open modal hides the page from role queries.
   expect(
-    actions.querySelector(`button[aria-label="${GOOD_RESPONSE}"]`),
+    actions.querySelector(`button[aria-label="${LIKED}"]`),
   ).toHaveAttribute("aria-pressed", "true");
   const dialog = await screen.findByRole("dialog", { name: DIALOG_TITLE });
   expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);

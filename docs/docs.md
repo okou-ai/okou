@@ -69,7 +69,8 @@ not precedent for adding another one.
 - `docs/ios/`: native iOS development, ccstate, design, testing, and verification.
 - `docs/android/`: native Android development, state ownership, and testing.
 - `docs/desktop/`: native Desktop application behavior, testing, and release contracts.
-- `docs/api/`: server-side ccstate, database policy and lint, and API testing.
+- `docs/api/`: server-side ccstate, performance diagnosis, database policy and
+  lint, and API testing.
 - `docs/runner/`: host/guest infrastructure, MITM addon contracts, and native
   Rust/addon testing.
 - `docs/cli/`: CLI command testing and deployed CLI/product E2E guidance.
@@ -170,6 +171,8 @@ owning surface.
 
 - [API ccstate](api/api-ccstate.md): derived reads, explicit writes, graph
   construction, database ownership, cancellation, and entry-owned orchestration.
+- [API performance diagnosis](api/performance.md): request latency, database
+  load, critical paths, and how to validate a proposed improvement.
 - [Database guide](api/database.md): concurrency, atomic SQL, transaction
   ownership, external effects, recovery, transaction lint, and
   [trigger policy](api/database.md#database-triggers), with routes to migration

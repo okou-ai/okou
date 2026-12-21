@@ -490,6 +490,28 @@ export const listS3Objects$ = command(
   },
 );
 
+export const listHostedDeploymentSizes$ = command(
+  async (
+    { get },
+    bucket: string,
+    deploymentPrefix: string,
+    signal: AbortSignal,
+  ) => {
+    const objects = await listS3ObjectsWithClient(
+      get(hostedSitesS3Client$),
+      bucket,
+      `${deploymentPrefix}/`,
+      undefined,
+      signal,
+    );
+    return new Map(
+      objects.map(({ key, size }) => {
+        return [key, size] as const;
+      }),
+    );
+  },
+);
+
 async function listS3ObjectsWithClient(
   client: S3Client,
   bucket: string,
@@ -525,7 +547,14 @@ async function listS3ObjectsWithClient(
       }
     }
 
-    continuationToken = response.NextContinuationToken;
+    const next = response.NextContinuationToken;
+    if (
+      (response.IsTruncated && !next) ||
+      (next && next === continuationToken)
+    ) {
+      throw new Error("S3 object listing did not advance");
+    }
+    continuationToken = next;
   } while (continuationToken);
 
   return objects;
@@ -2316,6 +2345,15 @@ async function headObjectExists(
   key: string,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  return (await headObject(client, bucket, key, signal)) !== undefined;
+}
+
+async function headObject(
+  client: S3Client,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+) {
   signal?.throwIfAborted();
   const result = await settle(
     client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
@@ -2324,20 +2362,31 @@ async function headObjectExists(
   );
   signal?.throwIfAborted();
   if (result.ok) {
-    return true;
+    return result.value;
   }
   if (isS3NotFoundError(result.error)) {
-    return false;
+    return undefined;
   }
   throw result.error;
 }
 
-export function hostedSitesS3ObjectExists(
-  bucket: string,
-  key: string,
-): Computed<Promise<boolean>> {
-  return s3ObjectExistsWithClient(hostedSitesS3Client$, bucket, key);
-}
+export const headHostedSiteFileSize$ = command(
+  async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
+    const head = await headObject(
+      get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
+    );
+    if (!head) {
+      return undefined;
+    }
+    if (head.ContentLength === undefined) {
+      throw new Error("Hosted file metadata is missing the content length");
+    }
+    return head.ContentLength;
+  },
+);
 
 /** One small page, including uploads whose creation receipt was never saved. */
 export function listMultipartS3UploadsPage(

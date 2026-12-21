@@ -616,7 +616,9 @@
     "current": {
       "empty": "Aucune autorisation active",
       "error": "Impossible de charger les autorisations",
-      "noActions": "Aucune action autorisée sans approbation"
+      "noActions": "Aucune action autorisée sans approbation",
+      "noResults": "Aucun connecteur ni appareil correspondant",
+      "search": "Rechercher"
     },
     "dates": {
       "today": "Aujourd’hui, {{date}}",
@@ -1865,8 +1867,10 @@
     },
     "documentTitle": "Discussion",
     "elicitation": {
+      "addAnswer": "Ajouter une réponse",
       "allowAndContinue": "Autoriser et continuer",
       "cancelRequest": "Annuler la demande",
+      "clear": "Effacer la réponse",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Refuser",
       "declineAnswer": "Refuser de répondre",
@@ -1882,17 +1886,20 @@
       "grantTitle": "Autoriser {{slug}} à utiliser {{toolName}} ?",
       "loadFailed": "Impossible de charger cette demande.",
       "loading": "Chargement de la demande…",
-      "nextQuestion": "Question suivante",
+      "more": "Plus d’options",
+      "multi": "Plusieurs choix possibles",
+      "nextQuestion": "Suivant",
       "no": "Non",
       "notifyApproval": "Envoyer l’accord enregistré dans la discussion",
       "notifyRefusal": "Envoyer le refus enregistré dans la discussion",
       "openConversation": "Ouvrir la conversation",
-      "previous": "Question précédente",
+      "previous": "Retour",
       "selectPlaceholder": "Sélectionner une option",
-      "skip": "Passer",
-      "skipForm": "Passer ce formulaire",
+      "skip": "Passer la question",
+      "skipForm": "Tout passer",
       "skipped": "Question ignorée",
       "submit": "Envoyer",
+      "submitAnswers": "Envoyer les réponses",
       "submitFailed": "Impossible d’envoyer votre réponse. Veuillez réessayer.",
       "submitted": "Réponse envoyée",
       "submitting": "Envoi…",
@@ -1914,6 +1921,7 @@
         "required": "Ce champ est obligatoire",
         "selectAtLeastOne": "Sélectionnez au moins une option"
       },
+      "writeIn": "Ou saisissez votre réponse",
       "yes": "Oui"
     },
     "errors": {
@@ -2367,8 +2375,9 @@
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
-      "goodResponse": "Bonne réponse",
       "label": "Évaluer la réponse",
+      "like": "J’aime",
+      "liked": "Aimé",
       "reasons": {
         "formatting": "Mise en forme peu soignée",
         "inaccurate": "Résultat inexact",
@@ -2380,7 +2389,6 @@
       "reasonsLabel": "Motifs (facultatifs)",
       "submit": "Envoyer mon avis",
       "submitFailed": "Impossible d’envoyer votre avis. Réessayez.",
-      "thanks": "Merci pour votre avis",
       "title": "Que pourrait-on améliorer ?"
     },
     "run": {

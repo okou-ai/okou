@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">New chat</string>
+    <string name="computer_chat_failed">Couldn’t open a new chat. Try again.</string>
+    <string name="computer_usage">System usage</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Memory used</string>
+    <string name="computer_disk">Home disk used</string>
+    <string name="computer_download">Download</string>
+    <string name="computer_upload">Upload</string>
+    <string name="computer_rate">%1$s/s</string>
+    <string name="computer_resolution">Resolution</string>
+    <string name="computer_resolution_hint">Changing the capture limit reconnects the desktop. The computer’s display stays the same.</string>
+    <string name="computer_auto">Auto</string>
+    <string name="computer_retry_hd">Reconnect at 1080p</string>
+    <string name="computer_stats">Connection statistics</string>
+    <string name="computer_fps">Frames per second</string>
+    <string name="computer_path">Connection</string>
+    <string name="computer_direct">Direct</string>
+    <string name="computer_relay">Relay</string>
+    <string name="computer_rtt">Round-trip time</string>
+    <string name="computer_ms">%1$d ms</string>
+    <string name="computer_clipboard">Clipboard</string>
+    <string name="computer_clip_hint">Send one copied item. Text up to 1 MiB, PNG up to 16 MiB or a file up to 64 MiB. Paste on the computer when ready.</string>
+    <string name="computer_clip_send">Send to computer</string>
+    <string name="computer_clip_receive">Copy to phone</string>
+    <string name="computer_clip_text">Text</string>
+    <string name="computer_clip_waiting">Waiting for the computer’s clipboard. Unlock the computer to continue.</string>
+    <string name="computer_clip_empty">Copy something new on the computer to receive it here.</string>
+    <string name="computer_clip_sent">Copied to the computer.</string>
+    <string name="computer_clip_failed">Couldn’t transfer this item. Check the clipboard and try again.</string>
+</resources>

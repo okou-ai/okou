@@ -18,6 +18,13 @@ sealed interface ComposerMentionTarget {
     }
 
     @Serializable
+    @SerialName("remote_device")
+    data class Computer(val deviceId: String, val nameSnapshot: String) : ComposerMentionTarget {
+        override val title: String
+            get() = nameSnapshot
+    }
+
+    @Serializable
     @SerialName("project")
     data class Project(val projectId: String, val nameSnapshot: String) : ComposerMentionTarget {
         override val title: String
@@ -67,6 +74,8 @@ private val mentionUuid = Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
         is ComposerMentionTarget.Chat -> mentionUuid.matches(threadId) && titleSnapshot.isNotEmpty()
+        is ComposerMentionTarget.Computer ->
+            mentionUuid.matches(deviceId) && nameSnapshot.length in 1..120
         is ComposerMentionTarget.Project ->
             mentionUuid.matches(projectId) && nameSnapshot.length in 1..120
     }
@@ -79,6 +88,13 @@ internal fun JsonObject.mentionTarget(): ComposerMentionTarget? {
                 ComposerMentionTarget.Chat(
                     stringField("threadId") ?: return null,
                     stringField("titleSnapshot") ?: return null,
+                )
+            }
+            "remote_device" -> {
+                if (keys != setOf("type", "deviceId", "nameSnapshot")) return null
+                ComposerMentionTarget.Computer(
+                    stringField("deviceId") ?: return null,
+                    stringField("nameSnapshot") ?: return null,
                 )
             }
             "project" -> {
@@ -99,6 +115,11 @@ internal fun ComposerMentionTarget.messagePart() = buildJsonObject {
             put("type", "chat_thread")
             put("threadId", target.threadId)
             put("titleSnapshot", target.titleSnapshot)
+        }
+        is ComposerMentionTarget.Computer -> {
+            put("type", "remote_device")
+            put("deviceId", target.deviceId)
+            put("nameSnapshot", target.nameSnapshot)
         }
         is ComposerMentionTarget.Project -> {
             put("type", "project")
@@ -204,14 +225,18 @@ internal fun composerPromptText(text: String, mentions: List<ComposerInlineMenti
         var cursor = 0
         for (mention in normalizeMentions(text, mentions)) {
             append(text, cursor, mention.start)
-            append('[')
-            for (character in mention.target.title) {
-                if (character in "\\[]") append('\\')
-                append(character)
-            }
-            when (val target = mention.target) {
-                is ComposerMentionTarget.Chat -> append("](/chats/${target.threadId})")
-                is ComposerMentionTarget.Project -> append("](/projects/${target.projectId})")
+            val target = mention.target
+            if (target is ComposerMentionTarget.Computer) {
+                append(target.displayToken())
+            } else {
+                append('[')
+                for (character in target.title) {
+                    if (character in "\\[]") append('\\')
+                    append(character)
+                }
+                if (target is ComposerMentionTarget.Chat) append("](/chats/${target.threadId})")
+                if (target is ComposerMentionTarget.Project)
+                    append("](/projects/${target.projectId})")
             }
             cursor = mention.end
         }

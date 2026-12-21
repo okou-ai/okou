@@ -14,6 +14,7 @@ import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -271,11 +272,15 @@ function mockGithubCatalog(defaultRead = false) {
 async function openAccessHistory(
   path = "/?settings=access-history",
   permissions = true,
+  search = false,
 ) {
   await setupPage({
     context,
     path,
-    featureSwitches: { [FeatureSwitchKey.AuditPermissions]: permissions },
+    featureSwitches: {
+      [FeatureSwitchKey.AuditPermissions]: permissions,
+      [FeatureSwitchKey.AuditPermissionSearch]: search,
+    },
   });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await within(dialog).findByRole("heading", { name: "Audit Logs" });
@@ -747,6 +752,10 @@ test("shows effective account and service permissions independently of the histo
   expect(
     within(dialog).queryByRole("combobox", { name: "Event" }),
   ).not.toBeInTheDocument();
+  // Search rolls out behind its own switch, off here.
+  expect(
+    within(dialog).queryByRole("textbox", { name: "Search" }),
+  ).not.toBeInTheDocument();
   const mac = await findControl("button", /^Studio Mac/u, dialog);
   expect(mac).toHaveTextContent(/Studio MacAccess files$/u);
   click(github);
@@ -758,6 +767,124 @@ test("shows effective account and service permissions independently of the histo
   expect(getControl("radio", "Remote devices", dialog)).toHaveAttribute(
     "aria-checked",
     "true",
+  );
+});
+
+test("searches current permissions by connector, account and device, and clears the search on leaving the tab", async () => {
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [SAMPLE_EVENTS[0]], nextCursor: null });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: DEVICE_MAC,
+          displayName: "Studio Mac",
+          connections: [],
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [{ service: "fs", action: "allow", expiresAt: null }],
+        },
+      ],
+    });
+  });
+  const account = {
+    authMethod: "oauth",
+    externalId: null,
+    externalEmail: null,
+    externalUsername: null,
+    enabled: true,
+  } as const;
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          target: { kind: "builtin", connectorSlug: "github" },
+          label: "GitHub",
+          icon: null,
+          hasPermissions: true,
+          accounts: [
+            { ...account, connectionId: ACCOUNT_GH, displayName: "Team" },
+          ],
+        },
+        {
+          target: { kind: "builtin", connectorSlug: "google-calendar" },
+          label: "Google Calendar",
+          icon: null,
+          hasPermissions: true,
+          accounts: [
+            { ...account, connectionId: ACCOUNT_GMAIL, displayName: "Yuma" },
+          ],
+        },
+      ]);
+    },
+  );
+  const dialog = await openAccessHistory(
+    "/?settings=access-history",
+    true,
+    true,
+  );
+  const user = userEvent.setup();
+  click(getControl("radio", "Current permissions", dialog));
+  await findControl("button", /^Studio Mac/u, dialog);
+  const search = within(dialog).getByRole("textbox", { name: "Search" });
+  function rows() {
+    return queryAllByRoleFast("button", dialog)
+      .filter((element) => {
+        return (
+          element.hasAttribute("aria-expanded") &&
+          element.closest("section") !== null
+        );
+      })
+      .map((element) => {
+        return element.textContent;
+      });
+  }
+  expect(rows()).toStrictEqual([
+    "GitHubTeam",
+    "Google CalendarYuma",
+    "Studio MacAccess files",
+  ]);
+
+  await fill(search, "yuma");
+  expect(rows()).toStrictEqual(["Google CalendarYuma"]);
+  await fill(search, "gc");
+  expect(rows()).toStrictEqual(["Google CalendarYuma"]);
+  await fill(search, "files");
+  expect(rows()).toStrictEqual(["Studio MacAccess files"]);
+  expect(
+    within(dialog).queryByRole("heading", { name: "Connectors" }),
+  ).not.toBeInTheDocument();
+  await fill(search, "files linux");
+  expect(rows()).toStrictEqual([]);
+  const noResults = within(dialog)
+    .getByText("No matching connectors or devices")
+    .closest<HTMLElement>("[role=status]");
+  if (!noResults) {
+    throw new Error("The no-results state is not a status");
+  }
+  click(getControl("button", "Clear search", noResults));
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  expect(rows()).toHaveLength(3);
+
+  await fill(search, "gc");
+  await user.click(getControl("button", "Clear search", dialog));
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  expect(rows()).toHaveLength(3);
+
+  await fill(search, "github");
+  click(getControl("radio", "Remote devices", dialog));
+  await findControl("button", /^Yuma Mac/u, dialog);
+  expect(
+    within(dialog).queryByRole("textbox", { name: "Search" }),
+  ).not.toBeInTheDocument();
+  click(getControl("radio", "Current permissions", dialog));
+  await findControl("button", /^Studio Mac/u, dialog);
+  expect(within(dialog).getByRole("textbox", { name: "Search" })).toHaveValue(
+    "",
   );
 });
 

@@ -157,7 +157,7 @@ function isMermaidCodeToken(token: Token): token is Tokens.Code {
   return /^mermaid(?:\s|$)/u.test(token.lang?.trimStart() ?? "");
 }
 
-function isClosedFence(raw: string): boolean {
+export function isClosedFence(raw: string): boolean {
   const opening = FENCE_OPENING.exec(raw)?.[1];
   if (opening === undefined) {
     throw new Error("Marked code token is missing its opening fence");

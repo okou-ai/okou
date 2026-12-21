@@ -113,6 +113,21 @@ private val publishedSiteSlugPrefixes = listOf("pv-", "ps-", "sh-")
 private val allZeroHash = "0".repeat(32)
 private val allFHash = "f".repeat(32)
 
+internal fun isEditableHostedSiteUrl(
+    url: HttpUrl,
+    webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
+): Boolean {
+    if (!url.isHttps || url.port != 443) return false
+    val host = url.host.lowercase(Locale.ROOT)
+    if (host == "files.sites.vm7.io") return false
+    val domain =
+        if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) "okou.app" else "sites.vm7.io"
+    if (!host.endsWith(".$domain")) return false
+    val slug = host.removeSuffix(".$domain")
+    return hostedSiteSlugPattern.matches(slug) &&
+        publishedSiteSlugPrefixes.none { slug.startsWith(it) }
+}
+
 fun messageArtifactLink(value: String): String? =
     parseMessageArtifact(
             value,
@@ -273,7 +288,7 @@ fun parseMessageArtifact(
         if (domain != null) {
             val slug = host.removeSuffix(".$domain")
             if (!hostedSiteSlugPattern.matches(slug)) return null
-            if (domain == "sites.vm0.io" || publishedSiteSlugPrefixes.any { slug.startsWith(it) }) {
+            if (!isEditableHostedSiteUrl(url, webOrigin)) {
                 val identity = url.withoutFragmentString()
                 return MessageArtifact.PublishedSite(
                     url = url,

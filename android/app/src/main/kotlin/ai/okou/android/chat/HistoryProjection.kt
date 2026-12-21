@@ -187,13 +187,10 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val ordered = timeline.events
     val queued = timeline.queuedAutomationIds
     // Receipts and timing need original inputs, including those since replaced.
-    val promptOrigins = mutableMapOf<String, HistoryEvent>()
+    val promptOrigins = timeline.promptOrigins
     val inputReceipts = mutableMapOf<String, FollowupDelivery>()
     val optionsSelections = mutableMapOf<String, ChatOptionsSelection>()
     for (row in checkpoint.rows) {
-        if (row.type == "input.prompt" || row.type == "input.rejected") {
-            promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
-        }
         if (row.type == "input.prompt") {
             inputReceipts[row.id.lowercase(Locale.ROOT)] = FollowupDelivery.Sent
             extractOptionsSelection(row, promptOrigins[row.id])?.let { selection ->
@@ -704,6 +701,7 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
         "artifact" -> fields.artifactReference()
         "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
+        "remote_device",
         "project" -> fields.inlineReference("nameSnapshot")
         "template" -> fields.inlineReference("titleSnapshot")
         "workspace_file",

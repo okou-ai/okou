@@ -8,9 +8,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 
-/** One visit to a computer. Only the terminal selection survives replacing an attempt. */
+/** User choices outlive the stream. Grants, input and samples belong to a single attempt. */
+internal class DesktopPreferences {
+    var control = true
+    var resolution = CaptureLimit.FullHd
+}
+
 internal class ComputerViewerState {
-    class Attempt(val mode: ComputerMode, val history: TerminalHistory)
+    class Attempt(
+        val mode: ComputerMode,
+        val history: TerminalHistory,
+        val desktop: DesktopPreferences,
+    )
 
     sealed class Page(val attempt: Attempt)
 
@@ -25,9 +34,11 @@ internal class ComputerViewerState {
     val page = mutable.asStateFlow()
     private var connection: Job? = null
 
-    fun open(mode: ComputerMode) {
-        val history = page.value?.attempt?.history ?: TerminalHistory()
-        replace(Verifying(Attempt(mode, history)))
+    fun open(mode: ComputerMode, limit: CaptureLimit? = null) {
+        val previous = page.value?.attempt
+        val desktop = previous?.desktop ?: DesktopPreferences()
+        if (limit != null) desktop.resolution = limit
+        replace(Verifying(Attempt(mode, previous?.history ?: TerminalHistory(), desktop)))
     }
 
     fun close() = replace(null)

@@ -44,14 +44,19 @@ import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -63,8 +68,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -90,6 +97,7 @@ class WorkspaceComputersModalsScreenTest {
 
     private class FakeDirectoryService(
         private val devices: List<RemoteDeviceItem> = listOf(ownedDevice()),
+        private val presence: RemoteDeviceHostLiveState = RemoteDeviceHostLiveState.Online,
         private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
         private val orgMembersHandler: (suspend () -> List<WorkspaceMemberSummary>)? = null,
         private val setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? =
@@ -104,7 +112,7 @@ class WorkspaceComputersModalsScreenTest {
             RemoteDeviceReleasesInfo(desktop = "2.0.0")
 
         override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
-            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+            RemoteDeviceHostPresence(presence, "2026-12-18T12:00:00Z")
 
         override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
             orgMembersHandler?.invoke()
@@ -138,14 +146,179 @@ class WorkspaceComputersModalsScreenTest {
         override suspend fun updateDevice(deviceId: String, currentVersion: String) = Unit
     }
 
-    private fun buildModel(service: RemoteDeviceDirectoryService) =
+    private fun buildModel(
+        service: RemoteDeviceDirectoryService,
+        enabled: Set<String> = emptySet(),
+    ) =
         RemoteDeviceDirectoryModel(
             service = service,
-            featureSwitches = WorkspaceFeatureSwitches(readEnabled = { emptySet() }),
+            featureSwitches = WorkspaceFeatureSwitches(readEnabled = { enabled }),
             authorized = { true },
             realtimeInvalidations = emptyFlow(),
             onSessionFailure = {},
         )
+
+    private fun openSetup(
+        service: FakeDirectoryService,
+        action: String,
+        largeText: Boolean = false,
+    ) {
+        val model = buildModel(service, setOf("computers"))
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides if (largeText) Density(density.density, 2f) else density,
+            ) {
+                OkouTheme(largeText) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        currentUserId = "user-1",
+                        computerLimit = 1,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("computers-directory").performScrollToNode(hasText(action))
+        compose.onNodeWithText(action).performClick()
+    }
+
+    @Test
+    fun recreatingTheActivityKeepsTheLinuxSelectionAndTheOriginalConnectionBaseline() {
+        var devices = emptyList<RemoteDeviceItem>()
+        val model = buildModel(FakeDirectoryService(listHandler = { devices }), setOf("computers"))
+        fun attach() =
+            compose.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    OkouTheme(false) {
+                        WorkspaceHubStandalone(
+                            initialType = WorkspaceSearchType.Computers,
+                            computers = model,
+                            currentUserId = "user-1",
+                        )
+                    }
+                }
+            }
+        attach()
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasText("Connect a computer"))
+        compose.onNodeWithText("Connect a computer").performClick()
+        compose.onNodeWithText("Linux").performClick()
+        compose.runOnIdle { devices = listOf(ownedDevice()) }
+        compose.activityRule.scenario.recreate()
+        attach()
+        compose.onNodeWithText("Linux").assertIsSelected()
+        compose.onNodeWithText("Check connection").performClick()
+        compose.onNodeWithTag("computer-setup-result-dev-owned").assertExists()
+    }
+
+    @Test
+    fun offlineComputerCanSeedAChatButCannotStartLiveMonitoring() {
+        val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
+        val model =
+            buildModel(
+                FakeDirectoryService(listOf(device), RemoteDeviceHostLiveState.Offline),
+                setOf("computers"),
+            )
+        var selected: Pair<String, String>? = null
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    initialComputerId = device.id,
+                    computers = model,
+                    currentUserId = "user-1",
+                    onNewComputerChat = { id, name ->
+                        selected = id to name
+                        false
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("System usage").assertIsNotEnabled()
+        compose.onNodeWithText("New chat").performScrollTo().performClick()
+        compose.onNodeWithText("Couldn’t open a new chat. Try again.").assertExists()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(device.id to device.displayName, selected)
+        }
+    }
+
+    @Test
+    fun firstRegistrationFillingTheLimitOpensOfflineMacHelpAndReturnsToItsRow() {
+        var devices = emptyList<RemoteDeviceItem>()
+        openSetup(
+            FakeDirectoryService(
+                listHandler = { devices },
+                presence = RemoteDeviceHostLiveState.Offline,
+            ),
+            "Connect a computer",
+        )
+        compose.onNodeWithText("Mac").assertIsSelected()
+        compose.onNodeWithText("Copy Mac download link").assertIsDisplayed()
+        compose.onNodeWithText("Mac permissions").assertIsDisplayed()
+        compose.runOnIdle { devices = listOf(ownedDevice()) }
+        compose.onNodeWithText("Check connection").performClick()
+        compose
+            .onNodeWithTag("computer-setup-result-dev-owned")
+            .assertTextContains("Offline", substring = true)
+            .performClick()
+        compose.onNodeWithTag("computer-setup").assertDoesNotExist()
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose
+            .onNodeWithText("Screen Recording and Accessibility", substring = true)
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun linuxSetupOnNarrowScreenKeepsCommandsAndSeparatesFailedAndEmptyChecks() {
+        val shared = ownedDevice().copy(sharedWithMe = true)
+        var failed = false
+        openSetup(
+            FakeDirectoryService(
+                listHandler = {
+                    if (failed) throw ApiFailure.Http(400, null, "Failed", null)
+                    listOf(shared)
+                },
+            ),
+            "Connect",
+            largeText = true,
+        )
+        compose.onNodeWithText("Linux").performClick()
+        compose
+            .onNodeWithText("curl -fsSL https://node.okou.ai | sh")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("~/.local/bin/okou-node run").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { failed = true }
+        compose.onNodeWithText("Check connection").performClick()
+        compose.onNodeWithText("Couldn’t check the connection. Try again.").assertIsDisplayed()
+        compose.onNodeWithText("Linux").assertIsSelected()
+        compose.runOnIdle { failed = false }
+        compose.onNodeWithText("Check connection").performClick()
+        compose.onNodeWithText("No new computer found.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t check the connection. Try again.").assertDoesNotExist()
+        compose
+            .onNodeWithText("~/.local/bin/okou-node install")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun fullWorkspaceExplainsTheLimitAndRestoresKeyboardFocusToConnect() =
+        compose.withKeyboardInput {
+            openSetup(FakeDirectoryService(), "Connect")
+            compose
+                .onNodeWithText("You’ve reached the computer limit", substring = true)
+                .assertIsDisplayed()
+            compose.onNodeWithText("Check connection").assertDoesNotExist()
+            compose.onNodeWithText("Close").performClick()
+            compose.onNodeWithText("Connect").assertIsFocused()
+        }
 
     @Test
     fun renameSheetShowsInlineErrorClearsOnEditPreservesInFlightEditsAndRestoresFocus() =
@@ -376,6 +549,7 @@ class WorkspaceComputersModalsScreenTest {
                     val fallbackFocus = remember { FocusRequester() }
                     val filterFocus = remember { FocusRequester() }
                     ComputersCatalogBody(
+                        model = null,
                         state = directoryState.value,
                         scope = ComputersDirectoryScope.All,
                         query = "",

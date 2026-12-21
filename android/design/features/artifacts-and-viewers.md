@@ -35,7 +35,11 @@ brand guide covers and pages, and illustration references as images. Open
 official HTML embeds as published sites. Other files on the same static host
 remain ordinary links.
 Show a static server cover plus `Open in browser` for published static HTML
-sites without an embedded web view.
+sites without an embedded web view. For hosted websites and presentations,
+`Open in browser` launches Android Custom Tabs with the authorized short-lived
+preview URL (`pv-<token>.okou.app`) when the site requires private/workspace
+authorization (preserving canonical URLs for Copy/Share and public sites, and
+never loading generated `*.okou.app` sites inside `AuthenticatedWebActivity`).
 
 | Category                | Container & viewport rule                                                                                                                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -527,8 +531,9 @@ Render hosted HTML presentations full-viewport (`0dp` stage padding, `16:9`
 origin with no app tokens or native bridge, same-origin navigation only,
 deferred activation behind overlays, scroll preservation across refreshes).
 File-backed `.pptx` files use the standard summary fallback card. Place
-`Open in browser` first inside `more_vert` (restoring focus to `more_vert` on
-return). Report refresh failures while a slide deck remains visible in a bottom
+`Open in browser` first inside `more_vert` (opening the authorized preview URL
+in Custom Tabs and restoring focus to `more_vert` on return). Report refresh
+failures while a slide deck remains visible in a bottom
 `SurfaceContainerHigh` pill. Hand off horizontal swipes to the pager only at
 horizontal scroll edges (keeping vertical scroll and pinch zoom inside the
 presentation).

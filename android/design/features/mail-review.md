@@ -157,9 +157,12 @@ visible; Back returns to the batch at the same scroll position and row focus
   inert). On non-deleted drafts and sent emails, place `Quote` (without `Fork`)
   in Android's native text-selection menu immediately after `Copy`—ahead of
   `Select all` and third-party text-processing actions—closing review into the
-  focused composer note with mail quote metadata. Open HTTP(S) links in Custom Tabs, `mailto:`
-  in email, `tel:` in dialer (keeping embedded-credential or other-scheme links
-  plain text; reporting launch failures in the panel Snackbar).
+  focused composer note with mail quote metadata. Open HTTP(S) links via
+  [External links](../shared/layout-and-navigation.md#external-links) (routing
+  first-party `WEB_ORIGIN` URLs to the authenticated WebView when supported),
+  `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
+  other-scheme links plain text; reporting launch failures in the panel
+  Snackbar).
 - **Inline CID images & attachments:** Load authenticated inline draft images
   up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled
   `Image unavailable` on failure), caching Outlook inline parts while unchanged

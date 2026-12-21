@@ -1,3 +1,4 @@
+import AVKit
 import ChatData
 import SwiftUI
 import UIKit
@@ -6,28 +7,36 @@ struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.scenePhase) private var scenePhase
   @State private var mode: ChatComputer.Mode
-  @State private var sessionState = ComputerFrame()
-  @State private var input = ComputerInput()
-  @State private var attempt = 0
+  @State private var stream: ComputerStream
+  private var input: ComputerInput { stream.input }
+  private var sessionState: ComputerFrame { stream.frame }
   @State private var keyboard = false
   @State private var zoom = false
   @State private var sessions = false
   @State private var resume = ""
   @State private var end: String?
-  @State private var suspended = false
   @State private var orientationFailed = false
 
-  init(resources: RemoteDeviceResources, selection: ComputerSelection) {
+  init(
+    resources: RemoteDeviceResources, selection: ComputerSelection,
+    restored: ComputerStream? = nil
+  ) {
     self.resources = resources
     self.selection = selection
     _mode = State(initialValue: selection.mode)
+    let existing = restored ?? resources.viewer.floating
+    if let existing, selection.matches(existing) {
+      _stream = State(initialValue: existing)
+    } else {
+      _stream = State(initialValue: ComputerStream(resources: resources, selection: selection))
+    }
   }
 
   private var computer: ChatComputer { selection.computer }
 
   var body: some View {
+    @Bindable var pip = stream.pip
     GeometryReader { proxy in
       let wide = proxy.size.width > proxy.size.height && mode == .desktop
       VStack(spacing: OkouSpace.sm) {
@@ -63,6 +72,7 @@ struct ComputerSessionView: View {
       .overlay(alignment: .topTrailing) {
         if wide {
           HStack {
+            pictureButton
             icon("maximize-2", computerText("Portrait")) { rotate(false) }
             icon("x", computerText("Close")) { dismiss() }
           }
@@ -70,6 +80,7 @@ struct ComputerSessionView: View {
         }
       }
     }
+    .disabled(pip.starting)
     .preferredColorScheme(.dark)
     .foregroundStyle(OkouColor.foreground)
     .background(OkouColor.background.ignoresSafeArea())
@@ -89,13 +100,26 @@ struct ComputerSessionView: View {
         computerText("Running commands will stop. Closing the viewer keeps the terminal running."))
     }
     .alert(computerText("Couldn’t rotate the display."), isPresented: $orientationFailed) {}
+    .alert(computerText("Couldn’t start Picture in Picture."), isPresented: $pip.failed) {}
+    .onAppear { stream.pip.appeared() }
+    .onDisappear {
+      if sessionState.failure != nil, !stream.pip.retainsViewer { stream.close() }
+    }
+    .onChange(of: stream.pip.isFloating) { _, floating in
+      if floating { dismiss() }
+    }
+    .onChange(of: sessionState) { _, value in
+      if !value.canType { keyboard = false }
+      if !value.current.isEmpty { resume = value.current }
+    }
     .onChange(of: mode) { _, _ in reconnect() }
-    .onChange(of: scenePhase) { _, phase in
-      if phase == .background {
-        keyboard = false
-        suspended = true
-        sessionState = ComputerFrame(phase: "disconnected")
-      }
+    // A restored UIHostingController does not inherit the SwiftUI scene's
+    // environment. Both presentation paths use the same app lifecycle event.
+    .onReceive(
+      NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+    ) { _ in
+      keyboard = false
+      stream.suspend()
     }
     .privacySensitive()
   }
@@ -115,6 +139,7 @@ struct ComputerSessionView: View {
         Text(status).okouSectionNote()
       }
       Spacer(minLength: 0)
+      pictureButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
           sessions = true
@@ -131,6 +156,23 @@ struct ComputerSessionView: View {
     .padding(.horizontal, OkouSpace.md)
   }
 
+  @ViewBuilder private var pictureButton: some View {
+    if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
+      Button {
+        keyboard = false
+        zoom = false
+        stream.pip.start(stream)
+      } label: {
+        Image(uiImage: AVPictureInPictureController.pictureInPictureButtonStartImage)
+          .renderingMode(.template)
+          .foregroundStyle(OkouColor.foreground)
+          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+      }
+      .accessibilityLabel(computerText("Start Picture in Picture"))
+      .accessibilityIdentifier("computer-picture-in-picture")
+    }
+  }
+
   private var status: String {
     if sessionState.failure != nil { return computerText("Disconnected") }
     if sessionState.phase == "connecting" { return computerText("Connecting…") }
@@ -140,13 +182,10 @@ struct ComputerSessionView: View {
   private var screen: some View {
     ZStack {
       OkouMediaColor.scrim
-      if let session = computer.session(mode), !suspended {
-        ComputerSurface(
-          resources: resources, session: session, input: input,
-          watching: false, resume: resume, changed: updateFrame
-        )
-        .id(attempt)
-        .allowsHitTesting(mode == .desktop || sessionState.canType)
+      if stream.session != nil, sessionState.failure == nil {
+        ComputerSurface(stream: stream)
+          .id(stream.id)
+          .allowsHitTesting(mode == .desktop || sessionState.canType)
       }
       if let error = sessionState.failure {
         VStack(spacing: OkouSpace.md) {
@@ -175,7 +214,7 @@ struct ComputerSessionView: View {
       tool("maximize-2", computerText("Landscape")) { rotate(true) }
       tool(
         sessionState.canType ? "lock" : "monitor",
-        sessionState.canType ? computerText("View only") : computerText("Control"),
+        sessionState.canType ? computerText("View only") : computerText("Take control"),
         action: toggleControl)
     }
     .disabled(sessionState.phase == "connecting")
@@ -276,18 +315,13 @@ struct ComputerSessionView: View {
     zoom = false
   }
 
-  private func updateFrame(_ value: ComputerFrame) {
-    sessionState = value
-    if !value.canType { keyboard = false }
-    if !value.current.isEmpty { resume = value.current }
-  }
-
   private func reconnect() {
     keyboard = false
     zoom = false
-    suspended = false
-    sessionState = ComputerFrame()
-    attempt += 1
+    stream.close()
+    stream = ComputerStream(
+      resources: resources, selection: ComputerSelection(computer: computer, mode: mode),
+      watching: true, resume: resume)
   }
 
   private func rotate(_ landscape: Bool) {

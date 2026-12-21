@@ -117,7 +117,6 @@ EXTERNAL_INTENT_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt"),
     }
 )
@@ -316,7 +315,7 @@ RULES = (
             r"|\bimport\s+androidx\s*\.\s*browser\s*\.\s*customtabs\s*\.\s*\*"
         ),
         EXTERNAL_INTENT_ALLOWED,
-        "use WebLinks (openWebLink / openInSystemBrowser / openMailLink) instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
+        "use WebLinks (openWebLink / openMailLink) instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
     ),
     (
         re.compile(r"\bLocalConfiguration\s*\.\s*current\s*\.\s*locale\b"),

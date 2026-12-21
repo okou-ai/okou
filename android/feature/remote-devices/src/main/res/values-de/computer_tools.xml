@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">Neuer Chat</string>
+    <string name="computer_chat_failed">Neuer Chat konnte nicht geöffnet werden. Versuche es erneut.</string>
+    <string name="computer_usage">Systemauslastung</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Belegter Arbeitsspeicher</string>
+    <string name="computer_disk">Belegter Speicher auf dem Home-Laufwerk</string>
+    <string name="computer_download">Download</string>
+    <string name="computer_upload">Upload</string>
+    <string name="computer_rate">%1$s/s</string>
+    <string name="computer_resolution">Auflösung</string>
+    <string name="computer_resolution_hint">Wenn du das Aufnahmelimit änderst, wird die Verbindung neu aufgebaut. Die Anzeige am Computer bleibt gleich.</string>
+    <string name="computer_auto">Automatisch</string>
+    <string name="computer_retry_hd">Mit 1080p neu verbinden</string>
+    <string name="computer_stats">Verbindungsstatistik</string>
+    <string name="computer_fps">Bilder pro Sekunde</string>
+    <string name="computer_path">Verbindung</string>
+    <string name="computer_direct">Direkt</string>
+    <string name="computer_relay">Relay</string>
+    <string name="computer_rtt">Umlaufzeit</string>
+    <string name="computer_ms">%1$d ms</string>
+    <string name="computer_clipboard">Zwischenablage</string>
+    <string name="computer_clip_hint">Sende jeweils einen kopierten Eintrag. Text bis 1 MiB, PNG bis 16 MiB oder eine Datei bis 64 MiB. Füge den Inhalt dann am Computer ein.</string>
+    <string name="computer_clip_send">An Computer senden</string>
+    <string name="computer_clip_receive">Auf Smartphone kopieren</string>
+    <string name="computer_clip_text">Text</string>
+    <string name="computer_clip_waiting">Warten auf die Zwischenablage. Entsperre den Computer, um fortzufahren.</string>
+    <string name="computer_clip_empty">Kopiere etwas Neues am Computer, um es hier zu empfangen.</string>
+    <string name="computer_clip_sent">Auf den Computer kopiert.</string>
+    <string name="computer_clip_failed">Übertragung fehlgeschlagen. Prüfe die Zwischenablage und versuche es erneut.</string>
+</resources>

@@ -27,6 +27,7 @@ import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -273,6 +274,7 @@ internal fun rememberDocumentActions(
     chatReturn: ArtifactChatReturnChannel? = null,
 ): ChatArtifactDocumentActions {
     val context = LocalContext.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val sharedMermaid = LocalConversationMermaidRenderer.current
     val mermaid =
         sharedMermaid
@@ -413,8 +415,11 @@ internal fun rememberDocumentActions(
                 when (link) {
                     is ConversationLink.Web -> {
                         val destination = model.parseArtifact(link)
-                        if (destination != null) openArtifact(destination, focus)
-                        else if (!openWebLink(context, link.url)) export.onBrowserLaunchFailure()
+                        if (destination != null) {
+                            openArtifact(destination, focus)
+                        } else if (!openWebLink(context, link.url, authenticatedWebOpener)) {
+                            export.onBrowserLaunchFailure()
+                        }
                     }
                     is ConversationLink.Chat -> {
                         if (

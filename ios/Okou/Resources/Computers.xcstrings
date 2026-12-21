@@ -18,23 +18,6 @@
         }
       }
     },
-    "Across your chats, the agent can run commands, access files and the network, control this computer and view resource usage.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在你的所有聊天中，Agent 可以执行命令、访问文件和网络、控制这台电脑并查看资源用量。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在你的所有聊天中，Agent 可以執行命令、訪問檔案和網路、控制這臺電腦並檢視資源用量。"
-          }
-        }
-      }
-    },
     "Across your chats, the agent can use this computer’s available controls, including commands, files, desktop and resource usage. Network access won’t change.": {
       "extractionState": "manual",
       "localizations": {
@@ -917,6 +900,23 @@
         }
       }
     },
+    "Couldn’t start Picture in Picture.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开启画中画。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開啟子母畫面。"
+          }
+        }
+      }
+    },
     "Desktop": {
       "extractionState": "manual",
       "localizations": {
@@ -968,6 +968,23 @@
         }
       }
     },
+    "End Picture in Picture?": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束当前画中画？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束目前的子母畫面？"
+          }
+        }
+      }
+    },
     "End terminal": {
       "extractionState": "manual",
       "localizations": {
@@ -998,6 +1015,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "為所有人結束這個終端？"
+          }
+        }
+      }
+    },
+    "End viewing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束观看"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束觀看"
           }
         }
       }
@@ -1219,6 +1253,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "我的電腦"
+          }
+        }
+      }
+    },
+    "Network access": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络访问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路存取"
           }
         }
       }
@@ -1654,6 +1705,23 @@
         }
       }
     },
+    "Start Picture in Picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启画中画"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟子母畫面"
+          }
+        }
+      }
+    },
     "Status unavailable": {
       "extractionState": "manual",
       "localizations": {
@@ -1684,6 +1752,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止授權，改為每次先問我"
+          }
+        }
+      }
+    },
+    "Stop network access": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止网络访问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止網路存取"
           }
         }
       }

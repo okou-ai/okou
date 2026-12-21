@@ -8,25 +8,35 @@ import kotlinx.coroutines.flow.asStateFlow
 internal const val Avc = 1
 internal const val Hevc = 2
 
+// On the reliable stream both Mac and Linux choose 1080p for Auto.
+internal enum class CaptureLimit(val bits: Int, val width: Int, val height: Int) {
+    Auto(0, 1920, 1080),
+    FullHd(8, 1920, 1080),
+    Qhd(16, 2560, 1440),
+    UltraHd(24, 3840, 2160),
+}
+
 internal data class DisplaySpec(val width: Int, val height: Int, val codec: Int) {
     val aspect: Float
         get() = width.toFloat() / height
 }
 
-internal suspend fun ComputerStream.negotiateDesktop(codecs: Int): DisplaySpec {
+internal suspend fun ComputerStream.negotiateDesktop(
+    codecs: Int,
+    limit: CaptureLimit = CaptureLimit.FullHd,
+): DisplaySpec {
     handshake {
         if (codecs == 0 || !read(4).contentEquals("OKS2".encodeToByteArray())) {
             throw SessionException(ViewerFailure.Unsupported)
         }
-        // 1080p ceiling. Use the reliable tunnel and the cursor captured in the image.
-        write(byteArrayOf((codecs or 8).toByte()))
+        write(byteArrayOf((codecs or limit.bits).toByte()))
     }
     // The host allows 90 seconds for capture setup, including the Wayland consent dialog.
     val header = ByteBuffer.wrap(handshake(timeoutMillis = 90_000) { read(6) })
     val width = header.short.toInt() and 0xffff
     val height = header.short.toInt() and 0xffff
     val codec = header.get().toInt()
-    require(width in 1..3840 && height in 1..2160)
+    require(width in 1..limit.width && height in 1..limit.height)
     require((codec == Avc || codec == Hevc) && (codec and codecs) != 0)
     handshake { write(ByteArray(4)) }
     return DisplaySpec(width, height, codec)

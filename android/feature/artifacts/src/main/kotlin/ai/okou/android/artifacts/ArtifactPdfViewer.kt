@@ -19,6 +19,7 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.showFeedbackFailure
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -202,15 +203,7 @@ fun interface PdfExternalLinkLauncher {
     fun launch(context: Context, link: PdfExternalLink): Boolean
 }
 
-val LocalPdfExternalLinkLauncher =
-    staticCompositionLocalOf<PdfExternalLinkLauncher> {
-        PdfExternalLinkLauncher { context, link ->
-            when (link) {
-                is PdfExternalLink.Web -> openWebLink(context, link.url)
-                is PdfExternalLink.Mail -> openMailLink(context, link.uri)
-            }
-        }
-    }
+val LocalPdfExternalLinkLauncher = staticCompositionLocalOf<PdfExternalLinkLauncher?> { null }
 
 private sealed interface PdfDocumentLoadState {
     data object Loading : PdfDocumentLoadState
@@ -262,6 +255,7 @@ fun PdfViewerPage(
     val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
     val textSearchSupported = LocalPdfTextSearchSupported.current
     val linkLauncher = LocalPdfExternalLinkLauncher.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val snackbar = chrome.shareSnackbar ?: remember { SnackbarHostState() }
     val currentOnFeedback by rememberUpdatedState(chrome.onFeedback)
     fun reportLinkError(@StringRes messageRes: Int) {
@@ -822,7 +816,17 @@ fun PdfViewerPage(
             onDismiss = { pendingExternalLink = null },
             onConfirm = {
                 pendingExternalLink = null
-                if (!linkLauncher.launch(context, link)) {
+                val opened =
+                    if (linkLauncher != null) {
+                        linkLauncher.launch(context, link)
+                    } else {
+                        when (link) {
+                            is PdfExternalLink.Web ->
+                                openWebLink(context, link.url, authenticatedWebOpener)
+                            is PdfExternalLink.Mail -> openMailLink(context, link.uri)
+                        }
+                    }
+                if (!opened) {
                     reportLinkError(
                         when (link) {
                             is PdfExternalLink.Web -> UiR.string.browser_unavailable

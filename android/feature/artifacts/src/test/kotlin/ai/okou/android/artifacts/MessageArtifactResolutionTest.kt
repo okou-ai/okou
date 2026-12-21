@@ -7,6 +7,7 @@ import android.graphics.Color
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -367,6 +368,154 @@ class MessageArtifactResolutionTest {
             model.select(pubUrl)
             val pub = model.observePreview(pubUrl).first { it?.info?.browserUrl != null }
             assertEquals(pubUrl, pub?.info?.browserUrl?.toString())
+        }
+
+    @Test
+    fun catalogHostedWebsiteResolvesSignedPreviewBrowserUrlAndPreservesCatalogThumbnail() =
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
+            val privateId = "10000000-1000-4000-8000-000000000501"
+            val publicId = "10000000-1000-4000-8000-000000000502"
+            val catalogCover = api.server.url("/artifact-bytes/catalog-cover.png").toString()
+            val coverBytes = pngBytes(8)
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/$privateId" ->
+                        artifactJsonResponse(
+                            """{"id":"$privateId","title":"Private Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$catalogCover"},"sourceChatThreadId":null,"site":{"id":"$privateId","slug":"private-site","publicSlug":"private-site","url":"https://private-site.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        )
+                    "/api/host/sites/private-site/preview" ->
+                        artifactJsonResponse(
+                            """{"url":"https://pv-private-site.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
+                        )
+                    "/api/artifacts/catalog/$publicId" ->
+                        artifactJsonResponse(
+                            """{"id":"$publicId","title":"Public Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$publicId","slug":"public-site","publicSlug":"public-site","url":"https://public-site.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        )
+                    "/api/host/sites/public-site/preview" ->
+                        artifactJsonResponse(
+                            """{"url":"https://public-site.okou.app/","expiresAt":null,"previewImageUrl":null}""",
+                        )
+                    "/artifact-bytes/catalog-cover.png" -> pngResponse(coverBytes)
+                    else -> null
+                }
+            }
+
+            model.select(privateId)
+            val priv =
+                model.observePreview(privateId).first {
+                    it?.content is ArtifactContent.WebsiteCover
+                }
+            assertEquals("https://pv-private-site.okou.app/", priv?.info?.browserUrl?.toString())
+            assertEquals(catalogCover, priv?.info?.item?.thumbnail)
+            assertEquals(
+                "https://private-site.okou.app/",
+                (priv?.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
+            )
+
+            model.select(publicId)
+            val pub =
+                model.observePreview(publicId).first { it?.content is ArtifactContent.WebsiteCover }
+            assertEquals("https://public-site.okou.app/", pub?.info?.browserUrl?.toString())
+        }
+
+    @Test
+    fun catalogLegacyHostedWebsiteSkipsSitePreviewAndPreservesBrowserUrl() =
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
+            val legacyId = "10000000-1000-4000-8000-000000000505"
+            val catalogCover = api.server.url("/artifact-bytes/legacy-cover.png").toString()
+            val coverBytes = pngBytes(8)
+            val previewCalls = AtomicInteger()
+            api.commandResponse = { req ->
+                val path = req.requestUrl?.encodedPath.orEmpty()
+                when {
+                    path == "/api/artifacts/catalog/$legacyId" ->
+                        artifactJsonResponse(
+                            """{"id":"$legacyId","title":"Legacy Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$catalogCover"},"sourceChatThreadId":null,"site":{"id":"$legacyId","slug":"legacy-site","publicSlug":"legacy-site","url":"https://legacy-site.sites.vm0.io/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        )
+                    path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
+                        previewCalls.incrementAndGet()
+                        MockResponse().setResponseCode(404)
+                    }
+                    path == "/artifact-bytes/legacy-cover.png" -> pngResponse(coverBytes)
+                    else -> null
+                }
+            }
+
+            model.select(legacyId)
+            val loaded =
+                model.observePreview(legacyId).first { it?.content is ArtifactContent.WebsiteCover }
+            assertEquals(0, previewCalls.get())
+            assertEquals("https://legacy-site.sites.vm0.io/", loaded?.info?.browserUrl?.toString())
+            assertEquals(catalogCover, loaded?.info?.item?.thumbnail)
+        }
+
+    @Test
+    fun catalogHostedPresentationResolvesSignedPreviewBrowserUrlOnceAndRefreshesInForeground() =
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
+            val privateId = "10000000-1000-4000-8000-000000000503"
+            val publicId = "10000000-1000-4000-8000-000000000504"
+            val privateGrants = AtomicInteger()
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/$privateId" ->
+                        artifactJsonResponse(
+                            """{"id":"$privateId","title":"Private Deck","kind":"presentation","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$privateId","slug":"private-deck","publicSlug":"private-deck","url":"https://private-deck.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        )
+                    "/api/host/sites/private-deck/preview" -> {
+                        val n = privateGrants.incrementAndGet()
+                        artifactJsonResponse(
+                            """{"url":"https://pv-private-deck-$n.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
+                        )
+                    }
+                    "/api/artifacts/catalog/$publicId" ->
+                        artifactJsonResponse(
+                            """{"id":"$publicId","title":"Public Deck","kind":"presentation","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$publicId","slug":"public-deck","publicSlug":"public-deck","url":"https://public-deck.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        )
+                    "/api/host/sites/public-deck/preview" ->
+                        artifactJsonResponse(
+                            """{"url":"https://pv-public-deck.okou.app/","expiresAt":null,"previewImageUrl":null}""",
+                        )
+                    else -> null
+                }
+            }
+
+            model.select(privateId)
+            val first =
+                model.observePreview(privateId).first {
+                    it?.content is ArtifactContent.HostedPresentation
+                }
+            assertEquals(1, privateGrants.get())
+            assertEquals(
+                "https://pv-private-deck-1.okou.app/",
+                (first?.content as? ArtifactContent.HostedPresentation)?.url?.toString(),
+            )
+            assertEquals("https://pv-private-deck-1.okou.app/", first?.info?.browserUrl?.toString())
+            assertEquals(
+                "https://private-deck.okou.app/",
+                (first?.linkSource as? ArtifactLinkSource.Website)?.address?.toString(),
+            )
+
+            model.pause()
+            model.resume()
+            val refreshed =
+                model.observePreview(privateId).first {
+                    it?.info?.browserUrl?.toString() == "https://pv-private-deck-2.okou.app/"
+                }
+            assertEquals(2, privateGrants.get())
+            assertEquals(
+                "https://pv-private-deck-2.okou.app/",
+                (refreshed?.content as? ArtifactContent.HostedPresentation)?.url?.toString(),
+            )
+
+            model.select(publicId)
+            val pub =
+                model.observePreview(publicId).first {
+                    it?.content is ArtifactContent.HostedPresentation
+                }
+            assertEquals("https://public-deck.okou.app/", pub?.info?.browserUrl?.toString())
         }
 
     @Test
