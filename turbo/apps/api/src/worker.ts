@@ -1,9 +1,14 @@
 import { tracing } from "cloudflare:workers";
-import type { ExecutionContext, Hyperdrive } from "@cloudflare/workers-types";
+import type {
+  ExecutionContext,
+  Hyperdrive,
+  ScheduledController,
+} from "@cloudflare/workers-types";
 import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
+import cronSchedules from "../cron-schedules.json";
 import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
@@ -110,6 +115,42 @@ function workerFetch(
   });
 }
 
+interface CronContext extends Pick<ExecutionContext, "waitUntil"> {
+  readonly exports: { readonly default: Pick<typeof globalThis, "fetch"> };
+}
+
+async function dispatchCron(context: CronContext, path: string): Promise<void> {
+  // A loopback fetch gives each job its own request runtime and Hyperdrive
+  // connections, and never sends the cron credential over the public network.
+  const url = new URL(path, env("OKOU_API_BACKEND_URL"));
+  const response = await context.exports.default.fetch(url.href, {
+    headers: { Authorization: `Bearer ${env("CRON_SECRET")}` },
+    redirect: "manual",
+  });
+  await response.arrayBuffer();
+  if (!response.ok) {
+    throw new Error(`Cron ${path} returned HTTP ${response.status}`);
+  }
+}
+
+function scheduled(
+  controller: ScheduledController,
+  _bindings: WorkerBindings,
+  context: CronContext,
+): void {
+  // A failed request must not replay successful siblings in the same tick.
+  controller.noRetry();
+  const jobs = Object.entries(cronSchedules).filter(([, schedule]) => {
+    return schedule === controller.cron;
+  });
+  if (jobs.length === 0) {
+    throw new Error(`Unknown cron schedule: ${controller.cron}`);
+  }
+  for (const [path] of jobs) {
+    context.waitUntil(dispatchCron(context, path));
+  }
+}
+
 // Workers Logs and traces observe this entry natively; Sentry is not
 // initialized here, so shared captureException calls are no-ops.
-export default { fetch: workerFetch };
+export default { fetch: workerFetch, scheduled };

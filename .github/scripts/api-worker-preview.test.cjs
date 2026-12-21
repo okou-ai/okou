@@ -519,6 +519,7 @@ test("preview binds native exports without a destination credential in the Worke
   const { hyperdrive, outputFile } = deploymentFixture(t);
   const { config, runtime } = await captureDeployment(t, "deploy");
   assert.equal(config.placement, undefined);
+  assert.deepEqual(config.triggers.crons, []);
   assert.deepEqual(config.hyperdrive, [
     { binding: "HYPERDRIVE", id: hyperdrive.id },
   ]);
@@ -560,6 +561,7 @@ test("staging keeps its private credential and Google identity separate from the
   const { config, runtime } = await captureDeployment(t, "deploy");
   assert.equal(config.name, "okou-api-preview-staging");
   assert.equal(config.placement, undefined);
+  assert.deepEqual(config.triggers.crons, []);
   assertExports(config.observability, "okou-api-dev", 1);
   assert.deepEqual(config.mtls_certificates, [
     { binding: "GCP_MTLS", certificate_id: "c".repeat(32) },
@@ -575,7 +577,21 @@ test("staging keeps its private credential and Google identity separate from the
   assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
 });
 
+const schedulesUrl = `${cfBase}/workers/scripts/okou-api-production/schedules`;
+const schedules = require("../../turbo/apps/api/cron-schedules.json");
+const productionCrons = [...new Set(Object.values(schedules))];
+
 function productionFixture(t, { existing = false, ...environment } = {}) {
+  server.use(
+    http.get(schedulesUrl, () =>
+      HttpResponse.json({
+        success: true,
+        result: {
+          schedules: productionCrons.toReversed().map((cron) => ({ cron })),
+        },
+      }),
+    ),
+  );
   const provider =
     "projects/123456789/locations/global/workloadIdentityPools/api-production/providers/x509";
   const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
@@ -658,6 +674,19 @@ test("production succeeds on the third retry with a single build and Hyperdrive 
   );
 });
 
+test("missing production Cron Triggers fail verification without repeating the upload", async (t) => {
+  const { outputFile } = productionFixture(t);
+  server.use(
+    http.get(schedulesUrl, () =>
+      HttpResponse.json({ success: true, result: { schedules: [] } }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(main("deploy-production"), /Cron Triggers/);
+  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.equal(fs.existsSync(outputFile), false);
+});
+
 test("a failed upload that created the production tag cannot duplicate rollback history", async (t) => {
   const { releaseRuntime, outputFile } = productionFixture(t);
   server.use(
@@ -697,7 +726,7 @@ test("production updates a paginated database binding and publishes the tagged r
   assert.deepEqual(config.placement, { region: "aws:us-west-2" });
   assert.equal(config.workers_dev, true);
   assert.deepEqual(config.routes, []);
-  assert.deepEqual(config.triggers.crons, []);
+  assert.deepEqual(config.triggers.crons, productionCrons);
   assertExports(config.observability, "okou-api-prod", 0.1);
   assert.deepEqual(config.hyperdrive, [
     { binding: "HYPERDRIVE", id: hyperdrive.id },

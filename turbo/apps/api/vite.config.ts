@@ -1,7 +1,6 @@
 import build from "@hono/vite-build/vercel";
 import { defineConfig } from "vite";
 
-import vercelConfig from "./vercel.json";
 import { API_INVOCATION_MAX_DURATION_SECONDS } from "./src/lib/invocation-budget";
 
 export default defineConfig({
@@ -29,13 +28,7 @@ export default defineConfig({
         return `export default getRequestListener(${appName}.fetch)`;
       },
       vercel: {
-        // Hono currently builds one function for all routes. Its independent
-        // Morning Brief waitUntil invocations need a platform deadline beyond
-        // the 180s per-owner budget; the cron retains its own 45s bound.
         function: { maxDuration: API_INVOCATION_MAX_DURATION_SECONDS },
-        config: {
-          crons: vercelConfig.crons,
-        },
       },
     }),
   ],
