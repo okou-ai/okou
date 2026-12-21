@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
@@ -295,7 +296,7 @@ internal class ConversationCardStartupRootTest {
         val connect =
             hasText(app.getString(ConnectorsR.string.connector_connect)) and hasClickAction()
         compose.waitUntilExactlyOneExists(connect, 5_000)
-        compose.onNode(connect).performClick()
+        compose.onNode(connect).performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("connector-sheet"), 5_000)
     }
 }
