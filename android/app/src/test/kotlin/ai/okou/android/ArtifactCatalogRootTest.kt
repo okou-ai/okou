@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -135,7 +136,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 internal abstract class ArtifactCatalogRootTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    protected open val composeConfig = ComposeUiTestConfig()
+    @get:Rule val compose by lazy { createAndroidComposeRule<MainActivity>(composeConfig) }
     internal val app
         get() = compose.activity.application as ChatListApplication
 
