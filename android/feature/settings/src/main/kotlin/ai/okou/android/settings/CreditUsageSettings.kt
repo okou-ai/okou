@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.CoalescedReadController
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,17 +75,17 @@ class CreditUsageSettings(
     private var foreground = true
     private var isAdmin = false
     private val myRead =
-        SettingsReadController(scope, ::canReadMine, onSessionFailure) {
+        CoalescedReadController(scope, ::canReadMine, onSessionFailure) {
             mutable.update {
                 it.copy(myData = it.myData.withoutActiveRead(), mySyncPending = false)
             }
         }
     private val pageRead =
-        SettingsReadController(scope, ::canReadMine, onSessionFailure) {
+        CoalescedReadController(scope, ::canReadMine, onSessionFailure) {
             mutable.update { it.copy(loadingMore = false) }
         }
     private val teamRead =
-        SettingsReadController(
+        CoalescedReadController(
             scope,
             { canRead() && isAdmin && mutable.value.selectedTab == CreditUsageTab.Team },
             onSessionFailure,
@@ -236,7 +237,7 @@ class CreditUsageSettings(
                 mySnapshots.put(query, merged)
                 mutable.update { it.copy(myData = SettingsRead(merged), loadingMore = false) }
             },
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) {
                     mySnapshots.clear()
                     mutable.update {
@@ -382,7 +383,7 @@ class CreditUsageSettings(
                 mySnapshots.put(query, result)
                 mutable.update { it.copy(myData = SettingsRead(result), mySyncPending = false) }
             },
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) mySnapshots.clear()
                 val failed = mutable.value.myData.failedRead(denied)
                 mutable.update { it.copy(myData = failed, mySyncPending = false) }
@@ -401,7 +402,7 @@ class CreditUsageSettings(
                 teamSnapshots.put(query, result)
                 mutable.update { it.copy(teamData = SettingsRead(result)) }
             },
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) teamSnapshots.clear()
                 val failed = mutable.value.teamData.failedRead(denied)
                 mutable.update { it.copy(teamData = failed) }

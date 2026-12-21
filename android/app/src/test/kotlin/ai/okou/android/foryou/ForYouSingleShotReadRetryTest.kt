@@ -55,16 +55,25 @@ class ForYouSingleShotReadRetryTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private class Service : ForYouService {
+        var unreadRead: suspend () -> Long = { 0L }
+        var unreadAttempts = 0
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
+        var cardsAttempts = 0
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
         var mark: suspend (String) -> Unit = {}
         var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
 
-        override suspend fun unreadCount(): Long = 0L
+        override suspend fun unreadCount(): Long {
+            unreadAttempts++
+            return unreadRead()
+        }
 
-        override suspend fun cards(): ForYouCards = cardsRead()
+        override suspend fun cards(): ForYouCards {
+            cardsAttempts++
+            return cardsRead()
+        }
 
         override suspend fun markRead(id: String) = mark(id)
 
@@ -156,6 +165,90 @@ class ForYouSingleShotReadRetryTest {
         assertEquals(2, reads)
         assertEquals(listOf("first", "second"), feedback)
     }
+
+    @Test
+    fun summary403ClearsUnreadCountAndStopsCoalescedSummaryReruns() = check { service, model ->
+        service.unreadRead = { 4L }
+        service.cardsRead = { cards(suggestion("a"), suggestion("b")) }
+        model.foreground(true)
+        model.visible(true)
+        runCurrent()
+        assertEquals(4L, model.state.value.unreadCount)
+        assertEquals(1, service.unreadAttempts)
+
+        val deniedGate = CompletableDeferred<Unit>()
+        service.unreadRead = {
+            deniedGate.await()
+            throw ApiFailure.Http(403, null, null, null)
+        }
+        model.shown("a")
+        runCurrent()
+        assertEquals(2, service.unreadAttempts)
+        // Queue a coalesced summary rerun while the first summary read is in flight.
+        model.browse("a", 1)
+        model.shown("b")
+        runCurrent()
+        assertEquals(2, service.unreadAttempts)
+
+        deniedGate.complete(Unit)
+        runCurrent()
+        assertEquals(2, service.unreadAttempts)
+        assertEquals(0L, model.state.value.unreadCount)
+    }
+
+    @Test
+    fun deck403ClearsUnreadCountAndStopsCoalescedDeckRerunsOnColdAndWarmStates() =
+        check { service, model ->
+            // Cold open (cards == null) with a prior unread badge: 403 clears unreadCount, sets
+            // readFailed, and does not replay queued deckDirty reruns.
+            service.unreadRead = { 3L }
+            model.foreground(true)
+            runCurrent()
+            assertEquals(3L, model.state.value.unreadCount)
+
+            val coldGate = CompletableDeferred<Unit>()
+            service.cardsRead = {
+                coldGate.await()
+                throw ApiFailure.Http(403, null, null, null)
+            }
+            model.visible(true)
+            runCurrent()
+            assertEquals(1, service.cardsAttempts)
+            model.load()
+            runCurrent()
+            assertEquals(1, service.cardsAttempts)
+
+            coldGate.complete(Unit)
+            runCurrent()
+            assertEquals(1, service.cardsAttempts)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+
+            // Warm deck (cards != null): 403 evicts cards, clears unreadCount, and stops queued
+            // deckDirty reruns.
+            service.unreadRead = { 2L }
+            service.cardsRead = { cards(suggestion("live")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertEquals(2L, model.state.value.unreadCount)
+            assertEquals(1, model.state.value.cards?.size)
+
+            val warmGate = CompletableDeferred<Unit>()
+            service.cardsRead = {
+                warmGate.await()
+                throw ApiFailure.Http(403, null, null, null)
+            }
+            model.load()
+            runCurrent()
+            val attemptsBeforeRelease = service.cardsAttempts
+            model.load()
+            warmGate.complete(Unit)
+            runCurrent()
+            assertEquals(attemptsBeforeRelease, service.cardsAttempts)
+            assertEquals(emptyList<ForYouCard>(), model.state.value.cards)
+            assertEquals(0L, model.state.value.unreadCount)
+        }
 
     private fun TestScope.step(ms: Long) {
         advanceTimeBy(ms)

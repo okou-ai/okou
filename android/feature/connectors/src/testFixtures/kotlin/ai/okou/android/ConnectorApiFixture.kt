@@ -215,7 +215,11 @@ class ConnectorApiFixture(
     @Volatile var icons: Map<String, FixtureConnectorIcon> = emptyMap()
     @Volatile var discoveryRequested = CountDownLatch(1)
     @Volatile var discoveryGate: CountDownLatch? = null
+    @Volatile var detailRequested: CountDownLatch? = null
     @Volatile var detailReplyGate: CountDownLatch? = null
+    val detailRequests = AtomicInteger()
+    val firewallCatalogRequests = AtomicInteger()
+    val filteredDiscoveryRequests = AtomicInteger()
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
@@ -479,6 +483,7 @@ class ConnectorApiFixture(
                             url.pathSegments.getOrNull(1) == "connector-catalog" &&
                             url.pathSegments.getOrNull(3) == "permissions"
                     ) {
+                        firewallCatalogRequests.incrementAndGet()
                         val gate = firewallCatalogGate
                         firewallCatalogStarted?.countDown()
                         gate?.await()
@@ -492,6 +497,10 @@ class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
+                        val category = url.queryParameter("category")
+                        if (keyword != null || category != null) {
+                            filteredDiscoveryRequests.incrementAndGet()
+                        }
                         discoveryRequested.countDown()
                         discoveryGate?.await()
                         if (failDiscovery || failDiscoveryForKeyword?.invoke(keyword) == true) {
@@ -501,7 +510,6 @@ class ConnectorApiFixture(
                             }
                             return response
                         }
-                        val category = url.queryParameter("category")
                         if (denyDefaultDiscovery && keyword == null && category == null)
                             return rejected(403)
                         val unavailable = unavailableCatalogSlugs
@@ -571,8 +579,11 @@ class ConnectorApiFixture(
                     if (url.encodedPath == "/api/connector-account-access/policies") {
                         policyReadReplyGate?.await()
                     }
-                    if (url.pathSegments.size == 3 && url.pathSegments[1] == "connector-catalog")
+                    if (url.pathSegments.size == 3 && url.pathSegments[1] == "connector-catalog") {
+                        detailRequests.incrementAndGet()
+                        detailRequested?.countDown()
                         detailReplyGate?.await()
+                    }
                     if (request.method == "POST" && url.encodedPath == DEVICE_POLL_PATH) {
                         devicePollReplyStarted.countDown()
                         devicePollReplyGate?.await()

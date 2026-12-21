@@ -328,6 +328,15 @@ fun WorkspaceSettingsFeedback(
                         it::dismissCatalogFailure,
                     )
                 }
+            SettingsDestination.FeatureSwitches -> {
+                val featureState by model.featureSwitches.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    featureState.catalog.refreshFailure,
+                    R.string.settings_feature_switches_refresh_failed,
+                    model.featureSwitches::dismissRefreshFailure,
+                )
+            }
             else -> null
         }
     PaneFeedback(
@@ -370,8 +379,6 @@ private val SettingsNotice.message: Int
                 R.string.settings_account_reset_nothing
             SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
             SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
-            SettingsNotice.FeatureSwitchRefreshFailed ->
-                R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
             SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed

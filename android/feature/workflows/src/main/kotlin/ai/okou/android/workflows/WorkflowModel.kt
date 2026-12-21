@@ -5,6 +5,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedReadController
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.workflows.ChatWorkflow
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
@@ -293,7 +294,16 @@ class WorkflowModel(
     private val chat = MutableStateFlow(ChatAutomationState())
     internal val chatAutomations = chat.asStateFlow()
     private var chatRead: Job? = null
-    private var detailLoad: Job? = null
+    private val detailRead =
+        CoalescedReadController(
+            viewModelScope,
+            { authorized() && selected != null },
+            ::reportSessionFailure,
+        ) {
+            if (mutable.value.detailReadStart != null) {
+                mutable.value = mutable.value.copy(detailReadStart = null)
+            }
+        }
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
@@ -534,9 +544,8 @@ class WorkflowModel(
             rulesRead.cancel()
             loadDirectoryRules()
         }
-        if (selected == workflowId && detailLoad?.isActive == true) {
-            cancelDetailRead()
-            loadDetail(workflowId)
+        if (selected == workflowId && detailRead.running) {
+            loadDetail(workflowId, supersede = true)
         }
     }
 
@@ -597,11 +606,7 @@ class WorkflowModel(
     }
 
     private fun cancelDetailRead() {
-        detailLoad?.cancel()
-        detailLoad = null
-        if (mutable.value.detailReadStart != null) {
-            mutable.value = mutable.value.copy(detailReadStart = null)
-        }
+        detailRead.cancel()
     }
 
     private fun invalidateCachedDetail(id: String) {
@@ -741,8 +746,14 @@ class WorkflowModel(
                 publishDirectoryRules(directory, catalog, updates)
             },
             denied = {
-                mutable.value =
-                    mutable.value.copy(rules = null, rulesFailure = WorkflowReadFailure.Unavailable)
+                ruleStore.clearDirectory()
+                publishRules(
+                    mutable.value.copy(
+                        rules = null,
+                        rulesFailure = WorkflowReadFailure.Unavailable,
+                    ),
+                    directoryLoaded = false,
+                )
             },
             failure = { mutable.value = mutable.value.copy(rulesFailure = it) },
         )
@@ -908,60 +919,66 @@ class WorkflowModel(
             )
     }
 
-    private fun loadDetail(id: String) {
-        if (detailLoad?.isActive == true) return
-        val state = mutable.value
-        val failure = state.detailFailure.whileReading(state.detail != null)
-        if (
-            failure != state.detailFailure ||
-                state.toggles.any { it.value.phase == WorkflowTogglePhase.Unconfirmed }
-        ) {
-            mutable.value =
-                state.copy(
-                    detailFailure = failure,
-                    toggles =
-                        state.toggles.mapValues { (_, toggle) ->
-                            if (toggle.phase == WorkflowTogglePhase.Unconfirmed)
-                                toggle.copy(phase = WorkflowTogglePhase.Checking)
-                            else toggle
-                        },
-                )
-        }
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
+    private fun loadDetail(id: String, supersede: Boolean = false) {
+        if (selected != id) return
+        if (supersede) startDetailLoad(id, supersede = true)
+        else detailRead.invalidate { if (selected == id) startDetailLoad(id) }
+    }
+
+    private fun startDetailLoad(id: String, supersede: Boolean = false) {
+        var sequence = 0L
+        detailRead.start(
+            onStart = {
+                val state = mutable.value
+                val failure = state.detailFailure.whileReading(state.detail != null)
                 mutable.value =
-                    mutable.value.copy(
+                    state.copy(
                         detailReadStart = WorkflowReadStart(id, markContentReadStart(readClock)),
+                        detailFailure = failure,
+                        toggles =
+                            if (
+                                state.toggles.any {
+                                    it.value.phase == WorkflowTogglePhase.Unconfirmed
+                                }
+                            ) {
+                                state.toggles.mapValues { (_, toggle) ->
+                                    if (toggle.phase == WorkflowTogglePhase.Unconfirmed)
+                                        toggle.copy(phase = WorkflowTogglePhase.Checking)
+                                    else toggle
+                                }
+                            } else state.toggles,
                     )
-                retryReads(::publishDetailFailure) {
-                    val sequence = ++readSequence
-                    val response = read {
-                        operations.workflow(id).also {
-                            if (it.id != id) throw ApiFailure.IncompatibleResponse()
-                        }
-                    }
-                    if (!authorized() || selected != id) return@retryReads null
-                    val detail = response.getOrNull()
-                    val error = response.exceptionOrNull()
-                    when {
-                        error?.isAccessDeniedFailure() == true ||
-                            (error as? ApiFailure.Http)?.status == 404 ||
-                            detail?.official != null -> {
-                            recordDetailUpdate(id, null, sequence)
-                            publishUnavailableWorkflow(id)
-                            null
-                        }
-                        detail != null -> {
-                            publishDetail(detail, sequence)
-                            null
-                        }
-                        else -> error
-                    }
+            },
+            read = {
+                sequence = ++readSequence
+                operations.workflow(id).also {
+                    if (it.id != id) throw ApiFailure.IncompatibleResponse()
                 }
-                if (isActive) mutable.value = mutable.value.copy(detailReadStart = null)
-            }
-        detailLoad = job
-        job.start()
+            },
+            onSuccess = { detail ->
+                if (selected != id) return@start
+                if (detail.official != null) {
+                    detailRead.cancel()
+                    recordDetailUpdate(id, null, sequence)
+                    publishUnavailableWorkflow(id)
+                } else {
+                    publishDetail(detail, sequence)
+                }
+            },
+            onFailure = { _, denied ->
+                if (selected != id) return@start
+                if (denied) {
+                    recordDetailUpdate(id, null, sequence)
+                    publishUnavailableWorkflow(id)
+                } else {
+                    publishDetailFailure(WorkflowReadFailure.Failed(++readSequence))
+                }
+            },
+            supersede = supersede,
+            isAccessDenied = {
+                it.isAccessDeniedFailure() || (it as? ApiFailure.Http)?.status == 404
+            },
+        )
     }
 
     private fun publishUnavailableWorkflow(id: String) {
@@ -1368,7 +1385,7 @@ class WorkflowModel(
             if (rulesRead.job !== callerJob) rulesRead.invalidate() else rulesRead.receipt = null
             if (connectionsRead.job !== callerJob) connectionsRead.invalidate()
             else connectionsRead.receipt = null
-            if (detailLoad !== callerJob) cancelDetailRead()
+            detailRead.cancelUnless(callerJob)
             val retiringWrite = writeJob?.takeIf { it !== callerJob }
             val cancelledOtherWrite = retiringWrite != null
             if (cancelledOtherWrite) {

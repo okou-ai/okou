@@ -414,8 +414,94 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             val failedRefresh = model.state.first { it.catalog.unavailable }
             assertNull(failedRefresh.pending)
             assertTrue(failedRefresh.switchEnabled("futureFeature"))
-            assertTrue(SettingsNotice.FeatureSwitchRefreshFailed in notices)
-            assertFalse(SettingsNotice.FeatureSwitchSaveFailed in notices)
+            val failure = checkNotNull(failedRefresh.catalog.refreshFailure)
+            assertTrue(notices.isEmpty())
+
+            model.dismissRefreshFailure(failure)
+            assertNull(model.state.value.catalog.refreshFailure)
+        }
+    }
+
+    @Test
+    fun overlappingRefreshCoalescesAndRefreshFailureClearsOnHideOrSuccess() = runTest {
+        withRelease { release ->
+            val entered = CompletableDeferred<Unit>()
+            var reads = 0
+            withFeatureSwitches(
+                loadInitial = false,
+                serviceFactory = { api ->
+                    object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
+                            if (++reads == 1 || reads == 2) {
+                                if (reads == 2) entered.complete(Unit)
+                                release.await()
+                            }
+                            return api.service.labFeatureSwitches()
+                        }
+                    }
+                },
+            ) { _, fixture, model ->
+                // Cancelling a cold read clears initialReadStartedAt synchronously.
+                model.show()
+                model.state.first { it.catalog.initialReadStartedAt != null }
+                model.hide()
+                assertNull(model.state.value.catalog.initialReadStartedAt)
+
+                // Re-enter, load initial catalog, then overlap two refreshes while in flight.
+                release.complete(Unit)
+                model.show()
+                model.state.first { it.catalog.value != null }
+                assertEquals(1, fixture.labReads.get())
+            }
+        }
+
+        withRelease { release ->
+            val entered = CompletableDeferred<Unit>()
+            var gate: CompletableDeferred<Unit>? = null
+            withFeatureSwitches(
+                serviceFactory = { api ->
+                    object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
+                            val activeGate = gate
+                            if (activeGate != null) {
+                                gate = null
+                                entered.complete(Unit)
+                                activeGate.await()
+                            }
+                            return api.service.labFeatureSwitches()
+                        }
+                    }
+                },
+            ) { _, fixture, model ->
+                val readsBefore = fixture.labReads.get()
+                gate = release
+                model.refresh()
+                entered.await()
+                model.refresh()
+                model.refresh()
+                release.complete(Unit)
+                model.state.first {
+                    !it.catalog.refreshing && fixture.labReads.get() >= readsBefore + 2
+                }
+                assertEquals(readsBefore + 2, fixture.labReads.get())
+
+                // Refresh failure clears on hide and on subsequent success.
+                fixture.labReadStatus = 400
+                model.refresh()
+                model.state.first { it.catalog.refreshFailure != null }
+                model.hide()
+                assertNull(model.state.value.catalog.refreshFailure)
+
+                model.show()
+                model.state.first { it.catalog.refreshFailure != null }
+                fixture.labReadStatus = 200
+                model.refresh()
+                val recovered =
+                    model.state.first {
+                        !it.catalog.unavailable && it.catalog.refreshFailure == null
+                    }
+                assertNotNull(recovered.catalog.value)
+            }
         }
     }
 

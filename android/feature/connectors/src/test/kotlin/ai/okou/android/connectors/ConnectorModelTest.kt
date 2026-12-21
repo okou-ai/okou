@@ -778,6 +778,109 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             }
         }
     }
+
+    @Test
+    fun overlappingDetailAccountsMatchesAndPermissionCatalogCoalesceAndStopOn403() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val email = ConnectorBrowseFilter(null, "email")
+            model.setFilter(email)
+            model.await { it.matches?.entries?.data != null }
+            model.showPermissions()
+            model.await { it.permissions.data != null }
+
+            val detailBefore = fixture.detailRequests.get()
+            val accountsBefore = fixture.scopedAccountReads()
+            val matchesBefore = fixture.filteredDiscoveryRequests.get()
+            val catalogBefore = fixture.firewallCatalogRequests.get()
+
+            val detailStarted = CountDownLatch(1)
+            val catalogStarted = CountDownLatch(1)
+            val detailGate = CountDownLatch(1)
+            val accountsGate = CountDownLatch(1)
+            val discoveryGate = CountDownLatch(1)
+            val catalogGate = CountDownLatch(1)
+            fixture.detailRequested = detailStarted
+            fixture.firewallCatalogStarted = catalogStarted
+            fixture.detailReplyGate = detailGate
+            fixture.accountsReplyGate = accountsGate
+            fixture.discoveryGate = discoveryGate
+            fixture.firewallCatalogGate = catalogGate
+            try {
+                // Start one active refresh across all four read slots.
+                model.resume()
+                detailStarted.awaitReady()
+                catalogStarted.awaitReady()
+                withTimeout(5_000) {
+                    while (
+                        fixture.scopedAccountReads() < accountsBefore + 1 ||
+                            fixture.filteredDiscoveryRequests.get() < matchesBefore + 1
+                    ) {
+                        kotlinx.coroutines.delay(10)
+                    }
+                }
+
+                // Trigger overlapping refreshes while all four reads are active.
+                model.resume()
+                model.resume()
+
+                fixture.detailReplyGate = null
+                fixture.accountsReplyGate = null
+                fixture.discoveryGate = null
+                fixture.firewallCatalogGate = null
+                detailGate.countDown()
+                accountsGate.countDown()
+                discoveryGate.countDown()
+                catalogGate.countDown()
+
+                withTimeout(5_000) {
+                    while (
+                        fixture.detailRequests.get() < detailBefore + 2 ||
+                            fixture.scopedAccountReads() < accountsBefore + 2 ||
+                            fixture.filteredDiscoveryRequests.get() < matchesBefore + 2 ||
+                            fixture.firewallCatalogRequests.get() < catalogBefore + 2
+                    ) {
+                        kotlinx.coroutines.delay(10)
+                    }
+                }
+                assertEquals(detailBefore + 2, fixture.detailRequests.get())
+                assertEquals(accountsBefore + 2, fixture.scopedAccountReads())
+                assertEquals(matchesBefore + 2, fixture.filteredDiscoveryRequests.get())
+                assertEquals(catalogBefore + 2, fixture.firewallCatalogRequests.get())
+            } finally {
+                fixture.detailRequested = null
+                fixture.firewallCatalogStarted = null
+                fixture.detailReplyGate = null
+                fixture.accountsReplyGate = null
+                fixture.discoveryGate = null
+                fixture.firewallCatalogGate = null
+                detailGate.countDown()
+                accountsGate.countDown()
+                discoveryGate.countDown()
+                catalogGate.countDown()
+            }
+
+            // 403 on detail stops any queued coalesced detail rerun.
+            val deniedStart = CountDownLatch(1)
+            val deniedGate = CountDownLatch(1)
+            val detailBefore403 = fixture.detailRequests.get()
+            fixture.denyCatalogDetail = true
+            fixture.detailRequested = deniedStart
+            fixture.detailReplyGate = deniedGate
+            try {
+                model.resume()
+                deniedStart.awaitReady()
+                model.resume()
+                fixture.detailReplyGate = null
+                deniedGate.countDown()
+                model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
+                assertEquals(detailBefore403 + 1, fixture.detailRequests.get())
+            } finally {
+                fixture.denyCatalogDetail = false
+                fixture.detailRequested = null
+                fixture.detailReplyGate = null
+                deniedGate.countDown()
+            }
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

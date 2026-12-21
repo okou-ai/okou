@@ -139,6 +139,10 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
         }
     }
 
+    fun clearDirectory() {
+        groups.entries.removeAll { (_, group) -> !group.system }
+    }
+
     fun clear() {
         groups.clear()
         chats.clear()

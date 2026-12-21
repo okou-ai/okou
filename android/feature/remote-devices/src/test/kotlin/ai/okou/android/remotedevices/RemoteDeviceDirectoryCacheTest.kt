@@ -445,4 +445,117 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(RemoteDeviceDuration.defaultChoices, defaultDurations.availableDurations)
         assertTrue(defaultDurations.effectiveUnifiedAccess)
     }
+
+    @Test
+    fun forbiddenDirectoryAndCloudReadsStopQueuedCoalescedReruns() = runHarness { h ->
+        val dirGate = CompletableDeferred<Unit>()
+        val cloudGate = CompletableDeferred<Unit>()
+        h.service.listDevicesHandler = {
+            dirGate.await()
+            throw ApiFailure.Http(403, "FORBIDDEN", "Denied", null)
+        }
+        h.service.cloudUsageHandler = {
+            cloudGate.await()
+            throw ApiFailure.Http(403, "FORBIDDEN", "Denied", null)
+        }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(1, h.service.cloudUsageCalls)
+
+        // Queue coalesced reruns while both reads are in flight.
+        h.model.onExternalChange()
+        h.invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(devices = true, cloudUsage = true))
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(1, h.service.cloudUsageCalls)
+
+        dirGate.complete(Unit)
+        cloudGate.complete(Unit)
+        runCurrent()
+
+        assertEquals(1, h.service.listCalls)
+        assertEquals(1, h.service.cloudUsageCalls)
+        assertEquals(
+            RemoteDeviceDirectoryFailure.Unavailable,
+            h.model.uiState.value.directoryFailure,
+        )
+        assertTrue(h.model.uiState.value.cloudFailed)
+    }
+
+    @Test
+    fun retiredSessionOnUnauthenticatedReadSkipsFailurePublishAndQueuedRerun() = runHarness { h ->
+        var auth = true
+        val service = FakeService()
+        val gate = CompletableDeferred<Unit>()
+        service.listDevicesHandler = {
+            gate.await()
+            throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null)
+        }
+        val sessionFailures = mutableListOf<Exception>()
+        val model =
+            RemoteDeviceDirectoryModel(
+                service = service,
+                authorized = { auth },
+                snapshotClock = h.clock,
+                onSessionFailure = { error ->
+                    sessionFailures += error
+                    auth = false
+                },
+            )
+
+        model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        model.onExternalChange()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(1, service.listCalls)
+        assertEquals(1, sessionFailures.size)
+        assertNull(model.uiState.value.directoryFailure)
+        assertFalse(model.uiState.value.directoryRefreshing)
+    }
+
+    @Test
+    fun orgMembersExpireIndependentlyAfterTenMinutesEvenWhenDirectoryWasRefreshed() =
+        runHarness { h ->
+            val device = ownedDevice()
+            val firstMembers =
+                listOf(WorkspaceMemberSummary("u1", "alice@example.com", "Alice", null, "", false))
+            val secondMembers =
+                listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+            h.service.listDevicesHandler = { listOf(device) }
+            h.service.orgMembersHandler = { firstMembers }
+
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(firstMembers, h.model.uiState.value.orgMembers)
+            assertEquals(1, h.service.orgMemberCalls)
+
+            // Refresh directory at minute 6 while orgMembers is not refreshed.
+            h.clock += 6.minutes
+            h.model.onExternalChange()
+            runCurrent()
+            assertEquals(2, h.service.listCalls)
+            assertEquals(1, h.service.orgMemberCalls)
+
+            // At minute 11 (>10m since orgMembers, only 5m since directory), re-entry keeps
+            // directory
+            // fresh but expires stale orgMembers.
+            h.model.setOpen(open = false)
+            h.clock += 5.minutes
+            h.service.orgMembersHandler = { secondMembers }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            assertEquals(listOf(device), h.model.uiState.value.devices)
+            assertNull(h.model.uiState.value.orgMembers)
+
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(secondMembers, h.model.uiState.value.orgMembers)
+            assertEquals(2, h.service.orgMemberCalls)
+        }
 }

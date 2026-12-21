@@ -298,6 +298,40 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
     }
 
     @Test
+    fun overlappingRefreshCoalescesTrailingReadAndUsesStoreClockForInitialReadStart() = check {
+        val firstCold = service.holdRead()
+        val model = create()
+        model.open()
+        runCurrent()
+        val startedAt = checkNotNull(model.state.initialReadStartedAt)
+        advanceTimeBy(1_500)
+        assertEquals(1_500L, startedAt.elapsedNow().inWholeMilliseconds)
+        firstCold.completeNow(service.saved)
+        assertNull(model.state.initialReadStartedAt)
+
+        service.reads = 0
+        val inFlight = CompletableDeferred<PersonalInstructions>()
+        service.read = {
+            if (service.reads == 1) inFlight.await()
+            else service.saved.copy(content = "Coalesced latest", version = "v2")
+        }
+        model.refresh()
+        runCurrent()
+        assertEquals(1, service.reads)
+
+        // Overlapping refreshes while reading coalesce into one trailing read.
+        model.refresh()
+        model.refresh()
+        runCurrent()
+        assertEquals(1, service.reads)
+
+        inFlight.completeNow(service.saved)
+        assertEquals(2, service.reads)
+        assertEquals("Coalesced latest", model.state.content)
+        assertEquals("v2", model.state.saved?.version)
+    }
+
+    @Test
     fun backgroundRetriesKeepOpenContentButAccessLossEvictsIt() = check {
         val model = openModel()
         service.reads = 0

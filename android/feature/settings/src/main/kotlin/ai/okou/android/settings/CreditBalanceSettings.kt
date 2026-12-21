@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.CoalescedReadController
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeSource
@@ -135,7 +136,7 @@ class CreditBalanceSettings(
     private var restored = cache == null
 
     private val usagePackRead =
-        SettingsReadController(
+        CoalescedReadController(
             scope,
             { visible in creditBalanceDestinations && canReadPersisted() },
             onSessionFailure,
@@ -148,7 +149,7 @@ class CreditBalanceSettings(
             }
         }
     private val workspaceCreditsRead =
-        SettingsReadController(
+        CoalescedReadController(
             scope,
             { visible == SettingsDestination.CreditBalance && canReadPersisted() },
             onSessionFailure,
@@ -156,7 +157,7 @@ class CreditBalanceSettings(
             mutable.update { it.copy(workspaceCredits = it.workspaceCredits.withoutActiveRead()) }
         }
     private val orgMembersRead =
-        SettingsReadController(
+        CoalescedReadController(
             scope,
             { visible in adminMemberDestinations && authorized() },
             onSessionFailure,
@@ -328,7 +329,7 @@ class CreditBalanceSettings(
             },
             read = service::usagePackCredits,
             onSuccess = ::publishUsagePack,
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) {
                     saveUsagePack(null)
                     memberCreditsSnapshots.clear()
@@ -434,7 +435,7 @@ class CreditBalanceSettings(
                 }
                 saveWorkspaceCredits(ConfirmedSetting(summary, readAt))
             },
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) saveWorkspaceCredits(null)
                 val current = mutable.value
                 val failed =
@@ -476,7 +477,7 @@ class CreditBalanceSettings(
                 orgMembersSnapshots.put(Unit, members)
                 mutable.update { it.copy(orgMembers = SettingsRead(members)) }
             },
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) orgMembersSnapshots.clear()
                 val current = mutable.value
                 val failed =

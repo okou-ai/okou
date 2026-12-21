@@ -2465,4 +2465,70 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             completeAndRun(heldReload, confirmedFirst)
             assertEquals("Renamed release review", ui.detail?.displayName)
         }
+
+    @Test
+    fun directoryRules403EvictsNonSystemRulesWhilePreservingSystemRules() = workflowTest {
+        val regular = service.boundRule()
+        val system = service.systemRule()
+        service.chatRead = { listOf(regular, system) }
+        service.rulesRead = { listOf(service.automationItem(regular)) }
+        model.showChatAutomations("one")
+        runCurrent()
+        assertEquals(
+            setOf(regular.id, system.id),
+            model.chatAutomations.value.rules?.map { it.id }?.toSet(),
+        )
+        model.showChatAutomations(null)
+
+        showDirectory()
+        assertEquals(listOf(regular), rulesFor())
+
+        service.rulesRead = { throw httpError(403) }
+        reforeground()
+        assertEquals(WorkflowReadFailure.Unavailable, ui.rulesFailure)
+        assertNull(ui.rules)
+        showDirectory(false)
+
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(listOf(system), model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun overlappingDetailRefreshCoalescesOneTrailingReadAndStopsOn403() = workflowTest {
+        openWorkflow()
+        assertEquals(1, service.detailReads)
+
+        val firstGate = CompletableDeferred<WorkflowDetail>()
+        service.detailRead = {
+            if (service.detailReads == 2) firstGate.await()
+            else service.detail.copy(displayName = "Coalesced detail")
+        }
+        selectAndRun(workflowId, WorkflowTab.Automations)
+        assertEquals(2, service.detailReads)
+
+        // Overlapping refreshes while reading coalesce into one trailing read.
+        selectAndRun(workflowId, WorkflowTab.Instructions)
+        selectAndRun(workflowId, WorkflowTab.Automations)
+        assertEquals(2, service.detailReads)
+
+        completeAndRun(firstGate, service.detail)
+        assertEquals(3, service.detailReads)
+        assertEquals("Coalesced detail", ui.detail?.displayName)
+
+        // 403 clears any queued detail rerun.
+        val deniedGate = CompletableDeferred<Unit>()
+        service.detailRead = {
+            deniedGate.await()
+            throw httpError(403)
+        }
+        selectAndRun(workflowId, WorkflowTab.Instructions)
+        assertEquals(4, service.detailReads)
+        selectAndRun(workflowId, WorkflowTab.Automations)
+        release(deniedGate)
+        assertEquals(4, service.detailReads)
+        assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+        assertNull(ui.detail)
+    }
 }

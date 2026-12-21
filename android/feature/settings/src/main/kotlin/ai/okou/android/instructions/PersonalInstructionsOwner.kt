@@ -62,6 +62,7 @@ internal class PersonalInstructionsOwner(
     private var pendingJournal: Deferred<InstructionsCommit>? = null
     private var started = false
     private var refreshBeforeSave = false
+    private var pendingRefresh: Connection? = null
 
     fun attach(next: WorkspaceIdentity, connection: Connection) {
         if (identity != next) {
@@ -69,6 +70,7 @@ internal class PersonalInstructionsOwner(
             connections.forEach(Connection::retire)
             openPanels.clear()
             started = false
+            pendingRefresh = null
             // Keep the workspace draft and its journal. Older windows keep observing the
             // evicted flow and cannot read or change the replacement scope's confirmations.
             mutable =
@@ -86,6 +88,7 @@ internal class PersonalInstructionsOwner(
     }
 
     fun evictConfirmed() {
+        pendingRefresh = null
         operation?.let(::interrupt)
         val state = mutable.value
         if (
@@ -116,6 +119,7 @@ internal class PersonalInstructionsOwner(
 
     fun detach(connection: Connection): Boolean {
         closePanel(connection, clearFeedback = true)
+        if (pendingRefresh === connection) pendingRefresh = null
         operation?.takeIf { it.connection === connection }?.let(::interrupt)
         connections -= connection
         if (connections.isNotEmpty()) return false
@@ -231,7 +235,17 @@ internal class PersonalInstructionsOwner(
 
     fun refresh(connection: Connection) {
         val before = mutable.value
-        if (!connection.current() || before.busy) return
+        if (!connection.current()) return
+        if (before.busy) {
+            if (
+                before.request == InstructionsRequest.Reading ||
+                    before.request == InstructionsRequest.Refreshing
+            ) {
+                pendingRefresh = connection
+            }
+            return
+        }
+        pendingRefresh = null
         started = true
         val op = Operation(connection, before)
         operation = op
@@ -239,7 +253,7 @@ internal class PersonalInstructionsOwner(
             before.saved != null &&
                 (before.read == InstructionsRead.Ready ||
                     before.read == InstructionsRead.RefreshFailed)
-        val initialReadStartedAt = if (background) null else markContentReadStart()
+        val initialReadStartedAt = if (background) null else markContentReadStart(store.clock)
         mutable.value =
             before.copy(
                 request =
@@ -323,6 +337,7 @@ internal class PersonalInstructionsOwner(
             checkNotNull(before.draft).copy(base = checkNotNull(before.saved), attempted = true)
         val op = Operation(connection, before)
         val refresh = operation
+        pendingRefresh = null
         operation = op
         refresh?.job?.cancel()
         mutable.value =
@@ -411,6 +426,7 @@ internal class PersonalInstructionsOwner(
                     status >= 500
             replaceDraft(state.draft?.copy(attempted = false), next)
         } else mutable.value = next
+        if (unauthenticated || denied) pendingRefresh = null
         finish(op)
         if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
@@ -461,6 +477,7 @@ internal class PersonalInstructionsOwner(
                         nextPaneFeedbackOrder()
                     else null,
             )
+        if (unauthenticated || denied) pendingRefresh = null
         finish(op)
         if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
@@ -477,6 +494,12 @@ internal class PersonalInstructionsOwner(
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
         operation = null
+        val rerun =
+            if (!interrupted && reading) pendingRefresh.also { pendingRefresh = null }
+            else {
+                if (interrupted) pendingRefresh = null
+                null
+            }
         val interruptedRead = interrupted && reading && state.read != InstructionsRead.Unavailable
         val next =
             state.copy(
@@ -494,5 +517,6 @@ internal class PersonalInstructionsOwner(
             }
             else -> mutable.value = next
         }
+        if (rerun != null && rerun.current()) refresh(rerun)
     }
 }

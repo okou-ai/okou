@@ -8,6 +8,8 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.ForYouReceiptSnapshot
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
@@ -170,7 +172,11 @@ internal constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    if (error.isAuthorizationLostFailure()) summaryDirty = false
                     report(error)
+                    if (authorized() && error.isAccessDeniedFailure()) {
+                        mutable.update { it.copy(unreadCount = 0) }
+                    }
                 }
             } while (summaryDirty && foreground && authorized())
         }
@@ -228,17 +234,26 @@ internal constructor(
                     }
                 }
             if (error != null && canReadDeck()) {
+                if (error.isAuthorizationLostFailure()) deckDirty = false
                 report(error)
+                if (!canReadDeck()) return
                 val state = mutable.value
                 mutable.value =
-                    if (state.cards == null)
-                        state.copy(readFailed = true, initialReadStartedAt = null)
-                    else if (error is ApiFailure.Http && error.status == 403)
-                        pruneForDeck(emptyList()).copy(unreadCount = 0, refreshFailure = null)
-                    else
-                        state.copy(
-                            refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
-                        )
+                    when {
+                        state.cards == null ->
+                            state.copy(
+                                unreadCount =
+                                    if (error.isAccessDeniedFailure()) 0 else state.unreadCount,
+                                readFailed = true,
+                                initialReadStartedAt = null,
+                            )
+                        error.isAccessDeniedFailure() ->
+                            pruneForDeck(emptyList()).copy(unreadCount = 0, refreshFailure = null)
+                        else ->
+                            state.copy(
+                                refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
+                            )
+                    }
             }
         } finally {
             if (startedAt != null) {

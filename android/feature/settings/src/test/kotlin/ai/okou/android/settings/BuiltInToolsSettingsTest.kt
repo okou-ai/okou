@@ -233,6 +233,47 @@ class BuiltInToolsSettingsTest {
         }
 
     @Test
+    fun billingRealtimeInvalidationPreservesInFlightCatalogAndCoalescesImagePlan() =
+        toolsTest(open = false) {
+            val catalogGate = CompletableDeferred<List<DataToolFamily>>()
+            var catalogCalls = 0
+            var paidCalls = 0
+            val firstPaidGate = CompletableDeferred<Boolean>()
+            fixture.catalogOverride = {
+                catalogCalls++
+                catalogGate.await()
+            }
+            fixture.paidModelsOverride = {
+                if (++paidCalls == 1) firstPaidGate.await() else false
+            }
+
+            showAndRun()
+            assertEquals(1, catalogCalls)
+            assertEquals(1, paidCalls)
+
+            // Billing realtime invalidation must not cancel the in-flight catalog read and must
+            // coalesce a trailing paidImageModelsAvailable read.
+            settings.invalidateRealtime(billing = true, resync = false)
+            runCurrent()
+            assertEquals(1, catalogCalls)
+            assertEquals(1, paidCalls)
+
+            release(firstPaidGate, true)
+            assertEquals(1, catalogCalls)
+            assertEquals(2, paidCalls)
+            assertEquals(false, ui.paidImageModelsAvailable)
+
+            // Redundant show() while already visible and foreground coalesces instead of
+            // cancelling.
+            settings.show()
+            runCurrent()
+            assertEquals(1, catalogCalls)
+            release(catalogGate, fixture.families)
+            assertEquals(2, catalogCalls)
+            assertEquals(fixture.families, ui.catalog.value)
+        }
+
+    @Test
     fun reopeningDuringAToolSaveRefreshesTheOtherTogglesAfterTheSave() = toolsTest {
         val pending = CompletableDeferred<Unit>()
         fixture.setEnabledOverride = { id, enabled ->

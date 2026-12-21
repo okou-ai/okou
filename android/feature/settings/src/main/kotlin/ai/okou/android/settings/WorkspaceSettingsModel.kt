@@ -124,7 +124,6 @@ enum class SettingsNotice {
     OffersSaveFailed,
     SystemUpdatesSaveFailed,
     FeatureSwitchSaveFailed,
-    FeatureSwitchRefreshFailed,
 }
 
 data class WorkspaceSettingsState(
@@ -577,7 +576,10 @@ class WorkspaceSettingsModel(
         if (billing) {
             creditBalance.refreshOnBillingInvalidation()
             creditUsage.refreshIfVisible()
-            builtInTools?.refresh()
+            builtInTools?.invalidateRealtime(
+                billing = invalidation.billing,
+                resync = invalidation.resync,
+            )
         }
         if (billing || runModels) {
             if (canRead() && visible == SettingsDestination.ModelAccounts) {

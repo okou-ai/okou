@@ -46,6 +46,9 @@ data class ConnectorRead<T>(
                 data = previous.data,
                 confirmedAt = previous.confirmedAt,
             )
+
+    fun starting(startedAt: TimeMark): ConnectorRead<T> =
+        (if (data == null) confirmed() else this).copy(startedAt = startedAt)
 }
 
 internal inline fun <T> withConnectorReadClock(

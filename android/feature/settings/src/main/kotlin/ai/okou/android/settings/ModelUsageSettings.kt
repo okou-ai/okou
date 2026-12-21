@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.CoalescedReadController
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +48,11 @@ class ModelUsageSettings(
     private var visible = false
     private var foreground = true
     private val reader =
-        SettingsReadController(scope, { authorized() && visible && foreground }, onSessionFailure) {
+        CoalescedReadController(
+            scope,
+            { authorized() && visible && foreground },
+            onSessionFailure,
+        ) {
             mutable.update { it.copy(data = it.data.withoutActiveRead()) }
         }
 
@@ -172,7 +177,7 @@ class ModelUsageSettings(
                 snapshots.put(query, result)
                 mutable.update { it.copy(data = SettingsRead(result)) }
             },
-            onFailure = { denied ->
+            onFailure = { _, denied ->
                 if (denied) snapshots.clear()
                 val failed = mutable.value.data.failedRead(denied)
                 mutable.update { it.copy(data = failed) }

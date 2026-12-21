@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.markContentReadStart
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,12 @@ internal class ConnectorPermissionsController(
     private val clearRecentPermissions: () -> Unit,
     private val onMissingPermissionAccounts: (ConnectorTarget, Job?) -> Unit,
 ) {
-    private var permissionJob: Job? = null
+    private val catalogRead = reads.controller {
+        mutableState.update { state ->
+            if (state.permissions.startedAt == null) state
+            else state.copy(permissions = state.permissions.copy(startedAt = null))
+        }
+    }
     private var permissionGrantJob: Job? = null
     private val permissionWriteJobs = mutableMapOf<String, Job>()
     private var permissionGrantsInvalidated = false
@@ -42,8 +48,7 @@ internal class ConnectorPermissionsController(
         (target as? ConnectorTarget.Builtin)?.slug?.let { permissionWriteJobs[it]?.isActive } ==
             true
 
-    fun isCallerCatalogJob(callerJob: Job?): Boolean =
-        callerJob != null && permissionJob === callerJob
+    fun isCallerCatalogJob(callerJob: Job?): Boolean = catalogRead.isCurrent(callerJob)
 
     fun isCallerGrantJob(callerJob: Job?): Boolean =
         callerJob != null && permissionGrantJob === callerJob
@@ -66,8 +71,7 @@ internal class ConnectorPermissionsController(
     fun hide(target: ConnectorTarget?, discardDraft: Boolean) {
         if (mutableState.value.target != target) return
         permissionsRequested = false
-        permissionJob?.cancel()
-        permissionJob = null
+        catalogRead.cancel()
         permissionGrantJob?.cancel()
         permissionGrantJob = null
         if (!discardDraft) {
@@ -92,29 +96,32 @@ internal class ConnectorPermissionsController(
     }
 
     private fun refreshCatalog(slug: String, force: Boolean = false) {
+        if (!canStartCatalog(slug)) return
+        if (force) startCatalog(slug, supersede = true)
+        else catalogRead.invalidate { startCatalog(slug) }
+    }
+
+    private fun canStartCatalog(slug: String): Boolean {
         val state = mutableState.value
-        if (
-            !permissionsRequested ||
-                !canLoad() ||
-                state.slug != slug ||
-                state.detail.failure == ConnectorReadFailure.Unavailable ||
-                state.detail.data?.hasPermissions == false ||
-                (!force && permissionJob?.isActive == true)
-        )
-            return
-        if (force) {
-            permissionJob?.cancel()
-            permissionJob = null
-        }
-        reads.clearColdReadFailure(state.permissions) {
-            it.copy(permissions = it.permissions.confirmed())
-        }
-        reads.launchTimedRead(
-            { permissionJob = it },
-            { it.permissions },
-            { current, read -> current.copy(permissions = read) },
-        ) {
-            reads.load({ service.firewall.catalog(slug) }) { read ->
+        return permissionsRequested &&
+            canLoad() &&
+            state.slug == slug &&
+            state.detail.failure != ConnectorReadFailure.Unavailable &&
+            state.detail.data?.hasPermissions != false
+    }
+
+    private fun startCatalog(slug: String, supersede: Boolean = false) {
+        if (!canStartCatalog(slug)) return
+        reads.start(
+            controller = catalogRead,
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { current ->
+                    current.copy(permissions = current.permissions.starting(startedAt))
+                }
+            },
+            read = { service.firewall.catalog(slug) },
+            publish = { read ->
                 if (read.failure == ConnectorReadFailure.Unavailable) {
                     forgetGrants(slug)
                     updateRecentService(ConnectorTarget.Builtin(slug)) { cached ->
@@ -135,8 +142,9 @@ internal class ConnectorPermissionsController(
                                 ),
                     )
                 }
-            }
-        }
+            },
+            supersede = supersede,
+        )
     }
 
     private fun refreshGrants(slug: String, onlyWhenStale: Boolean = false) {
@@ -438,18 +446,15 @@ internal class ConnectorPermissionsController(
         }
     }
 
-    fun cancelCatalog() {
-        permissionJob?.cancel()
-        permissionJob = null
-    }
+    fun cancelCatalog() = catalogRead.cancel()
 
     fun cancelReads() {
-        permissionJob?.cancel()
+        catalogRead.cancel()
         permissionGrantJob?.cancel()
     }
 
     fun cancelJobsExcept(callerJob: Job?) {
-        permissionJob = cancelOtherJob(permissionJob, callerJob)
+        catalogRead.cancelUnless(callerJob)
         permissionGrantJob = cancelOtherJob(permissionGrantJob, callerJob)
         val writeIterator = permissionWriteJobs.values.iterator()
         while (writeIterator.hasNext()) {
