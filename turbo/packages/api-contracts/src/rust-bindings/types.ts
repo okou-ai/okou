@@ -583,6 +583,9 @@ export const rustTypeBindings = [
         variants: {
           unknown: ["The run failed without a classified cause."],
           finalization_failed: ["Required run output failed to persist."],
+          heartbeat_failed: [
+            "The Guest stopped the run after its control heartbeat failed.",
+          ],
           session_history_limit: ["Session history exceeded its size limit."],
           guest_root_filesystem_full: [
             "The sandbox root filesystem ran out of free blocks or inodes.",
