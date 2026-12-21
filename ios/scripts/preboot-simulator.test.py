@@ -59,9 +59,7 @@ class PrebootSimulatorTests(unittest.TestCase):
         self.state = self.root / "devices.json"
         self.state.write_text(json.dumps(self.inventory))
         self.full_inventory = {
-            "runtimes": [
-                {"identifier": RUNTIME, "version": "26.2", "isAvailable": True}
-            ],
+            "runtimes": [{"identifier": RUNTIME, "version": "26.2", "isAvailable": True}],
             "devices": {RUNTIME: [{"name": "Unavailable model", "isAvailable": False}]},
         }
         self.state.with_suffix(".full.json").write_text(json.dumps(self.full_inventory))
@@ -76,7 +74,6 @@ class PrebootSimulatorTests(unittest.TestCase):
             "GITHUB_SHA": "tested-merge",
             "GITHUB_RUN_ID": "123",
             "GITHUB_RUN_ATTEMPT": "2",
-            "RUNNER_ENVIRONMENT": "github-hosted",
             "ImageVersion": "fixture-image",
             "UNRELATED_SECRET": "must-not-be-reported",
         }
@@ -103,12 +100,8 @@ class PrebootSimulatorTests(unittest.TestCase):
         self.assertEqual(report["environment"]["GITHUB_SHA"], "tested-merge")
         self.assertEqual(report["environment"]["GITHUB_RUN_ID"], "123")
         self.assertEqual(report["environment"]["GITHUB_RUN_ATTEMPT"], "2")
-        self.assertEqual(
-            report["environment"]["DEVELOPER_DIR"], self.env["DEVELOPER_DIR"]
-        )
-        self.assertEqual(
-            report["environment"]["ImageVersion"], self.env["ImageVersion"]
-        )
+        self.assertEqual(report["environment"]["DEVELOPER_DIR"], self.env["DEVELOPER_DIR"])
+        self.assertEqual(report["environment"]["ImageVersion"], "fixture-image")
         self.assertNotIn("must-not-be-reported", result.stderr)
         self.assertEqual(json.loads(self.state.read_text()), self.inventory)
         self.assertFalse(self.state.with_suffix(".ready").exists())
@@ -128,29 +121,6 @@ class PrebootSimulatorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.state.read_text()), self.inventory)
         self.assertEqual(self.state.with_suffix(".ready").read_text(), "configured")
-
-    def test_affected_hosted_image_leaves_a_cold_device_for_xcode(self):
-        self.env["ImageVersion"] = "20261216.0451.1"
-        result = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(self.state.read_text()), self.inventory)
-        self.assertFalse(self.state.with_suffix(".ready").exists())
-
-    def test_self_hosted_runner_still_waits_for_boot_on_the_same_image(self):
-        self.env.update(
-            ImageVersion="20261216.0451.1", RUNNER_ENVIRONMENT="self-hosted"
-        )
-        result = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.state.with_suffix(".ready").read_text(), "configured")
-
-    def test_affected_image_still_checks_readiness_of_a_running_device(self):
-        self.env.update(ImageVersion="20261216.0451.1", SIMULATOR_READY_FAILURE="true")
-        self.inventory["devices"][RUNTIME][0]["state"] = "Booted"
-        self.state.write_text(json.dumps(self.inventory))
-        result = self.invoke()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Simulator readiness failed", result.stderr)
 
     def test_readiness_failure_blocks_ci_after_boot_was_requested(self):
         self.env["SIMULATOR_READY_FAILURE"] = "true"
@@ -187,8 +157,6 @@ class PrebootSimulatorTests(unittest.TestCase):
             {"name": "iPhone 17 Pro", "udid": "duplicate", "state": "Shutdown"}
         )
         self.state.write_text(json.dumps(self.inventory))
-        self.assert_selection_failure(self.invoke(), 2)
-        self.env["ImageVersion"] = "20261216.0451.1"
         self.assert_selection_failure(self.invoke(), 2)
 
     def test_supplemental_inventory_failure_preserves_selection_evidence(self):

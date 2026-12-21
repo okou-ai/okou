@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Select the explicit CI simulator and normally await system boot readiness.
+"""Start the explicit CI simulator and await system boot readiness.
 
 IOS_TEST_DESTINATION must specify platform=iOS Simulator, name and OS.
-On the affected GitHub-hosted image, Xcode owns cold startup during
-test-without-building. Missing/ambiguous devices and boot or readiness
-failures fail CI.
+Callers own when startup occurs. Missing/ambiguous devices and boot or
+readiness failures fail CI.
 Selection failures print the original available-device inventory and allowlisted
 CI context to stderr, then collect a separate full inventory with a 10s deadline.
 """
@@ -101,18 +100,6 @@ def main():
             f"found {len(devices)} for {destination['name']} in {runtime}"
         )
     device = devices[0]
-    # actions/runner-images#15553: booting before Xcode starts can stall
-    # destination discovery. Remove this exception when GitHub retires the image.
-    if (
-        device["state"] == "Shutdown"
-        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-        and os.environ.get("ImageVersion") == "20261216.0451.1"
-    ):
-        print(
-            f"Xcode will boot {device['name']} ({destination['OS']}): {device['udid']}",
-            flush=True,
-        )
-        return
     print(
         f"Prebooting {device['name']} ({destination['OS']}): {device['udid']}",
         flush=True,
