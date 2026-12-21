@@ -65,14 +65,15 @@ final class ShareChatStore {
     editor = ComposerEditor(graph: graph)
     sync = ChatSync(client: client)
     commands = ChatCommands(client: client, sync: sync)
-    initialContent = Content(files: selection.files.map {
-      ComposerAttachment(
-        id: $0.id,
-        file: ImportedAttachmentFile(
-          url: $0.url, filename: $0.filename, contentType: $0.contentType, size: $0.size,
-          thumbnail: $0.thumbnail),
-        state: .selected)
-    })
+    initialContent = Content(
+      files: selection.files.map {
+        ComposerAttachment(
+          id: $0.id,
+          file: ImportedAttachmentFile(
+            url: $0.url, filename: $0.filename, contentType: $0.contentType, size: $0.size,
+            thumbnail: $0.thumbnail),
+          state: .selected)
+      })
     let content = CCState.State(initialContent)
     self.content = content
     value = Computed { get in try get(content) }

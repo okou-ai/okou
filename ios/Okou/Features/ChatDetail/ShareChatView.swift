@@ -61,7 +61,8 @@ struct ShareChatView: View {
           pasteImages: draft.importImages,
           editor: draft.editor,
           document: Binding(get: { draft.snapshot.document }, set: { draft.edit($0) }),
-          placeholder: String(localized: "What can I help with?"), expanded: isFocused)
+          placeholder: String(localized: "What can I help with?"), expanded: isFocused
+        )
         .disabled(!current.canEdit)
       } leading: {
         EmptyView()
