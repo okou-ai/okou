@@ -28,7 +28,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
-    FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.WebsiteMotionPreviews,
     FeatureSwitchKey.ComposerWebsiteCategories,

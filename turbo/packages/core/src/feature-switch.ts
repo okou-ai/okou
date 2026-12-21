@@ -171,13 +171,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.MarkdownFootnotes]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:

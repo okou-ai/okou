@@ -30,7 +30,6 @@ import { useTranslation } from "react-i18next";
 import { iso } from "zod";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -41,7 +40,6 @@ import {
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
@@ -1059,10 +1057,7 @@ export function Markdown({
   readonly className?: string;
   readonly mediaPreview?: boolean;
 }) {
-  const features = useLastResolved(featureSwitches$);
-  const tree = parseMarkdownTree(source, {
-    footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes] === true,
-  });
+  const tree = parseMarkdownTree(source, {});
   return (
     <MarkdownTreeFrame
       className={className}
