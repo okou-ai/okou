@@ -36,12 +36,12 @@ describe("Thread node admission", () => {
   );
   const session = { authorization: "Bearer clerk-session" };
 
-  function enable(actor: ApiTestUser) {
+  function setThreadNodes(actor: ApiTestUser, enabled: boolean) {
     mocks.clerk.session(actor.userId, actor.orgId);
     return accept(
       flags.update({
         headers: session,
-        body: { switches: { [FeatureSwitchKey.ThreadNodes]: true } },
+        body: { switches: { [FeatureSwitchKey.ThreadNodes]: enabled } },
       }),
       [200],
     );
@@ -117,7 +117,10 @@ describe("Thread node admission", () => {
 
   it("identifies an outgoing Context publisher to the browser during activation", async () => {
     const actor = await workspace();
+    await setThreadNodes(actor, false);
     const node = await start(actor);
+    expect(node.mode).toBeUndefined();
+    await accept(node.register(), [404]);
     const legacy = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
@@ -132,7 +135,7 @@ describe("Thread node admission", () => {
       }),
       [200],
     );
-    await enable(actor);
+    await setThreadNodes(actor, true);
     const response = await accept(node.dial(), [409]);
     expect(response.body.error.code).toBe("LEGACY_CONTEXT");
     await accept(
@@ -148,9 +151,7 @@ describe("Thread node admission", () => {
   it("matches proof, presence, browser rights and assignment before issuing a ticket", async () => {
     const actor = await workspace();
     const node = await start(actor);
-    expect(node.mode).toBeUndefined();
-    await accept(node.register(), [404]);
-    await enable(actor);
+    expect(node.mode).toBe("1");
     await accept(
       node.register(makeIrohTransport(node.binding + ":wrong").transport),
       [400],
@@ -217,15 +218,14 @@ describe("Thread node admission", () => {
     );
     const again = await accept(node.dial(), [200]);
     expect(again.body.ticket).not.toBe(grant.body.ticket);
-    await enable(bdd.user({ orgId: actor.orgId }));
+    await setThreadNodes(bdd.user({ orgId: actor.orgId }), true);
     await accept(node.dial(), [404]);
-    await enable(bdd.user({ userId: actor.userId }));
+    await setThreadNodes(bdd.user({ userId: actor.userId }), true);
     await accept(node.dial(), [404]);
   });
 
   it("isolates two endpoints and successive Runs on one Thread", async () => {
     const actor = await workspace();
-    await enable(actor);
     const first = await start(actor);
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: actor.userId, data: { epoch } }],
@@ -257,7 +257,6 @@ describe("Thread node admission", () => {
 
   it("issues one exact peer target and rechecks the caller after presence I/O", async () => {
     const actor = await workspace();
-    await enable(actor);
     const node = await start(actor);
     expect(node.mode).toBe("1");
     const peer = await start(actor);
