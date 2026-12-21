@@ -412,7 +412,7 @@ impl HomeImageCache {
             drop(routine);
             drop(turn);
             if outcome.status == HomeCacheReclaimStatus::BudgetExhausted {
-                current_continuation.finish_backup(self).await;
+                current_continuation.after_collector_release(self).await;
                 tracing::info!(
                     victim_attempts = outcome.victim_attempts,
                     available_after = outcome.available_after,

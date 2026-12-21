@@ -305,7 +305,7 @@ impl HomeImageCache {
                     break;
                 }
                 drop(routine_lock);
-                continuation.finish_backup(self).await;
+                continuation.after_collector_release(self).await;
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(gate) = &self.pressure_turn_test_gate {
                     gate.enter_and_wait().await;
@@ -412,7 +412,7 @@ impl HomeImageCache {
             }
             if continuation.has_pending_backup() {
                 drop(routine);
-                continuation.finish_backup(self).await;
+                continuation.after_collector_release(self).await;
                 let runner_host::lock::TryLock::Acquired(guard) =
                     runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await?
                 else {

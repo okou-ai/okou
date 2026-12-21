@@ -82,6 +82,7 @@ pub(super) struct GcContinuation {
     backup_attempts: usize,
     backup_failures: usize,
     entry_count: usize,
+    recheck_count: bool,
     prospective_released_bytes: u64,
 }
 
@@ -110,6 +111,7 @@ impl GcContinuation {
         }
         Self {
             entry_count: candidates.len(),
+            recheck_count: false,
             candidates: candidates.into(),
             pending: None,
             completed: None,
@@ -165,9 +167,10 @@ impl GcContinuation {
         HomeCacheReclaimStatus::BudgetExhausted
     }
 
-    /// Called only after releasing both GC locks. The next turn rechecks
-    /// pressure and entry ownership even for a successful upload.
-    pub(super) async fn finish_backup(&mut self, cache: &HomeImageCache) {
+    /// Another collector can satisfy count pressure during any yield,
+    /// including a turn that exhausted its budget without a backup.
+    pub(super) async fn after_collector_release(&mut self, cache: &HomeImageCache) {
+        self.recheck_count = self.entry_count > MAX_HELD_HOME_STATES;
         if let Some(job) = self.pending.take() {
             let result = job.run(cache).await;
             if matches!(result, BackupResult::Failed | BackupResult::Conflict) {
@@ -225,15 +228,14 @@ impl HomeImageCache {
         dry_run: bool,
         reason: &'static str,
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
-        // Another collector may have satisfied count pressure while the
-        // singleton was released. Do not clear a second victim on stale counts.
-        if continuation.completed.is_some()
-            && continuation.entry_count > MAX_HELD_HOME_STATES
+        if continuation.recheck_count
+            && !matches!(target(), GcTarget::Urgent(_))
             && let Some(live) = self
                 .gc_candidates(|| !matches!(target(), GcTarget::Inactive))
                 .await?
         {
             continuation.entry_count = live.len();
+            continuation.recheck_count = false;
         }
         let started = Instant::now();
         let stats = self.fs_stats().await?;

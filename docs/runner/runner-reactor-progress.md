@@ -213,8 +213,11 @@ maintenance never advances the marker.
 Publishers can overlap collection while exclusive entry flocks protect each
 mutation. No entry flock survives inventory. Victim operations revalidate
 generation, inode and last-use; cooperative continuations try the collector owner
-again. Count limits and observed free-space targets are independent. Unlocked
-candidates alone never authorize eviction.
+again. Count limits and observed free-space targets are independent. When an
+over-limit collection releases the collector lock, it recounts committed Homes
+on reacquisition, even if no backup ran. Foreground allocations that only
+require free space skip this recount. Unlocked candidates alone never
+authorize eviction.
 
 Cheap pressure probes and completed invalid/temp maintenance have independent
 cadences. A probe or cooperative reclaim turn never advances the maintenance
