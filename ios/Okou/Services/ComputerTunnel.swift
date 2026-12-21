@@ -1,14 +1,27 @@
 import Foundation
 import IrohLib
 
-/// Own a fresh endpoint for each desktop. Closing a viewer must also wake a pending
-/// Rust read on a completely idle screen, without affecting any other connection.
-struct ComputerDesktopTunnel: Sendable {
-  let offer: DesktopOffer
+/// Own a fresh endpoint for each viewer. Closing a viewer must also wake a pending
+/// Rust read on an idle stream, without affecting any other connection.
+struct ComputerTunnel: Sendable {
+  let offer: ComputerOffer
   let version: String
   let authorize: @Sendable (UUID) async throws -> Data
-  let display: @Sendable (DesktopFormat, Data, Bool) async throws -> Void
-  let connected: @Sendable (DesktopFormat, DesktopChannel) async throws -> Void
+  let viewer: Viewer
+
+  enum Viewer: Sendable {
+    case desktop(
+      display: @Sendable (DesktopFormat, Data, Bool) async throws -> Void,
+      connected: @Sendable (DesktopFormat, ComputerChannel) async throws -> Void)
+    case terminal(@Sendable (ComputerChannel) async throws -> Void)
+
+    var operation: ComputerChannel.Operation {
+      switch self {
+      case .desktop: .desktop
+      case .terminal: .terminal
+      }
+    }
+  }
 
   func run() async throws {
     let target = offer.target
@@ -31,7 +44,9 @@ struct ComputerDesktopTunnel: Sendable {
         perform: { try await endpoint.connect(addr: address, alpn: Data("okou/tunnel/3".utf8)) })
       let close: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
       defer { close() }
-      guard connection.remoteId().toBytes() == peer.toBytes() else { throw DesktopFailure.denied }
+      guard connection.remoteId().toBytes() == peer.toBytes() else {
+        throw ComputerConnectionFailure.denied
+      }
       try await withTaskCancellationHandler {
         try await view(connection, close: close)
       } onCancel: {
@@ -48,7 +63,7 @@ struct ComputerDesktopTunnel: Sendable {
     async throws
   {
     let (control, welcome) = try await handshake(abort: close) {
-      let control = try await DesktopChannel(connection.openBi())
+      let control = try await ComputerChannel(connection.openBi())
       return try await (control, control.hello(offer, version: version))
     }
     // Dropping either half of stream zero ends the host's entire session.
@@ -57,17 +72,24 @@ struct ComputerDesktopTunnel: Sendable {
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
     let channel = try await handshake(abort: close) {
-      let channel = try await DesktopChannel(connection.openBi())
-      try await channel.open(grant)
+      let channel = try await ComputerChannel(connection.openBi())
+      try await channel.open(grant, operation: viewer.operation)
       return channel
     }
-    try await startVideo(channel, welcome: welcome, close: close)
+    switch viewer {
+    case .terminal(let connected):
+      try await connected(channel)
+    case .desktop(let display, let connected):
+      let format = try await startVideo(channel, welcome: welcome, close: close, display: display)
+      try await connected(format, channel)
+    }
   }
 
   private func startVideo(
-    _ channel: DesktopChannel, welcome: DesktopChannel.Welcome,
-    close: @escaping @Sendable () -> Void
-  ) async throws {
+    _ channel: ComputerChannel, welcome: ComputerChannel.Welcome,
+    close: @escaping @Sendable () -> Void,
+    display: @escaping @Sendable (DesktopFormat, Data, Bool) async throws -> Void
+  ) async throws -> DesktopFormat {
     // Linux can show a system screen-sharing consent dialog during capture setup.
     let format: DesktopFormat
     do {
@@ -83,10 +105,10 @@ struct ComputerDesktopTunnel: Sendable {
       }
     } catch {
       try Task.checkCancellation()
-      throw DesktopFailure.invalidVideo
+      throw ComputerConnectionFailure.invalidVideo
     }
     try Task.checkCancellation()
-    try await connected(format, channel)
+    return format
   }
 
   /// UniFFI reads do not observe Swift cancellation. Close the transport before the
@@ -100,7 +122,7 @@ struct ComputerDesktopTunnel: Sendable {
       group.addTask(operation: perform)
       group.addTask {
         try await Task.sleep(for: .seconds(seconds))
-        throw DesktopFailure.disconnected
+        throw ComputerConnectionFailure.disconnected
       }
       defer { group.cancelAll() }
       do {
@@ -114,7 +136,7 @@ struct ComputerDesktopTunnel: Sendable {
   }
 }
 
-extension DesktopChannel {
+extension ComputerChannel {
   fileprivate init(_ stream: BiStream) {
     let receiver = stream.recv()
     let sender = stream.send()

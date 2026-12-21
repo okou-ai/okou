@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		753B58424DCEBCDB88DE3F4C /* GhosttyTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = 753B58424DCEBCDB88DE3F4A /* GhosttyTerminal */; };
 		165CBE287B884902A10AFCBC /* IrohLib in Frameworks */ = {isa = PBXBuildFile; productRef = 165CBE287B884902A10AFCBA /* IrohLib */; };
 		00000000000000000000000F /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = 00000000000000000000000E /* ClerkKit */; };
 		000000000000000000000011 /* ClerkKitUI in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000010 /* ClerkKitUI */; };
@@ -94,6 +95,8 @@
 		00000000000000000000000B /* Exceptions for "Okou" folder in "Okou" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Resources/ComputerClient.js,
+				Resources/ComputerNotices.txt,
 				Resources/ComputerTunnel.wasm.gz,
 				Resources/Info.plist,
 			);
@@ -263,6 +266,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				00000000000000000000000F /* ClerkKit in Frameworks */,
+				753B58424DCEBCDB88DE3F4C /* GhosttyTerminal in Frameworks */,
 				165CBE287B884902A10AFCBC /* IrohLib in Frameworks */,
 				000000000000000000000011 /* ClerkKitUI in Frameworks */,
 				000000000000000000000013 /* Ably in Frameworks */,
@@ -355,7 +359,6 @@
 				000000000000000000000014 /* Sources */,
 				000000000000000000000015 /* Frameworks */,
 				000000000000000000000016 /* Resources */,
-				0000000000000000000000F0 /* Expand computer tunnel module */,
 				000000000000000000000054 /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -372,6 +375,7 @@
 			name = Okou;
 			packageProductDependencies = (
 				00000000000000000000000E /* ClerkKit */,
+				753B58424DCEBCDB88DE3F4A /* GhosttyTerminal */,
 				165CBE287B884902A10AFCBA /* IrohLib */,
 				000000000000000000000010 /* ClerkKitUI */,
 				000000000000000000000012 /* Ably */,
@@ -530,6 +534,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				00000000000000000000000C /* XCRemoteSwiftPackageReference "clerk-ios" */,
+				753B58424DCEBCDB88DE3F4B /* XCRemoteSwiftPackageReference "libghostty-spm" */,
 				165CBE287B884902A10AFCBB /* XCRemoteSwiftPackageReference "iroh-ffi" */,
 				00000000000000000000000D /* XCRemoteSwiftPackageReference "ably-cocoa" */,
 				000000000000000000000025 /* XCRemoteSwiftPackageReference "textual" */,
@@ -590,25 +595,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		0000000000000000000000F0 /* Expand computer tunnel module */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"$(SRCROOT)/Okou/Resources/ComputerTunnel.wasm.gz",
-			);
-			name = "Expand computer tunnel module";
-			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ComputerTunnel.wasm",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "/usr/bin/gzip -dc \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		000000000000000000000014 /* Sources */ = {
@@ -1059,6 +1045,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		753B58424DCEBCDB88DE3F4B /* XCRemoteSwiftPackageReference "libghostty-spm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Lakr233/libghostty-spm.git";
+			requirement = {
+				kind = exactVersion;
+				version = 2.2.2026121401;
+			};
+		};
 		165CBE287B884902A10AFCBB /* XCRemoteSwiftPackageReference "iroh-ffi" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/n0-computer/iroh-ffi.git";
@@ -1118,6 +1112,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		753B58424DCEBCDB88DE3F4A /* GhosttyTerminal */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 753B58424DCEBCDB88DE3F4B /* XCRemoteSwiftPackageReference "libghostty-spm" */;
+			productName = GhosttyTerminal;
+		};
 		165CBE287B884902A10AFCBA /* IrohLib */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 165CBE287B884902A10AFCBB /* XCRemoteSwiftPackageReference "iroh-ffi" */;

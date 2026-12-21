@@ -8,7 +8,7 @@
 "NSCameraUsageDescription" = "메시지에 첨부할 사진을 찍거나 문서를 스캔할 때 Okou가 카메라를 사용합니다.";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "원격 데스크톱을 열면 Okou가 로컬 네트워크를 통해 컴퓨터에 직접 연결됩니다.";
+"NSLocalNetworkUsageDescription" = "원격 데스크톱이나 터미널을 열면 Okou가 로컬 네트워크를 통해 컴퓨터에 직접 연결합니다.";
 
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "메시지를 음성으로 입력할 때 Okou가 마이크를 사용합니다.";

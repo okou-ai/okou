@@ -78,8 +78,8 @@ struct ComputerSessionView: View {
     // Let the keyboard cover the desktop controls. Only the video follows its top edge.
     .ignoresSafeArea(mode == .desktop ? .keyboard : [], edges: .bottom)
     .background {
-      if keyboard, sessionState.canType {
-        ComputerKeyboard(input: input, mode: mode, close: hideKeyboard)
+      if mode == .desktop, keyboard, sessionState.canType {
+        ComputerKeyboard(input: input, close: hideKeyboard)
           .id(stream.id)
           .allowsHitTesting(false)
       }
@@ -146,6 +146,7 @@ struct ComputerSessionView: View {
       pictureButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
+          input.send("list")
           sessions = true
         } label: {
           HStack(spacing: OkouSpace.xs) {
@@ -188,7 +189,6 @@ struct ComputerSessionView: View {
       if stream.session != nil, sessionState.failure == nil {
         ComputerSurface(stream: stream)
           .id(stream.id)
-          .allowsHitTesting(mode == .desktop || sessionState.canType)
       }
       if let error = sessionState.failure {
         VStack(spacing: OkouSpace.md) {
@@ -239,8 +239,8 @@ struct ComputerSessionView: View {
     HStack {
       Button(computerText("New terminal")) { input.send("create") }
       Spacer()
-      if sessionState.canType && !keyboard {
-        Button(computerText("Keyboard")) { keyboard = true }
+      if sessionState.canType {
+        Button(computerText("Keyboard")) { input.send("keyboard") }
       }
     }
     .font(.okou(.subheadline).weight(.medium))

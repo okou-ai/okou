@@ -83,7 +83,7 @@ final class ComputerViewport: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window != nil { stream?.startDesktop(self) }
+    if window != nil { stream?.start(self) }
   }
 
   private var geometry: DesktopGeometry {

@@ -1,4 +1,3 @@
-import ChatData
 import SwiftUI
 import UIKit
 
@@ -46,34 +45,20 @@ struct ComputerTrackpad: View {
 }
 
 /// Keyboard events and the accessory belong to the same focus period.
-@MainActor @Observable
+@MainActor
 final class ComputerKeyInput {
-  let mode: ChatComputer.Mode
-  var control = false
   private var send: ((String, String) -> Void)?
 
-  init(mode: ChatComputer.Mode, send: @escaping (String, String) -> Void) {
-    self.mode = mode
+  init(send: @escaping (String, String) -> Void) {
     self.send = send
   }
 
   func close() { send = nil }
 
-  func shortcut(_ desktop: String, _ terminal: String) {
-    if mode == .desktop { send?("key", desktop) } else { send?("text", terminal) }
-  }
+  func shortcut(_ key: String) { send?("key", key) }
 
   func type(_ text: String) {
-    if mode == .desktop {
-      if text == "\u{7F}" { send?("key", "Backspace") } else { send?("text", text) }
-    } else if control, text.utf8.count == 1, let ascii = text.uppercased().utf8.first,
-      (64...95).contains(ascii)
-    {
-      send?("text", String(UnicodeScalar(ascii - 64)))
-      control = false
-    } else {
-      send?("text", text == "\n" ? "\r" : text)
-    }
+    if text == "\u{7F}" { shortcut("Backspace") } else { send?("text", text) }
   }
 }
 
@@ -86,26 +71,12 @@ private struct ComputerKeys: View {
       GeometryReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: OkouSpace.xs) {
-            key("Esc", "Escape", "\u{1B}")
-            key("Tab", "Tab", "\t")
-            if keys.mode == .terminal {
-              Button {
-                keys.control.toggle()
-              } label: {
-                Text(verbatim: "Ctrl").padding(.horizontal, OkouSpace.sm)
-                  .frame(
-                    minWidth: OkouControl.minimumTarget, maxWidth: .infinity,
-                    minHeight: OkouControl.minimumTarget
-                  )
-                  .background(
-                    keys.control ? OkouColor.primary : OkouColor.nestedFill,
-                    in: RoundedRectangle(cornerRadius: OkouRadius.small))
-              }
-            }
-            key("←", "ArrowLeft", "\u{1B}[D")
-            key("↑", "ArrowUp", "\u{1B}[A")
-            key("↓", "ArrowDown", "\u{1B}[B")
-            key("→", "ArrowRight", "\u{1B}[C")
+            key("Esc", "Escape")
+            key("Tab", "Tab")
+            key("←", "ArrowLeft")
+            key("↑", "ArrowUp")
+            key("↓", "ArrowDown")
+            key("→", "ArrowRight")
           }
           .frame(minWidth: proxy.size.width)
         }
@@ -125,9 +96,9 @@ private struct ComputerKeys: View {
     .lineLimit(1)
   }
 
-  private func key(_ label: String, _ desktop: String, _ terminal: String) -> some View {
+  private func key(_ label: String, _ code: String) -> some View {
     Button {
-      keys.shortcut(desktop, terminal)
+      keys.shortcut(code)
     } label: {
       Text(verbatim: label)
         .frame(
@@ -142,11 +113,10 @@ private struct ComputerKeys: View {
 /// Do not retain a local transcript of the user's keys.
 struct ComputerKeyboard: UIViewRepresentable {
   let input: ComputerInput
-  let mode: ChatComputer.Mode
   let close: () -> Void
 
   func makeUIView(context: Context) -> Receiver {
-    let keys = ComputerKeyInput(mode: mode) { [input] in input.send($0, $1) }
+    let keys = ComputerKeyInput { [input] in input.send($0, $1) }
     return Receiver(keys: keys, close: close)
   }
 
