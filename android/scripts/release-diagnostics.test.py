@@ -19,7 +19,7 @@ SCRIPTS = Path(__file__).resolve().parent
 
 class ReleaseDiagnosticsTest(unittest.TestCase):
     def test_shared_transport_requires_both_arm_libraries_and_jni_callbacks(self):
-        check = runpy.run_path(str(SCRIPTS / "check-release-api.py"))["check_node"]
+        check = runpy.run_path(str(SCRIPTS / "check-release-node.py"))["check_node"]
         with tempfile.TemporaryDirectory() as directory, mock.patch("subprocess.check_output") as dex:
             apk = Path(directory) / "release.apk"
             with zipfile.ZipFile(apk, "w") as archive:

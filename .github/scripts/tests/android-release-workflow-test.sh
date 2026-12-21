@@ -61,6 +61,37 @@ with tempfile.TemporaryDirectory() as temp:
     assert git(source, 'rev-list', '--count', 'HEAD') == '2'
     assert git(source, 'for-each-ref', 'refs/remotes', 'refs/tags') == ''
 
+    # Publishing builds from source without the PR workflow's prepared JNI directory.
+    # A correctly versioned APK can still lack the library for one supported ABI.
+    app = source / 'android'
+    app.mkdir()
+    (app / 'scripts').symlink_to(root / 'android/scripts')
+    (app / 'version.txt').write_text('1.2.3')
+    (app / 'gradlew').symlink_to('/bin/true')
+    outputs = app / 'app/build/outputs'
+    mapping = outputs / 'mapping/release/mapping.txt'
+    mapping.parent.mkdir(parents=True)
+    mapping.write_text('fixture')
+    apk = outputs / 'apk/release/app-release.apk'
+    apk.parent.mkdir(parents=True)
+    with zipfile.ZipFile(apk, 'w') as archive:
+        archive.writestr('lib/arm64-v8a/libokou_node_android.so', b'arm64')
+    sdk = source / 'sdk'
+    tools = sdk / 'build-tools/37.0.0'
+    tools.mkdir(parents=True)
+    (tools / 'apksigner').symlink_to('/bin/false')
+    (tools / 'aapt').write_text(
+        "#!/bin/sh\necho \"package: name='ai.okou.android' versionCode='2' versionName='1.2.3' fixture\"\n")
+    (tools / 'zipalign').write_text('#!/bin/sh\nif [ "$1" = -f ]; then cp "$5" "$6"; fi\n')
+    for name in ('aapt', 'zipalign'):
+        (tools / name).chmod(0o755)
+    staging = source / 'staging'
+    result = subprocess.run(
+        ['bash', root / '.github/scripts/artifacts/build-okou-android-apk.sh', '1.2.3', staging],
+        cwd=source, env=dict(os.environ, ANDROID_HOME=str(sdk)), text=True, capture_output=True)
+    assert result.returncode != 0 and 'Unexpected native computer libraries' in result.stderr, result
+    assert not staging.exists()
+
 assert job['environment'] == 'production'
 assert job['permissions'] == {'contents': 'write'}
 assert not any('artifact' in step.get('uses', '') for step in job['steps'])

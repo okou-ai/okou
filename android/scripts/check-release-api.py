@@ -1,4 +1,4 @@
-"""Check optimized Retrofit types and the native computer transport in the Release APK.
+"""Check the generic response types Retrofit reads from the optimized APK.
 
 Usage: ANDROID_HOME=... python3 check-release-api.py APK MAPPING_TXT
 Run after verifying the pair. Fail if the SDK cannot read the service or
@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import zipfile
 
 
 SERVICES = (
@@ -77,28 +76,6 @@ def check_signatures(code, names, service="ai.okou.android.api.generated.Canonic
     return len(methods)
 
 
-def check_node(apk, analyzer):
-    library = "libokou_node_android.so"
-    with zipfile.ZipFile(apk) as package:
-        entries = sorted(name for name in package.namelist()
-                         if name.endswith((library, "libiroh_ffi.so")))
-        if entries != [f"lib/{abi}/{library}" for abi in ("arm64-v8a", "armeabi-v7a")]:
-            raise ValueError(f"Unexpected native computer libraries: {entries}")
-        for entry in entries:
-            info = package.getinfo(entry)
-            print(f"{entry}: {info.file_size} bytes, {info.compress_size} compressed")
-    for owner, signature in (
-        ("ai.okou.android.remotedevices.NodeCall", "complete(J[B)V"),
-        ("ai.okou.android.remotedevices.NodeTransport", "initialize(Ljava/lang/Object;)V"),
-        ("org.rustls.platformverifier.CertificateVerifier", "verifyCertificateChain("),
-    ):
-        code = subprocess.check_output(
-            [analyzer, "dex", "code", "--class", owner, apk], text=True
-        )
-        if signature not in code:
-            raise ValueError(f"Missing Release JNI entry point {owner}.{signature}")
-
-
 def main(apk, mapping, services=SERVICES):
     names = {}
     prefixes = tuple(f"{service} -> " for service in services) + (
@@ -128,4 +105,3 @@ def main(apk, mapping, services=SERVICES):
 
 if __name__ == "__main__":
     main(*sys.argv[1:])
-    check_node(sys.argv[1], Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/13114758/bin/apkanalyzer")

@@ -1045,6 +1045,15 @@ the Cargo workspace. A release of the JNI crate, including a bridge-only fix,
 triggers at least an Android patch release through `release-dependencies`.
 Direct Android changes can still request a larger bump in the same release.
 
+Release Please and the manual APK workflow build the JNI library from the
+same checkout as the app. Gradle runs `:app:buildReleaseNode` as part of
+`:app:assembleRelease`. These jobs can run when the Linux and macOS Node
+releases are skipped. The PR smoke test instead supplies the native outputs
+from its ABI matrix. In all three paths the shared APK builder runs
+`scripts/check-release-node.py` on the aligned APK before signing. It
+requires one shared transport per ARM ABI and checks the JNI callbacks and
+platform certificate verifier after R8.
+
 Release enables AGP's `optimization` pipeline: R8 removes unused code, optimizes
 and shortens identifiers, and shrinks resources using the default Android rules
 and dependency-provided consumer rules. Direct-distribution Release APKs also
@@ -1213,7 +1222,7 @@ After installation-source authorization, the app stages the verified APK in a
 `PackageInstaller.Session`. A resumed Activity triggers the commit on the I/O
 dispatcher. The app closes the session handle as soon as commit returns and
 listens for the result across Activity lifetimes. Android 12
-and later can grant [self-updates without another prompt](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
+and later can grant [self-updates without another prompt](<https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)>).
 If Android requests confirmation, a resumed Activity opens the system prompt
 once. If the prompt disappears without a final status, `Continue installation`
 reopens the same request without staging or committing another package.
