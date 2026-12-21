@@ -199,8 +199,9 @@ fn staging_budget_covers_both_the_database_and_its_wal() {
             short.path(),
             bytes - 1
         ),
-        Err(SessionArchiveError::LimitExceeded(_))
+        Err(SessionArchiveError::StagingFull)
     ));
+    assert!(!short.path().join(&db).exists());
     assert!(!short.path().join(&wal).exists());
     let exact = tempfile::tempdir().unwrap();
     assert_eq!(

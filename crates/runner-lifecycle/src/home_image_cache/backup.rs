@@ -11,14 +11,14 @@ use nix::fcntl::Flock;
 use runner_host::lock::{TryLock, try_acquire_or_busy};
 use runner_provider::{SessionBackupWriter, SessionPutResult, SessionUpload};
 use runner_storage::session_archive::{
-    MAX_EXTRACTED_SESSION_BYTES, ScratchDir, pack_extracted_session_archive,
+    MAX_EXTRACTED_SESSION_BYTES, ScratchDir, SessionArchiveError, pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::archive::extract_pinned_session;
+use super::archive::{HomeArchiveError, extract_pinned_session};
 use super::fs::{PinnedImage, remove_home_cache_path_if_exists};
 use super::gc::GcCandidate;
 use super::metadata::{HomeCacheMetadata, MetadataReader};
@@ -242,7 +242,12 @@ impl BackupJob {
             .map_err(|_| StageError::Failed)?;
             let (dir, bytes) =
                 extract_pinned_session(pin, &image, &source, &root, available as u64 * SLOT_BYTES)
-                    .map_err(|_| StageError::Failed)?;
+                    .map_err(|error| match error {
+                        HomeArchiveError::Archive(SessionArchiveError::StagingFull) => {
+                            StageError::Busy
+                        }
+                        _ => StageError::Failed,
+                    })?;
             let capacity = slots
                 .try_acquire_many_owned(bytes.div_ceil(SLOT_BYTES) as u32)
                 .map_err(|_| StageError::Busy)?;

@@ -326,7 +326,18 @@ async fn blocked_delivery_does_not_delay_the_next_eviction_and_drain_joins_both(
 async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
     let fixture = Fixture::new().await;
     let mut paths = Vec::new();
-    for second in 0..64 {
+    let large = format!("thread:{}", Uuid::new_v4());
+    const LARGE_IMAGE: u64 = 256 * 1024 * 1024;
+    // After 63 small snapshots one slot is free. The next file needs two
+    // slots, but the smaller Home following it must still fit.
+    promote_session_image(&fixture, &large, 63, LARGE_IMAGE, |path| {
+        File::create(path)
+            .unwrap()
+            .set_len(128 * 1024 * 1024 + 1)
+            .unwrap();
+    })
+    .await;
+    for second in (0..63).chain([64]) {
         let key = format!("thread:{}", Uuid::new_v4());
         promote_real_ext4_at(&fixture, &key, "cold", second).await;
         paths.push(
@@ -336,7 +347,7 @@ async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
                 .metadata(),
         );
     }
-    promote_real_ext4_at(&fixture, THREAD, "deferred", 64).await;
+    promote_real_ext4_at(&fixture, THREAD, "deferred", 65).await;
     let api = MockServer::start();
     let object = MockServer::start();
     let url = object.url("/archive");
@@ -371,7 +382,7 @@ async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
         });
     });
     let cache = collector(&fixture.cache, api.base_url());
-    space(&cache, 65);
+    space(&cache, 49);
     let probe = cache.clone();
     let worker = tokio::spawn(async move { probe.probe_home_cache_pressure().await });
     let archive = tokio::time::timeout(Duration::from_secs(5), put.recv())
@@ -388,6 +399,13 @@ async fn stalled_put_bounds_private_copies_and_leaves_the_next_home_reusable() {
     let scratch = cache.home_image_cache_dir().join(".session-backup");
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 64);
     grants.assert_calls(1);
+    // Exhausted staging is not a damaged source, even below reserve.
+    let key = cache.scoped_cache_key(PROFILE, &large, LARGE_IMAGE);
+    assert!(cache.entry_paths(&key).metadata().exists());
+    assert!(entry(&cache).metadata().exists());
+    space(&cache, 65);
+    let held = cache.prepare(prepare_req(&large, LARGE_IMAGE)).await;
+    assert_eq!(held.result(), HomeCacheCheckoutResult::Hit);
     let hit = cache
         .prepare_with_policy(
             prepare_req(THREAD, EXT4_SIZE),

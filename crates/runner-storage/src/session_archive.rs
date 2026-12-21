@@ -36,6 +36,9 @@ pub enum SessionArchiveError {
     /// Export exceeded configured compressed or extracted Session byte limits.
     #[error("session archive exceeded safety limit: {0}")]
     LimitExceeded(String),
+    /// The caller's remaining scratch budget cannot hold this snapshot.
+    #[error("session staging capacity unavailable")]
+    StagingFull,
     /// Host filesystem I/O error.
     #[error("session archive I/O error: {0}")]
     Io(#[from] io::Error),

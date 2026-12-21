@@ -203,8 +203,11 @@ processing and the compressed archive use additional temporary space for a
 single active publisher. Before extraction, free space must cover four times
 the raw file ceiling plus 1 GiB.
 
-A busy owner or full queue leaves the Home in place and lets GC consider
-other candidates. Ordinary extraction failure retains the Home with a
+If the owner is busy or the selected files exceed the remaining slots,
+GC leaves the Home in place and continues to smaller candidates. It checks
+the combined database and WAL size before copying either file. A temporary
+capacity shortage never counts as a failed extraction.
+Ordinary extraction failure retains the Home with a
 60-second backoff for up to 128 recent producers per process. A failed
 extraction below the reserve or an urgent foreground allocation can allow
 a necessary unprotected eviction. Each such eviction emits an error.
