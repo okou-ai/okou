@@ -16,7 +16,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-internal val historyJson = Json {
+private val historyJson = Json {
     ignoreUnknownKeys = true
     explicitNulls = true
     encodeDefaults = false
@@ -84,17 +84,17 @@ private constructor(
     val runId: String?
         get() = facts.runId
 
-    internal val workflowRecap =
+    val workflowRecap =
         if (facts.eventType == HistoryEventType.OutputMessage) content?.let(::readWorkflowRecap)
         else null
 
     val revokesId: String?
         get() = facts.revokesEventId
 
-    internal val terminalReadAt: String?
+    val terminalReadAt: String?
         get() = facts.createdAt?.takeIf { terminal }
 
-    internal fun timeMillis(): Long? =
+    fun timeMillis(): Long? =
         facts.createdAt?.let {
             try {
                 chatTime(it)
@@ -104,9 +104,9 @@ private constructor(
         }
 
     /** Raw cache input is retained separately from business fields. */
-    internal fun archiveJson(): String = wire.toString()
+    fun archiveJson(): String = wire.toString()
 
-    internal fun estimatedRetentionCost(limit: Long): Long = wire.estimatedRetentionCost(limit, 0)
+    fun estimatedRetentionCost(limit: Long): Long = wire.estimatedRetentionCost(limit, 0)
 
     val terminal: Boolean
         get() =
@@ -225,7 +225,7 @@ data class HistoryCheckpoint(
         return copy(rows = rows, cursor = cursor).also { it.validated = true }
     }
 
-    internal fun withoutReplaced(): HistoryCheckpoint {
+    fun withoutReplaced(): HistoryCheckpoint {
         if (!replaced) return this
         val wasValidated = validated
         return copy(replaced = false).also { if (wasValidated) it.validated = true }
@@ -233,7 +233,7 @@ data class HistoryCheckpoint(
 }
 
 /** A line is the parser's unit, never the entire archive. No native-only row/byte limit. */
-internal fun readHistoryNdjson(input: InputStream): List<HistoryEvent> {
+fun readHistoryNdjson(input: InputStream): List<HistoryEvent> {
     val decoder =
         Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)

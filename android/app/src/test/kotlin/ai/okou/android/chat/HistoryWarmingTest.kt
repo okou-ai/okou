@@ -863,13 +863,13 @@ class HistoryCatchUpCodecTest {
         val wire = """[["$CHAT_IN_PROJECT",37]]"""
         assertEquals(
             wire,
-            historyJson.encodeToString<HistoryCatchUpRequest>(historyJson.decodeFromString(wire)),
+            Json.encodeToString<HistoryCatchUpRequest>(Json.decodeFromString(wire)),
         )
         for (invalid in
             listOf("""[["$CHAT_IN_PROJECT"]]""", """[["$CHAT_IN_PROJECT",37,99]]""")) assertThrows(
             SerializationException::class.java,
         ) {
-            val _ = historyJson.decodeFromString<HistoryCatchUpRequest>(invalid)
+            val _ = Json.decodeFromString<HistoryCatchUpRequest>(invalid)
         }
     }
 }

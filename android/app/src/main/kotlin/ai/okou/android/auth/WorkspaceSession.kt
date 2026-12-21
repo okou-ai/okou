@@ -69,10 +69,11 @@ import ai.okou.android.chat.VoiceService
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
-import ai.okou.android.chat.historyJson
 import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.chat.readHistoryNdjson
 import ai.okou.android.chat.saveComposerDraft
+import ai.okou.android.chat.toHistoryBatch
+import ai.okou.android.chat.toHistoryPage
 import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
@@ -104,12 +105,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -586,15 +582,7 @@ private constructor(
     override suspend fun historySnapshot(threadId: String) = api.historySnapshot(threadId)
 
     override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>): HistoryBatch =
-        withContext(Dispatchers.Default) {
-            val batch = api.historyCatchUp(cursors)
-            HistoryBatch(
-                batch.events.mapValues { (_, rows) ->
-                    rows.map { HistoryEvent.decode(historyJson.encodeToJsonElement(it).jsonObject) }
-                },
-                batch.notFoundThreads,
-            )
-        }
+        withContext(Dispatchers.Default) { api.historyCatchUp(cursors).toHistoryBatch() }
 
     override suspend fun threadDetail(threadId: String) = api.threadDetail(threadId)
 
@@ -686,20 +674,7 @@ private constructor(
         api.reorderPinnedThread(threadId, pinOrder, eventId)
 
     override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage =
-        withContext(Dispatchers.Default) {
-            val page = api.historyRows(threadId, cursor)
-            val next = historyJson.encodeToJsonElement(page.cursor).jsonObject
-            HistoryPage(
-                page.rows.map {
-                    HistoryEvent.decode(historyJson.encodeToJsonElement(it).jsonObject)
-                },
-                HistoryCursor(
-                    next.getValue("lastEventId").jsonPrimitive.contentOrNull,
-                    next.getValue("lastSeqId").jsonPrimitive.long,
-                ),
-                page.hasMore,
-            )
-        }
+        withContext(Dispatchers.Default) { api.historyRows(threadId, cursor).toHistoryPage() }
 
     override suspend fun historyArchive(url: String): List<HistoryEvent> =
         downloadArchive(url, ::readHistoryNdjson)

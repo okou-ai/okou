@@ -1,5 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.HistoryCatchUp
+
+fun HistoryCatchUp.toHistoryBatch() =
+    HistoryBatch(events.mapValues { (_, rows) -> rows.decodeHistoryEvents() }, notFoundThreads)
+
 /** A complete canonical batch partition; missing cursors require individual snapshot recovery. */
 data class HistoryBatch(
     val events: Map<String, List<HistoryEvent>>,

@@ -359,12 +359,14 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 }
                 "output.message" -> {
                     val recap = row.workflowRecap
+                    val content = row.content
                     val runId = row.runId
                     if (recap != null) {
+                        val workflowId = recap.workflowId
                         if (
                             runId != null &&
-                                recap.workflowId != null &&
-                                latestRecaps[runId to recap.workflowId] != row.id
+                                workflowId != null &&
+                                latestRecaps[runId to workflowId] != row.id
                         ) {
                             if (skippedSave?.runId != runId) skippedSave = row
                             return@mapNotNull null
@@ -376,8 +378,8 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                                 workflowRecap = recap,
                             ),
                         )
-                    } else if (row.content != null) {
-                        blocks.add(HistoryBlock(HistoryBlockKind.Text, row.content))
+                    } else if (content != null) {
+                        blocks.add(HistoryBlock(HistoryBlockKind.Text, content))
                     } else blocks.add(HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()))
                     HistoryRole.Assistant
                 }
@@ -728,10 +730,6 @@ private data class ParsedSuggestionContext(
     val titleSnapshot: String,
     val rationaleSnapshot: String,
 )
-
-// The public schemas count Unicode code points. Most strings fit without a second pass.
-internal fun String.hasAtMostCodePoints(limit: Int): Boolean =
-    length <= limit || codePointCount(0, length) <= limit
 
 private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {
     val objectPart = part as? JsonObject ?: return null

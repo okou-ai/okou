@@ -1,22 +1,19 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.HistorySnapshotVariant1
+import ai.okou.android.api.generated.HistorySnapshotVariant2
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 
-internal data class HistorySyncResult(
+data class HistorySyncResult(
     val checkpoint: HistoryCheckpoint,
     val appendedInSinglePage: Boolean,
 )
 
 class ConversationHistorySync(
-    private val service: ConversationHistoryService,
+    private val service: ConversationHistoryReader,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     suspend fun synchronize(
@@ -25,7 +22,7 @@ class ConversationHistorySync(
         onThreadRequest: (startsSnapshot: Boolean) -> Unit = {},
     ): HistoryCheckpoint = read(threadId, cached, onThreadRequest).checkpoint
 
-    internal suspend fun read(
+    suspend fun read(
         threadId: String,
         cached: HistoryCheckpoint?,
         onThreadRequest: (startsSnapshot: Boolean) -> Unit = {},
@@ -110,13 +107,13 @@ class ConversationHistorySync(
                 return HistoryCheckpoint(threadId, emptyList(), HistoryCursor(), replaced = true)
                     .also { it.validate() }
             }
-        val wire = historyJson.encodeToJsonElement(descriptor).jsonObject
-        val cursor =
-            HistoryCursor(
-                wire.getValue("lastEventId").jsonPrimitive.contentOrNull,
-                wire.getValue("lastSeqId").jsonPrimitive.long,
-            )
-        val rows = service.historyArchive(wire.getValue("url").jsonPrimitive.content)
+        val (url, cursor) =
+            when (descriptor) {
+                is HistorySnapshotVariant1 -> descriptor.url to HistoryCursor()
+                is HistorySnapshotVariant2 ->
+                    descriptor.url to HistoryCursor(descriptor.lastEventId, descriptor.lastSeqId)
+            }
+        val rows = service.historyArchive(url)
         return HistoryCheckpoint(threadId, rows, cursor, replaced = true).also { it.validate() }
     }
 }
