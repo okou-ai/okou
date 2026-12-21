@@ -102,6 +102,7 @@ capture_workflow = json.loads(subprocess.check_output(
 capture_job = capture_workflow['jobs']['capture']
 capture_run = next(s for s in capture_job['steps'] if 'GRADLE_OPTS' in s.get('env', {}))
 assert shlex.split(capture_run['env']['GRADLE_OPTS']) == ci_gradle_opts
+assert '--max-workers' not in (root / 'android/scripts/run-capture-scenario.sh').read_text()
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
