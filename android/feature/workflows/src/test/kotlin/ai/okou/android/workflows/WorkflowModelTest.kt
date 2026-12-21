@@ -2511,15 +2511,15 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
     @Test
     fun directoryRules403PrunesDirectoryOnlyRulesWithoutCorruptingOpenDetailOrCachedChat() =
         workflowTest {
-            val detailRule = service.weeklyRule()
+            val detailRule = service.boundRule()
             val otherWorkflow =
                 service.summary.copy(
                     id = "b2222222-2222-4222-8222-222222222222",
                     name = "daily-audit",
                     displayName = "Daily audit",
                 )
-            val otherRule = detailRule.copy(id = "rule-other")
-            val chatThreadId = "chat-thread-1"
+            val otherRule = service.weeklyRule().copy(id = "rule-other")
+            val chatThreadId = checkNotNull(detailRule.chatThreadId)
             service.catalogRead = { listOf(service.summary, otherWorkflow) }
             service.detail = service.detail.copy(automations = listOf(detailRule))
             service.rulesRead = {
@@ -2528,9 +2528,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                     service.automationItem(otherRule, otherWorkflow),
                 )
             }
-            service.chatRulesRead = {
-                listOf(service.automationItem(detailRule, service.summary))
-            }
+            service.chatRead = { listOf(detailRule) }
 
             openDetail(workflowId, WorkflowTab.Automations)
             model.showChatAutomations(chatThreadId)

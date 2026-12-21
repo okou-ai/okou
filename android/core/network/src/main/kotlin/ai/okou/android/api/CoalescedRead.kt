@@ -37,6 +37,7 @@ class CoalescedRead<T : Any>(
 ) {
     private var job: Job? = null
     private var pending = false
+    private var generation = 0L
 
     val running: Boolean
         get() = job != null
@@ -73,12 +74,17 @@ class CoalescedRead<T : Any>(
     }
 
     private fun launch(supersede: Boolean) {
+        if (!scope.isActive) {
+            cancel()
+            return
+        }
+        pending = false
         if (supersede) {
             val retiring = job
             job = null
-            pending = false
             retiring?.cancel()
         }
+        val myGeneration = ++generation
         val next =
             scope.launch(start = CoroutineStart.LAZY) {
                 val owner = coroutineContext[Job]
@@ -91,12 +97,10 @@ class CoalescedRead<T : Any>(
                     onStart()
                     if (!current()) return@launch
                     var completed: T? = null
-                    var settled = false
                     val error =
                         retryBoundedRead(canRead = ::current, retryDelay = retryDelay) {
                             try {
                                 completed = read()
-                                settled = true
                                 null
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -114,19 +118,23 @@ class CoalescedRead<T : Any>(
                         job = null
                         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
                         if (!canRead()) {
-                            pending = false
-                            finished = true
-                            if (job == null) onFinish()
+                            if (generation == myGeneration) {
+                                pending = false
+                                finished = true
+                                onFinish()
+                            }
                             return@launch
                         }
                         onFailure(error, denied)
                         finished = true
-                        if (job == null) {
+                        if (generation == myGeneration) {
                             onFinish()
-                            val rerun = pending
-                            pending = false
-                            if (rerun && isActive && canRead()) {
-                                launch(supersede = false)
+                            if (generation == myGeneration) {
+                                val rerun = pending
+                                pending = false
+                                if (rerun && isActive && canRead()) {
+                                    launch(supersede = false)
+                                }
                             }
                         }
                         return@launch
@@ -134,14 +142,16 @@ class CoalescedRead<T : Any>(
                     val result = completed
                     retiredByOwner = true
                     job = null
-                    if (settled && result != null && canRead()) onSuccess(result)
+                    if (result != null && canRead()) onSuccess(result)
                     finished = true
-                    if (job == null) {
+                    if (generation == myGeneration) {
                         onFinish()
-                        val rerun = pending
-                        pending = false
-                        if (rerun && isActive && canRead()) {
-                            launch(supersede = false)
+                        if (generation == myGeneration) {
+                            val rerun = pending
+                            pending = false
+                            if (rerun && isActive && canRead()) {
+                                launch(supersede = false)
+                            }
                         }
                     }
                 } finally {
@@ -149,7 +159,7 @@ class CoalescedRead<T : Any>(
                         pending = false
                         job = null
                         onFinish()
-                    } else if (retiredByOwner && !finished && job == null) {
+                    } else if (retiredByOwner && !finished && generation == myGeneration) {
                         pending = false
                         onFinish()
                     }

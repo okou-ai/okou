@@ -1247,18 +1247,18 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         val second = create()
         second.open()
         runCurrent()
-        assertEquals(1, service.reads)
+        assertEquals(2, service.reads)
 
         // Closing the panel clears a queued refresh requested by that same controller.
         val heldForClose = CompletableDeferred<PersonalInstructions>()
         service.read = { heldForClose.await() }
         first.refreshNow()
-        assertEquals(2, service.reads)
+        assertEquals(3, service.reads)
         second.refresh()
         second.closePanel()
         runCurrent()
         heldForClose.completeNow(service.saved.copy(version = "v2"))
-        assertEquals(2, service.reads)
+        assertEquals(3, service.reads)
 
         // Detaching the active reader hands off a queued refresh to the surviving window without
         // flashing InstructionsPhase.Failed.
@@ -1270,17 +1270,16 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         }
         second.open()
         runCurrent()
-        second.refreshNow()
         first.refresh()
         runCurrent()
-        assertEquals(3, service.reads)
+        assertEquals(4, service.reads)
 
         // Clear the second (most recently created) ViewModelStore to detach the active reader.
         val _ = create(clearPrevious = true)
         runCurrent()
         assertEquals(InstructionsRequest.Refreshing, first.state.request)
         assertEquals(InstructionsPhase.Ready, first.state.phase)
-        assertEquals(4, service.reads)
+        assertEquals(5, service.reads)
 
         handoffRead.completeNow(service.saved.copy(content = "Handed off", version = "v3"))
         assertEquals("Handed off", first.state.saved?.content)

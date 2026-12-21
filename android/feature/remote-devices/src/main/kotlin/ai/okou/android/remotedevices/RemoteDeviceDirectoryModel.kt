@@ -745,10 +745,10 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun expireStaleSnapshotsOnEntry(enteringCatalog: Boolean) {
+        val orgMembersFresh = orgMembersConfirmedAt.isFreshMemorySnapshot()
         mutableState.update { current ->
             val keepDirectory = current.directoryConfirmedAt.isFreshMemorySnapshot()
-            val keepOrgMembers = keepDirectory && orgMembersConfirmedAt.isFreshMemorySnapshot()
-            if (!keepOrgMembers) orgMembersConfirmedAt = null
+            val keepOrgMembers = keepDirectory && orgMembersFresh
             val keepCloud = !enteringCatalog || current.cloudConfirmedAt.isFreshMemorySnapshot()
             current.copy(
                 devices = if (keepDirectory) current.devices else null,
@@ -765,6 +765,9 @@ class RemoteDeviceDirectoryModel(
                 cloudFailed = if (keepCloud) current.cloudFailed else false,
                 cloudFailureRound = if (keepCloud) current.cloudFailureRound else null,
             )
+        }
+        if (mutableState.value.orgMembers == null) {
+            orgMembersConfirmedAt = null
         }
     }
 

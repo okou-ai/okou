@@ -1,7 +1,11 @@
 package ai.okou.android.api
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -304,5 +308,151 @@ class CoalescedReadTest {
         assertFalse(slot.running)
         assertEquals(3, attempts)
         assertEquals(listOf("first", "second", "third"), results)
+    }
+
+    @Test
+    fun overlappingRefreshPlusSingleReentrantRefreshDoesNotLeakPendingIntoThirdRead() = runTest {
+        val first = CompletableDeferred<String>()
+        val second = CompletableDeferred<String>()
+        var attempts = 0
+        val results = mutableListOf<String>()
+        lateinit var slot: CoalescedRead<String>
+        slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    when (++attempts) {
+                        1 -> first.await()
+                        2 -> second.await()
+                        else -> "spurious"
+                    }
+                },
+                onSuccess = { value ->
+                    results += value
+                    if (value == "first") slot.refresh()
+                },
+            )
+
+        slot.refresh()
+        runCurrent()
+        // Queue pending=true on Read #1, then trigger a single re-entrant refresh inside onSuccess.
+        slot.refresh()
+        first.complete("first")
+        runCurrent()
+        assertEquals(2, attempts)
+        assertTrue(slot.running)
+
+        second.complete("second")
+        runCurrent()
+        assertFalse(slot.running)
+        assertEquals(2, attempts)
+        assertEquals(listOf("first", "second"), results)
+    }
+
+    @Test
+    fun refreshStartedInsideOnFinishDoesNotDoubleLaunchOrClobberQueuedRerun() = runTest {
+        val first = CompletableDeferred<String>()
+        val second = CompletableDeferred<String>()
+        var attempts = 0
+        var activeCount = 0
+        var maxConcurrent = 0
+        val results = mutableListOf<String>()
+        lateinit var slot: CoalescedRead<String>
+        slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    val attempt = ++attempts
+                    activeCount++
+                    if (activeCount > maxConcurrent) maxConcurrent = activeCount
+                    try {
+                        when (attempt) {
+                            1 -> first.await()
+                            2 -> second.await()
+                            else -> "third"
+                        }
+                    } finally {
+                        activeCount--
+                    }
+                },
+                onSuccess = { results += it },
+                onFinish = {
+                    if (attempts == 1) {
+                        slot.refresh()
+                        slot.refresh()
+                    }
+                },
+            )
+
+        slot.refresh()
+        runCurrent()
+        slot.refresh()
+        first.complete("first")
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals(1, maxConcurrent)
+        assertTrue(slot.running)
+
+        second.complete("second")
+        runCurrent()
+        assertFalse(slot.running)
+        assertEquals(3, attempts)
+        assertEquals(1, maxConcurrent)
+        assertEquals(listOf("first", "second", "third"), results)
+    }
+
+    @Test
+    fun synchronousReentrantCompletionOnImmediateDispatcherDoesNotDoubleFireFinish() = runTest {
+        val immediateScope =
+            CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        try {
+            var attempts = 0
+            var finishes = 0
+            val results = mutableListOf<String>()
+            lateinit var slot: CoalescedRead<String>
+            slot =
+                CoalescedRead(
+                    scope = immediateScope,
+                    canRead = { true },
+                    read = { if (++attempts == 1) "first" else null },
+                    onSuccess = { value ->
+                        results += value
+                        if (value == "first") slot.refresh()
+                    },
+                    onFinish = { finishes++ },
+                )
+
+            slot.refresh()
+            assertFalse(slot.running)
+            assertEquals(2, attempts)
+            assertEquals(1, finishes)
+            assertEquals(listOf("first"), results)
+        } finally {
+            immediateScope.cancel()
+        }
+    }
+
+    @Test
+    fun cancelledScopeDoesNotLeaveSlotRunning() = runTest {
+        val cancelledScope =
+            CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        cancelledScope.cancel()
+        var attempts = 0
+        val slot =
+            CoalescedRead(
+                scope = cancelledScope,
+                canRead = { true },
+                read = {
+                    attempts++
+                    "never"
+                },
+                onSuccess = {},
+            )
+
+        slot.refresh()
+        assertFalse(slot.running)
+        assertEquals(0, attempts)
     }
 }
