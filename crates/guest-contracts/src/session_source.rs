@@ -71,8 +71,10 @@ impl SessionSource {
         match self {
             Self::ClaudeCode(id) => is_valid_cli_agent_session_id(id),
             Self::Codex(id) => crate::codex_thread_id::canonical_codex_thread_id(id).is_some(),
+            // The UUID text is the database filename stem. Only the exact
+            // lowercase hyphenated spelling can be exported and restored.
             Self::Antigravity(id) => {
-                is_valid_cli_agent_session_id(id) && uuid::Uuid::parse_str(id).is_ok()
+                uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == *id)
             }
             Self::Pi { id, file } => {
                 is_valid_cli_agent_session_id(id)

@@ -436,6 +436,25 @@ fn rejects_unsafe_sources_and_changed_files() {
 }
 
 #[test]
+fn antigravity_observations_require_the_exact_database_id() {
+    let observe = |source: &SessionSource| {
+        let bytes = serde_json::to_vec(&("run", source)).unwrap();
+        SessionSource::observed("run", &bytes)
+    };
+    let source = SessionSource::Antigravity(ID.into());
+    assert_eq!(observe(&source), Some(source.clone()));
+    assert_eq!(
+        canonical_session_relative_path(&source).unwrap(),
+        Some(DB.into())
+    );
+    for id in [ID.to_ascii_uppercase(), ID.replace('-', "")] {
+        let source = SessionSource::Antigravity(id);
+        assert!(canonical_session_relative_path(&source).is_err());
+        assert!(observe(&source).is_none());
+    }
+}
+
+#[test]
 fn rejects_a_database_whose_index_disagrees_with_the_table() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
