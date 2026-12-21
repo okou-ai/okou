@@ -15,17 +15,8 @@ final class ShareChatTests: XCTestCase {
     let draft = ShareChatStore(
       client: fixture.http.client, selection: try await selectFiles(["notes"]))
     defer { draft.close() }
-    let host = ShareChatTestHost(
-      rootView: StoreProvider(draft.graph) {
-        ShareChatView(draft: draft, cancel: {}, finish: {})
-          .transaction {
-            $0.animation = nil
-            $0.disablesAnimations = true
-          }
-      })
-    let window = try await mountNativeHost(host) { window in
-      host.appeared && mentionInputs(in: host.view).first?.window === window
-    }
+    let host = UIHostingController(rootView: ShareComposerTestHarness(draft: draft))
+    let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
@@ -209,13 +200,26 @@ final class ShareChatTests: XCTestCase {
   }
 }
 
-/// A NavigationStack can mount its editor before UIKit finishes its first appearance.
+/// Exercise the shared native editor and its real draft owner. Full-page gestures and
+/// extension presentation are covered on the device, outside the XCTest host window.
 @MainActor
-private final class ShareChatTestHost<Content: View>: UIHostingController<Content> {
-  var appeared = false
+private struct ShareComposerTestHarness: View {
+  let draft: ShareChatStore
+  @State private var isFocused = false
 
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    appeared = true
+  var body: some View {
+    StoreProvider(draft.graph) {
+      ChatComposerTextInput(
+        text: Binding(get: { draft.snapshot.text }, set: { draft.edit($0) }),
+        isFocused: $isFocused,
+        acceptsImages: true,
+        isCurrent: { draft.snapshot.canEdit },
+        pasteImages: draft.importImages,
+        editor: draft.editor,
+        document: Binding(get: { draft.snapshot.document }, set: { draft.edit($0) }),
+        placeholder: "What can I help with?", expanded: true
+      )
+      .padding()
+    }
   }
 }
