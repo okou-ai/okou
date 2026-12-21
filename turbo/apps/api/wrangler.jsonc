@@ -18,9 +18,17 @@
   "workers_dev": false,
   "preview_urls": false,
   "upload_source_maps": true,
-  // CI generates the deployment config with its account, routes, bindings,
-  // secrets and preconfigured observability destination references.
-  // Destination credentials are managed separately. Never commit credentials.
+  // Zone routes are managed independently. CI supplies the account, certificate,
+  // Cron manifest and encrypted settings. Only preview databases are dynamic.
+  "env": {
+    "production": {
+      "name": "okou-api-production",
+      "placement": { "region": "aws:us-west-2" },
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "e6429223ada347a9bd4e3c2fb949fbd5" },
+      ],
+    },
+  },
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -30,6 +38,6 @@
       "head_sampling_rate": 1,
       "invocation_logs": false,
     },
-    "traces": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
   },
 }

@@ -49,9 +49,10 @@ const runtimeEnv = Object.freeze({ ...packedEnv, ...processEnv });
 // Deployments validate their environment before release and publish the
 // decoded result; their runtimes never construct the schema. Processes started
 // without deployment tooling, such as local servers and tests, validate here.
+// Workers store unchanged strings once, alongside validated overrides.
 const validatedEnv = runtimeEnv[VALIDATED_API_ENV];
 const baseEnv: ApiEnv = validatedEnv
-  ? (JSON.parse(validatedEnv) as ApiEnv)
+  ? { ...packedEnv, ...(JSON.parse(validatedEnv) as ApiEnv) }
   : decodeApiEnv(runtimeEnv);
 
 type EnvName = keyof ApiEnv;
@@ -69,6 +70,9 @@ export function env<K extends EnvName>(name: K): ApiEnv[K] {
   const overrideEnv = environmentScope.get().overrides;
   if (Object.prototype.hasOwnProperty.call(overrideEnv, name)) {
     return overrideEnv[name] as ApiEnv[K];
+  }
+  if (name === "DATABASE_URL" && !baseEnv.DATABASE_URL) {
+    throw new Error("Use the request Hyperdrive binding in Workers");
   }
   return baseEnv[name];
 }

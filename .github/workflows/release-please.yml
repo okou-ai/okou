@@ -2077,8 +2077,6 @@ jobs:
         id: api-worker-deploy
         env:
           API_ENV_FILE: ${{ steps.api-production-env.outputs.file }}
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           # Production must never inherit a preview or staging Google identity.

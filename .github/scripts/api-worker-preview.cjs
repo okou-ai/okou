@@ -13,7 +13,7 @@
 // environment's CF_API_{LOGS,TRACES}_DESTINATION slugs.
 // Account destination provisioning and credentials belong to their operator.
 // deploy reads the branch prepared by deploy-api; it never creates or migrates it.
-// deploy-production uses the existing production branch and requires ENV=production,
+// deploy-production binds the preconfigured production Hyperdrive and requires ENV=production,
 // live Clerk keys and production Google certificate federation inputs. It publishes
 // the API Worker and its Cron Triggers. Zone routes are managed separately.
 // Deploys validate their final runtime with the API's env:validate before
@@ -289,7 +289,19 @@ function validateRuntime(runtime, root) {
       {},
       root,
     );
-    return parseEnvironment(fs.readFileSync(file, "utf8"));
+    const validated = parseEnvironment(fs.readFileSync(file, "utf8"));
+    // Only Node and the migration job need a database URL. Hyperdrive owns
+    // both credentials and connections for the Worker.
+    const decoded = JSON.parse(validated.API_VALIDATED_ENV);
+    delete decoded.DATABASE_URL;
+    delete values.DATABASE_URL;
+    // Keep raw values for optionalEnv. Only defaults and transformed values
+    // need a second representation for the typed env() accessor.
+    for (const [key, value] of Object.entries(values)) {
+      if (value.trimEnd() === "") delete values[key];
+      else if (decoded[key] === value) delete decoded[key];
+    }
+    return { ...values, API_VALIDATED_ENV: JSON.stringify(decoded) };
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
@@ -390,6 +402,45 @@ async function listPreviews(cf) {
   return previews;
 }
 
+async function previewDatabase(cf, names, existing, assertCurrentPreview) {
+  const project = required("NEON_PROJECT_ID");
+  if (!/^[a-z0-9-]+$/.test(project))
+    throw new Error("Invalid Neon project identity");
+  const neonToken = required("NEON_API_KEY");
+  const neon = (method, route) => {
+    if (method !== "GET")
+      throw new Error("Worker deployment may only read shared Neon resources");
+    return request(
+      `https://console.neon.tech/api/v2/projects/${project}`,
+      neonToken,
+      method,
+      route,
+    );
+  };
+  const database = await sharedDatabase(neon, names.branch);
+  const origin = {
+    scheme: "postgres",
+    host: database.hostname,
+    port: Number(database.port || 5432),
+    database: decodeURIComponent(database.pathname.slice(1)),
+    user: decodeURIComponent(database.username),
+    password: decodeURIComponent(database.password),
+  };
+  const body = { name: names.worker, origin, caching: { disabled: true } };
+  await assertCurrentPreview();
+  const hyperdrive = existing
+    ? await cf("PUT", `/hyperdrive/configs/${existing.id}`, body)
+    : await cf("POST", "/hyperdrive/configs", body);
+  if (
+    !/^[a-f0-9]{32}$/.test(hyperdrive?.id) ||
+    hyperdrive.name !== names.worker ||
+    hyperdrive.caching?.disabled !== true
+  )
+    throw new Error("Hyperdrive reconciliation was not confirmed");
+
+  return hyperdrive.id;
+}
+
 async function main(mode) {
   if (mode === "list-previews")
     return listPreviews(cloudflare(required("CLOUDFLARE_ACCOUNT_ID")));
@@ -458,10 +509,10 @@ async function main(mode) {
     }
   };
   await assertCurrentPreview();
-  const hyperdrives = await listHyperdrives(cf);
+  const hyperdrives = production ? [] : await listHyperdrives(cf);
   const configs = hyperdrives.filter((config) => config.name === names.worker);
   if (configs.length > 1) throw new Error("Ambiguous Hyperdrive identity");
-  let hyperdrive = configs[0];
+  const hyperdrive = configs[0];
   if (hyperdrive && !/^[a-f0-9]{32}$/.test(hyperdrive.id))
     throw new Error("Invalid Hyperdrive ID");
 
@@ -497,26 +548,19 @@ async function main(mode) {
     return;
   }
 
-  const project = required("NEON_PROJECT_ID");
-  if (!/^[a-z0-9-]+$/.test(project))
-    throw new Error("Invalid Neon project identity");
-  const neonToken = required("NEON_API_KEY");
-  const neon = (method, route) => {
-    if (method !== "GET")
-      throw new Error("Worker deployment may only read shared Neon resources");
-    return request(
-      `https://console.neon.tech/api/v2/projects/${project}`,
-      neonToken,
-      method,
-      route,
-    );
-  };
-  const database = await sharedDatabase(neon, names.branch);
   fs.chmodSync(required("API_ENV_FILE"), 0o600);
   const runtime = parseEnvironment(
     fs.readFileSync(required("API_ENV_FILE"), "utf8"),
   );
-  runtime.DATABASE_URL = database.toString();
+  // The shared release file also serves the Node build. The Worker does not
+  // initialize a Sentry client or upload source maps to Sentry.
+  delete runtime.SENTRY_AUTH_TOKEN;
+  delete runtime.SENTRY_DSN;
+  delete runtime.SENTRY_DSN_API;
+  delete runtime.SENTRY_DSN_WEB;
+  delete runtime.SENTRY_PROJECT;
+  delete runtime.SENTRY_ORG;
+  if (production) delete runtime.VERCEL_AUTOMATION_BYPASS_SECRET;
   if (runtime.ENV !== (production ? "production" : "preview"))
     throw new Error(
       `Expected ${production ? "production" : "preview"} runtime configuration`,
@@ -547,48 +591,17 @@ async function main(mode) {
   const googleCertificates = googleCertificateBinding(runtime);
   if (production && googleCertificates.length !== 1)
     throw new Error("Production Worker requires Google certificate federation");
-  const subdomain = (await cf("GET", "/workers/subdomain"))?.subdomain;
-  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain))
-    throw new Error("Invalid Workers subdomain");
-  const url = `https://${names.worker}.${subdomain}.workers.dev`;
+  const url = production ? "https://api.okou.ai" : previewOrigin(ref);
+  if (runtime.OKOU_API_BACKEND_URL !== url)
+    throw new Error("API runtime and Worker origin must match");
   if (
     !production &&
-    (url !== previewOrigin(ref) || runtime.OKOU_API_BACKEND_URL !== url)
+    (await cf("GET", "/workers/subdomain"))?.subdomain !== "vm0"
   )
-    throw new Error("Preview API runtime and Worker origin must match");
+    throw new Error("Invalid Workers subdomain");
   if (!/^[a-f0-9]{40}$/.test(runtime.GIT_COMMIT_SHA))
     throw new Error("Invalid Worker source revision");
   const root = process.cwd();
-  const validated = validateRuntime(runtime, root);
-  command(
-    "Build API Worker",
-    ["--dir", "turbo/apps/api", "build:worker"],
-    {},
-    root,
-  );
-
-  await assertCurrentPreview();
-  const origin = {
-    scheme: "postgres",
-    host: database.hostname,
-    port: Number(database.port || 5432),
-    database: decodeURIComponent(database.pathname.slice(1)),
-    user: decodeURIComponent(database.username),
-    password: decodeURIComponent(database.password),
-  };
-  const body = { name: names.worker, origin, caching: { disabled: true } };
-  hyperdrive = hyperdrive
-    ? await cf("PUT", `/hyperdrive/configs/${hyperdrive.id}`, body)
-    : await cf("POST", "/hyperdrive/configs", body);
-  if (
-    !/^[a-f0-9]{32}$/.test(hyperdrive?.id) ||
-    hyperdrive.name !== names.worker ||
-    hyperdrive.caching?.disabled !== true
-  )
-    throw new Error("Hyperdrive reconciliation was not confirmed");
-
-  const schedules = require("../../turbo/apps/api/cron-schedules.json");
-  const crons = production ? [...new Set(Object.values(schedules))] : [];
   const requireWorker = createRequire(
     path.join(root, "turbo/apps/app-worker/package.json"),
   );
@@ -602,24 +615,83 @@ async function main(mode) {
     rawConfig.no_bundle !== true
   )
     throw new Error("Unexpected API Worker entrypoint");
+  const { env: targets, ...base } = rawConfig;
+  const target = production
+    ? targets.production
+    : { name: names.worker, workers_dev: true };
+  if (production) {
+    const id = target.hyperdrive[0].id;
+    if (
+      target.name !== names.worker ||
+      base.workers_dev !== false ||
+      base.preview_urls !== false ||
+      !/^[a-f0-9]{32}$/.test(id)
+    )
+      throw new Error("Invalid production Worker configuration");
+    const current = await cf("GET", `/hyperdrive/configs/${id}`);
+    if (
+      current.id !== id ||
+      current.name !== names.worker ||
+      current.caching?.disabled !== true
+    )
+      throw new Error(
+        "Expected the production Hyperdrive with caching disabled",
+      );
+  }
+  const validated = validateRuntime(runtime, root);
+  command(
+    "Build API Worker",
+    ["--dir", "turbo/apps/api", "build:worker"],
+    {},
+    root,
+  );
+
+  if (!production) {
+    target.hyperdrive = [
+      {
+        binding: "HYPERDRIVE",
+        id: await previewDatabase(cf, names, hyperdrive, assertCurrentPreview),
+      },
+    ];
+  }
+
+  const schedules = require("../../turbo/apps/api/cron-schedules.json");
+  const crons = production ? [...new Set(Object.values(schedules))] : [];
   const { logs, traces } = rawConfig.observability;
   logs.destinations = [destinations.logs];
   traces.destinations = [destinations.traces];
-  if (production) traces.head_sampling_rate = 0.1;
+  if (!production) traces.head_sampling_rate = 1;
   const generated = {
-    ...rawConfig,
-    name: names.worker,
+    ...base,
+    ...target,
     account_id: account,
-    // Keep production SQL round trips near the Hyperdrive origin.
-    ...(production ? { placement: { region: "aws:us-west-2" } } : {}),
     routes: [],
-    workers_dev: true,
-    preview_urls: false,
     triggers: { crons },
-    env: {},
-    hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdrive.id }],
     mtls_certificates: googleCertificates,
   };
+  const secrets = packSecrets(validated);
+  // Wrangler retains omitted secrets on deploy. Overwrite surplus parts in
+  // the same upload so even unused bindings cannot expose earlier credentials.
+  const previous = await cf(
+    "GET",
+    `/workers/scripts/${names.worker}/settings`,
+    undefined,
+    !production,
+  );
+  if (previous !== null && !Array.isArray(previous.bindings))
+    throw new Error("Invalid Worker binding inventory");
+  for (const { name, type } of previous?.bindings ?? []) {
+    if (
+      type === "secret_text" &&
+      /^API_ENV_JSON_\d+$/.test(name) &&
+      !Object.hasOwn(secrets, name)
+    ) {
+      secrets[name] = "{}";
+    }
+  }
+  console.log(
+    `Worker configuration: ${Object.keys(validated).length - 1} raw keys, ${secrets.API_ENV_JSON_PARTS} active parts`,
+  );
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "api-worker-"));
   const generatedPath = path.join(
     path.dirname(configPath),
@@ -631,7 +703,7 @@ async function main(mode) {
       flag: "wx",
     });
     const secretPath = path.join(temporary, "secrets.json");
-    fs.writeFileSync(secretPath, JSON.stringify(packSecrets(validated)), {
+    fs.writeFileSync(secretPath, JSON.stringify(secrets), {
       mode: 0o600,
     });
     const upload = () =>
@@ -656,6 +728,7 @@ async function main(mode) {
         },
         root,
       );
+    await assertCurrentPreview();
     const startupMs = await deployWorker(upload, async () => {
       if (!production) return assertCurrentPreview();
       // A failed Wrangler invocation can still create a version. Duplicate
@@ -677,6 +750,14 @@ async function main(mode) {
         );
     });
     if (production) {
+      const subdomain = await cf(
+        "GET",
+        `/workers/scripts/${names.worker}/subdomain`,
+      );
+      if (subdomain.enabled !== false || subdomain.previews_enabled !== false)
+        throw new Error(
+          "Production workers.dev and preview URLs must be disabled",
+        );
       const current = await cf(
         "GET",
         `/workers/scripts/${names.worker}/schedules`,

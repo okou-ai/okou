@@ -80,13 +80,13 @@ case "$method $url" in
            {version_id:"11111111-1111-1111-1111-111111111111", percentage:50}]
          else [{version_id:"33333333-3333-3333-3333-333333333333", percentage:100}] end)}]}}
     ' ;;
-  'GET https://okou-api-production.vm0.workers.dev/health')
+  'GET https://api.okou.ai/health')
     if [ "$SCENARIO" = unhealthy ]; then
       printf '%s\n' '{"status":"unhealthy"}'
     else
       printf '%s\n' '{"status":"ok"}'
     fi ;;
-  'GET https://okou-api-production.vm0.workers.dev/api/build-info')
+  'GET https://api.okou.ai/api/build-info')
     reads=$(grep -c '/api/build-info$' "$FIXTURE_DIR/requests")
     if [ "$SCENARIO" = stale-sha ] || { [ "$SCENARIO" = propagation ] && [ "$reads" -eq 1 ]; }; then
       printf '%s\n' '{"commitSha":"5555555555555555555555555555555555555555"}'

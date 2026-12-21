@@ -85,33 +85,31 @@ reports the checkout SHA. Closing a PR releases that PR's Worker and Hyperdrive.
 
 ## Production Worker deployment
 
-After the canonical Vercel API release succeeds, `release-please` deploys the
-same `release_target` to `okou-api-production` on the account's `workers.dev`
-subdomain. It reuses the resolved production runtime configuration and reads the
-existing Neon `production` branch's direct connection for a separate Hyperdrive
-with query caching disabled. The existing API release remains the only owner of
-database migrations; the Worker deployer never creates, migrates, or seeds a
-Neon branch.
+The release job deploys `release_target` to `okou-api-production` after the
+Vercel step. The production Hyperdrive ID and placement are fixed in
+[wrangler.jsonc](wrangler.jsonc). Provision and rotate the origin separately.
+Releases check the expected Hyperdrive identity and require caching to be
+disabled. Only previews reconcile a database origin against a Neon branch.
 
-Hyperdrive discovery reads every inventory page before reconciling the exact
-Worker name. Deployments reuse the existing configuration ID even when preview
-configurations fill earlier pages. An unreadable or malformed page stops the
-operation before any deployment or cleanup mutation.
+The Worker receives no database URL. Deployment validates the shared file,
+then packs nonempty raw strings and only the decoded values that differ from
+them. Check the key and active secret part counts in the release log. Surplus
+encrypted parts are overwritten in the same upload because Wrangler retains
+omitted secrets.
 
 Before the first deployment, configure all three
 `CF_API_GCP_MTLS_<field>_PRODUCTION` variables in the repository or GitHub
 `production` environment, using a separate production certificate/provider and
 an exact-subject grant on the production service account. The existing
 `CF_API_WORKER_DEPLOY_API_TOKEN` must permit Worker deployment, Hyperdrive
-reconciliation, and use of that certificate in `CF_ACCOUNT_ID`. Certificate
+reads, and use of that certificate in `CF_ACCOUNT_ID`. Certificate
 provisioning, private-key backup, and rotation remain operator-owned.
 
 Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
-The `workers.dev` origin uses production authentication and data. Worker checks,
-deployment and verification are required. Verification checks `/health` and the
-release SHA at `/api/build-info`. It does not run production jobs.
+Production disables `workers.dev` and preview URLs. Release and rollback
+verify `/health` and the SHA at `/api/build-info` on `https://api.okou.ai`.
 
 ## Production API routing and schedules
 
