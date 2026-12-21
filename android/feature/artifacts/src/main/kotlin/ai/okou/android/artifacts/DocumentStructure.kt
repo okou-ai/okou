@@ -12,7 +12,7 @@ internal const val StructurePageSize = 48
 internal class DocumentNode(
     val parent: DocumentNode?,
     val label: String,
-    val value: String?,
+    var value: String?,
     val sourceOffset: Int,
     private val segment: String,
     val copy: () -> String,
@@ -26,7 +26,7 @@ internal class DocumentNode(
         get() = parent?.path.orEmpty() + segment
 
     var searchStart = 0
-    val text = if (value == null) label else "$label: $value"
+    var searchEnd = 0
 }
 
 internal class DocumentStructure(val nodes: List<DocumentNode>) {
@@ -34,7 +34,9 @@ internal class DocumentStructure(val nodes: List<DocumentNode>) {
         for (node in nodes) {
             if (isNotEmpty()) append('\n')
             node.searchStart = length
-            append(node.text)
+            append(node.label)
+            node.value?.let { append(": ").append(it) }
+            node.searchEnd = length
         }
     }
 

@@ -178,8 +178,8 @@ internal fun StructureRows(
                     node,
                     open,
                     interactive,
-                    text.subSequence(node.searchStart, node.searchStart + node.text.length),
-                    if (node === target) match?.first?.minus(node.searchStart) else null,
+                    text.subSequence(node.searchStart, node.searchEnd),
+                    if (node === target) match.first - node.searchStart else null,
                     Modifier.bringIntoViewRequester(bring).focusRequester(focus),
                     inspect = { inspection = node to focus },
                     toggle = {

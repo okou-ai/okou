@@ -726,12 +726,17 @@ class ArtifactStructuredTextPreviewTest {
         val tree = checkNotNull(code.structure)
         val attribute = tree.nodes.single { it.path == "/manifest/item[2]/@a:id" }
         assertEquals("B", attribute.copy())
-        assertEquals(raw.lastIndexOf("<item"), attribute.sourceOffset)
+        assertEquals(raw.lastIndexOf("a:id"), attribute.sourceOffset)
         assertEquals("""<item a:id="B">b &amp; c</item>""", checkNotNull(attribute.parent).copy())
         assertEquals("b & c", tree.nodes.last().copy())
         assertNull(documentStructure("xml", "<!DOCTYPE x SYSTEM 'file:///ignored'><x/>"))
         assertNull(documentStructure("xml", "<x><child></x>"))
         assertNull(documentStructure("xml", "<x/><x/>"))
+        assertNull(documentStructure("xml", "<x id='1' id='2'/>"))
+        val multiline = "<x>\n  <item\n    title='literal id=value'\n    id='target'/>\n</x>"
+        val id = checkNotNull(documentStructure("xml", multiline)).nodes.last()
+        assertEquals(multiline.lastIndexOf("id="), id.sourceOffset)
+        assertEquals("target", id.copy())
         showPreview("manifest.xml", raw, code)
         compose.onNodeWithText("Structure").performClick()
         compose.onNodeWithText("item[2]").performClick()

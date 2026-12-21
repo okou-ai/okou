@@ -17,8 +17,8 @@ import org.snakeyaml.engine.v2.events.StreamEndEvent
 import org.snakeyaml.engine.v2.events.StreamStartEvent
 import org.tomlj.Toml
 import org.tomlj.TomlArray
+import org.tomlj.TomlEntry
 import org.tomlj.TomlParseOptions
-import org.tomlj.TomlPosition
 import org.tomlj.TomlTable
 
 // Read syntax events only. Never construct tagged objects or resolve aliases.
@@ -62,7 +62,8 @@ internal fun StructureBuilder.yaml() {
             var until = mark(event.endMark.get().index)
             val scalar =
                 when (event) {
-                    is ScalarEvent -> event.value
+                    is ScalarEvent ->
+                        event.value.ifEmpty { source.substring(from, until).ifEmpty { "null" } }
                     is AliasEvent -> source.substring(from, until)
                     else -> null
                 }
@@ -76,12 +77,13 @@ internal fun StructureBuilder.yaml() {
                     scalar,
                 ) {
                     val raw = source.substring(from, until)
-                    if (scalar != null) raw
+                    if (scalar != null) raw.ifEmpty { scalar }
                     else raw.trimEnd().replace("\n" + " ".repeat(indent), "\n")
                 }
             if (scalar == null) {
                 children(node, event)
                 until = position
+                if (!node.isBranch) node.value = if (event is SequenceStartEvent) "[]" else "{}"
             }
         }
     }
@@ -94,49 +96,46 @@ internal fun StructureBuilder.toml() {
         Toml.parse(source, TomlParseOptions.defaults().withMaxNestingDepth(MaxStructureDepth))
     require(!table.hasErrors())
 
-    fun entry(
-        parent: DocumentNode?,
-        key: String,
-        value: Any,
-        position: TomlPosition?,
-        element: Boolean = false,
-    ) {
-        requireNotNull(position)
+    fun entry(parent: DocumentNode?, key: String, item: TomlEntry, element: Boolean = false) {
+        val position = requireNotNull(item.position())
         val start = offset(position.line() - 1, position.column() - 1)
         val segment =
             if (element) key else (if (parent == null) "" else ".") + Toml.joinKeyPath(listOf(key))
+        val value = item.value().get()
         val scalar =
             when (value) {
-                is TomlTable,
-                is TomlArray -> null
+                is TomlTable -> if (value.isEmpty) "{}" else null
+                is TomlArray -> if (value.isEmpty) "[]" else null
                 is String -> "\"${Toml.tomlEscape(value)}\""
-                else -> value.toString()
+                else -> {
+                    // Keep the parsed number, boolean or date token. JVM toString() loses
+                    // TOML spelling for infinities, grouped integers and zero seconds.
+                    val token = requireNotNull(item.value().position())
+                    val from = offset(token.line() - 1, token.column() - 1)
+                    val end = source.indexOfAny(charArrayOf(',', '#', ']', '}', '\n'), from)
+                    source.substring(from, if (end < 0) source.length else end).trimEnd()
+                }
             }
         val node =
             add(parent, key.ifEmpty { "\"\"" }, segment, start, scalar) {
-                when (value) {
-                    is TomlTable -> value.toToml()
-                    is TomlArray -> value.toToml()
-                    else -> checkNotNull(scalar)
-                }
+                scalar
+                    ?: when (value) {
+                        is TomlTable -> value.toToml()
+                        else -> (value as TomlArray).toToml()
+                    }
             }
         when (value) {
             is TomlTable ->
-                for ((name, child) in value.entrySet()) {
-                    entry(node, name, child, value.inputPositionOf(listOf(name)))
+                for (name in value.keySet()) {
+                    entry(node, name, checkNotNull(value.entry(listOf(name))))
                 }
-            is TomlArray -> {
-                for (i in 0 until value.size()) entry(
-                    node,
-                    "[$i]",
-                    value.get(i),
-                    value.inputPositionOf(i),
-                    element = true,
-                )
-            }
+            is TomlArray ->
+                for (i in 0 until value.size()) {
+                    entry(node, "[$i]", value.entry(i), element = true)
+                }
         }
     }
-    for ((key, value) in table.entrySet()) {
-        entry(null, key, value, table.inputPositionOf(listOf(key)))
+    for (key in table.keySet()) {
+        entry(null, key, checkNotNull(table.entry(listOf(key))))
     }
 }

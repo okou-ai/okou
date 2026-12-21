@@ -87,6 +87,24 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun configurationValuesKeepEmptyCollectionsAndValidTomlLiterals() {
+        val toml =
+            checkNotNull(
+                documentStructure(
+                    "toml",
+                    "empty = {}\nzero = 00:00:00\nnumbers = [+inf, -nan, 1_000]\nwhen = 1979-05-27T07:32:00Z # comment",
+                ),
+            )
+        val expected = listOf("{}", "00:00:00", "+inf", "-nan", "1_000", "1979-05-27T07:32:00Z")
+        val leaves = toml.nodes.filterNot { it.isBranch }
+        assertEquals(expected, leaves.map { it.copy() })
+        assertEquals(expected, leaves.map { it.value })
+        val yaml = checkNotNull(documentStructure("yaml", "items: []\noptions: {}\nname: \"\""))
+        assertEquals(listOf("[]", "{}", "\"\""), yaml.nodes.map { it.value })
+        assertEquals(yaml.nodes.map { it.value }, yaml.nodes.map { it.copy() })
+    }
+
+    @Test
     fun truncatedCompleteLookingPrefixesNeverOfferStructure() {
         val json = """{"a": 1}"""
         val prepared =

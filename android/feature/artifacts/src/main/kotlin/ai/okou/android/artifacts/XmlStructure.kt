@@ -4,6 +4,8 @@ import java.io.StringReader
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 
+private val attributeAssignment = Regex("""\s([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')""")
+
 internal fun StructureBuilder.xml() {
     // Reject declarations before feeding untrusted input to the platform XML parser.
     require("<!DOCTYPE" !in source)
@@ -14,19 +16,31 @@ internal fun StructureBuilder.xml() {
     fun qualified(prefix: String?, name: String) =
         if (prefix.isNullOrEmpty()) name else "$prefix:$name"
     fun tagEnd(): Int {
-        val end = offset(parser.lineNumber - 1, 0) + parser.columnNumber - 1
-        require(source[end - 1] == '>')
-        return end
+        // Pull parsers can report the closing bracket's column or the following column.
+        val position = offset(parser.lineNumber - 1, 0) + parser.columnNumber - 1
+        if (source[position - 1] == '>') return position
+        require(source[position] == '>')
+        return position + 1
     }
 
     fun element(parent: DocumentNode?, name: String) {
         var end = tagEnd()
         val start = source.lastIndexOf('<', end - 1)
         val node = add(parent, name, "/$name", start) { source.substring(start, end) }
+        val attributes =
+            if (parser.attributeCount == 0) emptyMap()
+            else
+                attributeAssignment.findAll(source.substring(start, end)).associate {
+                    it.groupValues[1] to (start + it.range.first + 1)
+                }
+        val names = mutableSetOf<Pair<String, String>>()
         for (i in 0 until parser.attributeCount) {
+            require(names.add(parser.getAttributeNamespace(i) to parser.getAttributeName(i)))
             val attribute = qualified(parser.getAttributePrefix(i), parser.getAttributeName(i))
             val value = parser.getAttributeValue(i)
-            add(node, "@$attribute", "/@$attribute", start, value) { value }
+            add(node, "@$attribute", "/@$attribute", attributes.getValue(attribute), value) {
+                value
+            }
         }
         var textIndex = 0
         val counts = mutableMapOf<String, Int>()
