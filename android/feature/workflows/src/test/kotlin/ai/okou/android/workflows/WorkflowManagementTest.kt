@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import java.nio.charset.CharacterCodingException
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -54,8 +55,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertFalse(ui.writing)
     }
 
-    @Test
-    fun editorCanEditContentButCannotDeleteOrReshare() = workflowTest {
+    private fun WorkflowTestScope.openSharedEditor() {
         service.detail =
             service.detail.copy(
                 visibility =
@@ -81,6 +81,11 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         }
         openWorkflow()
         assertTrue(ui.contentEditable)
+    }
+
+    @Test
+    fun editorCanEditContentButCannotDeleteOrReshare() = workflowTest {
+        openSharedEditor()
         var ownerWrites = 0
         service.deleteFlow = { ownerWrites++ }
         service.share = {
@@ -99,6 +104,37 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(0, ownerWrites)
         model.edit(checkNotNull(ui.detail).editableInstructions())
         assertTrue(ui.isEditing)
+    }
+
+    @Test
+    fun rejectedSharedEditFreezesUntilAccessIsConfirmed() = workflowTest {
+        openSharedEditor()
+        val editorAccess = checkNotNull(ui.access)
+        val access = CompletableDeferred<WorkflowAccess>()
+        service.access = { access.await() }
+        service.updateInstructions = { _, _ -> throw httpError(403) }
+        val original = editableInstructions()
+        val draft = original.copy(value = original.value.copy(instruction = "Local changes"))
+        editAndSave(draft)
+        assertFalse(ui.contentEditable)
+        assertEquals(draft, ui.editor)
+        saveAndRun(draft)
+        assertEquals(1, service.workflowUpdates.size)
+
+        completeAndRun(access, editorAccess)
+        assertTrue(ui.contentEditable)
+        assertEquals(draft, ui.editor)
+        service.access = {
+            editorAccess.copy(
+                organizationRole = WorkflowAccessOrganizationRole.VIEWER,
+                canEdit = false,
+            )
+        }
+        saveAndRun(draft)
+        assertEquals(2, service.workflowUpdates.size)
+        assertFalse(ui.contentEditable)
+        assertFalse(ui.isEditing)
+        assertEquals(workflowId, ui.detail?.id)
     }
 
     @Test

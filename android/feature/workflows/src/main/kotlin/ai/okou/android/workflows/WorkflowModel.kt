@@ -225,7 +225,14 @@ data class WorkflowDraftHandoff(
 
 private fun WorkflowState.editingFor(detail: WorkflowDetail?): WorkflowEditSession? = detail?.let {
     val session = editing ?: return null
-    if (writing || session.receiveConfirmed(it, contentEditable)) session else null
+    // The detail arrives before the workspace role. Keep a rejected draft frozen until
+    // the access read confirms whether this member can resume editing.
+    val awaitingRole =
+        it.visibility == WorkflowDetailVisibility.PUBLIC &&
+            !it.canManage &&
+            access == null &&
+            session !is WorkflowEditSession.Rule
+    if (writing || awaitingRole || session.receiveConfirmed(it, contentEditable)) session else null
 }
 
 internal enum class WorkflowTogglePhase {
@@ -1456,6 +1463,10 @@ class WorkflowModel(
                                 }
                                 mutable.value =
                                     current.copy(
+                                        access =
+                                            current.access?.takeUnless {
+                                                contentWrite && status == 403 && !it.canManage
+                                            },
                                         issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft),
                                     )
                             }

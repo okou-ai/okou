@@ -46,7 +46,9 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   Keep an unsaved choice across refreshes until it matches the confirmed role.
   Explain that members lose access when sharing ends. Editors can change
   content. Viewers can read it and use the workflow. Only offer member
-  editing when the current permissions allow it.
+  editing when the current permissions allow it. After a shared edit is
+  forbidden, disable changes while checking the role. Restore the draft for
+  an editor or return to read-only content for a viewer.
 - Keep a separate deletion action on each personal automation. Confirm
   deletion in a Material alert naming the target. Explain that deleting a
   rule cancels pending triggers and retains chats and started runs. Deleting
