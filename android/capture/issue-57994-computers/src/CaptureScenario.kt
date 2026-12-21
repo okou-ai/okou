@@ -15,8 +15,11 @@ import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceWorkspaceResources
 import android.graphics.Point
+import android.graphics.Rect
 import android.os.Build
+import android.util.Log
 import android.view.KeyEvent
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -86,8 +89,29 @@ class CaptureScenario {
     private val displayClick = CompletableDeferred<Unit>()
 
     private suspend fun exerciseDisplay() {
-        val display = device.findObject(UiSelector().description("Remote desktop"))
-        val bounds = nav.await(By.desc("Remote desktop")).visibleBounds
+        fun View.texture(): TextureView? =
+            if (this is TextureView) this
+            else (this as? ViewGroup)?.children?.firstNotNullOfOrNull { it.texture() }
+
+        val bounds = Rect()
+        instrumentation.runOnMainSync {
+            check(Build.VERSION.SDK_INT >= 29)
+            val surface =
+                WindowInspector.getGlobalWindowViews()
+                    .filter(View::hasWindowFocus)
+                    .firstNotNullOfOrNull { it.texture() }
+            checkNotNull(surface)
+            val origin = IntArray(2)
+            surface.getLocationOnScreen(origin)
+            bounds.set(origin[0], origin[1], origin[0] + surface.width, origin[1] + surface.height)
+            check(!bounds.isEmpty)
+        }
+        val display =
+            device.findObject(UiSelector().packageName(instrumentation.targetContext.packageName))
+        Log.i(
+            "DesktopGesture",
+            "Surface bounds $bounds, labeled=" + device.hasObject(By.desc("Remote desktop")),
+        )
         val x = bounds.centerX()
         val y = bounds.centerY()
         val dx = bounds.width() / 4
@@ -109,6 +133,7 @@ class CaptureScenario {
         nav.await(By.desc("Fit to screen").enabled(false))
         check(device.click(x, y))
         withTimeout(10_000) { displayClick.await() }
+        nav.await(By.desc("Remote desktop"))
     }
 
     private suspend fun verifyDisplay(operation: Peer) {
@@ -118,6 +143,7 @@ class CaptureScenario {
         val button = packet.get().toInt()
         val x = packet.short.toInt()
         val y = packet.short.toInt()
+        Log.i("DesktopGesture", "First display packet kind=$kind button=$button x=$x y=$y")
         check(kind == 3 && button == 1 && x in 159..161 && y in 89..91) {
             "Unexpected display input before the center click: kind=$kind button=$button x=$x y=$y"
         }
@@ -395,6 +421,9 @@ class CaptureScenario {
                                     check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                                     nav.await(By.text("Remote terminal"))
                                     withTimeout(10_000) { backend.join() }
+                                } catch (error: Throwable) {
+                                    Log.e("DesktopGesture", "Device interaction failed", error)
+                                    throw error
                                 } finally {
                                     scenario.onActivity { model.setOpen(false) }
                                 }

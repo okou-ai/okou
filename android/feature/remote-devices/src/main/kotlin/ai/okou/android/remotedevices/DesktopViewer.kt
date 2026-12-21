@@ -227,6 +227,7 @@ private fun DesktopSurface(
         Modifier.fillMaxSize()
             .clipToBounds()
             .background(Color.Black)
+            .semantics { contentDescription = label }
             .onSizeChanged { zoom.transform(it, display.aspect) }
             .pointerInput(display) {
                 detectTransformGestures { center, pan, factor, _ ->
@@ -244,7 +245,6 @@ private fun DesktopSurface(
                         translationX = zoom.translation.x
                         translationY = zoom.translation.y
                     }
-                    .semantics { contentDescription = label }
                     .pointerInput(input, display) {
                         if (input == null) return@pointerInput
                         fun tap(point: Offset, secondary: Boolean) {
