@@ -1,6 +1,7 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import Foundation
 import Synchronization
 import XCTest
 
@@ -8,6 +9,81 @@ import XCTest
 
 @MainActor
 final class ChatSidebarRowTests: XCTestCase {
+  func testOffscreenRenameKeepsInboxAlignedWhenAnotherChatStartsRunning() async throws {
+    try await checkOffscreenRename(projectID: nil)
+  }
+
+  func testOffscreenRenameKeepsExpandedProjectAlignedWhenAnotherChatStartsRunning() async throws {
+    try await checkOffscreenRename(projectID: storeEventID(100))
+  }
+
+  private func checkOffscreenRename(projectID: String?) async throws {
+    let lastID = storeEventID(1)
+    let fourthID = storeEventID(37)
+    let events = Mutex<[String]>([])
+    let store = workspaceStoreFixture { request in
+      switch request.url?.path {
+      case "/api/projects/snapshot":
+        guard let projectID else { throw URLError(.unsupportedURL) }
+        return try sidebarProjectSnapshot(request, id: projectID)
+      case "/api/projects/events":
+        return try listEventsResponse(request, path: "/api/projects/events", events: [])
+      case "/api/chat-threads/snapshot":
+        return try sidebarThreadSnapshot(
+          projectID: projectID, titles: (1...40).map { "Chat \($0)" })
+      case "/api/chat-threads/events":
+        return try listEventsResponse(
+          request, path: "/api/chat-threads/events", events: events.withLock { $0 })
+      case "/api/indicators":
+        return ChatHTTPResponse(body: #"{"threads":{"\#(fourthID)":"active"},"unreadAt":{}}"#)
+      default: throw URLError(.unsupportedURL)
+      }
+    }.workspace()
+    defer { await store.close().value }
+    func section() throws -> ChatSidebarPresentation.Section {
+      let sidebar = try store.graph.get(store.sidebar.presentation)
+      if let projectID {
+        return try XCTUnwrap(sidebar.projects.first { $0.id == projectID }?.section)
+      }
+      return sidebar.chats
+    }
+
+    if let projectID {
+      await store.projects.activate()
+      store.projects.expand(projectID)
+    }
+    await store.list.refresh(includingIndicators: false)
+    XCTAssertFalse(try section().showsStatusColumn)
+
+    // The leading space and modifier form one Character until title whitespace is trimmed.
+    let title = " \u{1F3FB} abc"
+    let rename = """
+      {"id":"\(storeEventID(101))","seqId":1,"kind":"renamed","chatThreadId":"\(lastID)",
+       "title":"\(title)","createdAt":"2026-10-02T00:00:00Z"}
+      """
+    events.withLock { $0.append(rename) }
+    await store.list.refresh(includingIndicators: false)
+    let renamed = try section()
+    XCTAssertFalse(renamed.isWorking)
+    XCTAssertTrue(renamed.showsStatusColumn)
+    let last = try XCTUnwrap(renamed.threads.last)
+    XCTAssertEqual(last.id, lastID)
+    XCTAssertEqual(last.title, title)
+    let row = store.sidebar.row(for: last)
+    XCTAssertEqual(row.emoji, "\u{1F3FB}")
+    XCTAssertEqual(row.title, "abc")
+    XCTAssertTrue(renamed.showsStatusColumn)
+
+    await store.list.refreshIndicators()
+    let updated = try section()
+    XCTAssertEqual(updated.threadIDs, renamed.threadIDs)
+    XCTAssertEqual(updated.threads.last?.title, title)
+    let fourth = try XCTUnwrap(updated.threads.dropFirst(3).first)
+    XCTAssertEqual(fourth.id, fourthID)
+    XCTAssertTrue(store.sidebar.row(for: fourth).marks.isWorking)
+    XCTAssertTrue(updated.showsStatusColumn)
+  }
+
   func testOffscreenMarksAndReadActionsFollowMembershipAcrossFilters() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()
@@ -182,6 +258,33 @@ final class ChatSidebarRowTests: XCTestCase {
   }
 }
 
+private func sidebarProjectSnapshot(_ request: URLRequest, id: String) throws -> ChatHTTPResponse {
+  guard matchesChatRequest(request, method: "GET", path: "/api/projects/snapshot")
+  else { throw URLError(.unsupportedURL) }
+  return ChatHTTPResponse(
+    body: """
+      {"projects":[{"id":"\(id)","name":"Launch","sortOrder":"a0",
+       "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","lastArchivedAt":"\(storeDate)"}],
+       "latestSeqId":0,"latestEventId":null}
+      """)
+}
+
+private func sidebarThreadSnapshot(projectID: String?, titles: [String]) throws -> ChatHTTPResponse
+{
+  let encoder = JSONEncoder()
+  let project = try encoder.encodeString(projectID)
+  let records = try titles.enumerated().map { offset, title in
+    """
+    {"id":"\(storeEventID(offset + 1))","projectId":\(project),"title":\(try encoder.encodeString(title)),
+     "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)"}
+    """
+  }
+  return ChatHTTPResponse(
+    body: """
+      {"chatThreads":[\(records.joined(separator: ","))],"latestEventId":null,"latestSeqId":null}
+      """)
+}
+
 private final class ProjectRowFixture: Sendable {
   private let unread = Mutex(true)
   private let moved = Mutex(false)
@@ -196,28 +299,12 @@ private final class ProjectRowFixture: Sendable {
     return workspaceStoreFixture { [self] request in
       switch request.url?.path {
       case "/api/projects/snapshot":
-        guard matchesChatRequest(request, method: "GET", path: "/api/projects/snapshot")
-        else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(
-          body: """
-            {"projects":[{"id":"\(project)","name":"Launch","sortOrder":"a0",
-             "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","lastArchivedAt":"\(storeDate)"}],
-             "latestSeqId":0,"latestEventId":null}
-            """)
+        return try sidebarProjectSnapshot(request, id: project)
       case "/api/projects/events":
         return try listEventsResponse(request, path: "/api/projects/events", events: [])
       case "/api/chat-threads/snapshot":
-        let records = (1...48).map { index in
-          """
-          {"id":"\(storeEventID(index))","projectId":"\(project)",
-           "title":"\(index == 1 ? "👩🏽‍💻 " : "")Note \(index)","createdAt":"\(storeDate)",
-           "updatedAt":"\(storeDate)","sortAt":"\(storeDate)"}
-          """
-        }
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[\(records.joined(separator: ","))],"latestEventId":null,"latestSeqId":null}
-            """)
+        let titles = (1...48).map { "\($0 == 1 ? "👩🏽‍💻 " : "")Note \($0)" }
+        return try sidebarThreadSnapshot(projectID: project, titles: titles)
       case "/api/chat-threads/events":
         let move = """
           {"id":"\(storeEventID(101))","seqId":1,"kind":"project_updated",
