@@ -342,7 +342,7 @@ class BuildCacheTests(unittest.TestCase):
             "PATH": f"{mock}:{os.environ['PATH']}",
             "RUNNER_TEMP": str(self.root),
             "GITHUB_OUTPUT": str(self.root / "outputs"),
-            "IOS_TEST_DESTINATION": "platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0",
+            "IOS_TEST_DESTINATION": "platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2",
             "IOS_CACHE_TARGET": "simulator",
         }
         self.action = yaml(ROOT / ".github/actions/setup-ios-build-cache/action.yml")
@@ -433,9 +433,13 @@ class BuildCacheTests(unittest.TestCase):
         for key, value in (
             ("TEST_XCODE", "different-Xcode-build"),
             ("TEST_SDK", "different-SDK-build"),
-            ("IOS_TEST_DESTINATION", "platform=iOS Simulator,name=iPad,OS=27.0"),
+            ("IOS_TEST_DESTINATION", "platform=iOS Simulator,name=iPad,OS=27.2"),
+            (
+                "IOS_TEST_DESTINATION",
+                "platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0",
+            ),
         ):
-            with self.subTest(input=key):
+            with self.subTest(input=key, value=value):
                 self.env[key] = value
                 changed_toolchain = self.identity()
                 self.assertNotEqual(

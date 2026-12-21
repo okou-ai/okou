@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -47,6 +49,39 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
+    @Test
+    fun reviewedBatchShowsRecipientsAndOffersOnlyThisChallengeScope() =
+        withBatch(
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            waitFor = hasText("Quarterly follow-up"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) gmailPrompt()
+                    else {
+                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) { fixture ->
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            dialogAction("Send 1").performClick()
+            waitText("Send this email?")
+            text("sender@example.com → recipient@example.com").assertExists()
+            node(batchRow("Quarterly follow-up")).performClick()
+            waitText(REVIEW_BODY)
+            panelText("Send").assertIsEnabled()
+            assertTextNotShown("Send this email?", "Allow once", "Deny")
+            clickBack()
+            waitText("Send this email?")
+            panelText("More actions").performClick()
+            text("Always allow this tool").performClick()
+            waitNode(hasText("1 skipped"))
+            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
+        }
+
     @Test
     fun statusFiltersShowFullBatchCountsPreserveBouncesAndRenderEmptyStates() {
         val bouncedSent =
@@ -286,6 +321,19 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             // Manual selection toggle clears the previous partial outcome notice.
             checkbox(secondMailId).performScrollTo().performClick().assertIsOff()
             assertTextNotShown("1 discarded · 1 failed")
+        }
+
+    @Test
+    fun bulkSendConfirmationSurfacesGmailReviewCheckFailureWithoutSending() =
+        withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            text("Send 1 email?").assertIsDisplayed()
+
+            fixture.switchFailure = ApiFailure.Network(IOException("offline"))
+            dialogAction("Send 1").performClick()
+            waitText("Couldn’t verify batch sending availability. Try again.")
+            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
         }
 
     @Test

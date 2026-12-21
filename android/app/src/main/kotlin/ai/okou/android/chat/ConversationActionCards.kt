@@ -614,6 +614,7 @@ private constructor(
                         owner.mailDrafts?.let { service ->
                             MailDraftModel(
                                 service,
+                                featureSwitches = featureSwitches,
                                 onSessionFailure = onSessionFailure,
                                 scope = scope,
                                 reconnectHost =

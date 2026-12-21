@@ -1863,11 +1863,11 @@
     },
     "documentTitle": "Conversa",
     "elicitation": {
+      "allowAndContinue": "Permitir e continuar",
       "cancelRequest": "Cancelar solicitação",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
-      "defaultTitle": "Ação necessária",
       "gmail": {
         "name": "Gmail",
         "policyReason": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails.",
@@ -1876,7 +1876,10 @@
         "reviewRequest": "Revisar esta solicitação do Gmail",
         "searchEmails": "Pesquisar seus e-mails"
       },
+      "grantScope": "Vale para todas as suas contas e conversas neste espaço de trabalho, incluindo todas as rotas com este nome de ferramenta.",
+      "grantTitle": "Permitir que {{slug}} use {{toolName}}?",
       "loadFailed": "Não foi possível carregar esta solicitação.",
+      "loading": "Carregando solicitação…",
       "nextQuestion": "Próxima pergunta",
       "no": "Não",
       "notifyApproval": "Enviar a aprovação salva ao chat",

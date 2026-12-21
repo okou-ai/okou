@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.OkouTheme
 import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -178,6 +179,8 @@ abstract class MailAppPanelFixture {
         var partBytes: ByteArray? = null
         val externalLinks = mutableListOf<String>()
         var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
+        private val featureSwitches =
+            WorkspaceFeatureSwitches({ emptySet() }).also { owners.put("switches", it) }
         private val overlays = ConversationCardOverlaySlot()
         private val overlayAuthorization = authorization?.let {
             ConversationConnectorAuthorization(it, overlays)
@@ -188,6 +191,7 @@ abstract class MailAppPanelFixture {
                         mailDrafts =
                             MailDraftModel(
                                 this,
+                                featureSwitches,
                                 { throw AssertionError(it) },
                                 scope,
                                 reconnectHost =
@@ -235,6 +239,12 @@ abstract class MailAppPanelFixture {
                 }
             }
         }
+
+        override suspend fun sendReviewed(
+            id: String,
+            messageId: String,
+            answer: GmailAnswer?,
+        ): Nothing = error("Unexpected Gmail review")
 
         override suspend fun send(id: String): MailDraft = error("Unexpected send")
 

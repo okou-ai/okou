@@ -154,7 +154,7 @@ cannot attest to every push to a shared branch. Check that the hook's
 `/usr/bin/git` supports `merge-tree --write-tree` (Git 2.38+) and can fetch
 the public repository over HTTPS without credentials. The Mac needs its existing
 GUI LaunchAgent, Python 3.12 and zstd under `~/.local/opt/okou-ios-ci/bin`,
-Xcode 27.1 and one idle iPhone 18 Pro on iOS 27.0. Match the Xcode build
+Xcode 27.1 and one idle iPhone 18 Pro on iOS 27.2. Match the Xcode build
 and both SDK builds to hosted evidence in the Linux importer when upgrading
 the toolchain. After reboot the account
 must sign in before the LaunchAgent and simulator can be used.

@@ -95,6 +95,7 @@
         <item quantity="other">Buang %d draf?</item>
     </plurals>
     <string name="mail_review_batch_discard_description">Draf yang dipilih akan dihapus dari akun email Anda. Email terkirim tidak terpengaruh.</string>
+    <string name="mail_review_batch_switch_check_failed">Tidak dapat memverifikasi ketersediaan pengiriman massal. Coba lagi.</string>
     <string name="mail_review_batch_discarding_progress">Membuang %1$d dari %2$d…</string>
     <string name="mail_review_batch_row_failed">Gagal</string>
     <string name="mail_review_batch_row_unconfirmed">Hasil tidak diketahui</string>

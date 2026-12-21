@@ -94,6 +94,7 @@ final class ApprovalCardRegistry {
 
   var stateStore: CCState.Store { graph }
   private let remoteBatchEnabled: Computed<Bool>
+  private let gmailReviewEnabled: Computed<Bool>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -141,6 +142,10 @@ final class ApprovalCardRegistry {
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("remoteBatchApproval") == true
     }
+    gmailReviewEnabled = Computed { get in
+      guard let featureSwitches else { return false }
+      return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
+    }
   }
 
   var isBusy: Bool {
@@ -185,7 +190,8 @@ final class ApprovalCardRegistry {
       make: {
         MailDraftCardStore(
           id: key, client: client, readLimit: mailDraftReads, graph: graph, didFail: didFail,
-          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) })
+          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
+          gmailReviewEnabled: gmailReviewEnabled)
       },
       activate: { $0.activate() }, close: { $0.close() })
   }
@@ -351,7 +357,8 @@ final class ApprovalCardRegistry {
     active = false
     deviceApprovals.forEachLive { $0.deactivate() }
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
-    mailDraftBatches.forEachLive { $0.deactivate() }
+    // A dismissed Gmail prompt can synchronously release its batch from interactions.
+    for batch in mailDraftBatches.liveCards() { batch.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }

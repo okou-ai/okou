@@ -94,6 +94,7 @@ data class RemoteDeviceItem(
     val services: List<RemoteDeviceServicePolicy>? = null,
     val software: RemoteDeviceSoftwareInfo? = null,
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
+    val supportsTunnelV3: Boolean = false,
 ) {
     val canManage: Boolean
         get() = !sharedWithMe

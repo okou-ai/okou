@@ -10,6 +10,8 @@ import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.BatchMemberReview
 import ai.okou.android.chat.MailDraftModel.Entry
@@ -547,6 +549,8 @@ fun MailReviewPanel(
     val requestedPage = batchReview.requestedPage
     val selectedIds = batchReview.selectedIds
     val batchConfirmation = batchReview.confirmation
+    val checkingGmailReview = batchReview.checkingGmailReview
+    val gmailReviewCheckFailed = batchReview.gmailReviewCheckFailed
     val members = batch?.drafts.orEmpty()
     val memberById = remember(members) { members.associateBy { it.mailDraftId } }
     val allState = model.state.collectAsStateWithLifecycle()
@@ -697,9 +701,24 @@ fun MailReviewPanel(
             }
         } else null
     val showBatchFooter =
-        id == null && batch != null && (draftCount > 0 || bulkBusy || bulkResult != null)
+        id == null &&
+            batch != null &&
+            (draftCount > 0 || bulkBusy || bulkResult != null || gmailReviewCheckFailed)
+    val gmailReviews by model.gmailReviews.collectAsStateWithLifecycle()
+    val reviewPrompt =
+        gmailReviews.values.firstOrNull {
+            if (it.batchId != null) it.batchId == batchLink?.id && (id == null || it.id == id)
+            else it.id == id
+        }
     val writeActions: (@Composable () -> Unit)? =
         when {
+            reviewPrompt != null -> {
+                {
+                    key(reviewPrompt.approval.requestId) {
+                        GmailApprovalFooter(reviewPrompt) { model.chooseGmail(reviewPrompt, it) }
+                    }
+                }
+            }
             id != null && draft != null && draftStatusAllowsWrite && entry.showWriteActions -> {
                 {
                     val deleting = entry.writing == MailDraftModel.Write.Delete
@@ -766,6 +785,11 @@ fun MailReviewPanel(
                                             },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                gmailReviewCheckFailed -> {
+                                    MailReviewNotice(
+                                        MailR.string.mail_review_batch_switch_check_failed,
                                     )
                                 }
                                 bulkResult != null -> {
@@ -1252,7 +1276,10 @@ fun MailReviewPanel(
                         ),
                     confirm =
                         pluralStringResource(MailR.plurals.mail_review_send_count, count, count),
+                    pendingConfirmLabel = stringResource(UiR.string.composer_sending),
+                    confirmPending = checkingGmailReview,
                     confirmEnabled = confirmValid,
+                    dismissEnabled = !checkingGmailReview,
                     onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
                     onConfirm = { model.confirmAndSendBatch(batchLink.id) },
                 ) {
@@ -1334,6 +1361,84 @@ fun MailReviewPanel(
             close = { model.closeAttachmentPreview(id) },
             revision = draft.gmailMessageId,
         )
+    }
+}
+
+@Composable
+private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Unit) {
+    val approval = review.approval
+    val draft = review.draft
+    val busy = review.submitting != null
+    OkouFormFooter(
+        statusLabels = emptyList(),
+        status = {
+            Column(
+                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (review.batchId != null) {
+                    Text(draft.subjectLabel(), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        draft.from + " → " + (draft.to + draft.cc + draft.bcc).joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                approval.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                Text(approval.message, style = MaterialTheme.typography.bodyMedium)
+                approval.description?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+    ) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OkouActionButton(
+                label = approval.deny.label,
+                onClick = { choose(approval.deny) },
+                enabled = !busy,
+                treatment = OkouActionTreatment.Text,
+                pending = review.submitting == approval.deny,
+            )
+            OkouActionButton(
+                label = approval.allow.label,
+                onClick = { choose(approval.allow) },
+                enabled = !busy,
+                pending = review.submitting == approval.allow,
+            )
+            if (approval.persistent.isNotEmpty()) {
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    OkouActionButton(
+                        label = stringResource(UiR.string.chat_more_actions),
+                        onClick = { expanded = true },
+                        enabled = !busy,
+                        treatment = OkouActionTreatment.Text,
+                        pending =
+                            review.submitting != null && review.submitting in approval.persistent,
+                    )
+                    WorkspaceMenu(
+                        expanded = expanded && !busy,
+                        close = { expanded = false },
+                        items =
+                            approval.persistent.map { option ->
+                                WorkspaceMenuItem(label = option.label, key = option.value) {
+                                    expanded = false
+                                    choose(option)
+                                }
+                            },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1747,5 +1852,6 @@ private val mailDraftFooterStatusLabels =
 
 private val mailBatchFooterStatusLabels =
     listOf(
+        MailR.string.mail_review_batch_switch_check_failed,
         MailR.string.mail_review_rate_limited,
     )

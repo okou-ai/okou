@@ -38,6 +38,10 @@
     <string name="artifact_content_copied">Content copied</string>
     <string name="artifact_content_copy_failed">Couldn’t copy content.</string>
     <string name="artifact_wrap_lines">Wrap lines</string>
+    <string name="artifact_diff_jump">Jump to change</string>
+    <string name="artifact_diff_previous">Previous change</string>
+    <string name="artifact_diff_next">Next change</string>
+    <string name="artifact_diff_lines" translatable="false">+%1$d −%2$d</string>
     <string name="artifact_share_link">Share link</string>
     <string name="artifact_manage_access">Manage access</string>
     <string name="artifact_link_private">Invited people</string>

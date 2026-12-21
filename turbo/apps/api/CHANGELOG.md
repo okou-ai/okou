@@ -11,6 +11,37 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.95.2](https://github.com/okou-ai/okou/compare/api-v3.95.1...api-v3.95.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** stop querying claude subscription usage ([#58236](https://github.com/okou-ai/okou/issues/58236)) ([220b7ea](https://github.com/okou-ai/okou/commit/220b7eafff9eeae77220f80d959f2f92e1a97dfe))
+
+## [3.95.1](https://github.com/okou-ai/okou/compare/api-v3.95.0...api-v3.95.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** separate middleware requests from route telemetry ([#58155](https://github.com/okou-ai/okou/issues/58155)) ([301f9f5](https://github.com/okou-ai/okou/commit/301f9f51f0bfd0a6d9f05c61a0ef33af33d88e35))
+* **api:** stage and rotate notion webhook signing keys safely ([#58158](https://github.com/okou-ai/okou/issues/58158)) ([0373f46](https://github.com/okou-ai/okou/commit/0373f4658bec293a227ecb5360a27b6848f772e6))
+* **api:** verify Google Pub/Sub push tokens on Cloudflare Workers ([#58154](https://github.com/okou-ai/okou/issues/58154)) ([c53954a](https://github.com/okou-ai/okou/commit/c53954aa0079384450423cba898f127a14242b6c))
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+    * @okouai/core bumped to 8.1015.1
+    * @okouai/db bumped to 3.47.6
+    * @okouai/pi-agent-runtime bumped to 1.59.19
+
 ## [3.95.0](https://github.com/okou-ai/okou/compare/api-v3.94.1...api-v3.95.0) (2026-12-21)
 
 

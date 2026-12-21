@@ -38,6 +38,9 @@
     <string name="artifact_content_copied">सामग्री कॉपी हो गई</string>
     <string name="artifact_content_copy_failed">सामग्री कॉपी नहीं हो सकी।</string>
     <string name="artifact_wrap_lines">लाइनों को रैप करें</string>
+    <string name="artifact_diff_jump">बदलाव पर जाएँ</string>
+    <string name="artifact_diff_previous">पिछला बदलाव</string>
+    <string name="artifact_diff_next">अगला बदलाव</string>
     <string name="artifact_share_link">लिंक शेयर करें</string>
     <string name="artifact_manage_access">ऐक्सेस मैनेज करें</string>
     <string name="artifact_link_private">आमंत्रित लोग</string>

@@ -5,6 +5,7 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
@@ -44,6 +45,7 @@ class ConversationActionCardsTest {
     @Test
     fun chatChangesRoutesTargetedFlagsToMatchingVisibleStoresOnly() = runCardsTest { harness ->
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
+        val switches = harness.switches()
         var remoteReads = 0
         var codexReads = 0
         var browserAuthReads = 0
@@ -114,7 +116,7 @@ class ConversationActionCardsTest {
                             onFailure = { throw it },
                             scope = scope,
                         ),
-                    mailDrafts = mailDraftModel(mailService, scope),
+                    mailDrafts = mailDraftModel(mailService, switches, scope),
                 )
             }
 
@@ -308,6 +310,7 @@ class ConversationActionCardsTest {
                     )
                 val overlays = ConversationCardOverlaySlot()
                 val overlay = ConversationConnectorAuthorization(connectorModel, overlays)
+                val switches = harness.switches()
                 val draft = mailDraft()
                 val cards =
                     harness.cards(overlays = overlays) { scope ->
@@ -324,6 +327,7 @@ class ConversationActionCardsTest {
                             mailDrafts =
                                 mailDraftModel(
                                     testMailDraftService(get = { draft }),
+                                    switches,
                                     scope,
                                     overlay,
                                 ),
@@ -474,6 +478,7 @@ class ConversationActionCardsTest {
     @Test
     fun mailReviewOverlayClearsBatchReviewOnClose() = runCardsTest { harness ->
         val overlays = ConversationCardOverlaySlot()
+        val switches = harness.switches()
         val drafts = mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
         val mailService =
             testMailDraftService(
@@ -490,7 +495,7 @@ class ConversationActionCardsTest {
         val cards =
             harness.cards(overlays = overlays) { scope ->
                 ConversationActionCardStores(
-                    mailDrafts = mailDraftModel(mailService, scope),
+                    mailDrafts = mailDraftModel(mailService, switches, scope),
                 )
             }
 
@@ -898,11 +903,13 @@ class ConversationActionCardsTest {
 
     private fun mailDraftModel(
         service: MailDraftService,
+        switches: WorkspaceFeatureSwitches,
         scope: CoroutineScope,
         overlay: ConversationConnectorAuthorization? = null,
     ) =
         MailDraftModel(
             service,
+            switches,
             { throw it },
             scope,
             reconnectHost = overlay?.let(::ConversationMailReconnectHost),
@@ -948,11 +955,13 @@ class ConversationActionCardsTest {
         private val jobs = mutableListOf<Job>()
         private val extraScopes = mutableListOf<CoroutineScope>()
 
-        fun <T : ViewModel> own(key: String, model: T): T {
+        fun <T : ViewModel> own(key: String, model: T, trackJob: Boolean = true): T {
             store.put(key, model)
-            jobs += checkNotNull(model.viewModelScope.coroutineContext[Job])
+            if (trackJob) jobs += checkNotNull(model.viewModelScope.coroutineContext[Job])
             return model
         }
+
+        fun switches() = own("switches", WorkspaceFeatureSwitches({ emptySet() }), trackJob = false)
 
         fun connectorModel(key: String, fixture: ConnectorApiFixture): ConnectorModel =
             own(
@@ -993,12 +1002,14 @@ class ConversationActionCardsTest {
             draft: MailDraft,
             overlay: ConversationConnectorAuthorization,
         ): MailDraftModel {
+            val switches = switches()
             return checkNotNull(
                 cards(key = "mail", overlays = overlay.overlays) { scope ->
                         ConversationActionCardStores(
                             mailDrafts =
                                 mailDraftModel(
                                     testMailDraftService(get = { draft }),
+                                    switches,
                                     scope,
                                     overlay,
                                 ),

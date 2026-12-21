@@ -4,6 +4,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -392,6 +394,7 @@ class MailDraftModelTest {
         val batchSends = mutableListOf<List<String>>()
         val deletes = mutableListOf<String>()
         val sessionFailures = mutableListOf<ApiFailure>()
+        var onSwitches: suspend () -> Set<String> = { emptySet() }
         var onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) }
         var readFailure: ApiFailure? = null
         var onGet: (suspend (String) -> MailDraft)? = null
@@ -420,6 +423,9 @@ class MailDraftModelTest {
                     val mailDrafts =
                         MailDraftModel(
                             this@Fixture,
+                            WorkspaceFeatureSwitches({ onSwitches() }).also {
+                                store.put("switches-$next", it)
+                            },
                             {
                                 sessionFailures += it
                                 onSessionFailure(it)
@@ -464,6 +470,13 @@ class MailDraftModelTest {
                 }
             }
         }
+
+        var onReviewed: suspend (String, String, GmailAnswer?) -> GmailSendResult = { _, _, _ ->
+            error("Unexpected Gmail review")
+        }
+
+        override suspend fun sendReviewed(id: String, messageId: String, answer: GmailAnswer?) =
+            onReviewed(id, messageId, answer)
 
         override suspend fun send(id: String): MailDraft {
             sends += id
@@ -937,7 +950,9 @@ class MailDraftBulkModelTest {
     }
 
     @Test
-    fun confirmedBatchSendSurvivesDeactivationDuringWrite() = mailTest {
+    fun confirmedOutlookBatchSurvivesDeactivationDuringWrite() = mailTest {
+        fixture[firstMailId] = outlookDraft()
+        fixture.onSwitches = { error("Outlook confirmation must not depend on Gmail review") }
         activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
         model.openBatchConfirmation(
             mailBatchId,
@@ -962,6 +977,37 @@ class MailDraftBulkModelTest {
         idle { releaseWrite.complete(Unit) }
         assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
         assertEquals(1, batchResult().sent)
+        assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
+    }
+
+    @Test
+    fun confirmAndSendBatchSurvivesDeactivationDuringGmailReviewCheck() = mailTest {
+        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
+        )
+        val switchStarted = CompletableDeferred<Unit>()
+        val releaseSwitch = CompletableDeferred<Unit>()
+        fixture.onSwitches = {
+            switchStarted.complete(Unit)
+            releaseSwitch.await()
+            emptySet()
+        }
+        step { model.confirmAndSendBatch(mailBatchId) }
+        switchStarted.await()
+        assertTrue(model.batchReviews.value[mailBatchId]?.checkingGmailReview == true)
+        // Simulate configuration change / unmount while the Gmail review check is in flight.
+        model.deactivateBatch(mailBatchId)
+        deactivate(firstMailId, secondMailId)
+        runCurrent()
+        assertTrue(mailBatchId in model.batches.value)
+        assertTrue(firstMailId in model.state.value)
+        idle { releaseSwitch.complete(Unit) }
+        assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
+        assertEquals(1, batchResult().sent)
+        assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingGmailReview)
         assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
     }
 
@@ -1158,10 +1204,19 @@ internal class MailTestScope(
     }
 }
 
-internal fun mailTest(block: suspend MailTestScope.() -> Unit) = runTest { withMailScope(block) }
+internal fun mailTest(immediate: Boolean = false, block: suspend MailTestScope.() -> Unit) =
+    runTest {
+        withMailScope(immediate, block)
+    }
 
-private suspend fun TestScope.withMailScope(block: suspend MailTestScope.() -> Unit) {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+private suspend fun TestScope.withMailScope(
+    immediate: Boolean = false,
+    block: suspend MailTestScope.() -> Unit,
+) {
+    Dispatchers.setMain(
+        if (immediate) UnconfinedTestDispatcher(testScheduler)
+        else StandardTestDispatcher(testScheduler),
+    )
     try {
         MailDraftModelTest.Fixture().use { MailTestScope(this, it).block() }
     } finally {

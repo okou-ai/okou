@@ -552,6 +552,7 @@ fun BringTextRangeIntoView(
     textLayout: TextLayoutResult?,
     activeRange: IntRange?,
     navigationKey: Any?,
+    viewportHeightPx: Int? = null,
 ) {
     val density = LocalDensity.current
     var lastBroughtKey by remember { mutableStateOf<Any?>(null) }
@@ -583,12 +584,18 @@ fun BringTextRangeIntoView(
         val verticalPad = with(density) { 48.dp.toPx() }
         val maxW = layout.size.width.toFloat().coerceAtLeast(targetBox.right)
         val maxH = layout.size.height.toFloat().coerceAtLeast(targetBox.bottom)
+        // A hunk starts at its header. Reserve the reading area below it for the edits.
+        val top =
+            if (viewportHeightPx != null) layout.getLineTop(layout.getLineForOffset(range.first))
+            else (targetBox.top - verticalPad).coerceAtLeast(0f)
+        val bottom =
+            if (viewportHeightPx != null) top + viewportHeightPx else targetBox.bottom + verticalPad
         val padded =
             Rect(
                 left = (targetBox.left - horizontalPad).coerceAtLeast(0f),
-                top = (targetBox.top - verticalPad).coerceAtLeast(0f),
+                top = top,
                 right = (targetBox.right + horizontalPad).coerceAtMost(maxW),
-                bottom = (targetBox.bottom + verticalPad).coerceAtMost(maxH),
+                bottom = bottom.coerceAtMost(maxH),
             )
         bringIntoView.bringIntoView(padded)
         lastBroughtKey = navigationKey

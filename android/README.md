@@ -208,8 +208,11 @@ the list returns that target to its latest indicator state.
 Conversation history shares this cache and its workspace authorization lease.
 The Kotlin/JVM `:core:chat` module decodes history events, validates checkpoints
 and batches, and synchronizes a snapshot with its event pages. Its reader
-only needs the snapshot descriptor, archive and event pages. The app owns
-authenticated requests, cache commits, read receipts and timeline presentation.
+only needs the snapshot descriptor, archive and event pages. Core groups events
+by run and derives queue state, read boundaries and follow-up keys from confirmed
+history. Run controls use the same event identities to check interrupt and skip
+requests without building a transcript. The app owns authenticated requests,
+retries, cache commits, read receipts and message presentation.
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
 can display that timeline before Room or network work. If a background sync
@@ -426,7 +429,7 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:auth` authentication, `:core:chat` list synchronization, replay and local chat edits, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android

@@ -18,6 +18,8 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { createDeferredPromise } from "../../utils";
 import { workflowsRoutes } from "../workflows";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createChatEventsFixture,
   okouTokenFromExecution,
@@ -49,6 +51,17 @@ beforeEach(() => {
   installWorkflowStorageHttp(context);
 });
 
+async function listCards(actor: ApiTestUser, threadId: string) {
+  const history = await fixture.chat.listThreadEvents(actor, threadId);
+  return history.events.flatMap((event) => {
+    const card =
+      event.eventType === "output.message" && event.content
+        ? readWorkflowRecap(event.content)
+        : null;
+    return card ? [{ runId: event.runId, ...card }] : [];
+  });
+}
+
 test("workflow-recap-001 saves both views in a single message and keeps historical cards immutable", async () => {
   const { actor } = await fixture.entitledChatActor();
   createRouteMocks(context).clerk.session(actor.userId, requireOrgId(actor));
@@ -72,18 +85,9 @@ test("workflow-recap-001 saves both views in a single message and keeps historic
   );
   const params = { workflowId: created.body.id };
   await accept(collection.create({ headers: agent, body }), [409]);
-  const cards = async (threadId: string) => {
-    const history = await fixture.chat.listThreadEvents(actor, threadId);
-    return history.events.flatMap((event) => {
-      const card =
-        event.eventType === "output.message" && event.content
-          ? readWorkflowRecap(event.content)
-          : null;
-      return card ? [card] : [];
-    });
-  };
-  await expect(cards(first.threadId)).resolves.toStrictEqual([
+  await expect(listCards(actor, first.threadId)).resolves.toStrictEqual([
     {
+      runId: first.runId,
       version: 1,
       workflowId: params.workflowId,
       name: body.name,
@@ -138,7 +142,7 @@ test("workflow-recap-001 saves both views in a single message and keeps historic
     [200],
   );
   expect(renamed.body.recap).toStrictEqual(revised);
-  await expect(cards(second.threadId)).resolves.toMatchObject([
+  await expect(listCards(actor, second.threadId)).resolves.toMatchObject([
     { name: body.name, recap: revised },
   ]);
   const manual = {
@@ -160,8 +164,10 @@ test("workflow-recap-001 saves both views in a single message and keeps historic
     [200],
   );
   expect(changed.body.recap).toStrictEqual(manual);
-  await expect(cards(first.threadId)).resolves.toMatchObject([{ recap }]);
-  await expect(cards(second.threadId)).resolves.toMatchObject([
+  await expect(listCards(actor, first.threadId)).resolves.toMatchObject([
+    { recap },
+  ]);
+  await expect(listCards(actor, second.threadId)).resolves.toMatchObject([
     { recap: revised },
   ]);
   context.mocks.clerk.authenticateRequest.mockResolvedValue({
@@ -401,4 +407,38 @@ test("workflow-recap-005 saves the edit and clears a stale recap when the OpenRo
   const persisted = await accept(details.get({ headers, params }), [200]);
   expect(persisted.body.instruction).toBe("Updated after timeout");
   expect(persisted.body.recap).toBeNull();
+});
+
+test("workflow-recap-006 posts the recap only in the delegated chat that saves the workflow", async () => {
+  const { actor, runnerGroup } = await fixture.entitledChatActor();
+  const parent = await fixture.sendChatRun(actor, {
+    prompt: "Delegate the review workflow setup",
+  });
+  const source = await fixture.api.executionInput(parent.runId);
+  const child = await fixture.chat.createThread(actor, {});
+  await fixture.requestSendEventWithBearer(
+    okouTokenFromExecution(source),
+    { threadId: child.id, prompt: "Save the review workflow" },
+    [201],
+  );
+  const delegated =
+    await createRunsApi(context).nextReceivedExecution(runnerGroup);
+  const created = await accept(
+    collection.create({
+      headers: { authorization: "Bearer " + okouTokenFromExecution(delegated) },
+      body: {
+        name: "delegated-review",
+        instruction: "Review incoming requests",
+        chatThreadId: parent.threadId,
+        recap,
+        recapOperationId: randomUUID(),
+      },
+    }),
+    [201],
+  );
+
+  await expect(listCards(actor, child.id)).resolves.toMatchObject([
+    { runId: delegated.runId, workflowId: created.body.id, recap },
+  ]);
+  await expect(listCards(actor, parent.threadId)).resolves.toStrictEqual([]);
 });

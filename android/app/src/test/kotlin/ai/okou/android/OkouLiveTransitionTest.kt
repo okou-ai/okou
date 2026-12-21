@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
@@ -1039,12 +1040,14 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     private fun ViewModelStore.mailCards(
         service: MailDraftService,
     ): Pair<ConversationActionCards, MailDraftModel> {
+        val switches = own("switches", WorkspaceFeatureSwitches({ emptySet() }))
         val cards =
             own(
                 "cards",
                 ConversationActionCards.forTesting { scope ->
                     ConversationActionCardStores(
-                        mailDrafts = MailDraftModel(service, { throw AssertionError(it) }, scope),
+                        mailDrafts =
+                            MailDraftModel(service, switches, { throw AssertionError(it) }, scope),
                     )
                 },
             )
@@ -1061,6 +1064,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             override suspend fun getBatch(id: String) = getBatch(id)
 
             override fun reviewBatch(id: String) = error("Unexpected batch review")
+
+            override suspend fun sendReviewed(
+                id: String,
+                messageId: String,
+                answer: GmailAnswer?,
+            ): Nothing = error("Unexpected Gmail review")
 
             override suspend fun send(id: String): MailDraft = error("Unexpected send")
 

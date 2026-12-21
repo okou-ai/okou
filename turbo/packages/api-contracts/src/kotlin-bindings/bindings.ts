@@ -5,6 +5,7 @@ import {
   enum as zEnum,
   literal,
   object,
+  record,
   string,
   union,
   url,
@@ -66,6 +67,7 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { remoteDevicesContract } from "../contracts/remote-devices";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
@@ -187,6 +189,8 @@ export interface KotlinRouteBinding {
   readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
+  /** A distinct JSON body on HTTP 202. Decode by status before reading either DTO. */
+  readonly acceptedResponse?: string;
   readonly request?: string;
   /** Native query projection when the canonical route accepts additional provider parameters. */
   readonly querySchema?: ZodType;
@@ -580,6 +584,14 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "reviewMailDraftBatch",
     response: "ResponseBody",
     route: mailContract.reviewBatch,
+  },
+  {
+    domain: "mail",
+    name: "sendReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    acceptedResponse: "GmailApproval",
+    route: mailContract.sendReviewedDraft,
   },
   {
     domain: "mail",
@@ -1100,6 +1112,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "inputStatus",
     response: "InputStatus",
     route: chatInputStatusContract.get,
+  },
+  {
+    name: "connectComputer",
+    domain: "remote-devices",
+    request: "ConnectComputerRequest",
+    response: "ComputerConnection",
+    route: nodeTunnelContract.connectV3,
+  },
+  {
+    name: "authorizeComputerStream",
+    domain: "remote-devices",
+    request: "ComputerStreamRequest",
+    response: "ComputerStreamGrant",
+    route: nodeTunnelContract.authorizeStream,
   },
   {
     name: "remoteDeviceDirectory",
@@ -1974,6 +2000,42 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "mail",
+    name: "ReviewedSendRequest",
+    schema: mailContract.sendReviewedDraft.body,
+    direction: "input",
+  },
+  {
+    domain: "mail",
+    name: "GmailApproval",
+    schema: mailContract.sendReviewedDraft.responses[202],
+    readSchema: object({
+      requestId: uuid(),
+      payload: object({
+        v: literal(1),
+        source: string(),
+        message: string(),
+        requestedSchema: object({
+          type: string(),
+          properties: record(
+            string(),
+            object({
+              type: string(),
+              title: string().optional(),
+              description: string().optional(),
+              enum: array(string()).optional(),
+              enumNames: array(string()).optional(),
+              oneOf: array(
+                object({ const: string(), title: string() }),
+              ).optional(),
+            }),
+          ),
+        }),
+      }),
+    }),
+    direction: "output",
+  },
+  {
+    domain: "mail",
     name: "SendMailDraftsRequest",
     schema: mailContract.sendDrafts.body,
     direction: "input",
@@ -2747,6 +2809,30 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "InputStatus",
     schema: chatInputStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ConnectComputerRequest",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.connectV3.body,
+    direction: "input",
+  },
+  {
+    name: "ComputerConnection",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.connectV3.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ComputerStreamRequest",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.authorizeStream.body,
+    direction: "input",
+  },
+  {
+    name: "ComputerStreamGrant",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.authorizeStream.responses[200],
     direction: "output",
   },
   {

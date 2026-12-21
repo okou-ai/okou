@@ -95,6 +95,7 @@
         <item quantity="other">%d 件の下書きを破棄しますか？</item>
     </plurals>
     <string name="mail_review_batch_discard_description">選択した下書きがメールアカウントから削除されます。送信済みメールには影響しません。</string>
+    <string name="mail_review_batch_switch_check_failed">一括送信の有効状態を確認できませんでした。やり直してください。</string>
     <string name="mail_review_batch_discarding_progress">%2$d 件中 %1$d 件を破棄中…</string>
     <string name="mail_review_batch_row_failed">失敗</string>
     <string name="mail_review_batch_row_unconfirmed">結果不明</string>

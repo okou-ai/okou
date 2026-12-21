@@ -23,6 +23,7 @@ import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -357,7 +358,9 @@ internal class PackageOpenConfirmationTest {
                 delete = {},
                 downloadPart = { _, _, file, _ -> file.writeBytes("mail-apk".toByteArray()) },
             )
-        val model = MailDraftModel(service, { throw it }, scope)
+        val store = ViewModelStore()
+        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
+        val model = MailDraftModel(service, switches, { throw it }, scope)
         val attachment =
             MailDraftAttachment(
                 filename = "ci-build.apk",
@@ -420,6 +423,7 @@ internal class PackageOpenConfirmationTest {
             assertEquals("ci-build.apk", view.clipData?.description?.label)
         } finally {
             scope.cancel()
+            compose.runOnIdle { store.clear() }
         }
     }
 
@@ -435,7 +439,9 @@ internal class PackageOpenConfirmationTest {
                     file.writeBytes("mail-staged-bytes".toByteArray())
                 },
             )
-        val model = MailDraftModel(service, { throw it }, scope)
+        val store = ViewModelStore()
+        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
+        val model = MailDraftModel(service, switches, { throw it }, scope)
         val attachment =
             MailDraftAttachment(
                 filename = "brief.docx",
@@ -484,6 +490,7 @@ internal class PackageOpenConfirmationTest {
             assertEquals("mail-staged-bytes", bytes.decodeToString())
         } finally {
             scope.cancel()
+            compose.runOnIdle { store.clear() }
         }
     }
 

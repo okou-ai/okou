@@ -78,7 +78,7 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
 class ApiTransport(
     private val origin: HttpUrl,
     private val tokens: WorkspaceTokenProvider,
-    version: String,
+    val version: String,
     val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},

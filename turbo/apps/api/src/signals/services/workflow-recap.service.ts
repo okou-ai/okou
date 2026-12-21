@@ -1,7 +1,7 @@
 import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import { command, computed } from "ccstate";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -41,7 +41,7 @@ const recapSource$ = computed(async (get) => {
     .where(
       and(
         eq(activeAgentRuns.runId, auth.runId),
-        eq(activeAgentRuns.triggerSource, "web"),
+        inArray(activeAgentRuns.triggerSource, ["web", "agent"]),
         eq(activeAgentRuns.userId, auth.userId),
         eq(activeAgentRuns.orgId, auth.orgId),
         eq(chatThreads.orgId, auth.orgId),

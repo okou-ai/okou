@@ -117,6 +117,7 @@
         <item quantity="other">¿Descartar %d borradores?</item>
     </plurals>
     <string name="mail_review_batch_discard_description">Se eliminarán los borradores seleccionados de tu cuenta de correo. Los correos enviados no se ven afectados.</string>
+    <string name="mail_review_batch_switch_check_failed">No se pudo verificar la disponibilidad del envío masivo. Inténtalo de nuevo.</string>
     <string name="mail_review_batch_discarding_progress">Descartando %1$d de %2$d…</string>
     <string name="mail_review_batch_row_failed">Error</string>
     <string name="mail_review_batch_row_unconfirmed">Estado desconocido</string>

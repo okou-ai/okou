@@ -419,8 +419,70 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
   });
 
+  it.each(["gmail", "google-gmail-mcp"])(
+    "requests filter consent on %s only for members with the filter switch",
+    async (slug) => {
+      configureClient("GOOGLE", "google-test-client-id");
+      mockEnv("ENV", "preview");
+      mockEnv("APP_URL", "https://staging-app.omby.ai");
+      const member = signIn();
+      if (slug === "google-gmail-mcp") {
+        await updateFeatureSwitchesForUser(context, member, {
+          _gmailMcpConnector: true,
+        });
+      }
+      const baseline = [
+        "https://www.googleapis.com/auth/gmail.modify",
+        "openid",
+        "email",
+        "profile",
+      ];
+      const before = await start(slug);
+      expect(before.url.searchParams.get("scope")?.split(" ")).toStrictEqual(
+        baseline,
+      );
+
+      await updateFeatureSwitchesForUser(context, member, {
+        _gmailFilterScope: true,
+      });
+      const { url } = await start(slug);
+      expect(url.searchParams.get("redirect_uri")).toBe(
+        `https://staging-app.omby.ai/connectors/${slug}/callback`,
+      );
+      expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual([
+        "https://www.googleapis.com/auth/gmail.modify",
+        "https://www.googleapis.com/auth/gmail.settings.filters",
+        "openid",
+        "email",
+        "profile",
+      ]);
+
+      const other = { userId: `user_${randomUUID()}`, orgId: member.orgId };
+      if (slug === "google-gmail-mcp") {
+        await updateFeatureSwitchesForUser(context, other, {
+          _gmailMcpConnector: true,
+        });
+      }
+      mocks.clerk.session(other.userId, other.orgId, "org:member");
+      const separate = await start(slug);
+      expect(separate.url.searchParams.get("scope")?.split(" ")).toStrictEqual(
+        baseline,
+      );
+
+      mocks.clerk.session(member.userId, member.orgId, "org:member");
+      await updateFeatureSwitchesForUser(context, member, {
+        _gmailFilterScope: false,
+      });
+      const after = await start(slug);
+      expect(after.url.searchParams.get("scope")?.split(" ")).toStrictEqual(
+        baseline,
+      );
+    },
+  );
+
   it("connectors-oauth-start-014 reuses the direct Okou redirect URI for a Google token exchange", async () => {
     configureClient("GOOGLE", "google-test-client-id");
+    mockEnv("ENV", "production");
     const requests = mockTokenEndpoint("https://oauth2.googleapis.com/token", {
       ...tokens,
       scope: "https://www.googleapis.com/auth/gmail.modify",
@@ -434,6 +496,12 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
 
     const started = await connectThroughApp("gmail");
 
+    expect(started.url.searchParams.get("scope")?.split(" ")).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.modify",
+      "openid",
+      "email",
+      "profile",
+    ]);
     expect(started.url.searchParams.get("redirect_uri")).toBe(
       appCallback("gmail"),
     );

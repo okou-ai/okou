@@ -1836,11 +1836,11 @@
     },
     "documentTitle": "チャット",
     "elicitation": {
+      "allowAndContinue": "許可して続行",
       "cancelRequest": "リクエストをキャンセル",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
       "declineAnswer": "回答を拒否",
-      "defaultTitle": "入力が必要です",
       "gmail": {
         "name": "Gmail",
         "policyReason": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。",
@@ -1849,7 +1849,10 @@
         "reviewRequest": "Gmail のリクエストを確認",
         "searchEmails": "メールを検索"
       },
+      "grantScope": "このワークスペースのすべてのアカウントとチャット、およびこのツール名を使うすべての経路に適用されます。",
+      "grantTitle": "{{slug}} に {{toolName}} の使用を許可しますか？",
       "loadFailed": "このリクエストを読み込めませんでした。",
+      "loading": "リクエストを読み込んでいます…",
       "nextQuestion": "次の質問",
       "no": "いいえ",
       "notifyApproval": "保存済みの承認をチャットに送信",
