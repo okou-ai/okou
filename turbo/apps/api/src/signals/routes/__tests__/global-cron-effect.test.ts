@@ -1832,11 +1832,12 @@ describe("Connector tool catalog promotion", () => {
     });
     await accept(pending, [409]);
     expect(synced.body.outcome).toBe("accepted");
-    await expect(release()).resolves.toMatchObject({
+    const [serving, afterConflict] = await joinAll([release(), read()]);
+    expect(serving).toMatchObject({
       schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       catalogDigest: baselineHash,
     });
-    expect((await read()).grants).toStrictEqual(httpGrants.body.grants);
+    expect(afterConflict.grants).toStrictEqual(httpGrants.body.grants);
 
     expect(
       (await accept(setup.promote({ baselineHash }), [200])).body,
@@ -2128,8 +2129,14 @@ describe("Connector tool catalog promotion", () => {
       })
     )(connectorCatalogContract);
     const setup = workspaceCatalog(context, { slugs: ["gmail"] });
-    const httpGrantOwner = await prepareWorkspace();
-    await restorePrunedBaseline(setup);
+    // Both HTTP releases keep Gmail's OAuth configuration. Only the
+    // retention operator should see the historical clock.
+    const [httpGrantOwner] = await joinAll([
+      prepareWorkspace(),
+      withMockNowForTest(now(), () => {
+        return restorePrunedBaseline(setup);
+      }),
+    ]);
     const restored = await accept(
       catalog.get({ headers, params: { connectorSlug: "gmail" } }),
       [200],

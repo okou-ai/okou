@@ -10,6 +10,7 @@ import { expect } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { joinAll } from "../../../utils";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -30,7 +31,7 @@ import {
   executionEnvironment,
   okouTokenFromExecution,
 } from "./chat-events-fixture";
-import { publicRunOwner } from "./public-run-owner";
+import { createFixtureOperationOwner } from "./fixture-operation-owner";
 import { purchaseUsagePacks } from "./public-usage-pack-checkout";
 
 export function createWorkspaceToolsFixture(context: TestContext) {
@@ -117,7 +118,9 @@ export function createWorkspaceToolsFixture(context: TestContext) {
   ) {
     const bdd = createBddApi(context);
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
-    const owner = publicRunOwner(context, actor);
+    // The Runner is an HTTP fixture. Drain its work before the isolated
+    // database is discarded. No shared queue needs to reclaim these Runs.
+    const owner = createFixtureOperationOwner(flushWaitUntilForTest);
     const { runs, runnerGroup: runnerGroupPromise } = sharedState();
     mockGmailConnectorOAuth({
       subject: actor.userId,
@@ -161,8 +164,8 @@ export function createWorkspaceToolsFixture(context: TestContext) {
   }: Awaited<ReturnType<typeof prepareWorkspace>>) {
     const mixedConnectors = scenario === "mixed";
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
-    // Restore the active member after switching workspaces between setup and dispatch.
-    await createBddApi(context).requestReadOrg(actor, [200]);
+    // Restore both the Clerk session and directory after a workspace switch.
+    createBddApi(context).authenticate(actor);
     if (mixedConnectors) {
       const workflows = createWorkflowsBddApi(context);
       mockGoogleCalendarConnectorOAuth();
@@ -189,7 +192,6 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       throw new Error("Expected the entitled chat send to create a run");
     }
     const execution = await runs.nextReceivedExecution(runnerGroup);
-    owner.rememberExecution(execution.runId, execution.sandboxToken);
     const run = { runId: execution.runId, threadId: sent.body.threadId };
     expect(executionEnvironment(execution)).not.toHaveProperty("GMAIL_TOKEN");
     if (mixedConnectors) {
