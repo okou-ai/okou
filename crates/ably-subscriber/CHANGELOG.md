@@ -1,5 +1,7 @@
 # Changelog
 
+## [2.3.2](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.1...ably-subscriber-v2.3.2) (2026-12-21)
+
 ## [2.3.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.0...ably-subscriber-v2.3.1) (2026-12-21)
 
 

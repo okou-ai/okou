@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.35.0](https://github.com/okou-ai/okou/compare/okou-node-v1.34.2...okou-node-v1.35.0) (2026-12-21)
+
+
+### Features
+
+* **okou-node:** add a restricted in-process host for android ([#58252](https://github.com/okou-ai/okou/issues/58252)) ([0d709cd](https://github.com/okou-ai/okou/commit/0d709cdf08f71f54b598c9e14cecdce1f36bd2b9))
+
+
+### Bug Fixes
+
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+* **node:** restore the shell for viewers joining full-screen terminals ([#58296](https://github.com/okou-ai/okou/issues/58296)) ([95ec366](https://github.com/okou-ai/okou/commit/95ec36663cf80cdc0f2b8cf7292cfc284e12af88))
+
+
+### Refactoring
+
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+
 ## [1.34.2](https://github.com/okou-ai/okou/compare/okou-node-v1.34.1...okou-node-v1.34.2) (2026-12-21)
 
 
