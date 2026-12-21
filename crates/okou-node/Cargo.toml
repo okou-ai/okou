@@ -50,6 +50,11 @@ uuid = { workspace = true, features = ["v4", "serde", "std"] }
 yamux = { workspace = true }
 zeroize = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+netlink-packet-core = { workspace = true }
+netlink-packet-route = { workspace = true }
+netlink-proto = { workspace = true, features = ["tokio_socket"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = { workspace = true }
 

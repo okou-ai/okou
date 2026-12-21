@@ -2,12 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemModelSettingsValue
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemModelSettingsValueEffort
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.settings.isAutoDefaultModel
 
 @ConsistentCopyVisibility
@@ -24,36 +21,10 @@ internal data class ConversationModelEdit(
     val request: SetThreadModelRequest,
     val expectedModel: String?,
 ) {
-    // The tier event follows the model event in the same committed write.
-    val lastEventId: String
-        get() = checkNotNull(request.serviceTierEventId)
-
     fun appliesTo(chat: ConfirmedChat): Boolean =
         expectedModel == null ||
             chat.selectedModel == expectedModel ||
             chat.selectedModel == request.model
-
-    fun applyTo(chat: ConfirmedChat): ConfirmedChat {
-        val model = request.model
-        val effort = request.reasoningEffort
-        val tier = request.codexServiceTier
-        return chat.copy(
-            selectedModel = model,
-            modelSettings =
-                if (model != null && effort != null)
-                    chat.modelSettings.orEmpty() +
-                        (model to
-                            ChatArchiveChatThreadsItemModelSettingsValue(
-                                ChatArchiveChatThreadsItemModelSettingsValueEffort.valueOf(
-                                    effort.name,
-                                ),
-                            ))
-                else chat.modelSettings,
-            serviceTier =
-                if (tier is CanonicalOptional.Present) tier.value.toChatServiceTier()
-                else chat.serviceTier,
-        )
-    }
 
     val isModelSwitch: Boolean
         get() = expectedModel == null
@@ -123,7 +94,7 @@ internal data class ConversationModelControls(
 
 internal fun ConfirmedChat.withModelEdits(edits: ConversationModelEdits?): ConfirmedChat =
     edits?.pending.orEmpty().fold(this) { chat, edit ->
-        if (edit.appliesTo(chat)) edit.applyTo(chat) else chat
+        if (edit.appliesTo(chat)) chat.withModelEdit(edit.request) else chat
     }
 
 internal fun List<ConversationModelEdit>.enqueue(
@@ -160,18 +131,10 @@ internal fun List<ConversationModelEdit>.rebaseOn(
     var chat = confirmed
     return filter { edit ->
         val applies = edit.appliesTo(chat)
-        if (applies) chat = edit.applyTo(chat)
+        if (applies) chat = chat.withModelEdit(edit.request)
         applies
     }
 }
-
-private fun SetThreadModelRequestCodexServiceTier?.toChatServiceTier() =
-    when (this) {
-        SetThreadModelRequestCodexServiceTier.FAST -> ChatArchiveChatThreadsItemServiceTier.PRIORITY
-        SetThreadModelRequestCodexServiceTier.ULTRAFAST ->
-            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
-        null -> null
-    }
 
 internal fun ConfirmedChat.modelSelection() =
     DraftModelSelection(

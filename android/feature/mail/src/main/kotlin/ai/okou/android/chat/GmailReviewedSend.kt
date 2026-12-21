@@ -47,7 +47,10 @@ internal data class GmailReview(
 )
 
 /** Each send owns its answers. Only the server can restore a challenge on a later send. */
-internal class GmailReviewedSend(private val service: MailDraftService) {
+internal class GmailReviewedSend(
+    private val read: suspend (String) -> MailDraft,
+    private val submit: suspend (String, String, GmailAnswer?) -> GmailSendResult,
+) {
     private class Operation(val batchId: String?) {
         var closed = false
         val changes = Channel<Unit>(Channel.CONFLATED)
@@ -110,7 +113,7 @@ internal class GmailReviewedSend(private val service: MailDraftService) {
             var answer: GmailAnswer? = null
             while (!op.closed) {
                 currentCoroutineContext().ensureActive()
-                when (val result = service.sendReviewed(id, messageId, answer)) {
+                when (val result = submit(id, messageId, answer)) {
                     is GmailSendResult.Updated -> return result.draft.withReviewedParts(draft)
                     GmailSendResult.Declined -> return null
                     is GmailSendResult.Approval -> {
@@ -124,15 +127,10 @@ internal class GmailReviewedSend(private val service: MailDraftService) {
                                 op.changes.onReceive { true }
                             }
                         ) {
-                            val fresh = service.get(id)
+                            val fresh = read(id)
                             if (fresh.status == MailDraftStatus.SENT)
                                 return fresh.withReviewedParts(draft)
-                            if (
-                                fresh.status.isTerminal ||
-                                    fresh.needsReconnect ||
-                                    fresh.status == MailDraftStatus.DRAFT && fresh != draft
-                            )
-                                return fresh
+                            if (fresh != draft) return fresh
                         }
                         answer = op.answer.await() ?: return null
                     }

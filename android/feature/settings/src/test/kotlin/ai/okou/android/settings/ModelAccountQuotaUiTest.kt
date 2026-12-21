@@ -53,7 +53,6 @@ class ModelAccountQuotaUiTest {
                 state = state,
                 viewportHeight = 800.dp,
                 activateAccount = {},
-                openOnWeb = {},
                 nowMillis = { fixedNowMillis },
             )
         }

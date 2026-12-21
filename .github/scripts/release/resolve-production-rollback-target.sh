@@ -164,6 +164,8 @@ readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
+readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
+readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
 readonly NATIVE_BRIEF_MEMBER_RUNTIME_PATH=turbo/packages/db/src/runtime/org-members-metadata.ts
@@ -1792,6 +1794,18 @@ if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$TARGET_COMMIT"; 
   fail "Rollback API target predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
 
+# A Beta API re-evaluates the switch at registration and ticket issuance.
+# Keep the first GA writer even when the Runner already supports Thread nodes.
+thread_nodes_ga_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$THREAD_NODES_GA_API_PATH" | sed -n '1p')
+if [[ ! "$thread_nodes_ga_commit" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$thread_nodes_ga_commit" origin/main; then
+  fail "Cannot resolve the Thread nodes GA API floor on main."
+fi
+if ! git merge-base --is-ancestor "$thread_nodes_ga_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Thread nodes GA: ${thread_nodes_ga_commit}."
+fi
+
 # The App and outgoing CLIs require v2 even during rollback. Require
 # Yamux enabled by default (#55814) on the API and the paired Runner
 # release. The relay no longer accepts the old direct-pipe mode.
@@ -2039,6 +2053,15 @@ if ! git merge-base --is-ancestor "$run_events_floor" "$runner_tag_commit"; then
 fi
 if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
+fi
+# Runner rolls back first. Its Guest and bundled CLI need Thread publication.
+if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||
+  [[ ! "$thread_nodes_runner_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$thread_nodes_runner_floor" origin/main; then
+  fail "Cannot resolve the Thread nodes Runner floor on main."
+fi
+if ! git merge-base --is-ancestor "$thread_nodes_runner_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Thread node support: ${thread_nodes_runner_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then

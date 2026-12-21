@@ -1,3 +1,4 @@
+import { startGuest } from "./guest-node";
 import { once } from "node:events";
 import { object, string, array } from "zod";
 import { dialGuestIrohV3, dialProcessIrohV3 } from "../v3/local";
@@ -108,19 +109,7 @@ it.each(["guest", "process"])(
     }).parse(JSON.parse(string().parse(ready)));
     const runId = randomUUID();
     if (mode === "guest") {
-      const guest = spawn(binary, ["sandbox", runId], {
-        env: {
-          ...process.env,
-          OKOU_TOKEN: "interop",
-          OKOU_API_BACKEND_URL: "http://127.0.0.1:1",
-        },
-      });
-      const stopped = once(guest, "exit");
-      onTestFinished(async () => {
-        guest.stdin.end();
-        await stopped;
-      });
-      await once(guest.stdout, "data");
+      await startGuest(runId);
     }
     const dial =
       mode === "guest" ? dialGuestIrohV3(runId) : dialProcessIrohV3(binary);

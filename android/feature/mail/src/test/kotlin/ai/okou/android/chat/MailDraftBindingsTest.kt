@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
@@ -451,9 +451,8 @@ class MailDraftBindingsTest {
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "test-token" },
         block: suspend TestScope.(MockWebServer, CanonicalMailDraftService) -> Unit,
     ) = runTest {
-        MockWebServer().use { server ->
-            ApiTransport(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
-                .use { api -> block(server, CanonicalMailDraftService(api)) }
+        withMockApiTransport(tokens = tokens) { server, api ->
+            block(server, CanonicalMailDraftService(api))
         }
     }
 

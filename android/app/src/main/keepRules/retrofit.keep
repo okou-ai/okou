@@ -5,5 +5,10 @@
 -keep,allowobfuscation interface ai.okou.android.api.generated.connectors.CustomConnectorOauthStart
 -keep,allowobfuscation class ai.okou.android.api.generated.AbortChatMultipartUploadResult
 -keep,allowobfuscation class ai.okou.android.api.generated.browser.BrowserAuthorizationResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelClaudeAccountAuthResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelCodexAccountAuthResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.CancelGoogleAiAccountAuthResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.CompleteClaudeAccountAuthResult
+-keep,allowobfuscation class ai.okou.android.api.generated.settings.CompleteGoogleAiAccountAuthResult
 -keep,allowobfuscation class ai.okou.android.api.generated.settings.DeletedFeatureSwitches
 -keep,allowobfuscation class ai.okou.android.api.generated.ForYouRead

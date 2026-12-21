@@ -92,6 +92,10 @@ describe("okou mail", () => {
 
   it("uses MCP draft guidance for an enabled run", () => {
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    expect(commandHelp(mailCommand)).toContain("official MCP forward");
+    expect(commandHelp(mailCommand)).toContain(
+      "new messages and replies stay draft-only",
+    );
     expect(commandHelp(mailCommand)).toContain(
       "okou mcp list --json for Gmail",
     );

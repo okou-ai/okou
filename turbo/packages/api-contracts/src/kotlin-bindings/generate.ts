@@ -11,6 +11,7 @@ import {
   IMAGE_MODEL_IDS,
   PICKER_VENDORS,
   imageModelPickerOptions,
+  currentImageModelId,
 } from "../contracts/image-models";
 import {
   FREE_IMAGE_MODEL_PLAN_KEY,
@@ -691,6 +692,16 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
           "const val dataRouterProtocolVersion = " +
             quote(DATA_ROUTER_PROTOCOL_VERSION),
           "const val defaultImageToolModel = " + quote(DEFAULT_IMAGE_MODEL),
+          "",
+          "fun currentImageToolModel(id: String?): String? = when (id) {",
+          ...IMAGE_MODEL_IDS.flatMap((id) => {
+            const current = currentImageModelId(id);
+            return current && current !== id
+              ? [`    ${quote(id)} -> ${quote(current)}`]
+              : [];
+          }),
+          "    else -> id",
+          "}",
           "",
           "fun imageToolPaidModelsAllowed(planKey: String?): Boolean =",
           "    planKey != null && planKey != " +

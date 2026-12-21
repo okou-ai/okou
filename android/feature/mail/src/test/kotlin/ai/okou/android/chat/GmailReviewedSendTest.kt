@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,6 +101,47 @@ class GmailReviewedSendTest {
     }
 
     @Test
+    fun failedRefreshWhileAwaitingApprovalAllowsFreshReviewAfterReadback() = mailTest {
+        enable()
+        fixture.onReviewed = { _, _, answer ->
+            check(answer == null)
+            gmailPrompt()
+        }
+        activate(firstMailId)
+        sendCurrent(firstMailId)
+        val stale = model.gmailReviews.value.getValue(firstMailId)
+        fixture.readFailure = ApiFailure.Network(IOException("Interrupted refresh"))
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertTrue(model.gmailReviews.value.isEmpty())
+        fixture.readFailure = null
+        idle { model.checkStatus(firstMailId) }
+        assertEditable(firstMailId, reviewed)
+        sendCurrent(firstMailId)
+        idle { model.chooseGmail(stale, stale.approval.allow) }
+        assertTrue(firstMailId in model.gmailReviews.value)
+    }
+
+    @Test
+    fun inFlightReadbackRetiresThePromptAndBlocksFurtherActions() = mailTest {
+        enable()
+        fixture.onReviewed = { _, _, answer ->
+            check(answer == null)
+            gmailPrompt()
+        }
+        activate(firstMailId)
+        sendCurrent(firstMailId)
+        val stale = model.gmailReviews.value.getValue(firstMailId)
+        fixture[firstMailId] = reviewed.copy(status = MailDraftStatus.SENDING)
+        idle { fixture.emitDraftChange(firstMailId) }
+        idle { model.chooseGmail(stale, stale.approval.allow) }
+        assertTrue(model.gmailReviews.value.isEmpty())
+        assertLocked(firstMailId, MailDraftStatus.SENDING)
+        fixture[firstMailId] = reviewed.copy(status = MailDraftStatus.SENT)
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertStatusClean(firstMailId, MailDraftStatus.SENT)
+    }
+
+    @Test
     fun lostAnswerResponseLocksEvenAfterEditableReadback() = mailTest {
         enable()
         var requests = 0
@@ -149,13 +191,50 @@ class GmailReviewedSendTest {
     }
 
     @Test
-    fun closingStopsTheBatchAndOnlyRestoresSelection() = mailTest {
+    fun closingStopsTheBatchAndOnlyRestoresSelection() =
+        mailTest(immediate = true) {
+            enable()
+            fixture[secondMailId] = reviewed.copy(gmailMessageId = "revision-2")
+            val requests = mutableListOf<String>()
+            fixture.onReviewed = { id, _, _ ->
+                requests += id
+                gmailPrompt()
+            }
+            activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+            idle {
+                model.openBatchConfirmation(
+                    mailBatchId,
+                    MailDraftModel.Write.Send,
+                    fixture.drafts.map { it.key to it.value.toReviewDraft() },
+                )
+                model.confirmAndSendBatch(mailBatchId)
+            }
+            val stale = model.gmailReviews.value.getValue(firstMailId)
+            idle { model.closeBatchReview(mailBatchId) }
+            idle {
+                model.activateBatch(mailBatchId, reviewing = true)
+                model.chooseGmail(stale, stale.approval.allow)
+            }
+            assertTrue(model.gmailReviews.value.isEmpty())
+            assertEquals(listOf(firstMailId), requests)
+            assertEquals(
+                fixture.drafts.keys,
+                model.batchReviews.value.getValue(mailBatchId).selectedIds,
+            )
+            assertTrue(fixture.batchSends.isEmpty())
+        }
+
+    @Test
+    fun latePromptAfterReopeningKeepsOnlyRemainingDraftsSelected() = mailTest {
         enable()
         fixture[secondMailId] = reviewed.copy(gmailMessageId = "revision-2")
-        val requests = mutableListOf<String>()
+        val late = CompletableDeferred<GmailSendResult>()
         fixture.onReviewed = { id, _, _ ->
-            requests += id
-            gmailPrompt()
+            if (id == firstMailId) {
+                val sent = reviewed.copy(status = MailDraftStatus.SENT)
+                fixture[id] = sent
+                GmailSendResult.Updated(sent)
+            } else late.await()
         }
         activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
         idle {
@@ -166,18 +245,49 @@ class GmailReviewedSendTest {
             )
             model.confirmAndSendBatch(mailBatchId)
         }
-        val stale = model.gmailReviews.value.getValue(firstMailId)
-        idle { model.closeBatchReview(mailBatchId) }
+        assertEquals(MailDraftStatus.SENT, statusOf(firstMailId))
         idle {
+            model.closeBatchReview(mailBatchId)
             model.activateBatch(mailBatchId, reviewing = true)
-            model.chooseGmail(stale, stale.approval.allow)
+            late.complete(gmailPrompt())
         }
         assertTrue(model.gmailReviews.value.isEmpty())
-        assertEquals(listOf(firstMailId), requests)
         assertEquals(
-            fixture.drafts.keys,
+            setOf(secondMailId),
             model.batchReviews.value.getValue(mailBatchId).selectedIds,
         )
-        assertTrue(fixture.batchSends.isEmpty())
+        assertEditable(secondMailId)
+    }
+
+    @Test
+    fun batchSeparatesFailedChallengeRefreshFromLostAnswerResponse() = mailTest {
+        enable()
+        fixture[secondMailId] = reviewed.copy(gmailMessageId = "revision-2")
+        fixture.onReviewed = { id, _, answer ->
+            if (answer != null) throw ApiFailure.Network(IOException("Lost response"))
+            gmailPrompt(id)
+        }
+        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+        idle {
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                fixture.drafts.map { it.key to it.value.toReviewDraft() },
+            )
+            model.confirmAndSendBatch(mailBatchId)
+        }
+        assertTrue(firstMailId in model.gmailReviews.value)
+        fixture.onGet = { id ->
+            if (id == firstMailId) throw ApiFailure.Network(IOException("Interrupted refresh"))
+            fixture[id]
+        }
+        idle { fixture.emitDraftChange(firstMailId) }
+        fixture.onGet = null
+        val second = model.gmailReviews.value.getValue(secondMailId)
+        idle { model.chooseGmail(second, second.approval.allow) }
+        assertEquals(1, batchResult().failed)
+        assertEquals(1, batchResult().awaitingConfirmation)
+        assertTrue(entryOf(firstMailId).canSend)
+        assertSendLocked(secondMailId)
     }
 }

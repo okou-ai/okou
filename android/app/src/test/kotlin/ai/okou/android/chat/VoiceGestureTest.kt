@@ -8,6 +8,9 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
+import ai.okou.android.testInputModeManager
+import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -38,7 +41,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -60,7 +62,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -77,7 +78,6 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp", application = TestOkouApplication::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VoiceGestureTest {
     private val scale = mutableFloatStateOf(1f)
     private val motion =
@@ -123,15 +123,6 @@ class VoiceGestureTest {
         compose.setContent {
             OkouTheme(dark, content = content)
         }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
 
     private fun assertHoldState(
         action: VoiceAction? = null,
@@ -219,6 +210,7 @@ class VoiceGestureTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun revealClipsRecordingAndOpaqueFillToTheSameGrowingCircle() {
         var progress by mutableFloatStateOf(0f)
         val colors =
@@ -266,7 +258,7 @@ class VoiceGestureTest {
     @Test
     fun releasingDuringRevealStartsExitBeforeTheRecorderFinishes() {
         val mic = mountMic()
-        withManualClock {
+        compose.runWithManualClock {
             mic.touchDown()
             val hint = str(R.string.voice_release_draft)
             compose.mainClock.advanceTimeUntil(1000) {
@@ -304,7 +296,7 @@ class VoiceGestureTest {
         overlay.assertIsDisplayed()
         mic.touchUp()
         overlay.assertDoesNotExist()
-        withManualClock {
+        compose.runWithManualClock {
             onIdle { scale.floatValue = 1f }
             // Sample inside the exit fade so a replay cannot finish before the assertion.
             advance(80)
@@ -318,7 +310,7 @@ class VoiceGestureTest {
         val mic = holdMic()
         val start = mic.bounds()
         val popupMic = tag("voice_overlay_mic", unmerged = true)
-        withManualClock {
+        compose.runWithManualClock {
             mic.touchUp()
             onIdle {
                 recording = null
@@ -490,6 +482,7 @@ class VoiceGestureTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun glyphsReverseInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
         var empty by mutableStateOf(true)
         var sends = 0
@@ -521,7 +514,7 @@ class VoiceGestureTest {
             (if (toMic) send else mic).assertDoesNotExist()
             assertEquals(bounds, (if (toMic) mic else send).bounds())
         }
-        withManualClock {
+        compose.runWithManualClock {
             switch(false)
             advance(80)
             val midway = frame(send)
@@ -547,6 +540,7 @@ class VoiceGestureTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun bothTimerSizesKeepTabularDigitsAndTheSameWidthAcrossSeconds() {
         var elapsed by mutableIntStateOf(0)
         setThemedContent {
@@ -562,13 +556,7 @@ class VoiceGestureTest {
                     compose.activity.getString(R.string.voice_time, seconds, VoiceCaptureSeconds),
                 )
             return List(2) { index ->
-                val layouts = mutableListOf<TextLayoutResult>()
-                timers[index].assertIsDisplayed().performSemanticsAction(
-                    SemanticsActions.GetTextLayoutResult,
-                ) {
-                    assertTrue(it(layouts))
-                }
-                val layout = layouts.single()
+                val layout = timers[index].assertIsDisplayed().textLayoutResult()
                 val label = "seconds=$seconds index=$index"
                 assertEquals(label, "tnum", layout.layoutInput.style.fontFeatureSettings)
                 assertEquals(label, false, layout.hasVisualOverflow)
@@ -606,6 +594,7 @@ class VoiceGestureTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun disabledActionButtonUsesMaterialDefaultDisabledColors() {
         var expectedContainer = Color.Unspecified
         var surfaceVariant = Color.Unspecified
@@ -657,7 +646,7 @@ class VoiceGestureTest {
             advance(ms)
             compose.waitForIdle()
         }
-        withManualClock {
+        compose.runWithManualClock {
             onIdle { interactive = false }
             step(48)
             overlay.assertDoesNotExist()
@@ -671,13 +660,9 @@ class VoiceGestureTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun enabledComposerActionButtonDrawsOnPrimaryKeyboardFocusOutline() {
-        val keyboardMode =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = true
-            }
+        val keyboardMode = testInputModeManager({ InputMode.Keyboard }) { true }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         setThemedContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {

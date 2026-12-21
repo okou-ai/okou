@@ -136,7 +136,8 @@ async fn unread_streams_share_a_bounded_tunnel_receive_window() {
         .bind()
         .await
         .unwrap();
-    let addr = build_endpoint_addr(receiver.id(), &[], &endpoint_direct_addrs(&receiver)).unwrap();
+    let addr =
+        build_endpoint_addr(receiver.id(), &[], &endpoint_direct_addrs(&receiver).await).unwrap();
     let connect = async { sender.connect(addr, TUNNEL_V3_ALPN).await.unwrap() };
     let accept = async { receiver.accept().await.unwrap().await.unwrap() };
     let (conn, incoming) = tokio::join!(connect, accept);
@@ -214,7 +215,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     let addr = build_endpoint_addr(
         server_id.endpoint_id(),
         &[],
-        &endpoint_direct_addrs(&server_ep),
+        &endpoint_direct_addrs(&server_ep).await,
     )
     .unwrap();
 
@@ -239,7 +240,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
             &ticket,
         ])
         .arg("--direct-addr")
-        .arg(endpoint_direct_addrs(&server_ep).first().unwrap())
+        .arg(endpoint_direct_addrs(&server_ep).await.first().unwrap())
         .arg("--read-file")
         .arg(temp.path().join("missing.bin"))
         .output()
@@ -358,7 +359,7 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
     .unwrap();
     let shutdown = CancellationToken::new();
     let server = spawn_server(server_ep.clone(), ctx.clone(), shutdown.clone());
-    let direct_addrs = endpoint_direct_addrs(&server_ep);
+    let direct_addrs = endpoint_direct_addrs(&server_ep).await;
 
     let client_ep = build_endpoint(
         &IrohIdentity::ephemeral(),
@@ -1117,8 +1118,12 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
     )
     .await
     .unwrap();
-    let addr =
-        build_endpoint_addr(server_ep.id(), &[], &endpoint_direct_addrs(&server_ep)).unwrap();
+    let addr = build_endpoint_addr(
+        server_ep.id(),
+        &[],
+        &endpoint_direct_addrs(&server_ep).await,
+    )
+    .unwrap();
     let ticket =
         signer.sign_node_ticket("node-tcp-v3", Some(&server_id.endpoint_id_hex()), &["tcp"]);
     let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
@@ -1307,7 +1312,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     .unwrap();
     assert!(wait_relay_online(&direct_client_ep, Duration::from_secs(5)).await);
 
-    let direct_addrs = endpoint_direct_addrs(&direct_server_ep);
+    let direct_addrs = endpoint_direct_addrs(&direct_server_ep).await;
     assert!(!direct_addrs.is_empty());
     let both_addr = build_endpoint_addr(
         direct_server_id.endpoint_id(),
@@ -2332,7 +2337,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let addr = build_endpoint_addr(
         server_id.endpoint_id(),
         &[],
-        &endpoint_direct_addrs(&server_ep),
+        &endpoint_direct_addrs(&server_ep).await,
     )
     .unwrap();
     let ticket = signer.sign_node_ticket(
@@ -2479,7 +2484,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let exp_addr = build_endpoint_addr(
         exp_server_id.endpoint_id(),
         &[],
-        &endpoint_direct_addrs(&exp_server_ep),
+        &endpoint_direct_addrs(&exp_server_ep).await,
     )
     .unwrap();
     let exp_session = IrohSession::connect(&client_ep, exp_addr, &short_ticket, "cli")

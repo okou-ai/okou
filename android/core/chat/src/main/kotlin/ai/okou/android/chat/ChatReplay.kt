@@ -137,13 +137,8 @@ data class ReplayedChats
 internal constructor(
     val threads: List<ConfirmedChat>,
     val byRecency: List<ConfirmedChat>,
-    internal val pending: Map<String, List<ChatEventsEventsItem>>,
-) {
-    constructor(
-        threads: List<ConfirmedChat>,
-        byRecency: List<ConfirmedChat>,
-    ) : this(threads, byRecency, emptyMap())
-}
+    internal val pending: Map<String, List<ChatEventsEventsItem>> = emptyMap(),
+)
 
 private const val INCREMENTAL_REPLAY_MAX_TOUCHED = 64
 
@@ -490,7 +485,7 @@ private fun applyChatEvent(
     rows[id] = updated.copy(updatedAt = event.createdAt)
 }
 
-fun orderChatPins(byRecency: List<ConfirmedChat>): List<ConfirmedChat> {
+internal fun orderChatPins(byRecency: List<ConfirmedChat>): List<ConfirmedChat> {
     var firstPin = -1
     for (index in byRecency.indices) {
         if (byRecency[index].pinnedAt != null) {

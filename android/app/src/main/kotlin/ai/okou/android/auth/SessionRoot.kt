@@ -394,11 +394,12 @@ internal fun SessionRoot(
                                         )
                                     }
                                 },
-                                settingsVisibility = { destination, settingsMounted ->
+                                settingsVisibility = { destination, settingsMounted, fromSettings ->
                                     WorkspaceSettingsVisibility(
                                         settingsModel,
                                         destination,
                                         settingsMounted,
+                                        fromSettings = fromSettings,
                                     )
                                     LaunchedEffect(destination) {
                                         if (destination == null) {
@@ -775,8 +776,6 @@ private fun WorkspaceSettingsContent(
                 workspace = workspaceName,
                 model = settings,
                 viewportHeight = viewportHeight,
-                snackbar = snackbar,
-                webOrigin = BuildConfig.WEB_ORIGIN,
                 actionsEnabled = actionsEnabled,
                 startupReadFailed = startupReadFailed,
                 onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },

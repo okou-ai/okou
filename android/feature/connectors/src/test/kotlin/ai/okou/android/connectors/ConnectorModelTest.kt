@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -56,6 +57,8 @@ internal abstract class ConnectorModelTestFixture {
         includeGrantExamples: Boolean = false,
         includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
+        snapshotClock: TimeSource = clock,
+        wallClock: Clock = Clock.System,
         isAuthorized: () -> Boolean = { true },
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
@@ -82,7 +85,8 @@ internal abstract class ConnectorModelTestFixture {
                                                 fixture.service,
                                                 isAuthorized,
                                                 clock = clock,
-                                                snapshotClock = clock,
+                                                snapshotClock = snapshotClock,
+                                                wallClock = wallClock,
                                                 permissionInvalidations = permissionInvalidations,
                                                 realtimeInvalidations = realtimeInvalidations,
                                                 onAccountChanged = onAccountChanged,

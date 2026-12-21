@@ -15,6 +15,15 @@ val documentCodeExtensionLanguages: Map<String, String> =
         "conf" to "conf",
         "properties" to "properties",
         "env" to "env",
+        "jsonc" to "jsonc",
+        "proto" to "proto",
+        "graphql" to "graphql",
+        "gql" to "graphql",
+        "tf" to "tf",
+        "hcl" to "hcl",
+        "dart" to "dart",
+        "php" to "php",
+        "ps1" to "ps1",
         "css" to "css",
         "scss" to "scss",
         "js" to "js",
@@ -65,6 +74,8 @@ val documentExtensionMimeTypes: Map<String, String> = buildMap {
     put("csv", "text/csv")
     put("tsv", "text/tab-separated-values")
     put("json", "application/json")
+    put("har", "application/json")
+    put("geojson", "application/geo+json")
     for (ext in documentCodeExtensionLanguages.keys) {
         put(
             ext,

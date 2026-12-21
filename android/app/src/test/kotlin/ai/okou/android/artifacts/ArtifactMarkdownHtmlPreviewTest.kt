@@ -4,16 +4,22 @@ import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ArtifactMarkdownDocument
+import ai.okou.android.chat.ChatArtifactActions
+import ai.okou.android.chat.ConversationCodeActions
+import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.HtmlSizeKey
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.resolvePalette
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.textLayoutResult
 import android.content.ClipboardManager
 import android.os.Looper
 import android.util.AndroidRuntimeException
@@ -21,6 +27,8 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -33,11 +41,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -51,7 +64,10 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -71,6 +87,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
@@ -548,6 +565,90 @@ class ArtifactMarkdownHtmlPreviewTest {
         }
     }
 
+    private fun assertCopySelection(text: String) {
+        val word = compose.onNodeWithText(text)
+        word.performMouseInput { doubleClick() }
+        word.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.C)
+            keyUp(Key.CtrlLeft)
+        }
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == text }
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun openFind(source: String) {
+        val document = ArtifactMarkdownDocument(source)
+        val actions =
+            ChatArtifactDocumentActions(
+                media = ChatArtifactActions({ _, _ -> }, null, {}),
+                links = ConversationLinkActions({ _, _ -> }, null, {}),
+                code = ConversationCodeActions({ _, _ -> }, null, {}, {}),
+            )
+        lateinit var find: PreviewFindController
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+            ) {
+                OkouTheme(dark = true) {
+                    find = rememberPreviewFindController(document)
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = false,
+                        ) {}
+                        ArtifactReadingPreviewFrame(
+                            header = null,
+                            wide = false,
+                            saveResult = null,
+                            sharing = false,
+                            shareSnackbar = null,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            ArtifactTextPreviewBody(
+                                text = source,
+                                markdown = document,
+                                interactiveActive = true,
+                                documentActions = actions,
+                                truncation = ArtifactTextTruncation(256L * 1024, 400L * 1024),
+                                find = find,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { find.open() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_two_row"), 5_000)
+        compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_find_input").performTextInput("hit")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun expectVisibleHit(counter: String, target: SemanticsNodeInteraction) {
+        compose.waitUntilExactlyOneExists(hasText(counter), 5_000)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+        compose.waitUntil(5_000) {
+            val layout = target.textLayoutResult()
+            val text = layout.layoutInput.text
+            val active =
+                text.spanStyles.lastOrNull {
+                    it.item.background == colors.primary && it.item.color == colors.onPrimary
+                } ?: return@waitUntil false
+            assertTrue(
+                text.text.substring(active.start, active.end).equals("hit", ignoreCase = true),
+            )
+            val node = target.fetchSemanticsNode()
+            val center = node.positionInRoot + layout.getBoundingBox(active.start).center
+            node.boundsInRoot.contains(center)
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h840dp", fontScale = 2f)
     fun compactWidthLargeFontScaleDarkThemeKeepsProseSelectableAlongsideHtmlPreview() {
@@ -558,21 +659,98 @@ class ArtifactMarkdownHtmlPreviewTest {
         val (preview, _) = markdownPreview("compact-dark", source)
         setPreviewContent(dark = true) { PreviewUnderTest(preview) }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
-        val word = compose.onNodeWithText("Selectable")
-        word.assertIsDisplayed()
-        word.performMouseInput { doubleClick() }
-        word.performKeyInput {
-            keyDown(Key.CtrlLeft)
-            pressKey(Key.C)
-            keyUp(Key.CtrlLeft)
-        }
-        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "Selectable"
+        compose.onNodeWithText("Selectable").assertIsDisplayed()
+        assertCopySelection("Selectable")
+        compose.onNodeWithText("Tail").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun rtlTableKeepsReadingOrderAndProseRemainsSelectableAtLargeFontScale() {
+        val source =
+            "Selectable\n\n| رقم | اسم |\n|---|---|\n|1|علي|\n\n" +
+                "فقرة\n\n".repeat(12) +
+                "النهاية"
+        val (preview, _) = markdownPreview("review", source)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OkouTheme(dark = true) { PreviewUnderTest(preview) }
             }
         }
-        compose.onNodeWithText("Tail").performScrollTo().assertIsDisplayed()
+        val first = compose.onNodeWithText("رقم").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithText("اسم").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(first.left >= second.right)
+        assertCopySelection("Selectable")
+        compose.onNodeWithText("النهاية").performScrollTo().assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navigationRevealsOffscreenTableCellAndCodeRangeAndWrapsToHeading() {
+        val source = buildString {
+            appendLine("# HIT start")
+            appendLine()
+            repeat(14) { appendLine("Filler $it\n") }
+            appendLine("| A | B | C | D | E | Result |")
+            appendLine("| - | - | - | - | - | - |")
+            appendLine("| 1 | 2 | 3 | 4 | 5 | Hit cell |")
+            appendLine()
+            appendLine("~~~kotlin")
+            appendLine("val longLine = " + "x".repeat(65) + "\thit")
+            repeat(11) { appendLine("val n$it = $it") }
+            appendLine("hit only in Full Code")
+            appendLine("~~~")
+        }
+        openFind(source)
+        val heading = compose.onNodeWithText("HIT start", useUnmergedTree = true)
+        val cell = compose.onNodeWithText("Hit cell", useUnmergedTree = true)
+        val code = compose.onNodeWithTag("conversation_code_source")
+        expectVisibleHit("1 / 3", heading)
+        compose.onNodeWithTag("artifact_find_next").performClick()
+        expectVisibleHit("2 / 3", cell)
+        compose.onNodeWithTag("artifact_find_next").performClick()
+        expectVisibleHit("3 / 3", code)
+        compose.onNodeWithTag("artifact_find_next").performClick()
+        expectVisibleHit("1 / 3", heading)
+        compose.onNodeWithTag("artifact_text_truncation_notice").assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun previousSkipsMathAndDividerAndHighlightsNestedLinkAfterSwatch() {
+        openFind(
+            """
+            # hit title
+
+            > hit quote
+            >
+            > - #336699 \(hit\) ~~[\(hit\) Hit link](https://example.com/hit)~~
+
+            ---
+
+            \[hit\]
+            """
+                .trimIndent(),
+        )
+        expectVisibleHit("1 / 3", compose.onNodeWithText("hit title", useUnmergedTree = true))
+        compose.onNodeWithTag("artifact_find_prev").performClick()
+        expectVisibleHit(
+            "3 / 3",
+            compose.onNodeWithText("Hit link", substring = true, useUnmergedTree = true),
+        )
+        compose.onNodeWithTag("artifact_find_prev").performClick()
+        expectVisibleHit("2 / 3", compose.onNodeWithText("hit quote", useUnmergedTree = true))
+        compose.onNodeWithTag("artifact_find_input").performTextReplacement("absent")
+        compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
+        compose.onNodeWithTag("artifact_find_next").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithTag("artifact_find_count").assertDoesNotExist()
+        compose.onNodeWithTag("artifact_text_truncation_notice").assertExists()
     }
 
     @Test

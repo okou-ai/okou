@@ -31,8 +31,12 @@ import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.NoOpMagnifierShadow
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.textDraftPart
+import ai.okou.android.own
+import ai.okou.android.releaseLatches
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withViewModelStore
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -52,23 +56,16 @@ import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -156,17 +153,36 @@ internal class ArtifactSelectionQuoteUiTest {
         return provider
     }
 
-    private fun textLayoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        return layouts.single()
+    @Composable
+    private fun PreviewSurface(
+        preview: ArtifactPreviewState,
+        textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
+    ) {
+        ArtifactPreview(
+            source = ViewerMediaSource.Artifact(preview, model = null),
+            position = rememberScrollState(),
+            wide = false,
+            sourceChat = null,
+            restoreSourceFocus = false,
+            onSourceFocusRestored = {},
+            onSource = {},
+            chrome = ViewerPageChrome(),
+            onBrowserLaunchFailure = null,
+            textSelectionModifier = textSelectionModifier,
+        )
+    }
+
+    private fun renderArtifactPreview(
+        preview: () -> ArtifactPreviewState,
+        target: @Composable () -> ArtifactQuoteTarget? = { null },
+        onAccepted: () -> Unit = {},
+    ): CapturingToolbarProvider = renderWithContextMenu {
+        PreviewSurface(preview(), rememberArtifactTextSelectionModifier(target(), onAccepted))
     }
 
     private fun awaitSyntaxHighlight(text: String) {
         val node = compose.onNodeWithText(text, substring = true)
-        await { textLayoutOf(node).layoutInput.text.spanStyles.isNotEmpty() }
+        await { node.textLayoutResult().layoutInput.text.spanStyles.isNotEmpty() }
     }
 
     private fun longClickMenu(
@@ -266,7 +282,6 @@ internal class ArtifactSelectionQuoteUiTest {
     ) {
         ComposerApiFixture().use { fixture ->
             val journal = ComposerJournalStore(compose.activity, temporary.root)
-            val viewModels = ViewModelStore()
             try {
                 if (initialDrafts.isNotEmpty()) {
                     val saved =
@@ -279,12 +294,22 @@ internal class ArtifactSelectionQuoteUiTest {
                         runBlocking { journal.persist(fixture.identity, saved).await() },
                     )
                 }
-                val model =
-                    ChatComposerModel(fixture.service, journal, fixture.identity, { true }, {}, {})
-                viewModels.put("composer", model)
-                test(fixture, model)
+                compose.withViewModelStore { viewModels ->
+                    val model =
+                        viewModels.own(
+                            "composer",
+                            ChatComposerModel(
+                                fixture.service,
+                                journal,
+                                fixture.identity,
+                                { true },
+                                {},
+                                {},
+                            ),
+                        )
+                    test(fixture, model)
+                }
             } finally {
-                viewModels.clear()
                 runBlocking { journal.close() }
             }
         }
@@ -320,21 +345,8 @@ internal class ArtifactSelectionQuoteUiTest {
                 contentType = "text/markdown",
             )
 
-        val provider = renderWithContextMenu {
-            ArtifactPreview(
-                source = ViewerMediaSource.Artifact(preview, model = null),
-                position = rememberScrollState(),
-                wide = false,
-                sourceChat = null,
-                restoreSourceFocus = false,
-                onSourceFocusRestored = {},
-                onSource = {},
-                chrome = ViewerPageChrome(),
-                onBrowserLaunchFailure = null,
-                textSelectionModifier =
-                    rememberArtifactTextSelectionModifier(target) { acceptedCount += 1 },
-            )
-        }
+        val provider =
+            renderArtifactPreview({ preview }, target = { target }) { acceptedCount += 1 }
 
         val items = longClickMenu(provider, "Alpha")
         val copyIndex = items.indexOfFirst { it.key == TextContextMenuKeys.CopyKey }
@@ -394,20 +406,7 @@ internal class ArtifactSelectionQuoteUiTest {
                         ),
                 ),
             )
-        val provider = renderWithContextMenu {
-            ArtifactPreview(
-                source = ViewerMediaSource.Artifact(previewState.value, model = null),
-                position = rememberScrollState(),
-                wide = false,
-                sourceChat = null,
-                restoreSourceFocus = false,
-                onSourceFocusRestored = {},
-                onSource = {},
-                chrome = ViewerPageChrome(),
-                onBrowserLaunchFailure = null,
-                textSelectionModifier = rememberArtifactTextSelectionModifier(target) {},
-            )
-        }
+        val provider = renderArtifactPreview(previewState::value, target = { target })
 
         fun assertQuoteWorks(targetText: String, forbiddenHeader: String? = null) {
             val items = longClickMenu(provider, targetText)
@@ -527,25 +526,12 @@ internal class ArtifactSelectionQuoteUiTest {
                         ),
                 ),
             )
-        val provider = renderWithContextMenu {
-            ArtifactPreview(
-                source = ViewerMediaSource.Artifact(previewState.value, model = null),
-                position = rememberScrollState(),
-                wide = false,
-                sourceChat = null,
-                restoreSourceFocus = false,
-                onSourceFocusRestored = {},
-                onSource = {},
-                chrome = ViewerPageChrome(),
-                onBrowserLaunchFailure = null,
-                textSelectionModifier = rememberArtifactTextSelectionModifier(target) {},
-            )
-        }
+        val provider = renderArtifactPreview(previewState::value, target = { target })
 
         val codeNode = compose.onNodeWithText("latencyMs", substring = true)
 
         fun highlightedTokens(): List<String> {
-            val annotated = textLayoutOf(codeNode).layoutInput.text
+            val annotated = codeNode.textLayoutResult().layoutInput.text
             return annotated.spanStyles.map { annotated.text.substring(it.start, it.end) }
         }
 
@@ -636,31 +622,22 @@ internal class ArtifactSelectionQuoteUiTest {
                         contentType = "text/markdown",
                     ),
                 )
-            val provider = renderWithContextMenu {
-                val composerState = composer.uiState.collectAsStateWithLifecycle()
-                val handler =
-                    rememberChatArtifactQuoteHandler(
-                        enabled = true,
-                        chatId = CHAT_PERSONAL,
-                        composer = composer,
-                        composerInput = composerState,
-                        parseArtifact = ::parseMessageArtifact,
-                        onQuoteAccepted = { closedCount += 1 },
-                    )
-                val quoteTarget = handler?.rememberTarget(previewState.value)
-                ArtifactPreview(
-                    source = ViewerMediaSource.Artifact(previewState.value, model = null),
-                    position = rememberScrollState(),
-                    wide = false,
-                    sourceChat = null,
-                    restoreSourceFocus = false,
-                    onSourceFocusRestored = {},
-                    onSource = {},
-                    chrome = ViewerPageChrome(),
-                    onBrowserLaunchFailure = null,
-                    textSelectionModifier = rememberArtifactTextSelectionModifier(quoteTarget) {},
+            val provider =
+                renderArtifactPreview(
+                    preview = previewState::value,
+                    target = {
+                        val composerState = composer.uiState.collectAsStateWithLifecycle()
+                        rememberChatArtifactQuoteHandler(
+                                enabled = true,
+                                chatId = CHAT_PERSONAL,
+                                composer = composer,
+                                composerInput = composerState,
+                                parseArtifact = ::parseMessageArtifact,
+                                onQuoteAccepted = { closedCount += 1 },
+                            )
+                            ?.rememberTarget(previewState.value)
+                    },
                 )
-            }
             await { composer.uiState.value.journal != null }
 
             val firstMenu = longClickMenu(provider, "Budget")
@@ -729,31 +706,22 @@ internal class ArtifactSelectionQuoteUiTest {
                     contentType = "text/markdown",
                 )
             var resolvedTarget: ArtifactQuoteTarget? = null
-            val provider = renderWithContextMenu {
-                val composerState = composer.uiState.collectAsStateWithLifecycle()
-                val handler =
-                    rememberHubArtifactQuoteHandler(
-                        composer = composer,
-                        composerInput = composerState,
-                        threadsState = threads,
-                        parseArtifact = ::parseMessageArtifact,
-                        onQuoteAccepted = { hubRequests += it },
-                    )
-                val quoteTarget = handler?.rememberTarget(preview)
-                resolvedTarget = quoteTarget
-                ArtifactPreview(
-                    source = ViewerMediaSource.Artifact(preview, model = null),
-                    position = rememberScrollState(),
-                    wide = false,
-                    sourceChat = null,
-                    restoreSourceFocus = false,
-                    onSourceFocusRestored = {},
-                    onSource = {},
-                    chrome = ViewerPageChrome(),
-                    onBrowserLaunchFailure = null,
-                    textSelectionModifier = rememberArtifactTextSelectionModifier(quoteTarget) {},
+            val provider =
+                renderArtifactPreview(
+                    preview = { preview },
+                    target = {
+                        val composerState = composer.uiState.collectAsStateWithLifecycle()
+                        rememberHubArtifactQuoteHandler(
+                                composer = composer,
+                                composerInput = composerState,
+                                threadsState = threads,
+                                parseArtifact = ::parseMessageArtifact,
+                                onQuoteAccepted = { hubRequests += it },
+                            )
+                            ?.rememberTarget(preview)
+                            .also { resolvedTarget = it }
+                    },
                 )
-            }
             await { composer.uiState.value.journal != null }
             assertNotNull(resolvedTarget)
 
@@ -790,118 +758,129 @@ internal class ArtifactSelectionQuoteUiTest {
     fun chatOriginDocumentOverlayAllowsQuotingWhileHubOverlayDisablesQuoting() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            val forwardOverlay = mutableStateOf(true)
-            val quoted = mutableListOf<ComposerFeedbackSelection>()
-            val stubHandler =
-                object : ArtifactQuoteHandler {
-                    @Composable
-                    override fun rememberTarget(
-                        preview: ArtifactPreviewState?,
-                    ): ArtifactQuoteTarget? {
-                        val metadata =
-                            preview.resolveQuoteMetadata(model::parseArtifact) ?: return null
-                        return ArtifactQuoteTarget(metadata.toFeedbackSource()) { selection, before
-                            ->
-                            before()
-                            quoted += selection
-                            true
+            compose.withViewModelStore { store ->
+                val model = compose.runOnUiThread {
+                    store.own(
+                        "catalog",
+                        ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}),
+                    )
+                }
+                val forwardOverlay = mutableStateOf(true)
+                val quoted = mutableListOf<ComposerFeedbackSelection>()
+                val stubHandler =
+                    object : ArtifactQuoteHandler {
+                        @Composable
+                        override fun rememberTarget(
+                            preview: ArtifactPreviewState?,
+                        ): ArtifactQuoteTarget? {
+                            val metadata =
+                                preview.resolveQuoteMetadata(model::parseArtifact) ?: return null
+                            return ArtifactQuoteTarget(metadata.toFeedbackSource()) {
+                                selection,
+                                before ->
+                                before()
+                                quoted += selection
+                                true
+                            }
                         }
                     }
+
+                val rootItem =
+                    ArtifactItem(
+                        fixture.checklist.id,
+                        fixture.checklist.title,
+                        ArtifactKind.File,
+                        null,
+                    )
+                val overlayItem =
+                    ArtifactItem(
+                        fixture.summary.id,
+                        fixture.summary.title,
+                        ArtifactKind.File,
+                        null,
+                    )
+                val rootVisit =
+                    ArtifactPreviewVisit(CHAT_PERSONAL, listOf(rootItem.previewEntry()), 0)
+                val overlayVisit = ArtifactPreviewVisit(null, listOf(overlayItem.previewEntry()), 0)
+                compose.runOnUiThread {
+                    model.showArtifactVisit(rootVisit)
+                    model.setActive(true, showCatalog = false)
                 }
 
-            val rootItem =
-                ArtifactItem(fixture.checklist.id, fixture.checklist.title, ArtifactKind.File, null)
-            val overlayItem =
-                ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
-            val rootVisit = ArtifactPreviewVisit(CHAT_PERSONAL, listOf(rootItem.previewEntry()), 0)
-            val overlayVisit = ArtifactPreviewVisit(null, listOf(overlayItem.previewEntry()), 0)
-            compose.runOnUiThread {
-                model.showArtifactVisit(rootVisit)
-                model.setActive(true, showCatalog = false)
-            }
+                lateinit var rootPage: ArtifactPageState
+                val provider = renderWithContextMenu {
+                    val page = rememberArtifactPageState().also { rootPage = it }
+                    val saveLauncher = rememberArtifactSaveLauncher(model, page)
+                    ArtifactPreviewSequence(
+                        model = model,
+                        visit = rootVisit,
+                        wide = false,
+                        onBack = {},
+                        backLabel = ai.okou.android.core.ui.R.string.okou_back,
+                        page = page,
+                        saveLauncher = saveLauncher,
+                        quoteHandler = stubHandler,
+                        forwardQuoteToDocumentOverlay = forwardOverlay.value,
+                    )
+                }
+                await {
+                    (model.observePreview(fixture.checklist.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown != null
+                }
+                compose.waitForIdle()
 
-            lateinit var rootPage: ArtifactPageState
-            val provider = renderWithContextMenu {
-                val page = rememberArtifactPageState().also { rootPage = it }
-                val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                ArtifactPreviewSequence(
-                    model = model,
-                    visit = rootVisit,
-                    wide = false,
-                    onBack = {},
-                    backLabel = ai.okou.android.core.ui.R.string.okou_back,
-                    page = page,
-                    saveLauncher = saveLauncher,
-                    quoteHandler = stubHandler,
-                    forwardQuoteToDocumentOverlay = forwardOverlay.value,
+                // Quoting on the root preview clears any stale restoreSourceArtifactId flag.
+                compose.runOnIdle { rootPage.restoreSourceArtifactId = fixture.checklist.id }
+                val rootItems = longClickMenu(provider, "release notes")
+                invokeMenuItem(
+                    provider,
+                    rootItems.first { it.key == ConversationTextContextMenuKeys.Quote },
                 )
-            }
-            await {
-                (model.observePreview(fixture.checklist.id).value?.content as? ArtifactContent.Text)
-                    ?.markdown != null
-            }
-            compose.waitForIdle()
-
-            // Quoting on the root preview clears any stale restoreSourceArtifactId flag.
-            compose.runOnIdle { rootPage.restoreSourceArtifactId = fixture.checklist.id }
-            val rootItems = longClickMenu(provider, "release notes")
-            invokeMenuItem(
-                provider,
-                rootItems.first { it.key == ConversationTextContextMenuKeys.Quote },
-            )
-            assertNull(rootPage.restoreSourceArtifactId)
-            assertEquals(1, quoted.size)
-            assertEquals(
-                fixture.checklist.id,
-                (quoted.last().source as ComposerFeedbackSource.Artifact).artifactId,
-            )
-
-            compose.runOnIdle {
-                assertTrue(
-                    model.previewStore.openDocumentVisit(
-                        fixture.checklist.id,
-                        "link:summary",
-                        overlayVisit,
-                    ),
+                assertNull(rootPage.restoreSourceArtifactId)
+                assertEquals(1, quoted.size)
+                assertEquals(
+                    fixture.checklist.id,
+                    (quoted.last().source as ComposerFeedbackSource.Artifact).artifactId,
                 )
-            }
-            await {
-                compose
-                    .onAllNodes(hasText("Positioning", substring = true))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            compose.waitForIdle()
 
-            // Chat-origin overlay (forwardQuoteToDocumentOverlay = true) exposes Quote with
-            // overlay's own metadata
-            val chatOverlayItems = longClickMenu(provider, "Positioning")
-            val quoteAction = chatOverlayItems.firstOrNull {
-                it.key == ConversationTextContextMenuKeys.Quote
-            }
-            assertNotNull("Expected Quote inside chat-origin document overlay", quoteAction)
-            invokeMenuItem(provider, checkNotNull(quoteAction))
-            assertEquals(2, quoted.size)
-            assertEquals(
-                fixture.summary.id,
-                (quoted.last().source as ComposerFeedbackSource.Artifact).artifactId,
-            )
+                compose.runOnIdle {
+                    assertTrue(
+                        model.previewStore.openDocumentVisit(
+                            fixture.checklist.id,
+                            "link:summary",
+                            overlayVisit,
+                        ),
+                    )
+                }
+                await {
+                    compose
+                        .onAllNodes(hasText("Positioning", substring = true))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose.waitForIdle()
 
-            // Hub overlay (forwardQuoteToDocumentOverlay = false) hides Quote
-            compose.runOnIdle { forwardOverlay.value = false }
-            compose.waitForIdle()
-            val hubOverlayItems = longClickMenu(provider, "Positioning")
-            assertFalse(hubOverlayItems.any { it.key == ConversationTextContextMenuKeys.Quote })
+                // Chat-origin overlay (forwardQuoteToDocumentOverlay = true) exposes Quote with
+                // overlay's own metadata
+                val chatOverlayItems = longClickMenu(provider, "Positioning")
+                val quoteAction = chatOverlayItems.firstOrNull {
+                    it.key == ConversationTextContextMenuKeys.Quote
+                }
+                assertNotNull("Expected Quote inside chat-origin document overlay", quoteAction)
+                invokeMenuItem(provider, checkNotNull(quoteAction))
+                assertEquals(2, quoted.size)
+                assertEquals(
+                    fixture.summary.id,
+                    (quoted.last().source as ComposerFeedbackSource.Artifact).artifactId,
+                )
+
+                // Hub overlay (forwardQuoteToDocumentOverlay = false) hides Quote
+                compose.runOnIdle { forwardOverlay.value = false }
+                compose.waitForIdle()
+                val hubOverlayItems = longClickMenu(provider, "Positioning")
+                assertFalse(hubOverlayItems.any { it.key == ConversationTextContextMenuKeys.Quote })
+            }
         }
     }
 
@@ -975,7 +954,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 sendEntered.countDown()
                 holdSend.await(5, TimeUnit.SECONDS)
             }
-            try {
+            releaseLatches(holdSend) {
                 compose.runOnUiThread { composer.open(ComposerTarget()) }
                 compose.setContent { OkouTheme {} }
                 await {
@@ -1002,8 +981,6 @@ internal class ArtifactSelectionQuoteUiTest {
                             ?.threadId,
                     )
                 assertFalse(canQuoteIntoChat(composer.uiState.value, pendingThreadId))
-            } finally {
-                holdSend.countDown()
             }
         }
     }
@@ -1141,10 +1118,7 @@ internal class ArtifactSelectionQuoteUiTest {
                     contentType = "text/markdown",
                 )
             var capturedChatTarget: ArtifactQuoteTarget? = null
-            var capturedTextModifier:
-                (@Composable
-                (SelectionState) -> androidx.compose.ui.Modifier)? =
-                null
+            var capturedTextModifier: (@Composable (SelectionState) -> Modifier)? = null
             var capturedPdfAction: PdfSelectionQuoteAction? = null
             var modifierAccepted = 0
             var pdfAccepted = 0
@@ -1170,18 +1144,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 val pdfAction =
                     rememberArtifactPdfSelectionQuoteAction(liveChatTarget) { pdfAccepted += 1 }
                 if (pdfAction != null) capturedPdfAction = pdfAction
-                ArtifactPreview(
-                    source = ViewerMediaSource.Artifact(preview, model = null),
-                    position = rememberScrollState(),
-                    wide = false,
-                    sourceChat = null,
-                    restoreSourceFocus = false,
-                    onSourceFocusRestored = {},
-                    onSource = {},
-                    chrome = ViewerPageChrome(),
-                    onBrowserLaunchFailure = null,
-                    textSelectionModifier = textModifier,
-                )
+                PreviewSurface(preview, textModifier)
             }
             await { composer.uiState.value.journal != null }
             val firstModifier = checkNotNull(capturedTextModifier)

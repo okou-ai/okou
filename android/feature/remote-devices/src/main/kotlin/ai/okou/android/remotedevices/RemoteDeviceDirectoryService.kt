@@ -50,6 +50,9 @@ interface RemoteDeviceWorkspaceResources {
 }
 
 interface RemoteDeviceDirectoryService {
+    val sessions: ComputerSessionAccess?
+        get() = null
+
     suspend fun listDevices(): List<RemoteDeviceItem>
 
     suspend fun releases(): RemoteDeviceReleasesInfo
@@ -91,6 +94,7 @@ class CanonicalRemoteDeviceDirectoryService(
     private val workspaceResources: RemoteDeviceWorkspaceResources,
 ) : RemoteDeviceDirectoryService {
     private val service = transport.createService<RemoteDevicesApi>()
+    override val sessions = ComputerSessionAccess(transport, service)
 
     override suspend fun listDevices(): List<RemoteDeviceItem> =
         transport.read(service) { remoteDeviceDirectory(it) }.devices.map { it.toDetailItem() }
@@ -225,6 +229,7 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         unifiedAccess = unifiedAccess == true,
         batchAccess = batchAccess == true,
         serviceSessions = serviceSessions == true,
+        supportsTunnelV3 = supportsTunnelV3 == true,
         services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
         software = software?.toDomain(),
         resourcePolicy = resourcePolicy?.toDomain(),

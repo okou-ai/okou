@@ -100,8 +100,7 @@ export function TemplateSearchResults({
  * A page's second line: what narrows the catalog, under the first line that
  * names it (a title, or Create's types) and holds its search. It sticks under
  * that line, which stands 56px tall, or 100px once a narrow page drops the
- * search to a line of its own. It remounts with its type, so it eases in on
- * open and on every type switch, while a category switch leaves it in place.
+ * search to a line of its own.
  */
 export function TemplatePageHeader({
   children,
@@ -112,7 +111,7 @@ export function TemplatePageHeader({
     return null;
   }
   return (
-    <div className="sticky top-14 z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-2 pb-2 motion-safe:animate-template-header-in @max-lg:top-25">
+    <div className="sticky top-14 z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-2 pb-2 @max-lg:top-25">
       {children}
     </div>
   );

@@ -5,16 +5,18 @@ use std::future::poll_fn;
 mod tls_protocols;
 
 #[test]
-fn completed_http_failures_preserve_diagnostic_wire_facts() {
+fn completed_http_failures_preserve_wire_and_terminal_diagnostics() {
     let cases = [
         (
             RetryableFailure::HttpStatus(503),
+            "HTTP 503",
             serde_json::json!({ "failureKind": "http_status", "httpStatus": 503 }),
         ),
         (
             RetryableFailure::Timeout {
                 connect_observed: false,
             },
+            "timeout",
             serde_json::json!({
                 "failureKind": "timeout",
                 "timeoutObserved": true,
@@ -25,6 +27,7 @@ fn completed_http_failures_preserve_diagnostic_wire_facts() {
             RetryableFailure::Timeout {
                 connect_observed: true,
             },
+            "connect timeout",
             serde_json::json!({
                 "failureKind": "timeout",
                 "timeoutObserved": true,
@@ -33,6 +36,7 @@ fn completed_http_failures_preserve_diagnostic_wire_facts() {
         ),
         (
             RetryableFailure::Connect,
+            "connection error",
             serde_json::json!({
                 "failureKind": "connect",
                 "timeoutObserved": false,
@@ -41,6 +45,7 @@ fn completed_http_failures_preserve_diagnostic_wire_facts() {
         ),
         (
             RetryableFailure::Transport,
+            "transport error",
             serde_json::json!({
                 "failureKind": "transport",
                 "timeoutObserved": false,
@@ -49,7 +54,8 @@ fn completed_http_failures_preserve_diagnostic_wire_facts() {
         ),
     ];
 
-    for (failure, mut expected) in cases {
+    for (failure, terminal_reason, mut expected) in cases {
+        assert_eq!(failure.to_string(), terminal_reason);
         let diagnostic = HttpAttemptFinished {
             attempt: 3,
             client_request_id: "11111111-1111-4111-8111-111111111111".to_string(),

@@ -11,6 +11,73 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.95.0](https://github.com/okou-ai/okou/compare/api-v3.94.1...api-v3.95.0) (2026-12-21)
+
+
+### Features
+
+* **api:** support native gmail mcp forwarding with google approvals ([#58111](https://github.com/okou-ai/okou/issues/58111)) ([3db77d6](https://github.com/okou-ai/okou/commit/3db77d68dfb6d0f65493f5c745652b92304804a2))
+
+
+### Bug Fixes
+
+* **api:** support legacy ios composer saves during realtime sync ([#58141](https://github.com/okou-ai/okou/issues/58141)) ([38622b7](https://github.com/okou-ai/okou/commit/38622b74f87a3f3aa0144e5d0121bbe26291bfa3))
+* remove global chat form guidance and preserve native codex choices ([#57926](https://github.com/okou-ai/okou/issues/57926)) ([f08113b](https://github.com/okou-ai/okou/commit/f08113bced7fa9992c0da53215c445aa9ae5367a))
+
+
+### Refactoring
+
+* **api:** move cron jobs to cloudflare and retire the traffic split ([#58085](https://github.com/okou-ai/okou/issues/58085)) ([98203bd](https://github.com/okou-ai/okou/commit/98203bd8ffb0e4378f7ffded94e15d34bad58a72))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.88.0
+    * @okouai/connectors bumped to 3.37.0
+    * @okouai/core bumped to 8.1015.0
+    * @okouai/db bumped to 3.47.5
+    * @okouai/pi-agent-runtime bumped to 1.59.18
+
+## [3.94.1](https://github.com/okou-ai/okou/compare/api-v3.94.0...api-v3.94.1) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1014.0
+    * @okouai/db bumped to 3.47.4
+    * @okouai/pi-agent-runtime bumped to 1.59.17
+
+## [3.94.0](https://github.com/okou-ai/okou/compare/api-v3.93.2...api-v3.94.0) (2026-12-21)
+
+
+### Features
+
+* **core:** enable thread nodes by default for eligible runs ([#58077](https://github.com/okou-ai/okou/issues/58077)) ([5b7449d](https://github.com/okou-ai/okou/commit/5b7449d990e001cc2e8537008c612844aa88bf64))
+
+
+### Bug Fixes
+
+* explain full google drive storage and keep uploads retryable ([#58091](https://github.com/okou-ai/okou/issues/58091)) ([664a6ac](https://github.com/okou-ai/okou/commit/664a6acc78ae7fdf275d21a9d94d931e1441026a))
+
+
+### Refactoring
+
+* **api:** export cloudflare worker telemetry directly to axiom ([#58010](https://github.com/okou-ai/okou/issues/58010)) ([2db2f1a](https://github.com/okou-ai/okou/commit/2db2f1ae9656f1bbaf840e43b8c816b0a7174bdf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.87.0
+    * @okouai/core bumped to 8.1013.0
+    * @okouai/db bumped to 3.47.3
+    * @okouai/pi-agent-runtime bumped to 1.59.16
+
 ## [3.93.2](https://github.com/okou-ai/okou/compare/api-v3.93.1...api-v3.93.2) (2026-12-21)
 
 

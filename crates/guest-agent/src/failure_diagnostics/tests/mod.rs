@@ -44,6 +44,7 @@ fn new_provider_classification_does_not_match_unowned_output() {
     ] {
         for message in [
             "Provider finish_reason: content_filter",
+            r#"{"error":{"message":"Provider finish_reason: error"},"native_finish_reason":"SAFETY"}"#,
             r#"{"error":{"code":403,"message":"Output data may contain inappropriate content."}}"#,
             r#"{"error":{"code":403,"message":"SAFETY"}}"#,
             r#"{"error":{"code":403,"message":"Gemini blocked the request: SAFETY. The prompt is blocked due to safety"}}"#,
@@ -612,9 +613,10 @@ fn cli_failure_reason_classifies_claude_invalid_credentials() {
     assert_eq!(reason, Some(FailureReason::InvalidCredentials));
 }
 
+const CLAUDE_OAUTH_REVOCATION_WITH_SETUP: &str = "Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`, or unset it and run `claude auth login`.";
+
 #[test]
-fn short_claude_oauth_revocation_requires_the_claude_result_boundary() {
-    let message = "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.";
+fn claude_oauth_revocation_requires_the_claude_result_boundary() {
     for (framework, source, expected) in [
         (
             AgentFramework::ClaudeCode,
@@ -629,19 +631,26 @@ fn short_claude_oauth_revocation_requires_the_claude_result_boundary() {
         (AgentFramework::Codex, FailureDetailSource::CodexJsonl, None),
         (AgentFramework::Pi, FailureDetailSource::PiResult, None),
     ] {
-        assert_eq!(
-            super::classify_cli_failure_reason(framework, source, message),
-            expected,
-            "framework={framework:?}, source={source:?}"
-        );
+        for message in [
+            "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
+            CLAUDE_OAUTH_REVOCATION_WITH_SETUP,
+        ] {
+            assert_eq!(
+                super::classify_cli_failure_reason(framework, source, message),
+                expected,
+                "framework={framework:?}, source={source:?}, message={message}"
+            );
+        }
     }
 }
 
 #[test]
-fn short_claude_oauth_revocation_does_not_classify_quoted_or_incomplete_messages() {
+fn claude_oauth_revocation_does_not_classify_quoted_or_incomplete_messages() {
     for message in [
         "The tool printed: Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
         "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator. This is quoted tool output.",
+        &format!("The tool printed: {CLAUDE_OAUTH_REVOCATION_WITH_SETUP}"),
+        &format!("{CLAUDE_OAUTH_REVOCATION_WITH_SETUP} This is quoted tool output."),
         "Failed to authenticate: OAuth token revoked.",
     ] {
         assert_eq!(

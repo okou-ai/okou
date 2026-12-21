@@ -294,7 +294,7 @@ class MailDraftModel(
     private val batchReviewNeedsRefresh = mutableSetOf<String>()
     private val reviewingBatches = mutableSetOf<String>()
     private val batchReviewGenerations = mutableMapOf<String, Long>()
-    private val reviewedSend = GmailReviewedSend(service)
+    private val reviewedSend = GmailReviewedSend(service::get, ::submitReviewed)
     internal val gmailReviews = reviewedSend.reviews
     private val openSends = mutableSetOf<String>()
     private val batchReservations = mutableSetOf<String>()
@@ -747,13 +747,14 @@ class MailDraftModel(
     }
 
     fun closeBatchReview(batchId: String) {
+        // Completing a pending choice can immediately resume the batch on the main thread.
+        batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
         reviewedSend.close(batchId = batchId)
         reviewingBatches.remove(batchId)
         batchReviewStarted.remove(batchId)
         batchReviewNeedsRefresh.remove(batchId)
         batchReviewStreams.remove(batchId)?.job?.cancel()
         clearBatchReviewStreaming(batchId)
-        batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
         val previous = mutableBatchReviews.value[batchId]
         previous?.selectedDraftId?.let(::closeDraftReview)
         mutableBatchReviews.update { it - batchId }
@@ -2063,6 +2064,23 @@ class MailDraftModel(
         }
     }
 
+    private suspend fun submitReviewed(
+        id: String,
+        messageId: String,
+        answer: GmailAnswer?,
+    ): GmailSendResult {
+        unconfirmedWrites[id] = PendingWrite.Send
+        val result = service.sendReviewed(id, messageId, answer)
+        // A 202 confirms that this step ended at a prompt. Only the next POST can send again.
+        if (result is GmailSendResult.Approval) unconfirmedWrites.remove(id)
+        return result
+    }
+
+    private suspend fun sendDirect(id: String): MailDraft {
+        unconfirmedWrites[id] = PendingWrite.Send
+        return service.send(id)
+    }
+
     private suspend fun sendMember(
         batchId: String,
         id: String,
@@ -2091,13 +2109,15 @@ class MailDraftModel(
                 setMemberError(batchId, id, Error.ReviewChanged)
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
         }
-        unconfirmedWrites[id] = PendingWrite.Send
         val result =
             if (fresh.provider == MailDraftProvider.GMAIL) reviewedSend.send(id, fresh, batchId)
-            else service.send(id)
+            else sendDirect(id)
         val outcome =
             when (result?.status) {
-                null -> MailDraftBatchSendOutcome.SKIPPED
+                null ->
+                    if (batchReviewGeneration(batchId) != generation)
+                        MailDraftBatchSendOutcome.NOT_STARTED
+                    else MailDraftBatchSendOutcome.SKIPPED
                 MailDraftStatus.SENT -> MailDraftBatchSendOutcome.SENT
                 MailDraftStatus.QUEUED -> MailDraftBatchSendOutcome.QUEUED
                 MailDraftStatus.DELETED -> MailDraftBatchSendOutcome.DELETED
@@ -2467,9 +2487,8 @@ class MailDraftModel(
                         put(id, Entry(fresh, Error.ReviewChanged, writing = writing))
                         return@launch
                     }
-                    unconfirmedWrites[id] = PendingWrite.Send
                     val result =
-                        if (gmailReview) reviewedSend.send(id, fresh, null) else service.send(id)
+                        if (gmailReview) reviewedSend.send(id, fresh, null) else sendDirect(id)
                     if (result == null) {
                         unconfirmedWrites.remove(id)
                         return@launch
@@ -2511,6 +2530,11 @@ class MailDraftModel(
                     }
                 }
             } catch (error: ApiFailure) {
+                if (gmailReview && id !in unconfirmedWrites) {
+                    currentCoroutineContext().ensureActive()
+                    readFailure(id, error)
+                    return@launch
+                }
                 val latest = mutable.value[id] ?: current
                 val temporaryFailure =
                     when {

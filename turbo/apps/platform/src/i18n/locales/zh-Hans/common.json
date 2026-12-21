@@ -1841,6 +1841,14 @@
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
       "defaultTitle": "需要操作",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
+        "readConversation": "阅读邮件对话",
+        "readEmail": "阅读邮件",
+        "reviewRequest": "确认这次 Gmail 请求",
+        "searchEmails": "搜索邮件"
+      },
       "loadFailed": "无法加载此请求。",
       "nextQuestion": "下一题",
       "no": "否",

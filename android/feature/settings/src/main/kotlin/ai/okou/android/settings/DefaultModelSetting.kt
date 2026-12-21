@@ -92,10 +92,13 @@ fun DefaultModelSetting(
                 state.catalogUnavailable -> stringResource(UiR.string.chat_list_first_load_failed)
                 else -> null
             }
-        val value = record?.let {
-            if (isAutoDefaultModel(it.confirmed.selectedModel)) auto
-            else it.confirmedLabel ?: it.confirmed.selectedModel
-        }
+        val value =
+            record
+                ?.takeIf { state.confirmedSelectionKnown }
+                ?.let {
+                    if (isAutoDefaultModel(it.confirmed.selectedModel)) auto
+                    else it.confirmedLabel ?: it.confirmed.selectedModel
+                }
         DefaultModelUnavailableRow(title, value, status)
         return
     }

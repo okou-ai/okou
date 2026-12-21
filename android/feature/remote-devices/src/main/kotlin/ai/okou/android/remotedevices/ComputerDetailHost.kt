@@ -343,6 +343,15 @@ fun ComputerDetailHost(
                     ) {
                         ComputerIdentityHeader(device, presence, dates)
 
+                        if (model != null) {
+                            ComputerSessionActions(
+                                device = device,
+                                state = displayedState,
+                                model = model,
+                                enabled = actionsEnabled && !mutating,
+                            )
+                        }
+
                         if (device.canManage && device.software != null) {
                             ComputerSectionDivider()
                             ComputerSoftwareSection(

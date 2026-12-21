@@ -2,9 +2,6 @@
 
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
@@ -43,29 +40,9 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
     private val WorkspaceSettingsModel.credits
         get() = credit.workspaceCredits
 
-    private fun gate() = CompletableDeferred<Unit>()
-
-    private fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
-
-    private fun withSettingsApi(
-        configure: SettingsApiFixture.() -> Unit = {},
-        block: suspend TestScope.(ChatListApiFixture, SettingsApiFixture) -> Unit,
-    ) = withSettingsSession { api -> block(api, SettingsApiFixture(api).apply(configure)) }
-
     private fun TestScope.advance(ms: Long) {
         advanceTimeBy(ms)
         runCurrent()
-    }
-
-    private fun TestScope.showAndRun(m: WorkspaceSettingsModel, page: Dest) {
-        m.visible(page)
-        runCurrent()
-    }
-
-    private fun WorkspaceSettingsModel.reopen(page: Dest) {
-        visible(null)
-        visible(page)
     }
 
     private suspend fun WorkspaceSettingsModel.awaitCredit(p: (CreditBalanceState) -> Boolean) =

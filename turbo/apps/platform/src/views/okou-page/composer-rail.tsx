@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import { cn } from "@okouai/ui/lib/utils";
 import { ComposerRailPager } from "./rail-pager.tsx";
 import { COMPOSER_RAIL_FADE, RAIL_ROOT_CLASS } from "./rail-boundary.ts";
@@ -63,13 +63,7 @@ const RAIL_ITEM_ENTER_CAP = 7;
 export function railItemEnterDelay(index: number): string {
   return `${String(Math.min(index, RAIL_ITEM_ENTER_CAP) * RAIL_ITEM_ENTER_STEP_MS)}ms`;
 }
-/**
- * On the full-page gallery only the covers that open in view stagger in; the
- * rest are simply present. Three rows of four is the first screen at the
- * page's widest, and capping it keeps the entry to a dozen short-lived layers
- * instead of one per cover in a 40-cover catalog (see #57503).
- */
-const PAGE_ITEM_ENTER_COUNT = 12;
+
 interface RailGeometryStyle extends CSSProperties {
   readonly "--rail-item-width": string;
 }
@@ -91,27 +85,18 @@ export function ComposerRail({
   readonly rail: string;
   /** The frame owns width; its tile fills it rather than choosing another one. */
   readonly itemWidth: number;
-  /** The row's items, in order; the rail frames and staggers each one. */
-  readonly items: readonly ReactNode[];
+  /** Frames share their cards' keys so prepending templates preserves focus. */
+  readonly items: readonly ReactElement[];
 }) {
   if (page) {
     return (
       <div
         data-slot="template-page-grid"
-        className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2 motion-safe:animate-template-panel-in"
+        className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2"
       >
-        {items.map((item, index) => {
-          const enters = index < PAGE_ITEM_ENTER_COUNT;
+        {items.map((item) => {
           return (
-            <div
-              key={`page-item-${String(index)}`}
-              className={cn("min-w-0", enters && RAIL_ITEM_ENTER)}
-              style={
-                enters
-                  ? { animationDelay: railItemEnterDelay(index) }
-                  : undefined
-              }
-            >
+            <div key={item.key} className="min-w-0">
               {item}
             </div>
           );
@@ -138,7 +123,7 @@ export function ComposerRail({
           {items.map((item, index) => {
             return (
               <div
-                key={`rail-item-${String(index)}`}
+                key={item.key}
                 className={cn(RAIL_ITEM_FRAME, RAIL_ITEM_ENTER)}
                 style={{ animationDelay: railItemEnterDelay(index) }}
               >

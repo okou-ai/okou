@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.connectors.ConnectorService
@@ -12,23 +12,16 @@ import ai.okou.android.connectors.MemberConfirmationForm
 import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -116,7 +109,7 @@ class MemberConfirmationElicitationModelTest {
 
     private inner class Env(
         private val scope: TestScope,
-        val composer: ElicitationTestComposer,
+        val composer: RecordingChatComposerService,
         val backend: FakeMemberConfirmationBackend,
         val model: ElicitationActionModel,
         val history: MutableStateFlow<ConversationUiState>,
@@ -133,36 +126,29 @@ class MemberConfirmationElicitationModelTest {
         withService: Boolean = true,
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         block: suspend Env.() -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val composer = ElicitationTestComposer()
+    ) {
+        val composer = RecordingChatComposerService()
         val backend = FakeMemberConfirmationBackend()
         val history = MutableStateFlow(ConversationUiState())
         val accepted = mutableListOf<String>()
-        val store = ViewModelStore()
-        val cards = ConversationActionCards.forTesting { scope ->
-            ConversationActionCardStores(
-                elicitationActions =
-                    ElicitationActionModel(
-                        composer = composer,
-                        history = history,
-                        onAccepted = { accepted += it },
-                        onSessionFailure = onSessionFailure,
-                        scope = scope,
-                        memberConfirmations = if (withService) backend.service() else null,
-                    ),
-            )
-        }
-        store.put("elicitation", cards)
-        val model = checkNotNull(cards.elicitationActions)
-        try {
-            Env(this, composer, backend, model, history, accepted).block()
-        } finally {
-            val owner = cards.viewModelScope.coroutineContext[Job]
-            store.clear()
-            runCurrent()
-            if (owner != null) owner.join()
-            Dispatchers.resetMain()
+        runActionCardModelTest(
+            key = "elicitation",
+            build = { scope ->
+                ConversationActionCardStores(
+                    elicitationActions =
+                        ElicitationActionModel(
+                            composer = composer,
+                            history = history,
+                            onAccepted = { accepted += it },
+                            onSessionFailure = onSessionFailure,
+                            scope = scope,
+                            memberConfirmations = if (withService) backend.service() else null,
+                        ),
+                )
+            },
+        ) { cards ->
+            Env(this, composer, backend, checkNotNull(cards.elicitationActions), history, accepted)
+                .block()
         }
     }
 
@@ -171,6 +157,10 @@ class MemberConfirmationElicitationModelTest {
         runWithModel {
             model.activate(request)
             runCurrent()
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertTrue(composer.observations.isEmpty())
+            assertNull(card().readStatus)
             assertEquals(MemberConfirmationState.Unloaded, card().memberConfirmation)
             assertTrue(backend.reads.isEmpty())
 
@@ -853,22 +843,10 @@ class MemberConfirmationElicitationModelTest {
                         ),
                         Json.parseToJsonElement(postRequest.body.readUtf8()),
                     )
-                }
-        }
-    }
 
-    @Test
-    fun declineAndCancelOmitContentFromTheToolAnswer() = runTest {
-        MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    { "session-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    val connectors = ConnectorService(transport) { error("Unexpected reverify") }
-                    val service = MemberConfirmationService(connectors.memberConfirmations)
+                    // Drain the two readForm requests above, then verify decline/cancel omit
+                    // content.
+                    repeat(2) { server.requireRequest() }
                     for (response in
                         listOf(ElicitationResponse.Decline, ElicitationResponse.Cancel)) {
                         server.enqueue(jsonResponse("""{"message":"Refused.","refused":true}"""))
@@ -921,6 +899,26 @@ class MemberConfirmationElicitationModelTest {
                 fields = """"reason":{"type":"string","title":"Reason"}""",
                 required = """"reason"""",
             )
+        fun assertSubmitForbidden(
+            source: MemberConfirmationSource,
+            configure: FakeMemberConfirmationBackend.() -> Unit,
+            verify: () -> Unit = {},
+        ) = runWithModel {
+            backend.onRead = { _, _ ->
+                MemberConfirmationForm.Pending(formPayload, MemberConfirmationTestToken, source)
+            }
+            backend.configure()
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            verify()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+        }
         // Load 403 -> Unavailable
         runWithModel {
             backend.onRead = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
@@ -930,71 +928,39 @@ class MemberConfirmationElicitationModelTest {
             assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
         }
         // Reverify 403 -> Unavailable + closes editor + drops Pending token
-        runWithModel {
-            backend.onRead = { _, _ ->
-                MemberConfirmationForm.Pending(
-                    formPayload,
-                    MemberConfirmationTestToken,
-                    MemberConfirmationSource.Okou,
-                )
-            }
-            backend.onReverify = { throw ApiFailure.Http(403, null, null, null) }
-            model.activate(request)
-            model.loadMemberConfirmation(request)
-            runCurrent()
-            assertTrue(model.open(request))
-            model.edit(request, "reason", JsonPrimitive("approved"))
-            model.submit(request)
-            runCurrent()
-            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
-            assertNull(card().editor)
-        }
+        assertSubmitForbidden(
+            MemberConfirmationSource.Okou,
+            {
+                onReverify = { throw ApiFailure.Http(403, null, null, null) }
+            },
+        )
         // Answer 403 -> Unavailable + closes editor
-        runWithModel {
-            backend.onRead = { _, _ ->
-                MemberConfirmationForm.Pending(
-                    formPayload,
-                    MemberConfirmationTestToken,
-                    MemberConfirmationSource.Provider,
-                )
-            }
-            backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(403, null, null, null) }
-            model.activate(request)
-            model.loadMemberConfirmation(request)
-            runCurrent()
-            assertTrue(model.open(request))
-            model.edit(request, "reason", JsonPrimitive("approved"))
-            model.submit(request)
-            runCurrent()
-            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
-            assertNull(card().editor)
-        }
+        assertSubmitForbidden(
+            MemberConfirmationSource.Provider,
+            {
+                onAnswer = { _, _, _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            },
+        )
         // Reconcile 403 after 409 -> Unavailable + closes editor
-        runWithModel {
-            var reads = 0
-            backend.onRead = { _, _ ->
-                reads++
-                if (reads == 1) {
-                    MemberConfirmationForm.Pending(
-                        formPayload,
-                        MemberConfirmationTestToken,
-                        MemberConfirmationSource.Provider,
-                    )
-                } else {
-                    throw ApiFailure.Http(403, null, null, null)
+        var reads = 0
+        assertSubmitForbidden(
+            MemberConfirmationSource.Provider,
+            configure = {
+                onRead = { _, _ ->
+                    reads++
+                    if (reads == 1) {
+                        MemberConfirmationForm.Pending(
+                            formPayload,
+                            MemberConfirmationTestToken,
+                            MemberConfirmationSource.Provider,
+                        )
+                    } else {
+                        throw ApiFailure.Http(403, null, null, null)
+                    }
                 }
-            }
-            backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
-            model.activate(request)
-            model.loadMemberConfirmation(request)
-            runCurrent()
-            assertTrue(model.open(request))
-            model.edit(request, "reason", JsonPrimitive("approved"))
-            model.submit(request)
-            runCurrent()
-            assertEquals(2, reads)
-            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
-            assertNull(card().editor)
-        }
+                onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
+            },
+            verify = { assertEquals(2, reads) },
+        )
     }
 }

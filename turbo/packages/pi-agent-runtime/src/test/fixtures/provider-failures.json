@@ -140,6 +140,34 @@
     "reason": null
   },
   {
+    "message": "{\"error\":{\"message\":\"Provider finish_reason: error\"},\"native_finish_reason\":\"SAFETY\"}",
+    "reason": "safety_policy_refusal"
+  },
+  {
+    "message": "{\"error\":{\"message\":\"Provider finish_reason: error\"},\"native_finish_reason\":\"UNSPECIFIED_ERROR\"}",
+    "reason": null
+  },
+  {
+    "message": "{\"error\":{\"message\":\"Provider finish_reason: error\",\"metadata\":{\"error_type\":\"permission_denied\"}},\"native_finish_reason\":\"SAFETY\"}",
+    "reason": null
+  },
+  {
+    "message": "{\"error\":{\"message\":\"Provider finish_reason: error\",\"code\":503},\"native_finish_reason\":\"SAFETY\"}",
+    "reason": "provider_server_error"
+  },
+  {
+    "message": "{\"error\":{\"message\":\"Provider finish_reason: error\",\"type\":\"authentication_error\"},\"native_finish_reason\":\"SAFETY\"}",
+    "reason": "invalid_credentials"
+  },
+  {
+    "message": "API Error: 402 {\"error\":{\"message\":\"Provider finish_reason: error\",\"code\":402},\"native_finish_reason\":\"SAFETY\"}",
+    "reason": "provider_insufficient_credits"
+  },
+  {
+    "message": "{\"error\":{\"message\":\"Unrelated error\"},\"native_finish_reason\":\"SAFETY\"}",
+    "reason": null
+  },
+  {
     "message": "413: {\"message\":\"Downloaded image content cannot exceed 30MB\",\"code\":413,\"metadata\":{\"provider_name\":null}}",
     "reason": "provider_image_too_large"
   },

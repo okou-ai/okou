@@ -54,7 +54,8 @@ sites without an embedded web view.
 - **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions:
   `Find` first whenever the active preview has ready searchable or filterable
   content ([Find and filter in previews](#find-and-filter-in-previews)),
-  followed by `Open with`, `Share file`/`Share image`, `Save file`/`Save image`,
+  followed by `Copy content` or `Copy preview` for eligible text, `Open with`,
+  `Share file`/`Share image`, `Save file`/`Save image`,
   `View source conversation`, and link/access actions. Websites place `Open in browser`
   (`OutlinedButton`) `12dp` below metadata; unsupported/unpreviewable file
   fallbacks place a centered `Open with` `OutlinedButton` below status copy
@@ -244,6 +245,16 @@ only when original export is authorized (omitting export guidance when
 `Preview only` or non-exportable). Full-file `Save file`, `Share file`, and
 `Open with` actions remain unaffected on truncated previews.
 
+- **Copying a document:** After paging settles, offer `Copy content` for
+  nonempty, exportable Markdown and plain text, including raw text fallbacks.
+  Copy the Markdown source. For truncated text, use `Copy preview` and copy
+  only the prepared prefix, excluding the notice. Remove the action when the
+  page or access changes. Code, JSON and tables keep their own copy actions.
+- **Wrapping lines:** Code and formatted JSON cards place a `Wrap lines`
+  toggle (`wrap_text`) beside `Copy code`. Each document starts with horizontal
+  scrolling. Wrapping fits lines to the card and hands horizontal swipes to
+  the pager. Preserve the current Find match in view and keep soft breaks
+  out of selection, Quote and copied text. Plain text and logs already wrap.
 - **CSV & TSV:** Render bounded valid tables natively (`12dp` rounded card,
   fixed `CSV`/`TSV` + `Copy table` header, content-aware `64–240dp` columns
   reserving `20dp` for the sort indicator when sortable, `SurfaceContainerHigh`
@@ -264,7 +275,7 @@ only when original export is authorized (omitting export guidance when
   complete rows reach the `500`-row or `4,000`-cell budget and show a
   row-truncation notice instead of collapsing to raw text. Fall back to raw
   selectable text when empty, malformed, ragged, or exceeding `64` columns.
-- **Formatted JSON:** Pretty-print valid JSON (`2`-space indent, preserving key
+- **Formatted JSON:** Pretty-print valid JSON, HAR and GeoJSON (`2`-space indent, preserving key
   order, exact literals, and compact empty containers within depth, size, line,
   and `4,096`-character single-line budgets) in a `SurfaceContainerLow`
   syntax-highlighted card (`>= 4.5:1` contrast, fixed `JSON` + `Copy code`
@@ -272,7 +283,9 @@ only when original export is authorized (omitting export guidance when
   valid prefix up to the last complete value without fabricating closing
   brackets; fall back to raw selectable text on genuine syntax errors before
   EOF, single-line overflow, or zero complete values.
-- **Code & configuration:** Syntax-highlight recognized languages and config
+- **Code & configuration:** Include JSONC with comments and trailing commas,
+  Protobuf source, GraphQL (`.graphql` and `.gql`), Terraform, HCL, Dart,
+  PHP and PowerShell. Syntax-highlight recognized languages and config
   files (`>= 4.5:1` across all eight palettes, `4`-space tab display while
   copying original source, fixed language + `Copy code` header, boundary
   handoff, trimming an incomplete trailing line on multi-line truncated files),
@@ -317,7 +330,8 @@ entries stream on demand without caching an intermediate decoded file on disk.
   handing it to an external viewer.
 - **Recursive entry browsing:** Every listed entry opens a nested continuous
   viewer sequence (scope title set to the archive filename, reusing standard
-  viewers and wide-pane expand/collapse). Entry overflow offers only
+  viewers and wide-pane expand/collapse). Entry overflow offers Find and
+  text copy when applicable, followed by
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
   never parent link/source actions). Nested archive entries (`.zip` and
   ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded

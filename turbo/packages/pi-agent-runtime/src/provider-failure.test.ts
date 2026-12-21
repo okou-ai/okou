@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  classifyProviderFailure,
-  classifyProviderHttpFailure,
-} from "@okouai/api-contracts/contracts/provider-failure";
-import cases from "./test/fixtures/provider-failures.json";
-import {
   formatRunBalanceError,
   MODEL_UNAVAILABLE_MESSAGE,
   PROVIDER_INSUFFICIENT_CREDITS_MESSAGE,
 } from "@okouai/api-contracts/contracts/run-balance-errors";
+import {
+  classifyProviderFailure,
+  classifyProviderHttpFailure,
+} from "./provider-failure";
+import cases from "./test/fixtures/provider-failures.json";
 
 describe("provider failure contract shared with guest-agent", () => {
   it.each(["billing_hard_limit_reached", "insufficient_credits"])(

@@ -15,7 +15,7 @@
 // deploy reads the branch prepared by deploy-api; it never creates or migrates it.
 // deploy-production uses the existing production branch and requires ENV=production,
 // live Clerk keys and production Google certificate federation inputs. It publishes
-// only a workers.dev endpoint; canonical routes and scheduled jobs stay unchanged.
+// the API Worker and its Cron Triggers. Zone routes are managed separately.
 // Deploys validate their final runtime with the API's env:validate before
 // building, uploading its decoded record with the raw values.
 // list-previews reads only Cloudflare and emits PR numbers and config IDs.
@@ -587,6 +587,8 @@ async function main(mode) {
   )
     throw new Error("Hyperdrive reconciliation was not confirmed");
 
+  const schedules = require("../../turbo/apps/api/cron-schedules.json");
+  const crons = production ? [...new Set(Object.values(schedules))] : [];
   const requireWorker = createRequire(
     path.join(root, "turbo/apps/app-worker/package.json"),
   );
@@ -600,6 +602,10 @@ async function main(mode) {
     rawConfig.no_bundle !== true
   )
     throw new Error("Unexpected API Worker entrypoint");
+  const { logs, traces } = rawConfig.observability;
+  logs.destinations = [destinations.logs];
+  traces.destinations = [destinations.traces];
+  if (production) traces.head_sampling_rate = 0.1;
   const generated = {
     ...rawConfig,
     name: names.worker,
@@ -609,23 +615,10 @@ async function main(mode) {
     routes: [],
     workers_dev: true,
     preview_urls: false,
-    triggers: { crons: [] },
+    triggers: { crons },
     env: {},
     hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdrive.id }],
     mtls_certificates: googleCertificates,
-    observability: {
-      enabled: true,
-      logs: {
-        enabled: true,
-        head_sampling_rate: 1,
-        destinations: [destinations.logs],
-      },
-      traces: {
-        enabled: true,
-        head_sampling_rate: 1,
-        destinations: [destinations.traces],
-      },
-    },
   };
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "api-worker-"));
   const generatedPath = path.join(
@@ -683,6 +676,23 @@ async function main(mode) {
           "Production Worker release tag already exists after failed upload; inspect before retrying",
         );
     });
+    if (production) {
+      const current = await cf(
+        "GET",
+        `/workers/scripts/${names.worker}/schedules`,
+      );
+      if (
+        !Array.isArray(current?.schedules) ||
+        current.schedules.length !== crons.length ||
+        !crons.every((cron) =>
+          current.schedules.some((item) => item.cron === cron),
+        )
+      ) {
+        throw new Error(
+          "Cloudflare did not confirm the production Cron Triggers",
+        );
+      }
+    }
     console.log(
       `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,
     );

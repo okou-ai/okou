@@ -56,8 +56,6 @@ export const irohHostTransportSchema = object({
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
 });
 
-export const irohSandboxTransportSchema = object(irohHostTransportSchema.shape);
-
 export const nodeTunnelV3TargetSchema = object({
   nodeId: string(),
   endpointId: irohEndpointIdSchema,
@@ -67,10 +65,6 @@ export const nodeTunnelV3TargetSchema = object({
   /** Short-lived signed Ed25519 token (`okr1.`) for the selected relays. */
   relayToken: string().min(1).optional(),
   directAddrs: array(string().min(1)),
-});
-
-export const sandboxV3ConnectSchema = object({
-  target: nodeTunnelV3TargetSchema,
 });
 
 export const nodeTunnelV3ConnectResponseSchema = object({
@@ -115,12 +109,6 @@ const interactiveStream = object({
 
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-const sandboxAuthorizationSchema = object({
-  ticket: string().min(1),
-  ticketExp: number().int().positive(),
-  nodeId: string(),
-});
-
 /** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
 const sandboxTargetSchema = union([
   literal("svc:agent:context"),
@@ -162,100 +150,24 @@ export const threadNodeConnectResponseSchema = nodeTunnelV3ConnectResponseSchema
     }),
   });
 
-const sandboxErrors = {
+const tunnelErrors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
   403: apiErrorSchema,
   404: apiErrorSchema,
-  409: apiErrorSchema,
 };
-const sandboxLease = object({
+export const threadNodeRegistrationResponseSchema = object({
   runId: uuid(),
   nodeId: uuid(),
-  leaseSeconds: number().int().positive(),
   keys: array(
     object({ kid: string(), publicKey: string().regex(/^[A-Za-z0-9_-]{43}$/) }),
   ),
-});
-
-const sandboxOfferSchema = sandboxLease.extend({
-  leaseId: uuid(),
+  v3Channel: string().min(1),
   subject: string().min(1),
   irohRelays: array(irohRelayUrlSchema).min(1),
   irohRelayToken: string().min(1),
 });
-export const threadNodeRegistrationResponseSchema = sandboxOfferSchema
-  .pick({
-    runId: true,
-    nodeId: true,
-    keys: true,
-    subject: true,
-    irohRelays: true,
-    irohRelayToken: true,
-  })
-  .extend({ v3Channel: string().min(1) });
-
-const sandboxClaimSchema = object({
-  authorization: sandboxAuthorizationSchema,
-  v3: sandboxV3ConnectSchema,
-});
-
 export const nodeTunnelContract = initContract().router({
-  openSandboxPort: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/port",
-    headers: authHeadersSchema,
-    body: object({
-      runId: uuid(),
-      port: number().int().min(1).max(65535),
-    }).strict(),
-    responses: {
-      200: sandboxClaimSchema,
-      ...sandboxErrors,
-      503: apiErrorSchema,
-    },
-    summary: "Claim one published loopback port on another running Sandbox",
-  },
-  openAgentContext: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/context",
-    headers: authHeadersSchema,
-    body: object({
-      runId: uuid(),
-    }).strict(),
-    responses: {
-      200: sandboxClaimSchema,
-      ...sandboxErrors,
-      503: apiErrorSchema,
-    },
-    summary:
-      "Claim read-only context as a browser session or the agent service as a peer Run",
-  },
-  offerSandbox: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/offer",
-    headers: authHeadersSchema,
-    body: object({
-      nodeId: uuid(),
-      previousLeaseId: uuid().optional(),
-      targets: array(sandboxTargetSchema).min(1).max(32),
-      irohTransport: irohSandboxTransportSchema,
-    }).strict(),
-    responses: {
-      200: sandboxOfferSchema,
-      ...sandboxErrors,
-      503: apiErrorSchema,
-    },
-    summary: "Register or renew a publication on the current running Sandbox",
-  },
-  releaseSandbox: {
-    method: "POST",
-    path: "/api/node-tunnel/sandbox/release",
-    headers: authHeadersSchema,
-    body: object({ nodeId: uuid() }).strict(),
-    responses: { 200: object({ ok: literal(true) }), ...sandboxErrors },
-    summary: "Stop advertising this Run's Sandbox node",
-  },
   keys: {
     method: "GET",
     path: "/api/node-tunnel/keys",
@@ -278,7 +190,8 @@ export const nodeTunnelContract = initContract().router({
     body: interactiveStream,
     responses: {
       200: object({ id: uuid(), ticket: string().min(1) }),
-      ...sandboxErrors,
+      ...tunnelErrors,
+      409: apiErrorSchema,
       503: apiErrorSchema,
     },
     summary:
@@ -291,7 +204,8 @@ export const nodeTunnelContract = initContract().router({
     body: interactiveStream.extend({ transport: literal("iroh") }),
     responses: {
       200: object({ pairId: uuid(), pairingKey: pairingKeySchema }),
-      ...sandboxErrors,
+      ...tunnelErrors,
+      409: apiErrorSchema,
       503: apiErrorSchema,
     },
     summary:
@@ -326,7 +240,6 @@ export const nodeTunnelContract = initContract().router({
 });
 
 export type IrohHostTransport = zInfer<typeof irohHostTransportSchema>;
-export type IrohSandboxTransport = zInfer<typeof irohSandboxTransportSchema>;
 export type NodeTunnelV3ConnectResponse = zInfer<
   typeof nodeTunnelV3ConnectResponseSchema
 >;
@@ -338,7 +251,7 @@ export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
 const registeredEndpoint = object({
   endpointId: irohEndpointIdSchema,
 }).strict();
-const threadErrors = { ...sandboxErrors, 503: apiErrorSchema };
+const threadErrors = { ...tunnelErrors, 503: apiErrorSchema };
 export const threadNodeContract = initContract().router({
   register: {
     method: "POST",

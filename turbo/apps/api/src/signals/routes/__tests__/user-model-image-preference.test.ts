@@ -105,6 +105,34 @@ describe("member image preference", () => {
     },
   );
 
+  it.each([
+    ["gpt-image-2", "openai/gpt-image-2.6-sunburst"],
+    ["gpt-image-2.5-flare", "openai/gpt-image-2.6-sunburst"],
+    ["gpt-image-2.5-sunburst", "openai/gpt-image-2.6-sunburst"],
+    ["fal-ai/nano-banana-2", "google/gemini-nano-banana-3"],
+    ["google/nano-banana-2-lite", "google/gemini-nano-banana-3"],
+    ["google/gemini-nano-banana-2.1", "google/gemini-nano-banana-3"],
+  ] as const)(
+    "upgrades %s sent by installed clients to %s",
+    async (previous, current) => {
+      signIn();
+      const saved = await accept(
+        preferences.updateImageModel({
+          headers,
+          body: { selectedImageModel: previous },
+        }),
+        [200],
+      );
+      const read = await accept(preferences.get({ headers }), [200]);
+      for (const response of [saved, read]) {
+        expect(response.body).toMatchObject({
+          selectedImageModel: null,
+          selectedExpandedImageModel: current,
+        });
+      }
+    },
+  );
+
   it("user-model-image-preference-001 stores canonical Auto for a null model selection", async () => {
     signIn();
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.186.0](https://github.com/okou-ai/okou/compare/android-v0.185.0...android-v0.186.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add seven styles to the 3d & technical image category ([#57592](https://github.com/okou-ai/okou/issues/57592)) ([f0c7782](https://github.com/okou-ai/okou/commit/f0c7782edcd6499e1ca1bee60d3466d4bbb09f17))
+
+## [0.185.0](https://github.com/okou-ai/okou/compare/android-v0.184.0...android-v0.185.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
+## [0.184.0](https://github.com/okou-ai/okou/compare/android-v0.183.0...android-v0.184.0) (2026-12-21)
+
+
+### Features
+
+* **android:** connect, reconnect and disconnect model subscription accounts ([#57975](https://github.com/okou-ai/okou/issues/57975)) ([c3fdd59](https://github.com/okou-ai/okou/commit/c3fdd59a61b38d7ac5519692b991a08027753c18))
+* **android:** copy text previews, recognize developer files and wrap long lines ([#58084](https://github.com/okou-ai/okou/issues/58084)) ([2c42e66](https://github.com/okou-ai/okou/commit/2c42e667bb501272974b451a0b69edfdfebcd75c))
+
 ## [0.183.0](https://github.com/okou-ai/okou/compare/android-v0.182.1...android-v0.183.0) (2026-12-21)
 
 

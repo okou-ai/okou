@@ -1,5 +1,15 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.artifactPreviewTransition
+import ai.okou.android.chat.ChatListFilter
+import ai.okou.android.chat.ChatListScreen
+import ai.okou.android.chat.ChatListSource
+import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationShareChrome
+import ai.okou.android.chat.WorkspaceSearchScreen
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberWorkspacePageState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -7,7 +17,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
@@ -18,25 +31,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +76,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private const val TITLE_TEST_DATE = "2026-12-14T00:00:00.000Z"
+private const val TITLE_CHAT_A = "11111111-1111-4111-8111-111111111111"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
@@ -255,6 +290,395 @@ internal class WorkspacePageMotionTest {
         }
     }
 
+    @Test
+    fun imageOpeningAndInterruptedCloseRemainCenteredInLtr() {
+        val preview = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                OkouNavDisplay(
+                    backStack = if (preview.value) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(240.dp).testTag("viewport"),
+                    transition = { _, opening, _ ->
+                        artifactPreviewTransition(
+                            if (opening) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop,
+                            openingImage = true,
+                        )
+                    },
+                ) { image ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(if (image) Color.Blue else Color.Red)
+                            .testTag(if (image) "viewer" else "source")
+                            .clickable {},
+                    )
+                }
+            }
+        }
+        compose.runWithManualClock {
+            assertEquals(Color.Red, pixels("viewport").center())
+            compose.runOnIdle { preview.value = true }
+            val opening = transitionFrame("viewport") { it.blue in 0.05f..0.95f }
+            assertEquals(Color.Red, opening[0, opening.height / 2])
+            assertEquals(Color.Red, opening[opening.width - 1, opening.height / 2])
+            compose.onNodeWithTag("source").assertDoesNotExist()
+
+            compose.runOnIdle { preview.value = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("viewer").assertDoesNotExist()
+            val reversing = pixels("viewport").center().blue
+            assertTrue(
+                "Expected the live opening to reverse, saw $reversing",
+                reversing in 0.05f..0.95f,
+            )
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(pixels("viewport").center().blue < reversing)
+            compose.mainClock.advanceTimeBy(OkouMotion.Short4.toLong())
+            assertEquals(Color.Red, pixels("viewport").center())
+        }
+    }
+
+    @Test
+    fun shareChromeCrossfadesOnlyItsPixelsAndSettlesAtZeroScale() {
+        val sharing = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.size(240.dp, 64.dp).background(Color.White).testTag("viewport")) {
+                    ConversationShareChrome("chat", sharing.value, Alignment.TopStart) { active ->
+                        Box(
+                            Modifier.size(240.dp, 64.dp)
+                                .background(if (active) Color.Blue else Color.Red)
+                                .testTag(if (active) "share actions" else "chat actions")
+                                .clickable {},
+                        )
+                    }
+                }
+            }
+        }
+        val actions = compose.onNodeWithTag("chat actions")
+        val bounds = actions.getUnclippedBoundsInRoot()
+        compose.runWithManualClock {
+            compose.runOnIdle { sharing.value = true }
+            val blended = transitionFrame("viewport") { it.blue in 0.05f..0.95f }.center()
+            assertTrue(blended.red > blended.green)
+            actions.assertDoesNotExist()
+            assertEquals(bounds, compose.onNodeWithTag("share actions").getUnclippedBoundsInRoot())
+
+            compose.runOnIdle {
+                scale.floatValue = 0f
+                sharing.value = false
+            }
+            compose.mainClock.advanceTimeBy(32)
+            assertEquals(Color.Red, pixels("viewport").center())
+            assertEquals(bounds, actions.getUnclippedBoundsInRoot())
+            compose.onNodeWithTag("share actions").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun searchOnlyFadesCategoryResultsAndTypingSettlesThemWithoutRelayout() {
+        val search = ChatSearchState(type = WorkspaceSearchType.Artifacts)
+        var measurements = 0
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.fillMaxSize().background(Color.White).testTag("viewport")) {
+                    WorkspaceSearchScreen(
+                        ChatListUiState(confirmedAt = 1),
+                        search,
+                        onOpen = {},
+                        artifactsTab = { _, _ ->
+                            Box(Modifier.fillMaxSize().background(Color.Blue))
+                        },
+                        workflowsTab = { _, _ ->
+                            LazyColumn(
+                                Modifier.fillMaxSize().background(Color.Red).layout {
+                                    child,
+                                    constraints ->
+                                    measurements++
+                                    val placeable = child.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        placeable.place(0, 0)
+                                    }
+                                },
+                            ) {}
+                        },
+                    )
+                }
+            }
+        }
+        val field = compose.onNodeWithTag("chat_search_query")
+        val fieldBounds = field.getUnclippedBoundsInRoot()
+        val workflows = compose.onNodeWithTag("search_type_Workflows").performScrollTo()
+        compose.runWithManualClock {
+            workflows.performClick()
+            compose.mainClock.advanceTimeBy(32)
+            workflows.assertIsSelected()
+            assertTrue(pixels("viewport").center().green in 0.02f..0.4f)
+            val initialMeasurements = compose.runOnIdle { measurements }
+            compose.mainClock.advanceTimeBy(48)
+            pixels("viewport")
+            assertEquals(initialMeasurements, compose.runOnIdle { measurements })
+            assertEquals(fieldBounds, field.getUnclippedBoundsInRoot())
+
+            field.performTextReplacement("release")
+            compose.mainClock.advanceTimeBy(32)
+            assertEquals(Color.Red, pixels("viewport").center())
+
+            val artifacts = compose.onNodeWithTag("search_type_Artifacts")
+            compose.runOnIdle {
+                scale.floatValue = 0f
+                search.selectType(WorkspaceSearchType.Artifacts)
+            }
+            compose.mainClock.advanceTimeBy(32)
+            artifacts.assertIsSelected()
+            assertEquals(Color.Blue, pixels("viewport").center())
+        }
+    }
+
+    @Test
+    fun topBarTitleCrossfadesSameConversationAndSettlesAtZeroScale() {
+        val title = mutableStateOf("New chat")
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.fillMaxWidth().background(Color.White).testTag("bar")) {
+                    WorkspaceDetailTopBar(
+                        title = title.value,
+                        titleTransitionKey = "slot-1",
+                        titleStyle =
+                            MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                                letterSpacing = 0.sp,
+                            ),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        val start = compose.onNodeWithText("New chat").getUnclippedBoundsInRoot().left
+        assertEquals(64.dp, start)
+        val initial = pixels("bar")
+
+        compose.runWithManualClock {
+            compose.runOnIdle { title.value = "Release notes" }
+            advanceUntil("top bar switches to Release notes") {
+                compose.onAllNodesWithText("Release notes").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("New chat").assertDoesNotExist()
+            compose
+                .onNodeWithText("Release notes")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+            val frames = sampleFrames("bar")
+            compose.mainClock.advanceTimeBy(300)
+            val settled = pixels("bar")
+            assertFalse(initial.samePixelsAs(settled))
+            assertTrue(
+                "Expected animated intermediate title frames",
+                frames.any { !it.samePixelsAs(initial) && !it.samePixelsAs(settled) },
+            )
+            assertEquals(
+                start,
+                compose.onNodeWithText("Release notes").getUnclippedBoundsInRoot().left,
+            )
+
+            compose.runOnIdle { title.value = "Draft title" }
+            advanceUntil("top bar switches to Draft title") {
+                compose.onAllNodesWithText("Draft title").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
+            compose.runOnIdle { title.value = "Release notes" }
+            advanceUntil("top bar reverses to Release notes") {
+                compose.onAllNodesWithText("Release notes").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Draft title").assertDoesNotExist()
+            compose.onNodeWithText("Release notes").assertIsDisplayed()
+            // Reversing mid-exit uses Compose's default spring, which settles past 350ms.
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val reversed = pixels("bar")
+            assertTrue(settled.diffSummary(reversed), settled.samePixelsAs(reversed))
+
+            compose.runOnIdle {
+                scale.floatValue = 0f
+                title.value = "Final title"
+            }
+            advanceUntil("top bar settles Final title at zero scale") {
+                compose.onAllNodesWithText("Final title").fetchSemanticsNodes().isNotEmpty()
+            }
+            val immediate = pixels("bar")
+            compose.mainClock.advanceTimeBy(300)
+            val reducedSettled = pixels("bar")
+            assertFalse(settled.samePixelsAs(reducedSettled))
+            assertTrue(immediate.samePixelsAs(reducedSettled))
+        }
+    }
+
+    @Test
+    fun topBarTitleSnapsWhenConversationSlotKeyChanges() {
+        val slot = mutableStateOf("slot-1")
+        val title = mutableStateOf("First chat")
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.fillMaxWidth().background(Color.White).testTag("bar")) {
+                    WorkspaceDetailTopBar(
+                        title = title.value,
+                        titleTransitionKey = slot.value,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        val initial = pixels("bar")
+
+        compose.runWithManualClock {
+            compose.runOnIdle {
+                slot.value = "slot-2"
+                title.value = "Second chat"
+            }
+            advanceUntil("top bar snaps to Second chat") {
+                compose.onAllNodesWithText("Second chat").fetchSemanticsNodes().isNotEmpty()
+            }
+            val immediate = pixels("bar")
+            compose.mainClock.advanceTimeBy(300)
+            val settled = pixels("bar")
+            assertFalse(initial.samePixelsAs(settled))
+            assertTrue(immediate.samePixelsAs(settled))
+        }
+    }
+
+    @Test
+    fun chatListRowTitleAnimatesOnLiveUpdateAndSettlesAtZeroScale() {
+        val uiState = mutableStateOf(titleListState(title = null))
+        compose.setContent {
+            OkouTheme(false) {
+                val listState = rememberLazyListState()
+                val undoReturnFocus = remember { DirectoryReturnFocus() }
+                ChatListScreen(
+                    state = uiState.value,
+                    composer = null,
+                    open = {},
+                    provisionalChats = emptyList(),
+                    openProvisional = {},
+                    performRowAction = { _, _ -> false },
+                    requestMove = {},
+                    moveFocus = null,
+                    onMoveFocusFinished = {},
+                    renameThread = { _, _ -> },
+                    renameProject = { _, _ -> },
+                    setProjectArchived = { _, _ -> false },
+                    stepProject = { _, _ -> false },
+                    renameFocus = null,
+                    onRenameFocusFinished = {},
+                    requestDeleteProject = {},
+                    confirmingProjectDelete = null,
+                    projectExpansion = null,
+                    listState = listState,
+                    undoReturnFocus = undoReturnFocus,
+                    newChat = {},
+                    showInbox = {},
+                    selectedChatId = null,
+                    wide = false,
+                    newChatEnabled = true,
+                    chatActionsEnabled = true,
+                    cachedRowsOpen = false,
+                    startupSyncStale = false,
+                    startupPending = false,
+                    startupRecovery = null,
+                    feedback = {},
+                )
+            }
+        }
+        val rowTag = "chat_$TITLE_CHAT_A"
+        compose.onNodeWithTag(rowTag).assertIsDisplayed().assertTextContains("New chat")
+        val initial = pixels(rowTag)
+
+        compose.runWithManualClock {
+            val updated = hasTestTag(rowTag) and hasText("Build status")
+            compose.runOnIdle { uiState.value = titleListState(title = "Build status") }
+            advanceUntil("chat row switches to Build status") {
+                compose.onAllNodes(updated).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag(rowTag).assertIsDisplayed().assertTextContains("Build status")
+            compose.onNode(hasTestTag(rowTag) and hasText("New chat")).assertDoesNotExist()
+
+            val frames = sampleFrames(rowTag)
+            compose.mainClock.advanceTimeBy(300)
+            val settled = pixels(rowTag)
+            assertFalse(initial.samePixelsAs(settled))
+            assertTrue(
+                "Expected animated intermediate list-row title frames",
+                frames.any { !it.samePixelsAs(initial) && !it.samePixelsAs(settled) },
+            )
+
+            val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
+            compose.runOnIdle {
+                scale.floatValue = 0f
+                uiState.value = titleListState(title = "Renamed chat")
+            }
+            advanceUntil("chat row settles Renamed chat at zero scale") {
+                compose.onAllNodes(renamed).fetchSemanticsNodes().isNotEmpty()
+            }
+            val immediate = pixels(rowTag)
+            compose.mainClock.advanceTimeBy(300)
+            val reducedSettled = pixels(rowTag)
+            assertFalse(settled.samePixelsAs(reducedSettled))
+            assertTrue(immediate.samePixelsAs(reducedSettled))
+        }
+    }
+
+    @Test
+    fun shareChromeKeepsChildMountedWhenConversationBecomesEligible() {
+        val conversationId = mutableStateOf<String?>(null)
+        val slotKey = mutableStateOf("slot-1")
+        val sharing = mutableStateOf(false)
+        var activeToken: Any? = null
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.size(240.dp, 64.dp).background(Color.White).testTag("chrome")) {
+                    ConversationShareChrome(
+                        conversationId = conversationId.value,
+                        sharing = sharing.value,
+                        alignment = Alignment.TopStart,
+                        transitionKey = slotKey.value,
+                    ) { active ->
+                        val token = remember { Any() }
+                        if (!active) SideEffect { activeToken = token }
+                        Box(
+                            Modifier.size(240.dp, 64.dp)
+                                .background(if (active) Color.Blue else Color.Red)
+                                .testTag(if (active) "share actions" else "chat actions"),
+                        )
+                    }
+                }
+            }
+        }
+        val beforePromotion = checkNotNull(compose.runOnIdle { activeToken })
+        compose.runOnIdle { conversationId.value = TITLE_CHAT_A }
+        val afterPromotion = checkNotNull(compose.runOnIdle { activeToken })
+        assertSame(beforePromotion, afterPromotion)
+
+        compose.runWithManualClock {
+            compose.runOnIdle { sharing.value = true }
+            val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()
+            assertTrue("Expected blended share frame, saw $blended", blended.red > blended.green)
+
+            compose.runOnIdle {
+                slotKey.value = "slot-2"
+                conversationId.value = "22222222-2222-4222-8222-222222222222"
+                sharing.value = false
+            }
+            advanceUntil("share chrome resets on conversation switch") {
+                compose.onAllNodesWithTag("chat actions").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(Color.Red, pixels("chrome").center())
+        }
+    }
+
     private val viewportModifier =
         Modifier.size(320.dp, 240.dp).background(Color.White).testTag("motion viewport")
 
@@ -399,5 +823,89 @@ internal class WorkspacePageMotionTest {
             }
         return if (samples.isEmpty()) null
         else Marker(samples.map { it.first }.average().toFloat(), samples.maxOf { it.second })
+    }
+
+    private fun sampleFrames(tag: String) = buildList {
+        repeat(14) {
+            compose.mainClock.advanceTimeByFrame()
+            add(pixels(tag))
+        }
+    }
+
+    private fun titleListState(title: String?) =
+        ChatListUiState(
+            filter = ChatListFilter.Inbox,
+            threads =
+                listOf(
+                    ConfirmedChat(
+                        id = TITLE_CHAT_A,
+                        projectId = null,
+                        title = title,
+                        createdAt = TITLE_TEST_DATE,
+                        updatedAt = TITLE_TEST_DATE,
+                        sortAt = TITLE_TEST_DATE,
+                        pinnedAt = null,
+                        archived = false,
+                        renamedAt = null,
+                        pinOrder = null,
+                    ),
+                ),
+            confirmedAt = 100L,
+            source = ChatListSource.Network,
+        )
+
+    private fun advanceUntil(description: String, maxFrames: Int = 6, ready: () -> Boolean) {
+        repeat(maxFrames) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (ready()) return
+        }
+        error("Condition not reached within $maxFrames frames: $description")
+    }
+
+    private fun transitionFrame(tag: String, expected: (Color) -> Boolean): PixelMap {
+        val samples = mutableListOf<Color>()
+        repeat(12) {
+            compose.mainClock.advanceTimeByFrame()
+            val frame = pixels(tag)
+            val color = frame.center()
+            if (expected(color)) return frame
+            samples.add(color)
+        }
+        error("No blended frame in the animation interval for $tag. Sampled $samples")
+    }
+
+    private fun pixels(tag: String): PixelMap =
+        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+
+    private fun PixelMap.center(): Color = this[width / 2, height / 2]
+
+    private fun PixelMap.samePixelsAs(other: PixelMap): Boolean {
+        if (width != other.width || height != other.height) return false
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (this[x, y] != other[x, y]) return false
+            }
+        }
+        return true
+    }
+
+    private fun PixelMap.diffSummary(other: PixelMap): String {
+        if (width != other.width || height != other.height) {
+            return "PixelMap size mismatch: ${width}x$height vs ${other.width}x${other.height}"
+        }
+        var diffs = 0
+        var first = ""
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val a = this[x, y]
+                val b = other[x, y]
+                if (a != b) {
+                    if (diffs == 0) first = " first@($x,$y) $a vs $b"
+                    diffs++
+                }
+            }
+        }
+        return "Expected identical pixels, found $diffs differences.$first"
     }
 }

@@ -14,7 +14,6 @@ import {
 import {
   imageIoGenerateContract,
   imageIoGenerateResponseSchema,
-  type ImageIoGenerateRequest,
   type ImageIoGenerateResponse,
 } from "@okouai/api-contracts/contracts/image-io-generate";
 import type { ImageModelId } from "@okouai/api-contracts/contracts/image-models";
@@ -49,7 +48,6 @@ const bdd = createBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 const FAL_KEY = "test-fal-key";
-const OPENAI_KEY = "test-openai-key";
 const STRIPE_WEBHOOK_SECRET = "whsec_image_io_test";
 
 const REALTIME_TOKEN_REQUEST = Object.freeze({
@@ -86,7 +84,6 @@ function signIn(actor: ApiTestUser) {
 
 function configureImageProviderEnv(): void {
   mockEnv("FAL_KEY", FAL_KEY);
-  mockEnv("OPENAI_API_KEY", OPENAI_KEY);
   mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
   context.mocks.ably.createTokenRequest.mockResolvedValue(
     REALTIME_TOKEN_REQUEST,
@@ -393,13 +390,6 @@ describe("POST /api/image-io/generate", () => {
       format: "png",
     },
     {
-      model: "google/gemini-nano-banana-2.1",
-      endpointPath: "google/nano-banana-2.1",
-      units: 0.042866132,
-      credits: 43,
-      format: "png",
-    },
-    {
       model: "google/gemini-nano-banana-3",
       endpointPath: "google/nano-banana-3",
       units: 0.0413468,
@@ -649,7 +639,10 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-002 rejects empty prompts before provider generation", async () => {
-    const admin = await setupAdmin({ credits: 10_000, model: "gpt-image-2" });
+    const admin = await setupAdmin({
+      credits: 10_000,
+      model: "openai/gpt-image-2.6-sunburst",
+    });
 
     const response = await accept(
       generateClient(admin).post({
@@ -666,7 +659,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-003 rejects transparent background requests before provider generation", async () => {
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
+    const admin = await setupAdmin({ credits: 1000, model: "ideogram/v4" });
 
     const response = await accept(
       generateClient(admin).post({
@@ -682,14 +675,14 @@ describe("POST /api/image-io/generate", () => {
 
     expect(response.body).toStrictEqual({
       error: {
-        message: "gpt-image-2 does not support transparent backgrounds",
+        message: "ideogram-4 does not support transparent backgrounds",
         code: "BAD_REQUEST",
       },
     });
   });
 
-  it("image-io-generate-004 keeps GPT Image 2 limited to its supported quality levels", async () => {
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
+  it("image-io-generate-004 keeps Ideogram 4 limited to its supported quality levels", async () => {
+    const admin = await setupAdmin({ credits: 1000, model: "ideogram/v4" });
 
     const response = await accept(
       generateClient(admin).post({
@@ -728,13 +721,16 @@ describe("POST /api/image-io/generate", () => {
 
       expect(preference.body.selectedImageModel).toBeNull();
       expect(imageRun.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-        "gpt-image-2",
+        "nano-banana-3",
       );
     },
   );
 
   it("image-io-generate-007 returns 402 when the org has no spendable credits", async () => {
-    const admin = await setupAdmin({ credits: 0, model: "gpt-image-2" });
+    const admin = await setupAdmin({
+      credits: 0,
+      model: "google/gemini-nano-banana-3",
+    });
 
     const response = await accept(
       generateClient(admin).post({
@@ -755,10 +751,13 @@ describe("POST /api/image-io/generate", () => {
 
   it("image-io-generate-064 does not complete a job after the status route times it out", async () => {
     mockNow(new Date("2026-05-15T12:00:00Z"));
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "openai/gpt-image-2.6-sunburst",
+    });
     const storage = installStorageTracker();
     const fal = installFalSuccessFixture({
-      endpointPath: "openai/gpt-image-2",
+      endpointPath: "openai/gpt-image-2.6/sunburst/text-to-image",
       imageUrl: "https://fal.media/late-image.webp",
       contentType: "image/webp",
     });
@@ -782,7 +781,7 @@ describe("POST /api/image-io/generate", () => {
       num_images: 1,
       output_format: "png",
       quality: "medium",
-      openai_api_key: OPENAI_KEY,
+      background: "auto",
     });
 
     mockNow(new Date("2026-05-15T12:16:00Z"));
@@ -828,14 +827,17 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-048 maps Fal failure evidence for status outside the provider fallback set through status and realtime", async () => {
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "openai/gpt-image-2.6-sunburst",
+    });
     const storage = installStorageTracker();
     const privatePrompt = "confidential-board-deck-prompt-94821";
     const privateReferenceHost = "private-assets.internal.example";
     const privateReferenceUrl = `https://${privateReferenceHost}/secret/image.png?token=tok_secret_99`;
     const providerRequestId = "fal_req_secret_403_id";
     const fal = installFalSuccessFixture({
-      endpointPath: "openai/gpt-image-2/edit",
+      endpointPath: "openai/gpt-image-2.6/sunburst/edit",
       imageUrl: "https://fal.media/unused-403.png",
       contentType: "image/png",
       requestId: providerRequestId,
@@ -1580,219 +1582,16 @@ describe("POST /api/image-io/generate", () => {
     await expect(readBalance(admin)).resolves.toBe(960);
   });
 
-  it("image-io-generate-076 generates Nano Banana 2 Lite images through fal at its fixed 1K price", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "google/nano-banana-2-lite",
-    });
-    installStorageTracker();
-    const fal = installFalSuccessFixture({
-      endpointPath: "google/nano-banana-2-lite",
-      imageUrl: "https://fal.media/nano-lite.png",
-      contentType: "image/png",
-    });
-
-    const accepted = await accept(
-      generateClient(admin).post({
-        headers,
-        body: {
-          prompt: "minimal ceramic mug",
-          size: "1024x1024",
-          outputFormat: "png",
-          safetyTolerance: "5",
-        },
-      }),
-      [202],
-    );
-
-    expect(fal.requests[0]?.body).toStrictEqual({
-      prompt: "minimal ceramic mug",
-      aspect_ratio: "1:1",
-      num_images: 1,
-      output_format: "png",
-      safety_tolerance: "5",
-    });
-
-    await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
-      request_id: fal.requestId,
-      status: "OK",
-      payload: {
-        images: [
-          {
-            url: "https://fal.media/nano-lite.png",
-            content_type: "image/png",
-            width: 1024,
-            height: 1024,
-          },
-        ],
-      },
-    });
-
-    const result = parseCompletedResult(
-      await readGeneration(admin, accepted.body.generationId),
-    );
-    expect(result).toMatchObject({
-      creditsCharged: 42,
-      model: "google/nano-banana-2-lite",
-      provider: "fal",
-      billingCategory: "output_image",
-      billingQuantity: 1,
-      privateArtifacts: true,
-    });
-    expectShortArtifactPathname(result.url, ".png");
-    await expect(readBalance(admin)).resolves.toBe(958);
-  });
-
-  it("image-io-generate-077 generates Nano Banana 2 images through fal at standard provider prices", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "fal-ai/nano-banana-2",
-    });
-    installStorageTracker();
-    const fal = installFalSuccessFixture({
-      endpointPath: "fal-ai/nano-banana-2",
-      imageUrl: "https://fal.media/nano-banana-2.webp",
-      contentType: "image/webp",
-    });
-
-    const accepted = await accept(
-      generateClient(admin).post({
-        headers,
-        body: {
-          prompt: "sunny lemon grove",
-          size: "1024x1024",
-          outputFormat: "webp",
-          seed: 123,
-          safetyTolerance: "5",
-        },
-      }),
-      [202],
-    );
-
-    expect(fal.requests).toHaveLength(1);
-    expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
-    expect(fal.requests[0]?.body).toStrictEqual({
-      prompt: "sunny lemon grove",
-      aspect_ratio: "1:1",
-      num_images: 1,
-      output_format: "webp",
-      resolution: "1K",
-      seed: 123,
-      safety_tolerance: "5",
-    });
-
-    await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
-      request_id: fal.requestId,
-      status: "OK",
-      payload: {
-        seed: 123,
-        images: [
-          {
-            url: "https://fal.media/nano-banana-2.webp",
-            content_type: "image/webp",
-            width: 1024,
-            height: 1024,
-          },
-        ],
-      },
-    });
-
-    const result = parseCompletedResult(
-      await readGeneration(admin, accepted.body.generationId),
-    );
-    expect(result).toMatchObject({
-      creditsCharged: 80,
-      model: "fal-ai/nano-banana-2",
-      provider: "fal",
-      imageSize: "1024x1024",
-      quality: "model-default",
-      billingCategory: "output_image",
-      billingQuantity: 1,
-      privateArtifacts: true,
-      seed: 123,
-    });
-    expect(result.sourceUrl).toBeUndefined();
-    expectShortArtifactPathname(result.url, ".webp");
-    await expect(readBalance(admin)).resolves.toBe(920);
-  });
-
-  it("image-io-generate-078 edits images with Nano Banana 2 through fal", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "fal-ai/nano-banana-2",
-    });
-    installStorageTracker();
-    const refs = [
-      "https://images.example.test/nano-ref-1.png",
-      "https://images.example.test/nano-ref-2.png",
-    ];
-    const fal = installFalSuccessFixture({
-      endpointPath: "fal-ai/nano-banana-2/edit",
-      imageUrl: "https://fal.media/nano-edit.png",
-      contentType: "image/png",
-    });
-
-    const accepted = await accept(
-      generateClient(admin).post({
-        headers,
-        body: {
-          prompt: "blend both scenes cleanly",
-          imageUrls: refs,
-        } satisfies ImageIoGenerateRequest,
-      }),
-      [202],
-    );
-
-    expect(fal.requests).toHaveLength(1);
-    expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
-    expect(fal.requests[0]?.body).toStrictEqual({
-      prompt: "blend both scenes cleanly",
-      aspect_ratio: "auto",
-      num_images: 1,
-      output_format: "png",
-      resolution: "1K",
-      safety_tolerance: "4",
-      image_urls: refs,
-    });
-
-    await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
-      request_id: fal.requestId,
-      status: "OK",
-      payload: {
-        images: [
-          {
-            url: "https://fal.media/nano-edit.png",
-            content_type: "image/png",
-            width: 1536,
-            height: 1024,
-          },
-        ],
-      },
-    });
-
-    const result = parseCompletedResult(
-      await readGeneration(admin, accepted.body.generationId),
-    );
-    expect(result).toMatchObject({
-      creditsCharged: 80,
-      imageSize: "1536x1024",
-      quality: "model-default",
-      billingCategory: "output_image",
-      privateArtifacts: true,
-      sourceImageUrls: refs,
-    });
-    expect(result.sourceUrl).toBeUndefined();
-    expectShortArtifactPathname(result.url, ".png");
-    await expect(readBalance(admin)).resolves.toBe(920);
-  });
-
   it("image-io-generate-079 records a failed job when fal image generation fails", async () => {
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "openai/gpt-image-2.6-sunburst",
+    });
     const storage = installStorageTracker();
     const captured: CapturedFalRequest[] = [];
     server.use(
       http.post(
-        "https://queue.fal.run/openai/gpt-image-2",
+        "https://queue.fal.run/openai/gpt-image-2.6/sunburst/text-to-image",
         async ({ request }) => {
           const parsedUrl = new URL(request.url);
           captured.push({
@@ -1829,7 +1628,7 @@ describe("POST /api/image-io/generate", () => {
       num_images: 1,
       output_format: "png",
       quality: "medium",
-      openai_api_key: OPENAI_KEY,
+      background: "auto",
     });
 
     const failedEvent = readRealtimeGenerationEvents().find((entry) => {
@@ -1868,9 +1667,12 @@ describe("POST /api/image-io/generate", () => {
 describe("GET /api/built-in-generations/:generationId", () => {
   it("built-in-generation-001 times out an image accepted 16 minutes ago when its status is read", async () => {
     mockNow(new Date("2026-05-15T12:00:00Z"));
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "openai/gpt-image-2.6-sunburst",
+    });
     const fal = installFalSuccessFixture({
-      endpointPath: "openai/gpt-image-2",
+      endpointPath: "openai/gpt-image-2.6/sunburst/text-to-image",
       imageUrl: "https://fal.media/stale-image.png",
       contentType: "image/png",
     });

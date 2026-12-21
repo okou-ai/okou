@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
+  IMAGE_MODEL_PICKER_ALIASES,
 } from "@okouai/core/image-model-catalog";
 import { formatRegistryListing } from "./resource-listing";
 import { dispatchGenerate } from "../generate/lib/dispatch";
@@ -282,7 +283,7 @@ export function createImageGenerateCommand(): Command {
     )
     .option(
       "--quality <quality>",
-      "Image quality: low, medium, high, or auto; GPT Image 2.5 also supports xhigh and max",
+      "Image quality: low, medium, high, or auto; GPT Image 2.6 Sunburst also supports xhigh and max",
       "medium",
     )
     .option(
@@ -364,30 +365,17 @@ Output:
 Notes:
   - Authenticates via OKOU_TOKEN (requires file:write capability)
   - Charges org credits after successful image generation
-  - Uses OpenAI and fal.ai for built-in image model execution
+  - Uses fal.ai for the current built-in image models
   - The image model is not a command option. Built-in generation uses the
     image model selected in Settings › Built-in tools, or
     ${DEFAULT_IMAGE_MODEL_ALIAS} when none is selected. The result reports the
     model that ran.
 
 Models:
-  The image model selected in Settings can be any of the following; billing
-  depends on the model.
-  - OpenAI: gpt-image-2.5-flare and gpt-image-2.5-sunburst.
-    GPT Image 2.5 generations bill the returned text input, image input,
-    and image output tokens using configured model pricing.
-  - fal.ai: gpt-image-2, flux-2-pro, ideogram-4,
-    flux-pro-1.1, flux-pro-1.1-ultra, qwen-image-3, seedream4, nano-banana-2,
-    nano-banana-2-lite.
-    Nano Banana 3 is available with the expanded image catalog and bills
-    the provider-reported cost, including input, output, and reasoning tokens.
-    GPT Image models bill by fal output image quality and size.
-    Other fal generations bill by output image or rounded-up output
-    megapixel, depending on the model. qwen-image-3 bills per output image
-    in two resolution tiers, split at 2,250,000 output pixels. FLUX.2 Pro
-    bills the first processed megapixel separately from additional input and
-    output megapixels. Ideogram 4 maps low/medium/high quality to
-    Turbo/Balanced/Quality output-megapixel pricing.
+  Available in Settings: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}.
+  GPT Image 2.6 Sunburst and Nano Banana 3 bill the provider-reported cost.
+  Qwen Image 3 bills per output image in two resolution tiers, split at
+  2,250,000 output pixels.
 
 Options:
   Support for size, quality, background, format, and provider controls
@@ -400,7 +388,7 @@ Options:
     complete prompt, photorealism or when no registered style fits.
   - Size: defaults to ${DEFAULT_SIZE_DESCRIPTION}; the server
     applies the default for the selected model when --size is omitted.
-    GPT Image 2 and 2.5 accept auto or WIDTHxHEIGHT. Popular sizes include
+    GPT Image 2.6 Sunburst accepts auto or WIDTHxHEIGHT. Popular sizes include
     1024x1024,
     1536x1024, 1024x1536, 2048x2048, 2048x1152, 3840x2160,
     and 2160x3840. Custom sizes must have edges <= 3840px, both
@@ -408,28 +396,27 @@ Options:
     between 655,360 and 8,294,400.
     qwen-image-3 and flux-2-pro accept at most 4,194,304 total pixels.
   - Quality: low, medium, high, or auto. Low is fastest for drafts.
-    GPT Image 2.5 also accepts xhigh and max for more detailed output.
+    GPT Image 2.6 Sunburst also accepts xhigh and max for more detailed output.
   - Nano Banana 3 supports 1K or 2K resolution presets (square output), auto,
     or WIDTHxHEIGHT up to 4,194,304 pixels within the size limits above.
     It accepts up to 14 reference images and binary PNG masks through
     --mask-image-url (white edits, black preserves; match the first reference
     image dimensions, up to 2K). Mask content and dimensions are validated
     by the generation provider.
-  - Background: auto, opaque, or transparent when supported. gpt-image-2,
-    Flux, Qwen, and Seedream do not support transparent backgrounds.
-    GPT Image 2.5 supports transparent backgrounds with png or webp.
+  - Background: auto, opaque, or transparent when supported. Qwen Image 3
+    and FLUX 3.1 Image do not support transparent backgrounds.
+    GPT Image 2.6 Sunburst supports transparent backgrounds with png or webp.
     Nano Banana 3 transparent backgrounds require png output.
-  - Format: png, jpeg, or webp for GPT Image, Nano Banana 2 and 3, and qwen-image-3
-    models; png or jpeg for other fal models.
+  - Format: png, jpeg, or webp for GPT Image, Nano Banana 3, and qwen-image-3.
+    Seedream 5.5 and FLUX 3.1 Image accept png or jpeg. Recraft returns SVG.
   - fal-only controls: --seed and --safety-tolerance for supported fal models;
     --enhance-prompt for flux-pro-1.1. --compression and --moderation low are
     not supported on the fal-backed image path. Ideogram prompt expansion is
     disabled because Okou supplies the final prompt and expansion costs extra.
   - Image-to-image: pass --image-url to use the model's edit/reference path.
-    GPT Image 2.5 accepts up to 16 source images and an optional mask.
-    Nano Banana 2 models accept up to 14 source images;
-    flux-2-pro accepts up to 9;
-    qwen-image-3 accepts up to 3. Flux Redux accepts --image-prompt-strength
+    GPT Image 2.6 Sunburst accepts up to 16 source images.
+    FLUX.2 Pro accepts up to 9, and qwen-image-3 accepts up to 3.
+    Flux Redux accepts --image-prompt-strength
     to override the provider default. Supported models accept --mask-image-url.
 
 Image Styles:

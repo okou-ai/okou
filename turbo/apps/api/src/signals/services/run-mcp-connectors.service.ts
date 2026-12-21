@@ -1,4 +1,4 @@
-import { workspaceMcpOnly } from "./google-workspace-access";
+import { workspaceMcpOnly, canForwardGmail } from "./google-workspace-access";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
@@ -166,6 +166,10 @@ function builtinMcpConnectors(
       await get(scope$),
       restricted,
     );
+    const forwardFeatures =
+      remediation || restricted.includes("google-gmail-mcp")
+        ? await get(features$)
+        : undefined;
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
@@ -203,6 +207,8 @@ function builtinMcpConnectors(
           now: nowDate(),
         }) === "available";
       return connector.services.map((mcp): McpRuntimeConnector => {
+        const rules = overrides?.[row.slug]?.policies;
+        const forward = canForwardGmail(row.slug, mcp, forwardFeatures, rules);
         return {
           target: { kind: "builtin", connectorSlug: row.slug },
           server: mcp.id,
@@ -212,7 +218,10 @@ function builtinMcpConnectors(
                   presets: Object.keys(mcp.toolPermissions)
                     .filter((name) => {
                       return (
-                        productAllowsTool(row.slug, name) &&
+                        productAllowsTool(row.slug, name, {
+                          enabled: forward,
+                          endpoint: mcp.endpoint,
+                        }) &&
                         !(
                           remediation &&
                           needsGmailAttachmentCheck(row.slug, name)
@@ -220,12 +229,15 @@ function builtinMcpConnectors(
                       );
                     })
                     .sort(),
-                  allowed: allowedMcpTools(
-                    row.slug,
-                    mcp.toolPermissions,
-                    overrides?.[row.slug]?.policies,
-                    remediation,
-                  ),
+                  allowed: [
+                    ...allowedMcpTools(
+                      row.slug,
+                      mcp.toolPermissions,
+                      rules,
+                      remediation,
+                    ),
+                    ...(forward ? ["forward"] : []),
+                  ].sort(),
                 },
               }
             : {}),

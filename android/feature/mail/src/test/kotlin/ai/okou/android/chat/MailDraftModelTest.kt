@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -1197,10 +1198,19 @@ internal class MailTestScope(
     }
 }
 
-internal fun mailTest(block: suspend MailTestScope.() -> Unit) = runTest { withMailScope(block) }
+internal fun mailTest(immediate: Boolean = false, block: suspend MailTestScope.() -> Unit) =
+    runTest {
+        withMailScope(immediate, block)
+    }
 
-private suspend fun TestScope.withMailScope(block: suspend MailTestScope.() -> Unit) {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+private suspend fun TestScope.withMailScope(
+    immediate: Boolean = false,
+    block: suspend MailTestScope.() -> Unit,
+) {
+    Dispatchers.setMain(
+        if (immediate) UnconfinedTestDispatcher(testScheduler)
+        else StandardTestDispatcher(testScheduler),
+    )
     try {
         MailDraftModelTest.Fixture().use { MailTestScope(this, it).block() }
     } finally {

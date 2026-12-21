@@ -23,7 +23,7 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-s
 import { chatEventsRoutes } from "../chat-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { remoteDevicesRoutes } from "../remote-devices";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { dataRouterHistoryRoutes } from "../data-router-history";
@@ -290,16 +290,22 @@ test(
     expect(proactiveExecution.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT).toBe(
       "1",
     );
+    const ordinaryThread =
+      ordinaryExecution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+    const proactiveThread =
+      proactiveExecution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+    if (!ordinaryThread || !proactiveThread) {
+      throw new Error("Expected both Thread IDs");
+    }
     const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
-      nodeTunnelContract,
+      threadNodeContract,
     );
     const [brief] = await Promise.all([
       directory(okouToken),
       accept(
-        nodes.offerSandbox({
+        nodes.register({
           headers: bearer(okouToken),
           body: {
-            nodeId: randomUUID(),
             irohTransport: {
               endpointId: "a".repeat(64),
               proofTimestamp: 1,
@@ -307,22 +313,23 @@ test(
               directAddrs: ["127.0.0.1:8000"],
               relayUrls: [],
             },
-            targets: ["svc:agent:context"],
           },
         }),
         [403],
       ),
       accept(
-        nodes.openSandboxPort({
+        nodes.connectV3({
           headers: bearer(okouToken),
-          body: { runId: ordinaryExecution.runId, port: 38_657 },
+          query: { service: "sandbox" },
+          body: { threadId: ordinaryThread, target: "tcp://127.0.0.1:38657" },
         }),
         [403],
       ),
       accept(
-        nodes.openAgentContext({
+        nodes.connectV3({
           headers: clerkHeaders,
-          body: { runId: proactiveExecution.runId },
+          query: { service: "sandbox" },
+          body: { threadId: proactiveThread, target: "svc:agent:context" },
         }),
         [404],
       ),
@@ -357,10 +364,9 @@ test(
     const [delegated] = await Promise.all([
       directory(childToken),
       accept(
-        nodes.offerSandbox({
+        nodes.register({
           headers: bearer(childToken),
           body: {
-            nodeId: randomUUID(),
             irohTransport: {
               endpointId: "a".repeat(64),
               proofTimestamp: 1,
@@ -368,7 +374,6 @@ test(
               directAddrs: ["127.0.0.1:8000"],
               relayUrls: [],
             },
-            targets: ["tcp://127.0.0.1:8080"],
           },
         }),
         [403],

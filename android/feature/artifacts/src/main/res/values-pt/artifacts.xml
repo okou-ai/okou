@@ -33,6 +33,11 @@
     <string name="chat_resources_related_load_failed">Não é possível carregar as conversas relacionadas no momento</string>
     <string name="chat_resources_workflows_load_failed">Não foi possível carregar os fluxos de trabalho relacionados no momento</string>
     <string name="artifact_copy_link">Copiar link</string>
+    <string name="artifact_copy_content">Copiar conteúdo</string>
+    <string name="artifact_copy_preview">Copiar pré-visualização</string>
+    <string name="artifact_content_copied">Conteúdo copiado</string>
+    <string name="artifact_content_copy_failed">Não foi possível copiar o conteúdo.</string>
+    <string name="artifact_wrap_lines">Quebrar linhas</string>
     <string name="artifact_share_link">Compartilhar link</string>
     <string name="artifact_manage_access">Gerenciar acesso</string>
     <string name="artifact_link_private">Pessoas convidadas</string>

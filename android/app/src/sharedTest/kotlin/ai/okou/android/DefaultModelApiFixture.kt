@@ -31,8 +31,7 @@ internal class DefaultModelApiFixture(
             .jsonObject
 
     init {
-        val previous = api.commandResponse
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" -> {
                     beforeCatalogReturn?.invoke()
@@ -41,8 +40,7 @@ internal class DefaultModelApiFixture(
                 "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
                 "/api/user-model-preference" -> {
                     if (request.method == "PUT") {
-                        val update =
-                            Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                        val update = request.jsonBody()
                         writes += update
                         val selectedModel =
                             update.getValue("selectedModel").takeUnless { it == JsonNull }
@@ -74,7 +72,7 @@ internal class DefaultModelApiFixture(
                     }
                     jsonResponse(preference.toString())
                 }
-                else -> previous(request)
+                else -> null
             }
         }
     }

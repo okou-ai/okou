@@ -751,7 +751,8 @@ fun MailReviewPanel(
     val gmailReviews by model.gmailReviews.collectAsStateWithLifecycle()
     val reviewPrompt =
         gmailReviews.values.firstOrNull {
-            if (it.batchId != null) it.batchId == batchLink?.id else it.id == id
+            if (it.batchId != null) it.batchId == batchLink?.id && (id == null || it.id == id)
+            else it.id == id
         }
     val writeActions: (@Composable () -> Unit)? =
         when {

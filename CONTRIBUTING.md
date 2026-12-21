@@ -192,7 +192,7 @@ can receive member limit updates from multiple checkouts with different plans.
 fal callbacks
 use this tunnel while browser OAuth keeps its local origin. The public tunnel
 blocks `/api/cron/*`. Only usage processing, chat search projection and image
-reconciliation run locally on their `apps/api/vercel.json` schedules.
+reconciliation run locally on their `apps/api/cron-schedules.json` schedules.
 Stopping the stack stops these jobs and the listeners.
 
 ## Verification and Pull Requests

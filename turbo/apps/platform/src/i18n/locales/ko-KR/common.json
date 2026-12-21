@@ -1841,6 +1841,14 @@
       "decline": "거절",
       "declineAnswer": "응답 거부",
       "defaultTitle": "조치 필요",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
+        "readConversation": "이메일 대화 읽기",
+        "readEmail": "이메일 읽기",
+        "reviewRequest": "Gmail 요청 확인",
+        "searchEmails": "이메일 검색"
+      },
       "loadFailed": "이 요청을 불러올 수 없습니다.",
       "nextQuestion": "다음 질문",
       "no": "아니요",

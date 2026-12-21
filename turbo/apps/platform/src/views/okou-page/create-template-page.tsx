@@ -46,8 +46,9 @@ export function useTemplatePages() {
  * A narrow page gives the search a line of its own under the first, so the
  * title or types keep the width.
  */
+const TEMPLATE_PAGE = "min-w-0 pb-16 motion-safe:animate-template-page-in";
 const FIRST_LINE =
-  "sticky top-0 z-30 -mx-3 flex h-14 items-end gap-x-3 bg-background px-3 motion-safe:animate-template-header-in @max-lg:h-auto @max-lg:flex-wrap @max-lg:gap-y-2 @max-lg:pt-4";
+  "sticky top-0 z-30 -mx-3 flex h-14 items-end gap-x-3 bg-background px-3 @max-lg:h-auto @max-lg:flex-wrap @max-lg:gap-y-2 @max-lg:pt-4";
 /** A home card's page title, set exactly as Create's `title` type tabs are. */
 const PAGE_TITLE =
   "truncate text-[17px] leading-6 font-semibold tracking-[-0.01em] text-foreground";
@@ -116,7 +117,7 @@ export function CreateTemplatePage({
   );
   if (!tabbed) {
     return (
-      <section aria-label={page.title} className="min-w-0 pb-16">
+      <section key={selected} aria-label={page.title} className={TEMPLATE_PAGE}>
         <div className={FIRST_LINE}>
           <div className="flex h-10 min-w-0 flex-1 items-center">
             <h2 className={PAGE_TITLE}>{page.title}</h2>
@@ -135,13 +136,12 @@ export function CreateTemplatePage({
         resetTemplateScroll(details.event);
         detach(open(task, lifetime), Reason.DomCallback);
       }}
-      className="min-w-0 pb-16"
+      className={TEMPLATE_PAGE}
     >
       {/* The type is what the page is about, so the types are its title:
           `title` tabs, set as a home card's page title, their labels on the
           column's edge. The category line under it keeps `plain`, one size
-          down, so the two levels never share a shape. The row plays the
-          page's entry once. */}
+          down, so the two levels never share a shape. */}
       <div className={FIRST_LINE}>
         <TabsList
           variant="title"

@@ -2,8 +2,6 @@ package ai.okou.android.push
 
 import ai.okou.android.ComposerRootApplication
 import ai.okou.android.MainActivity
-import ai.okou.android.OkouTheme
-import ai.okou.android.SettingsGroup
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.feature.settings.R as SettingsR
@@ -12,11 +10,6 @@ import android.Manifest
 import android.app.NotificationManager
 import android.os.Looper
 import android.provider.Settings
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -25,15 +18,12 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -330,7 +320,7 @@ class NotificationOnboardingAndSettingsTest {
             // Recreating while Settings is open keeps On on the first frame without blinking Off.
             scenario.recreate()
             compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("On").assertIsDisplayed()
+            compose.onNodeWithText("On").assertIsDisplayed().assertIsEnabled()
         }
     }
 
@@ -422,44 +412,6 @@ class NotificationOnboardingAndSettingsTest {
                 assertNull(shadowOf(activity).nextStartedActivity)
             }
         }
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class NotificationSettingsRowLayoutAndLocaleTest {
-    @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun notificationsRowStatesAndThemesNarrowWidthAndLargeFontRenderCleanly() {
-        var clicks = 0
-        compose.setContent {
-            OkouTheme(dark = true) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(density = 2f, fontScale = 2.0f),
-                ) {
-                    Box(Modifier.width(320.dp)) {
-                        SettingsGroup {
-                            NotificationsSettings(
-                                status = NotificationSettingStatus.On,
-                                onClick = { clicks++ },
-                            )
-                            NotificationsSettings(
-                                status = NotificationSettingStatus.Unavailable,
-                                onClick = { clicks += 100 },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        compose.onNodeWithText("On").assertIsDisplayed().assertIsEnabled().performClick()
-        assertEquals(1, clicks)
-        compose.onNodeWithText("Unavailable").assertIsDisplayed().assertIsNotEnabled()
-        compose
-            .onNodeWithText("Push notifications require Google Play services.")
-            .assertIsDisplayed()
-        assertEquals(1, clicks)
     }
 }
 

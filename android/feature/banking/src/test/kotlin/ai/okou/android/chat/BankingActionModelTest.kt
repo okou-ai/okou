@@ -5,6 +5,7 @@ import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -30,6 +31,7 @@ class BankingActionModelTest {
         val model: BankingActionModel,
         val accepted: AtomicInteger,
         val recreate: () -> Env,
+        val clearOwner: () -> Unit,
     ) {
         fun st() = model.state.value
 
@@ -97,6 +99,7 @@ class BankingActionModelTest {
         clock: Clock = Clock.System,
         onFail: (ApiFailure) -> Unit = { throw it },
         activate: BankingCardKey? = key,
+        configure: (BankingTestServer) -> Unit = {},
         block: suspend Env.() -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -122,10 +125,11 @@ class BankingActionModelTest {
                             clock = clock,
                         )
                     scope.launch { changes.collect(m::onChatChanges) }
-                    return Env(api, m, accepted, ::makeEnv)
+                    return Env(api, m, accepted, ::makeEnv) { ownerJob.cancel() }
                 }
                 try {
                     if (status != null) api.status = status
+                    configure(api)
                     val env = makeEnv()
                     if (activate != null) env.activateAndAwait(activate)
                     env.block()
@@ -537,5 +541,150 @@ class BankingActionModelTest {
             assertNull(st().editor)
             assertFalse(st().disabled)
             assertTrue(st().failed)
+        }
+
+    private suspend fun withHeldWrite(
+        api: BankingTestServer,
+        block: suspend (BankingTestGate) -> Unit,
+    ) = withBankingGate { gate ->
+        api.beforeWrite = { gate.hold() }
+        block(gate)
+    }
+
+    @Test
+    fun expiryRechecksOnInteractionAndOnReturn() {
+        var now = Instant.parse("2026-12-01T00:00:00Z")
+        val initial = granted()
+        bankingTest(clock = testClock { now }, activate = null) {
+            fun renew(lifetime: Int) {
+                api.status =
+                    initial.copy(
+                        grant =
+                            initial.grant!!.copy(expiresAt = (now + lifetime.seconds).toString()),
+                    )
+            }
+            renew(5)
+            model.activate(key)
+            val original =
+                checkNotNull(model.state.first { it.matches(bankingRequest) }.activeGrant)
+            renew(15)
+            model.refresh()
+            val renewed = checkNotNull(model.state.first { it.status == api.status }.activeGrant)
+            now += 6.seconds
+            assertTrue(model.recheckGrant(renewed))
+            assertTrue(st().matches(bankingRequest))
+            // An old confirmation must not revoke the renewed grant.
+            model.revokeGrant(original)
+            awaitIdle()
+            assertTrue(api.requests.none { it.method == "POST" })
+            now += 9.seconds
+            assertFalse(model.recheckGrant(renewed))
+            assertTrue(st().grantExpired)
+            assertFalse(st().matches(bankingRequest))
+            assertEquals(2, api.requests.size)
+            assertTrue(api.continuation.inputs.isEmpty())
+
+            renew(5)
+            model.refresh()
+            awaitState { it.matches(bankingRequest) }
+            model.deactivate(key)
+            now += 6.seconds
+            api.readStatus = 400
+            model.activate(key)
+            assertFalse(st().matches(bankingRequest))
+            awaitState { it.failed }
+            assertTrue(st().grantExpired)
+        }
+    }
+
+    @Test
+    fun mountedCardsShareReadsAndDemandDuringAReadIsNotLost() {
+        val changes = MutableSharedFlow<ChatChanges>()
+        val other = cardKey("other-message")
+        bankingTest(changes = changes, activate = null) {
+            val secondRead = CompletableDeferred<Unit>()
+            val reads = AtomicInteger()
+            withBankingGate { gate ->
+                api.beforeRead = {
+                    when (reads.incrementAndGet()) {
+                        1 -> gate.hold()
+                        2 -> secondRead.complete(Unit)
+                    }
+                }
+                model.activate(key)
+                model.activate(other)
+                gate.awaitEntered()
+                changes.emit(ChatChanges(bankingAccess = true))
+                api.status = granted()
+                gate.open()
+                awaitState { it.matches(bankingRequest) && !it.reading }
+                // Wait for the invalidation read, not just the first response's publication.
+                secondRead.await()
+                awaitState { !it.reading }
+                assertEquals(2, reads.get())
+                model.deactivate(key)
+                api.status = bankingStatusFixture(connected = false)
+                changes.emit(ChatChanges(bankingAccess = true))
+                awaitState { it.status?.connection == null && !it.reading }
+                assertEquals(3, reads.get())
+                clearOwner()
+            }
+        }
+    }
+
+    @Test
+    fun overlappingCardsCannotWriteTwice() {
+        val changes = MutableSharedFlow<ChatChanges>()
+        val other = cardKey("other-message")
+        bankingTest(status = granted(), changes = changes, activate = null) {
+            withHeldWrite(api) { gate ->
+                model.activate(key)
+                model.activate(other)
+                val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
+                model.saveGrant(
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    BankingGrantDuration.VALUE_7D,
+                )
+                gate.awaitEntered()
+                model.revokeGrant(grant)
+                model.startConnect(other)
+                model.continueRequest(other, bankingRequest)
+                assertEquals(1, count("POST"))
+                model.deactivate(key)
+                model.deactivate(other)
+                gate.open()
+                awaitIdle()
+                assertTrue(st().matches(bankingRequest))
+                assertNotEquals(grant, st().activeGrant)
+                clearOwner()
+            }
+        }
+    }
+
+    @Test
+    fun backgroundedUnsafeConnectDoesNotRetainStaleWriteFailedOnReturn() =
+        bankingTest(
+            activate = null,
+            configure = {
+                it.status = bankingStatusFixture(connected = false)
+                it.connectUrl = "https://credential@connect.finicity.com/fixture"
+            },
+        ) {
+            withHeldWrite(api) { gate ->
+                activateAndAwait(key)
+                model.startConnect(key)
+                gate.awaitEntered()
+                model.deactivate(key)
+                gate.open()
+                awaitIdle()
+                assertTrue(st().writeFailed)
+                assertNull(st().connectLaunch)
+
+                model.activate(key)
+                awaitState { !it.reading && !it.writeFailed }
+                assertFalse(st().writeFailed)
+                clearOwner()
+            }
         }
 }

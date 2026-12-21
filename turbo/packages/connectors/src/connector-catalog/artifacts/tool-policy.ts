@@ -49,15 +49,35 @@ export interface ToolPolicy {
   >;
 }
 
+export const GMAIL_MCP_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1";
+
+export function isGmailConnector(
+  slug: string,
+): slug is "gmail" | "google-gmail-mcp" {
+  return slug === "gmail" || slug === "google-gmail-mcp";
+}
+
 // Do not let an unclassified Gmail mutation bypass draft review by asking
 // for a tool grant. Existing trusted mail flows have their own authorization.
-export function productAllowsTool(slug: string, name: string) {
+export function productAllowsTool(
+  slug: string,
+  name: string,
+  // Only the trusted Gmail MCP client can execute this tool. Never grant
+  // direct delivery to the Runner or through the permission editor.
+  gmailForward?: { enabled: boolean; endpoint: string },
+) {
+  if (isGmailConnector(slug) && name === "forward") {
+    return (
+      gmailForward?.enabled === true &&
+      gmailForward.endpoint === GMAIL_MCP_ENDPOINT
+    );
+  }
   // Standalone MCP accounts have no trusted attachment-preserving edit flow.
   if (slug === "google-gmail-mcp" && name === "update_draft") {
     return false;
   }
   if (
-    (slug !== "gmail" && slug !== "google-gmail-mcp") ||
+    !isGmailConnector(slug) ||
     name === "get_send_as" ||
     name === "list_send_as"
   ) {

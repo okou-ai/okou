@@ -455,127 +455,143 @@ test("a Worker cannot publish with a different PR's API callback origin", async 
   assert.deepEqual(mutations, []);
 });
 
-test("native deployment binds preconfigured exports without requiring an Axiom destination credential", async (t) => {
-  const { hyperdrive, outputFile } = deploymentFixture(t);
+// Capture the actual Wrangler files before the deploy script removes them.
+async function captureDeployment(t, mode) {
   const commands = [];
-  let generatedPath;
-  let secretsPath;
-  let validatedFile;
+  let validated, configPath, secretsPath, upload;
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) {
-      validatedFile = validateEnvironment(args).file;
+      validated = validateEnvironment(args);
       commands.push("validate");
-    } else if (args.includes("build:worker")) commands.push("build");
-    else {
+    } else if (args.includes("build:worker")) {
+      commands.push("build");
+    } else {
       assert.ok(args.includes("deploy"));
-      generatedPath = args[args.indexOf("--config") + 1];
-      assert.equal(fs.statSync(generatedPath).mode & 0o777, 0o600);
-      const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
-      assert.equal(config.placement, undefined);
-      assert.ok(
-        config.compatibility_flags.includes("global_fetch_strictly_public"),
-      );
-      for (const kind of ["logs", "traces"]) {
-        assert.equal(config.observability[kind].head_sampling_rate, 1);
-        assert.deepEqual(config.observability[kind].destinations, [
-          `okou-api-dev-${kind}`,
-        ]);
-      }
-      assert.equal(
-        JSON.stringify(config).includes("private-runtime-credential"),
-        false,
-      );
-      assert.deepEqual(config.hyperdrive, [
-        { binding: "HYPERDRIVE", id: hyperdrive.id },
-      ]);
+      configPath = args[args.indexOf("--config") + 1];
       secretsPath = args[args.indexOf("--secrets-file") + 1];
-      assert.equal(fs.statSync(secretsPath).mode & 0o777, 0o600);
+      for (const file of [configPath, secretsPath]) {
+        assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      }
+      const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
       const secrets = JSON.parse(fs.readFileSync(secretsPath, "utf8"));
-      const runtime = JSON.parse(
+      const { API_VALIDATED_ENV, ...runtime } = JSON.parse(
         Array.from(
           { length: Number(secrets.API_ENV_JSON_PARTS) },
           (_, i) => secrets[`API_ENV_JSON_${i}`],
         ).join(""),
       );
-      assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "");
-      assert.equal(runtime.PRIVATE_KEY, "private-runtime-credential");
-      assert.equal(
-        new URL(runtime.DATABASE_URL).hostname,
-        "ep-shared.example.neon.tech",
-      );
-      // The workflow's record predates the Worker's database override.
-      assert.deepEqual(JSON.parse(runtime.API_VALIDATED_ENV), {
+      assert.deepEqual(JSON.parse(API_VALIDATED_ENV), {
         DATABASE_URL: runtime.DATABASE_URL,
       });
+      upload = { args, config, runtime };
       commands.push("upload");
     }
     return { status: 0 };
   });
-  await main("deploy");
+  await main(mode);
   assert.deepEqual(commands, ["validate", "build", "upload"]);
+  assert.equal(fs.existsSync(configPath), false);
+  assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
+  assert.equal(fs.existsSync(path.dirname(validated.file)), false);
+  assert.deepEqual(upload.runtime, validated.runtime);
+  assert.ok(
+    upload.config.compatibility_flags.includes("global_fetch_strictly_public"),
+  );
+  return upload;
+}
+
+function assertExports(
+  { logs, traces, redact_query_string },
+  prefix,
+  traceRate,
+) {
+  assert.equal(redact_query_string, true);
+  assert.equal(logs.invocation_logs, false);
+  assert.equal(logs.enabled, true);
+  assert.equal(traces.enabled, true);
+  assert.equal(logs.head_sampling_rate, 1);
+  assert.equal(traces.head_sampling_rate, traceRate);
+  assert.deepEqual(logs.destinations, [`${prefix}-logs`]);
+  assert.deepEqual(traces.destinations, [`${prefix}-traces`]);
+}
+
+test("preview binds native exports without a destination credential in the Worker", async (t) => {
+  const { hyperdrive, outputFile } = deploymentFixture(t);
+  const { config, runtime } = await captureDeployment(t, "deploy");
+  assert.equal(config.placement, undefined);
+  assert.deepEqual(config.triggers.crons, []);
+  assert.deepEqual(config.hyperdrive, [
+    { binding: "HYPERDRIVE", id: hyperdrive.id },
+  ]);
+  assertExports(config.observability, "okou-api-dev", 1);
+  assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "");
+  assert.equal(runtime.PRIVATE_KEY, "private-runtime-credential");
+  assert.equal(JSON.stringify(config).includes(runtime.PRIVATE_KEY), false);
+  assert.equal(
+    new URL(runtime.DATABASE_URL).hostname,
+    "ep-shared.example.neon.tech",
+  );
   assert.equal(
     fs.readFileSync(outputFile, "utf8"),
     `worker-url=https://okou-api-preview-pr-123.vm0.workers.dev\nsource-sha=${"3".repeat(40)}\n`,
   );
-  assert.equal(fs.existsSync(generatedPath), false);
-  assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
-  assert.equal(fs.existsSync(path.dirname(validatedFile)), false);
 });
 
-test("Worker deployment binds certificate federation while preserving the shared Vercel environment", async (t) => {
+test("staging keeps its private credential and Google identity separate from the shared Vercel environment", async (t) => {
   const provider =
-    "projects/123456789/locations/global/workloadIdentityPools/api-preview/providers/x509";
+    "projects/123456789/locations/global/workloadIdentityPools/api-staging/providers/x509";
   const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
   const { envFile } = deploymentFixture(t, {
+    JOB_REF: "staging",
     GCP_MTLS_CERTIFICATE_ID: "c".repeat(32),
     GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
     GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
   });
-  fs.appendFileSync(
-    envFile,
+  const sharedEnvironment =
+    fs
+      .readFileSync(envFile, "utf8")
+      .replace(
+        "AXIOM_TOKEN_TELEMETRY=\n",
+        "AXIOM_TOKEN_TELEMETRY=private-product-token\n",
+      ) +
     "GCP_LLM_PROJECT_ID=test-project\n" +
-      "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n" +
-      "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/vercel/providers/oidc\n",
-  );
-  const sharedEnvironment = fs.readFileSync(envFile, "utf8");
-  let deployedRuntime;
-  let validatedRuntime;
-  t.mock.method(childProcess, "spawnSync", (_command, args) => {
-    if (args.includes("env:validate")) {
-      validatedRuntime = validateEnvironment(args).runtime;
-    } else if (args.includes("deploy")) {
-      const config = JSON.parse(
-        fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
-      );
-      assert.deepEqual(config.mtls_certificates, [
-        { binding: "GCP_MTLS", certificate_id: "c".repeat(32) },
-      ]);
-      const secrets = JSON.parse(
-        fs.readFileSync(args[args.indexOf("--secrets-file") + 1], "utf8"),
-      );
-      deployedRuntime = JSON.parse(
-        Array.from(
-          { length: Number(secrets.API_ENV_JSON_PARTS) },
-          (_, i) => secrets[`API_ENV_JSON_${i}`],
-        ).join(""),
-      );
-    }
-    return { status: 0 };
-  });
-  await main("deploy");
-  assert.equal(validatedRuntime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER, provider);
-  assert.equal(validatedRuntime.GCP_MTLS_CERTIFICATE_CHAIN, certificateChain);
-  assert.equal(deployedRuntime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER, provider);
-  assert.equal(deployedRuntime.GCP_MTLS_CERTIFICATE_CHAIN, certificateChain);
-  assert.equal(deployedRuntime.GCP_LLM_PROJECT_ID, "test-project");
+    "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n" +
+    "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/vercel/providers/oidc\n";
+  fs.writeFileSync(envFile, sharedEnvironment);
+  const { config, runtime } = await captureDeployment(t, "deploy");
+  assert.equal(config.name, "okou-api-preview-staging");
+  assert.equal(config.placement, undefined);
+  assert.deepEqual(config.triggers.crons, []);
+  assertExports(config.observability, "okou-api-dev", 1);
+  assert.deepEqual(config.mtls_certificates, [
+    { binding: "GCP_MTLS", certificate_id: "c".repeat(32) },
+  ]);
+  assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "private-product-token");
+  assert.equal(runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER, provider);
+  assert.equal(runtime.GCP_MTLS_CERTIFICATE_CHAIN, certificateChain);
+  assert.equal(runtime.GCP_LLM_PROJECT_ID, "test-project");
   assert.equal(
-    deployedRuntime.GCP_FCM_SERVICE_ACCOUNT_EMAIL,
+    runtime.GCP_FCM_SERVICE_ACCOUNT_EMAIL,
     "fcm-dev@test-project.iam.gserviceaccount.com",
   );
   assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
 });
 
-function productionFixture(t, existing = false) {
+const schedulesUrl = `${cfBase}/workers/scripts/okou-api-production/schedules`;
+const schedules = require("../../turbo/apps/api/cron-schedules.json");
+const productionCrons = [...new Set(Object.values(schedules))];
+
+function productionFixture(t, { existing = false, ...environment } = {}) {
+  server.use(
+    http.get(schedulesUrl, () =>
+      HttpResponse.json({
+        success: true,
+        result: {
+          schedules: productionCrons.toReversed().map((cron) => ({ cron })),
+        },
+      }),
+    ),
+  );
   const provider =
     "projects/123456789/locations/global/workloadIdentityPools/api-production/providers/x509";
   const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
@@ -591,6 +607,7 @@ function productionFixture(t, existing = false) {
       GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
       GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
       GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
+      ...environment,
     },
     true,
     existing,
@@ -647,12 +664,27 @@ test("production succeeds on the third retry with a single build and Hyperdrive 
   const calls = failUploads(t, 3);
   await main("deploy-production");
   assert.deepEqual(calls, { builds: 1, uploads: 4 });
-  assert.equal(mutations.length, 1);
+  assert.deepEqual(mutations, [
+    ["POST", `/client/v4/accounts/${"a".repeat(32)}/hyperdrive/configs`],
+  ]);
   assert.ok(
     fs
       .readFileSync(outputFile, "utf8")
       .includes(`source-sha=${releaseRuntime.GIT_COMMIT_SHA}`),
   );
+});
+
+test("missing production Cron Triggers fail verification without repeating the upload", async (t) => {
+  const { outputFile } = productionFixture(t);
+  server.use(
+    http.get(schedulesUrl, () =>
+      HttpResponse.json({ success: true, result: { schedules: [] } }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(main("deploy-production"), /Cron Triggers/);
+  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.equal(fs.existsSync(outputFile), false);
 });
 
 test("a failed upload that created the production tag cannot duplicate rollback history", async (t) => {
@@ -675,154 +707,73 @@ test("a failed upload that created the production tag cannot duplicate rollback 
   assert.equal(fs.existsSync(outputFile), false);
 });
 
-for (const existing of [false, true]) {
-  test(`production deployment publishes the released API with ${existing ? "a paginated existing" : "a new"} database binding and its own Google identity`, async (t) => {
-    const {
-      envFile,
-      outputFile,
-      hyperdrive,
-      mutations,
-      releaseRuntime,
-      sharedEnvironment,
-      workerRuntime,
-    } = productionFixture(t, existing);
-    const commands = [];
-    let generatedPath;
-    let secretsPath;
-    t.mock.method(childProcess, "spawnSync", (_command, args) => {
-      if (args.includes("env:validate")) {
-        assert.deepEqual(validateEnvironment(args).runtime, workerRuntime);
-        commands.push("validate");
-      } else if (args.includes("build:worker")) commands.push("build");
-      else {
-        assert.ok(args.includes("deploy"));
-        generatedPath = args[args.indexOf("--config") + 1];
-        const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
-        assert.equal(
-          args[args.indexOf("--tag") + 1],
-          releaseRuntime.GIT_COMMIT_SHA,
-        );
-        assert.equal(config.name, "okou-api-production");
-        assert.deepEqual(config.placement, { region: "aws:us-west-2" });
-        assert.ok(
-          config.compatibility_flags.includes("global_fetch_strictly_public"),
-        );
-        assert.equal(config.workers_dev, true);
-        assert.deepEqual(config.routes, []);
-        assert.deepEqual(config.triggers.crons, []);
-        for (const kind of ["logs", "traces"]) {
-          assert.deepEqual(config.observability[kind], {
-            enabled: true,
-            head_sampling_rate: 1,
-            destinations: [`okou-api-prod-${kind}`],
-          });
-        }
-        assert.deepEqual(config.hyperdrive, [
-          { binding: "HYPERDRIVE", id: hyperdrive.id },
-        ]);
-        assert.deepEqual(config.mtls_certificates, [
-          { binding: "GCP_MTLS", certificate_id: "d".repeat(32) },
-        ]);
-        secretsPath = args[args.indexOf("--secrets-file") + 1];
-        const secrets = JSON.parse(fs.readFileSync(secretsPath, "utf8"));
-        const runtime = JSON.parse(
-          Array.from(
-            { length: Number(secrets.API_ENV_JSON_PARTS) },
-            (_, i) => secrets[`API_ENV_JSON_${i}`],
-          ).join(""),
-        );
-        assert.deepEqual(runtime, {
-          ...workerRuntime,
-          API_VALIDATED_ENV: JSON.stringify({
-            DATABASE_URL: workerRuntime.DATABASE_URL,
-          }),
-        });
-        commands.push("upload");
-      }
-      return { status: 0 };
-    });
-    await main("deploy-production");
-    assert.deepEqual(commands, ["validate", "build", "upload"]);
-    assert.deepEqual(mutations, [
-      [
-        existing ? "PUT" : "POST",
-        `/client/v4/accounts/${"a".repeat(32)}/hyperdrive/configs${existing ? `/${hyperdrive.id}` : ""}`,
-      ],
-    ]);
-    assert.equal(
-      fs.readFileSync(outputFile, "utf8"),
-      `worker-url=https://okou-api-production.test-account.workers.dev\nsource-sha=${releaseRuntime.GIT_COMMIT_SHA}\n`,
-    );
-    assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
-    assert.equal(fs.existsSync(generatedPath), false);
-    assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
+test("production updates a paginated database binding and publishes the tagged release", async (t) => {
+  const {
+    envFile,
+    outputFile,
+    hyperdrive,
+    mutations,
+    releaseRuntime,
+    sharedEnvironment,
+    workerRuntime,
+  } = productionFixture(t, { existing: true });
+  const { args, config, runtime } = await captureDeployment(
+    t,
+    "deploy-production",
+  );
+  assert.equal(args[args.indexOf("--tag") + 1], releaseRuntime.GIT_COMMIT_SHA);
+  assert.equal(config.name, "okou-api-production");
+  assert.deepEqual(config.placement, { region: "aws:us-west-2" });
+  assert.equal(config.workers_dev, true);
+  assert.deepEqual(config.routes, []);
+  assert.deepEqual(config.triggers.crons, productionCrons);
+  assertExports(config.observability, "okou-api-prod", 0.1);
+  assert.deepEqual(config.hyperdrive, [
+    { binding: "HYPERDRIVE", id: hyperdrive.id },
+  ]);
+  assert.deepEqual(config.mtls_certificates, [
+    { binding: "GCP_MTLS", certificate_id: "d".repeat(32) },
+  ]);
+  assert.deepEqual(runtime, workerRuntime);
+  assert.deepEqual(mutations, [
+    [
+      "PUT",
+      `/client/v4/accounts/${"a".repeat(32)}/hyperdrive/configs/${hyperdrive.id}`,
+    ],
+  ]);
+  assert.equal(
+    fs.readFileSync(outputFile, "utf8"),
+    `worker-url=https://okou-api-production.test-account.workers.dev\nsource-sha=${releaseRuntime.GIT_COMMIT_SHA}\n`,
+  );
+  assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
+});
+
+async function assertRejectedBeforeBuild(t, mode, mutations, reason) {
+  const commands = t.mock.method(childProcess, "spawnSync", () => {
+    throw new Error("Deployment started with unsafe telemetry settings");
   });
+  await assert.rejects(main(mode), reason);
+  assert.equal(commands.mock.callCount(), 0);
+  assert.deepEqual(mutations, []);
 }
 
-for (const kind of ["logs", "traces"]) {
-  test(`native deployment without the ${kind} destination stops before building or mutating resources`, async (t) => {
-    const { mutations } = deploymentFixture(t, {
-      [`CF_API_${kind.toUpperCase()}_DESTINATION`]: undefined,
-    });
-    const processBoundary = t.mock.method(childProcess, "spawnSync", () => {
-      throw new Error("Deployment must not start with incomplete exports");
-    });
-    await assert.rejects(
-      main("deploy"),
-      new RegExp(
-        `requires a valid CF_API_${kind.toUpperCase()}_DESTINATION slug`,
-      ),
-    );
-    assert.equal(processBoundary.mock.callCount(), 0);
-    assert.deepEqual(mutations, []);
-  });
-}
-
-for (const [kind, destination] of [
-  ["logs", "okou-api-prod-logs"],
-  ["traces", "okou-api-dev-logs"],
+for (const [target, key, slug] of [
+  ["pr-123", "CF_API_LOGS_DESTINATION", undefined],
+  ["staging", "CF_API_LOGS_DESTINATION", "okou-api-prod-logs"],
+  ["staging", "CF_API_TRACES_DESTINATION", "okou-api-dev-logs"],
+  ["production", "CF_API_LOGS_DESTINATION", "okou-api-dev-logs"],
 ]) {
-  test(`staging rejects a mismatched ${kind} export before changing resources`, async (t) => {
-    const { mutations } = deploymentFixture(t, {
-      JOB_REF: "staging",
-      [`CF_API_${kind.toUpperCase()}_DESTINATION`]: destination,
-    });
-    t.mock.method(childProcess, "spawnSync", () => {
-      throw new Error("Deployment must not start with misrouted exports");
-    });
-    await assert.rejects(main("deploy"), /requires a valid CF_API_/);
-    assert.deepEqual(mutations, []);
-  });
-}
-
-for (const slug of [undefined, "okou-api-dev-logs"]) {
-  test(`production rejects ${slug ? "a development" : "a missing"} log destination before resource changes`, async (t) => {
-    const { envFile, mutations } = deploymentFixture(
+  test(`${target} rejects ${key}=${slug ?? "(missing)"} before deployment`, async (t) => {
+    const production = target === "production";
+    const { mutations } = production
+      ? productionFixture(t, { [key]: slug })
+      : deploymentFixture(t, { JOB_REF: target, [key]: slug });
+    await assertRejectedBeforeBuild(
       t,
-      {
-        CF_API_LOGS_DESTINATION: slug,
-        CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
-      },
-      true,
+      production ? "deploy-production" : "deploy",
+      mutations,
+      new RegExp(`requires a valid ${key} slug`),
     );
-    fs.writeFileSync(
-      envFile,
-      [
-        "ENV=production",
-        "CLERK_SECRET_KEY=sk_live_test",
-        "CLERK_PUBLISHABLE_KEY=pk_live_test",
-        "AXIOM_DATASET_SUFFIX=prod",
-      ].join("\n"),
-    );
-    const commands = t.mock.method(childProcess, "spawnSync", () => {
-      throw new Error("Unsafe production export");
-    });
-    await assert.rejects(
-      main("deploy-production"),
-      /requires a valid CF_API_LOGS_DESTINATION slug for prod logs/,
-    );
-    assert.equal(commands.mock.callCount(), 0);
-    assert.deepEqual(mutations, []);
   });
 }
 
@@ -832,52 +783,12 @@ test("native deployment rejects a non-dev Axiom configuration before changing re
     envFile,
     `ENV=preview\nGIT_COMMIT_SHA=${"3".repeat(40)}\nAXIOM_DATASET_SUFFIX=prod\n`,
   );
-  const processBoundary = t.mock.method(childProcess, "spawnSync", () => {
-    throw new Error("Deployment must not start with a production dataset");
-  });
-  await assert.rejects(main("deploy"), /requires an Axiom dev configuration/);
-  assert.equal(processBoundary.mock.callCount(), 0);
-  assert.deepEqual(mutations, []);
-});
-
-test("staging binds both native dev exports and retains the private product credential", async (t) => {
-  const { envFile } = deploymentFixture(t, { JOB_REF: "staging" });
-  fs.writeFileSync(
-    envFile,
-    fs
-      .readFileSync(envFile, "utf8")
-      .replace(
-        "AXIOM_TOKEN_TELEMETRY=\n",
-        "AXIOM_TOKEN_TELEMETRY=private-product-token\n",
-      ),
+  await assertRejectedBeforeBuild(
+    t,
+    "deploy",
+    mutations,
+    /requires an Axiom dev configuration/,
   );
-  const commands = [];
-  t.mock.method(childProcess, "spawnSync", (_command, args) => {
-    if (args.includes("env:validate")) validateEnvironment(args);
-    else if (args.includes("build:worker")) commands.push("build");
-    else {
-      const config = JSON.parse(
-        fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
-      );
-      assert.equal(config.name, "okou-api-preview-staging");
-      assert.equal(config.placement, undefined);
-      assert.deepEqual(config.observability.logs.destinations, [
-        "okou-api-dev-logs",
-      ]);
-      assert.deepEqual(config.observability.traces.destinations, [
-        "okou-api-dev-traces",
-      ]);
-      const secrets = JSON.parse(
-        fs.readFileSync(args[args.indexOf("--secrets-file") + 1], "utf8"),
-      );
-      const runtime = JSON.parse(secrets.API_ENV_JSON_0);
-      assert.equal(runtime.AXIOM_TOKEN_TELEMETRY, "private-product-token");
-      commands.push("upload");
-    }
-    return { status: 0 };
-  });
-  await main("deploy");
-  assert.deepEqual(commands, ["build", "upload"]);
 });
 
 test("encrypted environment chunks preserve multibyte values and stay below the per-secret limit", () => {

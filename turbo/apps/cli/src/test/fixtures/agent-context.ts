@@ -57,6 +57,7 @@ export async function agentContextFixture() {
       await channel.readHeader();
       await channel.sendHeader({
         runId,
+        threadId: randomUUID(),
         targets: ["svc:agent:context"],
       });
     },

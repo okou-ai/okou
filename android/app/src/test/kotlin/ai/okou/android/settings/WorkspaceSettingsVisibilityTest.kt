@@ -221,6 +221,11 @@ class WorkspaceSettingsVisibilityTest {
                         !model.modelUsage.state.value.data.refreshing
                 }
 
+                // Fast responses can leave the push in flight. Settle it before timing the pop.
+                compose.mainClock.autoAdvance = true
+                compose.runOnIdle { assertEquals(1, mountedCount) }
+                compose.mainClock.autoAdvance = false
+
                 val modelCallsBeforeExit = fixture.modelUsageReads.size
                 applyOnIdle { activeDestination.value = null }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)

@@ -24,10 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -376,6 +376,21 @@ class ArtifactMediaControlsRootTest {
         val viewportWidth = mutableStateOf(720.dp)
         val viewportHeight = mutableStateOf(360.dp)
         val fontScale = mutableStateOf(1.0f)
+        val showAudio = mutableStateOf(false)
+        val audioItem = ArtifactItem("aud-narrow", "Long briefing", ArtifactKind.Video, null)
+        val audioSource =
+            ViewerMediaSource.Artifact(
+                ArtifactPreviewState(
+                    audioItem.id,
+                    audioItem,
+                    content =
+                        ArtifactContent.Media(
+                            "https://cdn.example.test/briefing.mp3".toHttpUrl(),
+                            video = false,
+                        ),
+                ),
+                model = null,
+            )
         mountVideo(
             url = "https://cdn.example.test/long.mp4",
             cacheKey = "video:adaptive",
@@ -384,6 +399,8 @@ class ArtifactMediaControlsRootTest {
             viewportWidth = viewportWidth,
             viewportHeight = viewportHeight,
             fontScale = fontScale,
+            showAudio = showAudio,
+            audioSource = audioSource,
         )
 
         compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
@@ -436,6 +453,11 @@ class ArtifactMediaControlsRootTest {
                 .getUnclippedBoundsInRoot()
         val durationNarrow =
             compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+        val pauseTouch =
+            compose
+                .onNodeWithContentDescription(string(MediaR.string.artifact_pause))
+                .fetchSemanticsNode()
+                .touchBoundsInRoot
         val speedTouch =
             compose.onNodeWithTag("artifact_media_speed").fetchSemanticsNode().touchBoundsInRoot
         val muteTouch =
@@ -449,25 +471,45 @@ class ArtifactMediaControlsRootTest {
             durationNarrow.bottom <= controlsBounds.bottom + 1.dp &&
                 durationNarrow.right <= controlsBounds.right + 1.dp,
         )
+        assertTouchTargetAtLeast48dp(pauseTouch.width, pauseTouch.height)
         assertTouchTargetAtLeast48dp(speedTouch.width, speedTouch.height)
         assertTouchTargetAtLeast48dp(muteTouch.width, muteTouch.height)
+
+        // Narrow phone at 200% font scale also keeps standalone AudioArtifactPreview scrubbable.
+        compose.runOnIdle { showAudio.value = true }
+        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(hasContentDescription(string(MediaR.string.artifact_pause)))
+                .fetchSemanticsNodes()
+                .size == 1
+        }
+        val audioBounds = compose.onNodeWithTag("artifact_audio_player").getUnclippedBoundsInRoot()
+        val audioSlider =
+            compose
+                .onNodeWithContentDescription(string(MediaR.string.artifact_play_media))
+                .getUnclippedBoundsInRoot()
+        val audioDuration =
+            compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected scrubbable audio slider, got $audioSlider",
+            audioSlider.width >= 96.dp,
+        )
+        assertTrue(
+            "Expected audio time inside player ($audioDuration vs $audioBounds)",
+            audioDuration.bottom <= audioBounds.bottom + 1.dp &&
+                audioDuration.right <= audioBounds.right + 1.dp,
+        )
     }
 
     @Test
     fun speedMenuRestoresKeyboardFocusOnEscapeAndSelectionAndKeepsConstantWidth() =
         withTouchModeDisabled {
-            val keyboardMode =
-                object : InputModeManager {
-                    override val inputMode = InputMode.Keyboard
-
-                    override fun requestInputMode(inputMode: InputMode) =
-                        inputMode == InputMode.Keyboard
-                }
             mountVideo(
                 url = "https://cdn.example.test/keyboard.mp4",
                 cacheKey = "video:keyboard",
                 description = "Keyboard clip",
-                inputMode = keyboardMode,
+                inputMode = WorkspaceKeyboardInputModeManager,
             )
 
             val speedButton = compose.onNodeWithTag("artifact_media_speed")
@@ -514,6 +556,8 @@ class ArtifactMediaControlsRootTest {
         viewportHeight: State<Dp>? = null,
         fontScale: State<Float>? = null,
         inputMode: InputModeManager? = null,
+        showAudio: State<Boolean>? = null,
+        audioSource: ViewerMediaSource? = null,
     ): FakeMediaPlayerRegistry {
         app.mediaPlayerFactory = players.factory()
         val mediaState = ArtifactPreviewMediaState()
@@ -533,24 +577,36 @@ class ArtifactMediaControlsRootTest {
             }
             CompositionLocalProvider(*providers.toTypedArray()) {
                 MaterialTheme {
-                    Box(
+                    val container =
                         Modifier.size(
                             viewportWidth?.value ?: 360.dp,
                             viewportHeight?.value ?: 640.dp,
-                        ),
-                    ) {
-                        VideoViewerPage(
-                            source = source,
-                            description = description,
-                            modifier = Modifier.fillMaxSize(),
-                            active = true,
-                            paging = false,
-                            autoPlay = false,
-                            playerOpened = mediaState.opened,
-                            playbackPosition = mediaState.position,
-                            playbackSpeed = mediaState.speed,
-                            muted = mediaState.muted,
                         )
+                    Box(container) {
+                        if (showAudio?.value == true && audioSource != null) {
+                            Column(container.padding(horizontal = 20.dp)) {
+                                AudioArtifactPreview(
+                                    source = audioSource,
+                                    active = true,
+                                    playerOpened = remember { mutableStateOf(false) },
+                                    playbackPosition = remember { mutableLongStateOf(0L) },
+                                    onPlaybackFailure = {},
+                                )
+                            }
+                        } else {
+                            VideoViewerPage(
+                                source = source,
+                                description = description,
+                                modifier = Modifier.fillMaxSize(),
+                                active = true,
+                                paging = false,
+                                autoPlay = false,
+                                playerOpened = mediaState.opened,
+                                playbackPosition = mediaState.position,
+                                playbackSpeed = mediaState.speed,
+                                muted = mediaState.muted,
+                            )
+                        }
                     }
                 }
             }

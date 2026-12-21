@@ -197,6 +197,21 @@ test("Image filters the posters and sends the selected style with the original b
   });
 });
 
+const technicalStyles = [
+  { title: "Exploded View", slug: "exploded-view" },
+  { title: "Technical Blueprint", slug: "technical-blueprint" },
+  { title: "Wireframe 3D", slug: "wireframe-3d" },
+  { title: "Cutaway View", slug: "cutaway-view" },
+  { title: "Flow Visualization", slug: "flow-visualization" },
+  { title: "Point Cloud", slug: "point-cloud" },
+  { title: "Clay Render", slug: "clay-render" },
+  { title: "X-Ray View", slug: "x-ray-view" },
+  { title: "Parametric Design", slug: "parametric-design" },
+  { title: "Low Poly", slug: "low-poly" },
+  { title: "Voxel Art", slug: "voxel-art" },
+  { title: "Topographic Map", slug: "topographic-map" },
+] as const;
+
 test.each([
   { category: "Poster", title: "Ukiyo-e", slug: "ukiyo-e-poster" },
   { category: "Poster", title: "Surrealism", slug: "surrealism-poster" },
@@ -204,19 +219,9 @@ test.each([
   { category: "Poster", title: "Kinetic Type", slug: "kinetic-type-poster" },
   { category: "Poster", title: "Cyanotype", slug: "cyanotype-poster" },
   { category: "Poster", title: "Screen Print", slug: "screen-print" },
-  { category: "3D & Technical", title: "Exploded View", slug: "exploded-view" },
-  {
-    category: "3D & Technical",
-    title: "Technical Blueprint",
-    slug: "technical-blueprint",
-  },
-  { category: "3D & Technical", title: "Wireframe 3D", slug: "wireframe-3d" },
-  { category: "3D & Technical", title: "Cutaway View", slug: "cutaway-view" },
-  {
-    category: "3D & Technical",
-    title: "Flow Visualization",
-    slug: "flow-visualization",
-  },
+  ...technicalStyles.map((style) => {
+    return { category: "3D & Technical", ...style };
+  }),
   {
     category: "Product & Material",
     title: "Precision Minimalism",
@@ -277,6 +282,36 @@ test.each([
     title: "Carbon Fiber",
     slug: "carbon-fiber",
   },
+  {
+    category: "Product & Material",
+    title: "Natural Wood",
+    slug: "natural-wood",
+  },
+  {
+    category: "Product & Material",
+    title: "Grained Leather",
+    slug: "grained-leather",
+  },
+  {
+    category: "Product & Material",
+    title: "Frosted Glass",
+    slug: "frosted-glass",
+  },
+  {
+    category: "Product & Material",
+    title: "Silk Satin",
+    slug: "silk-satin",
+  },
+  {
+    category: "Product & Material",
+    title: "Pearlescent Finish",
+    slug: "pearlescent-finish",
+  },
+  {
+    category: "Product & Material",
+    title: "Embossed Paper",
+    slug: "embossed-paper",
+  },
 ])(
   "$category sends $title with the original brief",
   async ({ category, title, slug }) => {
@@ -310,7 +345,42 @@ test.each([
   },
 );
 
-test("Product & Material shows the twelve styles in order", async () => {
+test("3D & Technical shows all twelve styles in order with matching All covers", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  const titles = technicalStyles.map(({ title }) => {
+    return title;
+  });
+  const all = within(await picker.findByRole("tabpanel", { name: "All" }));
+  const allTitles = all.getAllByLabelText(/^Preview template /u).map((card) => {
+    return card.textContent;
+  });
+  const start = allTitles.indexOf("Exploded View");
+  expect(allTitles.slice(start, start + titles.length)).toStrictEqual(titles);
+  const covers = titles.map((title) => {
+    return all.getByLabelText(`Preview template ${title}`).querySelector("img")
+      ?.src;
+  });
+
+  click(getAction("tab", "3D & Technical", panel));
+  const technical = within(
+    await picker.findByRole("tabpanel", { name: "3D & Technical" }),
+  );
+  const cards = technical.getAllByLabelText(/^Preview template /u);
+  expect(
+    cards.map((card) => {
+      return card.textContent;
+    }),
+  ).toStrictEqual(titles);
+  expect(
+    cards.map((card) => {
+      return card.querySelector("img")?.src;
+    }),
+  ).toStrictEqual(covers);
+});
+
+test("Product & Material shows the eighteen styles in order", async () => {
   await setupImagePage();
   const panel = await openCreateTab("Image");
   const picker = within(panel);
@@ -319,8 +389,7 @@ test("Product & Material shows the twelve styles in order", async () => {
     .map((card) => {
       return card.textContent;
     });
-  const expectedBatchTitles = [
-    "Screen Print",
+  const productMaterialOrder = [
     "Precision Minimalism",
     "Functional Design",
     "Glassmorphism",
@@ -333,7 +402,14 @@ test("Product & Material shows the twelve styles in order", async () => {
     "Fluted Glass",
     "Soft Textile",
     "Carbon Fiber",
+    "Natural Wood",
+    "Grained Leather",
+    "Frosted Glass",
+    "Silk Satin",
+    "Pearlescent Finish",
+    "Embossed Paper",
   ];
+  const expectedBatchTitles = ["Screen Print", ...productMaterialOrder];
   expect(
     expectedBatchTitles.map((title) => {
       return [
@@ -348,6 +424,13 @@ test("Product & Material shows the twelve styles in order", async () => {
       return [title, 1];
     }),
   );
+  const productMaterialStart = allTitles.indexOf(productMaterialOrder[0]);
+  expect(
+    allTitles.slice(
+      productMaterialStart,
+      productMaterialStart + productMaterialOrder.length,
+    ),
+  ).toStrictEqual(productMaterialOrder);
   const tabs = await picker.findByRole("tablist", {
     name: "Filter by category",
   });
@@ -359,20 +442,7 @@ test("Product & Material shows the twelve styles in order", async () => {
     productMaterial.getAllByLabelText(/^Preview template /u).map((card) => {
       return card.textContent;
     }),
-  ).toStrictEqual([
-    "Precision Minimalism",
-    "Functional Design",
-    "Glassmorphism",
-    "Cyber Minimalism",
-    "Liquid Metal",
-    "Anodized Aluminium",
-    "Brushed Metal",
-    "Glazed Ceramic",
-    "Translucent Resin",
-    "Fluted Glass",
-    "Soft Textile",
-    "Carbon Fiber",
-  ]);
+  ).toStrictEqual(productMaterialOrder);
   expect(
     productMaterial.queryByLabelText("Preview template Screen Print"),
   ).not.toBeInTheDocument();

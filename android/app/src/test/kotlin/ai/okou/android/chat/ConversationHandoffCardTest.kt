@@ -1,44 +1,73 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
+import ai.okou.android.withKeyboardInput
+import ai.okou.android.withViewModelStore
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -157,16 +186,12 @@ class ConversationHandoffCardTest {
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val releaseSend = CompletableDeferred<Unit>()
             val reads = AtomicInteger()
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    val sent = mutableListOf<String?>()
-
-                    override suspend fun sendInput(request: SendRequestVariant1): Nothing {
-                        sent += request.clientEventId
-                        releaseSend.await()
-                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-                    }
-                }
+            val sent = mutableListOf<String?>()
+            val composer = TestChatComposerService { request ->
+                sent += request.clientEventId
+                releaseSend.await()
+                throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            }
             fixture.commandResponse = { request ->
                 if (request.path == "/api/wallet/connect/status") {
                     reads.incrementAndGet()
@@ -184,7 +209,7 @@ class ConversationHandoffCardTest {
                 compose.waitForCardText("Authorized")
                 compose.tapCardAction("Continue")
                 compose.waitUntil(timeoutMillis = 10_000) {
-                    compose.runOnIdle { composer.sent.isNotEmpty() }
+                    compose.runOnIdle { sent.isNotEmpty() }
                 }
                 assertSending()
             } finally {
@@ -199,7 +224,7 @@ class ConversationHandoffCardTest {
             compose.waitUntil(timeoutMillis = 10_000) { reads.get() > beforeResume }
             compose.waitForCardText(failed)
             compose.onNodeWithText("Continue").assertIsEnabled()
-            assertEquals(listOf(authorizationId), composer.sent)
+            assertEquals(listOf(authorizationId), sent)
         }
     }
 
@@ -258,9 +283,7 @@ class ConversationHandoffCardTest {
                 compose.waitForCardText("Couldn’t check authorization.")
                 compose.onNodeWithText("Open Link").assertIsDisplayed().assertIsEnabled()
 
-                val scenario = compose.activityRule.scenario
-                scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.reenterForeground()
                 assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
                 compose.waitForCardText("Checking request…")
                 compose.onNodeWithText("Open Link").assertIsDisplayed().assertIsNotEnabled()
@@ -278,19 +301,7 @@ class ConversationHandoffCardTest {
         ChatListApiFixture().use { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val tier = AtomicReference<String?>("limited-free-1")
-            fixture.commandResponse = { request ->
-                if (request.path != "/api/billing/status") null
-                else {
-                    tier.get()?.let { value ->
-                        jsonResponse(
-                            RecoveryApiFixture.billing.replace(
-                                "\"tier\":\"free\"",
-                                "\"tier\":\"$value\"",
-                            ),
-                        )
-                    } ?: httpStatusResponse(400)
-                }
-            }
+            fixture.stubBillingTier(tier, nullStatus = 400)
             render(
                 fixture,
                 "[Upgrade](/?settings=billing&billingView=plans)",
@@ -330,19 +341,7 @@ class ConversationHandoffCardTest {
             val tier = AtomicReference<String?>("limited-free-1")
             val paywallUrl =
                 "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=$authorizationId"
-            fixture.commandResponse = { request ->
-                if (request.path != "/api/billing/status") null
-                else {
-                    tier.get()?.let { value ->
-                        jsonResponse(
-                            RecoveryApiFixture.billing.replace(
-                                "\"tier\":\"free\"",
-                                "\"tier\":\"$value\"",
-                            ),
-                        )
-                    } ?: httpStatusResponse(403)
-                }
-            }
+            fixture.stubBillingTier(tier, nullStatus = 403)
             render(
                 fixture,
                 "Free workspaces can create up to 12 slides.\n\n($paywallUrl)",
@@ -386,20 +385,10 @@ class ConversationHandoffCardTest {
     fun malformedPresentationPaywallFollowsStandardPlanAvailabilityAcrossPlans() {
         ChatListApiFixture().use { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val tier = AtomicReference("limited-free-1")
+            val tier = AtomicReference<String?>("limited-free-1")
             val malformedUrl =
                 "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=not-a-uuid"
-            fixture.commandResponse = { request ->
-                if (request.path != "/api/billing/status") null
-                else {
-                    jsonResponse(
-                        RecoveryApiFixture.billing.replace(
-                            "\"tier\":\"free\"",
-                            "\"tier\":\"${tier.get()}\"",
-                        ),
-                    )
-                }
-            }
+            fixture.stubBillingTier(tier)
             render(
                 fixture,
                 "Free workspaces can create up to 12 slides.\n\n$malformedUrl",
@@ -465,11 +454,9 @@ class ConversationHandoffCardTest {
         ChatListApiFixture().use { fixture ->
             val reads = AtomicInteger()
             val releaseRefresh = CountDownLatch(1)
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): Nothing =
-                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-                }
+            val composer = TestChatComposerService {
+                throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            }
             fixture.commandResponse = { request ->
                 if (request.path != "/api/wallet/connect/status") null
                 else if (reads.incrementAndGet() == 1) {
@@ -497,6 +484,318 @@ class ConversationHandoffCardTest {
             compose.onNodeWithText(failed).assertIsDisplayed()
             compose.onNodeWithText("Continue").assertIsEnabled()
             compose.onNodeWithText("Couldn’t check authorization.").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommandPath("/api/chat-threads/$CHAT_PERSONAL/browser") {
+                jsonResponse(browserSessionWire())
+            }
+            val source = mutableStateOf("/browsers/$CHAT_PERSONAL")
+            val streaming = mutableStateOf(true)
+            compose.withViewModelStore { store ->
+                renderOwnedCards(
+                    store = store,
+                    buildStores = { scope ->
+                        ConversationActionCardStores(
+                            browserSessions =
+                                BrowserSessionModel(
+                                    checkNotNull(api.service.browserSessions),
+                                    { throw it },
+                                    scope,
+                                    allowLoopbackCleartext = BuildConfig.DEBUG,
+                                ),
+                        )
+                    },
+                ) { cards ->
+                    CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                        Column {
+                            HistoryMarkdown(
+                                source.value,
+                                MaterialTheme.typography.bodyLarge,
+                                artifacts = null,
+                                messageId = "browser",
+                                artifactTurnKey = "browser",
+                                requireUrlTerminator = streaming.value,
+                                links =
+                                    ConversationLinkActions(
+                                        open = { _, _ -> },
+                                        restoreKey = null,
+                                        restored = {},
+                                    ),
+                                actionContext = ConversationActionContext(CHAT_PERSONAL),
+                            )
+                        }
+                    }
+                }
+                compose.onAllNodesWithTag("browser-session-card").assertCountEquals(0)
+                compose.runOnIdle { source.value += " " }
+                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                compose.onNodeWithText("Research browser").assertIsDisplayed()
+                compose.onNodeWithTag("browser-session-card").performClick()
+                assertEquals(
+                    "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+                    shadowOf(compose.activity).nextStartedActivity.dataString,
+                )
+                compose.runOnIdle {
+                    streaming.value = false
+                    source.value = "| Browser |\n| --- |\n| [Open](/browsers/$CHAT_PERSONAL) |"
+                }
+                compose.waitUntilNodeCount(hasTestTag("browser-session-card"), 0, 5_000)
+                compose.runOnIdle { source.value = "[Open](/browsers/$CHAT_PERSONAL)" }
+                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                compose.onAllNodesWithTag("browser-session-card").assertCountEquals(1)
+            }
+        }
+    }
+
+    @Test
+    fun onlyStandaloneCurrentChatLinksPromoteAndTableLinkRemainsNavigable() {
+        BrowserUserActionFixture().use { api ->
+            val opened = mutableListOf<ConversationLink>()
+            compose.withViewModelStore { store ->
+                renderOwnedCards(
+                    store = store,
+                    buildStores = { scope ->
+                        ConversationActionCardStores(
+                            browserUserActions =
+                                BrowserUserActionModel(
+                                    api.service,
+                                    ChatActionContinuation(api.composer.service),
+                                    {},
+                                    { throw it },
+                                    scope,
+                                ),
+                        )
+                    },
+                ) { cards ->
+                    CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                        HistoryMarkdown(
+                            source =
+                                """
+                                | Request |
+                                | --- |
+                                | [Open in browser]($browserInputLink) |
+
+                                $browserInputLink
+                            """
+                                    .trimIndent(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "request-link",
+                            artifactTurnKey = "request-link",
+                            links =
+                                ConversationLinkActions(
+                                    open = { link, _ -> opened += link },
+                                    restoreKey = null,
+                                    restored = {},
+                                ),
+                            actionContext = ConversationActionContext(browserInputRequest.threadId),
+                        )
+                        ConversationCardOverlayHost(cards)
+                    }
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+                assertEquals(
+                    1,
+                    compose
+                        .onAllNodesWithTag("browser-user-action-card")
+                        .fetchSemanticsNodes()
+                        .size,
+                )
+                compose
+                    .onNodeWithText("Open in browser")
+                    .assertIsDisplayed()
+                    .performFirstLinkClick()
+                assertTrue(opened.single() is ConversationLink.Web)
+                assertEquals(1, api.requests.count { it.method == "GET" })
+            }
+        }
+    }
+
+    @Test
+    fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() =
+        compose.withKeyboardInput {
+            withBankingSession { api, store ->
+                renderBankingCards(api, store) { cards ->
+                    CompositionLocalProvider(
+                        LocalLifecycleOwner provides compose.activity,
+                        LocalConversationActionCards provides cards,
+                        LocalConversationBrowserUnavailable provides {},
+                    ) {
+                        ConversationCardOverlayHost(cards)
+                        BankingConversationCard(bankingBlock, "message")
+                    }
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNodeWithText("Select accounts").assertIsFocused()
+                compose.onNodeWithText("Select accounts").performKeyInput { pressKey(Key.Enter) }
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Allow access").fetchSemanticsNodes().isEmpty()
+                }
+                compose.onNodeWithText("Select accounts").assertIsFocused()
+            }
+        }
+
+    @Test
+    fun bankingLinksStayInlineInTablesAndPromoteInProse() = withBankingSession { api, store ->
+        val opened = mutableListOf<ConversationLink>()
+        val validUrl = bankingBlock.originalUrl
+        val crossThreadUrl = validUrl.replace(bankingRequest.threadId, BANK_ACCOUNT)
+        val source =
+            """
+            | Valid | Invalid |
+            | --- | --- |
+            | [Open bank]($validUrl) | [Other chat]($crossThreadUrl) |
+
+            $validUrl
+            """
+                .trimIndent()
+        renderBankingCards(api, store) { cards ->
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "table-banking",
+                    artifactTurnKey = "table-banking",
+                    links =
+                        ConversationLinkActions(
+                            open = { link, _ -> opened += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = ConversationActionContext(bankingRequest.threadId),
+                )
+            }
+        }
+        compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+        assertEquals(
+            1,
+            compose.onAllNodes(hasTestTag("banking-action-card")).fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            compose
+                .onAllNodes(hasTestTag("conversation_unavailable_action_card"))
+                .fetchSemanticsNodes()
+                .size,
+        )
+        compose.onNodeWithText("Open bank").assertIsDisplayed().performFirstLinkClick()
+        assertEquals(1, opened.size)
+        assertTrue(opened.single() is ConversationLink.Web)
+        compose.onNodeWithText("Other chat").assertIsDisplayed()
+        assertEquals(
+            0,
+            compose
+                .onNodeWithText("Other chat")
+                .fetchSemanticsNode()
+                .config
+                .getOrElse(SemanticsProperties.Text, ::emptyList)
+                .sumOf { text -> text.getLinkAnnotations(0, text.length).size },
+        )
+    }
+
+    @Test
+    fun sheetRepairReportsBrowserUnavailableThroughOverlayHostCallback() =
+        withBankingSession({
+            it.status = bankingStatusFixture(granted = true, repair = true)
+            it.connectUrl = "https://credential@connect.finicity.com/fixture"
+        }) { api, store ->
+            val visible = mutableStateOf(true)
+            val reported = CopyOnWriteArrayList<String>()
+            renderBankingCards(api, store) { cards ->
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides compose.activity,
+                    LocalConversationActionCards provides cards,
+                ) {
+                    ConversationCardOverlayHost(cards, onBrowserUnavailable = { reported += it })
+                    if (visible.value) BankingConversationCard(bankingBlock, "message")
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+            compose.onNodeWithText("Manage").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Repair"), 5_000)
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
+            compose.onNodeWithText("Repair").performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t start bank connection. Try again."),
+                5_000,
+            )
+            compose.waitUntil(5_000) { reported == listOf(bankingRequest.threadId) }
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+        }
+
+    private fun ChatListApiFixture.stubBillingTier(
+        tier: AtomicReference<String?>,
+        nullStatus: Int = 400,
+    ) {
+        interceptCommandPath("/api/billing/status") {
+            tier.get()?.let { value ->
+                jsonResponse(
+                    RecoveryApiFixture.billing.replace("\"tier\":\"free\"", "\"tier\":\"$value\""),
+                )
+            } ?: httpStatusResponse(nullStatus)
+        }
+    }
+
+    private fun withBankingSession(
+        configure: (BankingApiFixture) -> Unit = {},
+        block: (BankingApiFixture, ViewModelStore) -> Unit,
+    ) {
+        BankingApiFixture().use { api ->
+            configure(api)
+            compose.withViewModelStore { store -> block(api, store) }
+        }
+    }
+
+    private fun renderBankingCards(
+        api: BankingApiFixture,
+        store: ViewModelStore,
+        content: @Composable (ConversationActionCards) -> Unit,
+    ) =
+        renderOwnedCards(
+            store = store,
+            buildStores = { scope ->
+                ConversationActionCardStores(
+                    bankingActions =
+                        BankingActionModel(
+                            api.service,
+                            ChatActionContinuation(api.composer.service),
+                            {},
+                            { throw it },
+                            scope,
+                        ),
+                )
+            },
+            content = content,
+        )
+
+    private fun renderOwnedCards(
+        store: ViewModelStore,
+        buildStores: (CoroutineScope) -> ConversationActionCardStores,
+        content: @Composable (ConversationActionCards) -> Unit,
+    ) {
+        val owner =
+            object : ViewModelStoreOwner {
+                override val viewModelStore = store
+            }
+        compose.setContent {
+            val cards =
+                viewModel(viewModelStoreOwner = owner) {
+                    ConversationActionCards.forTesting(build = buildStores)
+                }
+            OkouTheme(dark = false) { content(cards) }
         }
     }
 

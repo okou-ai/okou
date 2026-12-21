@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.chat.TrustedPlatformUrls
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -422,5 +423,189 @@ class MessageArtifactLinkTest {
             )
         }
         assertNull(parseMessageArtifact("https://unrelated-site.okou.app", stagingWeb))
+    }
+
+    @Test
+    fun resolveQuoteMetadataExtractsCatalogArtifactIdentityAndFilenamePrecedence() {
+        val id = "10000000-1000-4000-8000-000000000001"
+        val item = ArtifactItem(id, "Item Title.md", ArtifactKind.File, null)
+        val resource =
+            ArtifactResource.File(
+                url = "https://cdn.okou.io/report.md",
+                name = "resource-name.md",
+                type = "text/markdown",
+                cover = null,
+                fileId = "file-from-resource",
+            )
+        val info = ArtifactInfo(item, sourceChatId = TEST_CHAT_PERSONAL, resource = resource)
+
+        // access.name takes priority over resource.name and item.title
+        val withAccess =
+            ArtifactPreviewState(
+                id = id,
+                item = item,
+                info = info,
+                access =
+                    ArtifactAccess(
+                        url = "https://cdn.okou.io/report.md".toHttpUrl(),
+                        type = "text/markdown",
+                        name = "access-name.md",
+                        fileId = "file-from-access",
+                    ),
+            )
+        assertEquals(
+            ArtifactQuoteMetadata(
+                fileId = "file-from-access",
+                filenameSnapshot = "access-name.md",
+                artifactId = id,
+            ),
+            withAccess.resolveQuoteMetadata(),
+        )
+
+        // Falls back to resource.name when access is absent or has blank name
+        val withoutAccess = ArtifactPreviewState(id = id, item = item, info = info)
+        assertEquals(
+            ArtifactQuoteMetadata(
+                fileId = "file-from-resource",
+                filenameSnapshot = "resource-name.md",
+                artifactId = id,
+            ),
+            withoutAccess.resolveQuoteMetadata(),
+        )
+
+        // Falls back to item.title when both access.name and resource.name are blank
+        val blankNames =
+            ArtifactPreviewState(
+                id = id,
+                item = item,
+                info = info.copy(resource = resource.copy(name = "   ")),
+                access =
+                    ArtifactAccess(
+                        url = "https://cdn.okou.io/report.md".toHttpUrl(),
+                        type = "text/markdown",
+                        name = "",
+                        fileId = "file-from-access",
+                    ),
+            )
+        assertEquals(
+            ArtifactQuoteMetadata(
+                fileId = "file-from-access",
+                filenameSnapshot = "Item Title.md",
+                artifactId = id,
+            ),
+            blankNames.resolveQuoteMetadata(),
+        )
+    }
+
+    @Test
+    fun resolveQuoteMetadataExtractsReferenceArtifactIdEvenWhenLinkSourceAbsent() {
+        val link = "https://app.okou.ai/artifacts/abc1234567.pdf"
+        val preview =
+            ArtifactPreviewState(
+                id = link,
+                item = ArtifactItem(link, "spec.pdf", ArtifactKind.Pdf, null),
+                access =
+                    ArtifactAccess(
+                        url = "https://cdn.okou.io/spec.pdf".toHttpUrl(),
+                        type = "application/pdf",
+                        name = "spec.pdf",
+                        linkSource = null,
+                        fileId = "file-ref-1",
+                        artifactId = "art-ref-1",
+                    ),
+            )
+        assertEquals(
+            ArtifactQuoteMetadata(
+                fileId = "file-ref-1",
+                filenameSnapshot = "spec.pdf",
+                artifactId = "art-ref-1",
+            ),
+            preview.resolveQuoteMetadata(),
+        )
+
+        val withoutArtifactId = preview.copy(access = preview.access?.copy(artifactId = null))
+        assertEquals(
+            ArtifactQuoteMetadata(
+                fileId = "file-ref-1",
+                filenameSnapshot = "spec.pdf",
+                artifactId = null,
+            ),
+            withoutArtifactId.resolveQuoteMetadata(),
+        )
+    }
+
+    @Test
+    fun resolveQuoteMetadataReturnsNullForPublishedExternalUnavailableOrIncompleteStates() {
+        val nullPreview: ArtifactPreviewState? = null
+        assertNull(nullPreview.resolveQuoteMetadata())
+
+        val publishedLink = "https://a.okou.io/abc1234567.md"
+        val published =
+            ArtifactPreviewState(
+                id = publishedLink,
+                item = ArtifactItem(publishedLink, "public.md", ArtifactKind.File, null),
+                access =
+                    ArtifactAccess(
+                        url = publishedLink.toHttpUrl(),
+                        type = "text/markdown",
+                        name = "public.md",
+                        fileId = null,
+                    ),
+            )
+        assertNull(published.resolveQuoteMetadata())
+
+        val externalId = externalMediaPreviewId("https://cdn.example.com/photo.png")
+        val external =
+            ArtifactPreviewState(
+                id = externalId,
+                item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null),
+            )
+        assertNull(external.resolveQuoteMetadata())
+
+        val blankFileId =
+            ArtifactPreviewState(
+                id = "art-1",
+                item = ArtifactItem("art-1", "doc.txt", ArtifactKind.File, null),
+                access =
+                    ArtifactAccess(
+                        url = "https://cdn.okou.io/doc.txt".toHttpUrl(),
+                        type = "text/plain",
+                        name = "doc.txt",
+                        fileId = "  ",
+                    ),
+            )
+        assertNull(blankFileId.resolveQuoteMetadata())
+
+        val blankName =
+            ArtifactPreviewState(
+                id = "art-2",
+                item = ArtifactItem("art-2", " ", ArtifactKind.File, null),
+                access =
+                    ArtifactAccess(
+                        url = "https://cdn.okou.io/doc.txt".toHttpUrl(),
+                        type = "text/plain",
+                        name = " ",
+                        fileId = "file-2",
+                    ),
+            )
+        assertNull(blankName.resolveQuoteMetadata())
+
+        for (problem in
+            listOf(ArtifactProblem.Denied, ArtifactProblem.Missing, ArtifactProblem.Unavailable)) {
+            val unavailable =
+                ArtifactPreviewState(
+                    id = "art-unavail",
+                    item = ArtifactItem("art-unavail", "doc.txt", ArtifactKind.File, null),
+                    access =
+                        ArtifactAccess(
+                            url = "https://cdn.okou.io/doc.txt".toHttpUrl(),
+                            type = "text/plain",
+                            name = "doc.txt",
+                            fileId = "file-unavail",
+                        ),
+                    problem = problem,
+                )
+            assertNull(unavailable.resolveQuoteMetadata())
+        }
     }
 }

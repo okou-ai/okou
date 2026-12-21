@@ -1,8 +1,9 @@
 import { command, computed, state } from "ccstate";
+import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
 import type { LabFeatureSwitchItem } from "@okouai/api-contracts/contracts/feature-switches";
 import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept } from "../../lib/accept.ts";
-import { featureSwitchClient$ } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { clerk$ } from "../auth";
 import { refreshChatListLayout$ } from "../chat-page/chat-list-layout.ts";
 import {
@@ -16,12 +17,15 @@ const labFeatureSwitchesReload$ = state(0);
 export const labFeatureSwitches$ = computed(
   async (get): Promise<readonly LabFeatureSwitchItem[]> => {
     get(labFeatureSwitchesReload$);
-    const client = get(featureSwitchClient$);
+    const createClient = get(apiClient$);
     const clerk = await get(clerk$);
     if (!clerk.user || !clerk.organization || !clerk.session) {
       return [];
     }
 
+    const client = createClient(featureSwitchesContract, {
+      apiBase: "api",
+    });
     const result = await accept(client.lab(), [200]);
     return result.body.items;
   },

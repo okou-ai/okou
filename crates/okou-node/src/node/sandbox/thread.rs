@@ -113,7 +113,7 @@ impl Services {
         }
         Some((
             Publication {
-                run_id: Some(self.dispatch.run_id),
+                run_id: self.dispatch.run_id,
                 subject: self.subject.clone(),
                 targets: vec![target.clone()],
                 agent_port: local.agent_port,
@@ -215,7 +215,7 @@ impl Node {
                 host.next_event().await.ok_or("Thread endpoint stopped")?
             };
             loop {
-                let next = host.registration(binding);
+                let next = host.registration(binding).await;
                 if matches!(event, HostEvent::RefreshCredentials)
                     || next.direct_addrs != published.direct_addrs
                     || next.relay_urls != published.relay_urls
@@ -311,6 +311,8 @@ impl Node {
             }),
             channel,
         );
+        // The signed request supplies its own authorization through the Runner proxy.
+        config.token_user_agent = Some("okou-node".into());
         config.enter_presence = true;
         config.presence_data = Some(epoch);
         let mut subscription = ably_subscriber::subscribe(config)

@@ -1,4 +1,4 @@
-import type { DOMAttributes, ReactNode } from "react";
+import type { DOMAttributes, ReactElement, ReactNode } from "react";
 import { Button, Skeleton } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 import {
@@ -161,7 +161,7 @@ export function templateCardSkeletons({
   readonly columns: number;
   readonly leadingCount: number;
   readonly ratio: string;
-}): readonly ReactNode[] {
+}): readonly ReactElement[] {
   const count = Math.max(columns, columns * 2 - leadingCount);
   return Array.from({ length: count }, (_, index) => {
     return (

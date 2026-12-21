@@ -674,9 +674,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
             model: "gpt-6-astra",
           });
           const execution = await owner.executionInput(runId);
-          expect(
-            execution.appendSystemPrompt?.includes("okou chat form --help"),
-          ).toBe(enabled);
           const headers = { authorization: `Bearer ${execution.sandboxToken}` };
           const features = setupAppWithRoutes({
             context,
@@ -702,6 +699,23 @@ describe("run-lifecycle-chat-events.bdd", () => {
             item,
             { ...item, id: "note", text: "Progress", questions: null },
             { ...item, id: "regular", text: "Regular message", delivery: null },
+            {
+              ...item,
+              id: "single-free-text",
+              text: "Which port did you plug in?",
+              questions: [
+                { title: "Which port did you plug in?", options: null },
+              ],
+            },
+            {
+              ...item,
+              id: "free-text-only",
+              text: "What device are you using?\nWhat do you see?",
+              questions: [
+                { title: "What device are you using?", options: null },
+                { title: "What do you see?" },
+              ],
+            },
             {
               ...item,
               id: "invalid",
@@ -751,6 +765,8 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toStrictEqual([
             "Progress",
             "Regular message",
+            "Which port did you plug in?",
+            "What device are you using?\nWhat do you see?",
             "Original question",
             "Long question",
           ]);

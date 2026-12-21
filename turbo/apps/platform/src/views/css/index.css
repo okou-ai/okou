@@ -243,31 +243,10 @@
   --animate-chat-greeting-avatar: chat-greeting-avatar 720ms
     cubic-bezier(0.22, 1, 0.36, 1) both;
 
-  /* The composer's second level. The panel settles once when a type is picked,
-     then each row's items resolve left to right, which is the order they are
-     read in. Opacity has exactly one owner - the items - so the two do not
-     multiply into a wash. Consumers reach both through `motion-safe:animate-*`,
-     so reduced motion drops the class entirely and the content is simply
-     present. The item entry is `backwards` so a staggered item does not paint
-     at full opacity while it waits; the row sets each item's delay inline,
-     because `animate-*` compiles to the `animation` shorthand and a shorthand
-     resets any separate `animation-delay` rule back to zero. Keyframes stay
-     below. */
-  --animate-composer-rail-item-in: okou-composer-rail-item-in 260ms ease-out
-    backwards;
-
-  /* The full-page template gallery. Its heading lines ease in when the page
-     opens and when a type switch remounts them; the panel under them only
-     settles, because its covers already own opacity through the rail item
-     entry above. Both are `backwards` so nothing keeps an animation - or the
-     compositor layer one implies - once it has played: the page carries 40+
-     covers and an idle layer per cover is what flashed Chrome (#57503).
-     Consumers reach both through `motion-safe:animate-*`. Keyframes stay
-     below. */
-  --animate-template-header-in: okou-template-header-in 280ms
-    cubic-bezier(0.32, 0.72, 0, 1) backwards;
-  --animate-template-panel-in: okou-template-panel-in 320ms
-    cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  /* Rails stagger items with inline delays. The template page enters as one
+     surface so every visible row appears with the header. */
+  --animate-composer-rail-item-in: okou-fade-up 260ms ease-out backwards;
+  --animate-template-page-in: okou-fade-up 150ms ease-out;
 
   /* Onboarding workflow diagram beam. Its keyframes stay below; the consumer
      reaches this entry through `motion-safe:animate-owf-beam-flow`. */
@@ -1037,7 +1016,7 @@ body {
   }
 }
 
-@keyframes okou-composer-rail-item-in {
+@keyframes okou-fade-up {
   from {
     opacity: 0;
     transform: translateY(0.25rem);
@@ -1045,19 +1024,6 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes okou-template-header-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.375rem);
-  }
-}
-
-@keyframes okou-template-panel-in {
-  from {
-    transform: translateY(0.5rem);
   }
 }
 
