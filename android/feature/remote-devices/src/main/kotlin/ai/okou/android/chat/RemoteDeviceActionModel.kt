@@ -253,6 +253,7 @@ class RemoteDeviceActionModel(
 
     private fun syncHostPresence(refresh: Boolean = false) {
         val snapshot = mutable.value
+        val ready = snapshot.directoryStatus == DirectoryStatus.Ready
         val previous = snapshot.hostStates
         val hosts = buildSet {
             for (request in visible.keys) {
@@ -262,11 +263,10 @@ class RemoteDeviceActionModel(
                 }
             }
             // While replacing the directory, scrolling may release hosts but cannot add stale ones.
-            if (!refresh && snapshot.directoryStatus != DirectoryStatus.Ready)
-                retainAll(previous.keys)
+            if (!ready) retainAll(previous.keys)
         }
         val removed = previous.keys - hosts
-        val needed = if (refresh) hosts else hosts - previous.keys
+        val needed = if (refresh && ready) hosts else hosts - previous.keys
         if (removed.isEmpty() && needed.isEmpty()) return
         removed.forEach { presenceReads.cancel(it) }
         // Keep a confirmed result during a refresh until the replacement read settles.
@@ -349,10 +349,8 @@ class RemoteDeviceActionModel(
                     lastPublishedEpoch = nextEpoch,
                 )
             }
-            if (!readAgain)
-                syncHostPresence(
-                    refresh = directory != null && mutable.value.lastPublishedEpoch == epoch,
-                )
+            // A concurrent grant can supersede the directory but not the host change.
+            if (!readAgain) syncHostPresence(refresh = true)
         }
     }
 

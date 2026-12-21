@@ -129,6 +129,39 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
     }
 
     @Test
+    fun grantDuringRefreshKeepsOfflineUpdatesForOtherDevices() = runFixture { fixture ->
+        val other = request.copy(actionId = "other", deviceId = "second")
+        val directory =
+            RemoteDeviceDirectorySnapshot(
+                listOf(
+                    desktop.copy(ownedDesktopHostIds = emptyList()),
+                    desktop.copy(id = other.deviceId),
+                ),
+            )
+        fixture.readDirectory = { directory }
+        fixture.readPresence = { RemoteDeviceHostLiveState.Online }
+        fixture.activate(request, other)
+        assertTrue(fixture.state(other).canAllow)
+
+        val grant = CompletableDeferred<Unit>()
+        fixture.beforeGrant = { grant.await() }
+        fixture.allow(request)
+        val refresh = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
+        fixture.readDirectory = { refresh.await() }
+        fixture.readPresence = { RemoteDeviceHostLiveState.Offline }
+        fixture.emitDirectoryChange()
+        grant.complete(Unit)
+        runCurrent()
+        refresh.complete(directory)
+        runCurrent()
+
+        assertEquals(FollowupState.Sent, fixture.followup(request))
+        assertEquals(setOf(other.deviceId), fixture.state(other).offlineDeviceIds)
+        fixture.allow(other)
+        assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
+    }
+
+    @Test
     fun mixedBatchChecksGrantedRowsAndKeepsScopeChecksAfterReconnect() = runFixture { fixture ->
         val item =
             RemoteBatchItem(
