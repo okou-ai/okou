@@ -20,12 +20,14 @@ describe("chat thread run estimates", () => {
         slidesMin: 10,
         slidesMax: 13,
         images: 1,
+        researchComplexity: "high",
+        productionComplexity: "medium",
       });
       const actor = await autoActor();
       await enableEstimates(actor);
 
       const prompt =
-        "Make a 10-13 slide deck about rooftop solar and generate one illustration";
+        "对比三家光伏企业近三年的年报，写成 10-13 页 PPT，生成一张配图。";
       const run = await fixture.sendChatRun(actor, { prompt, model: null });
 
       expect(prompts).toStrictEqual([prompt]);
