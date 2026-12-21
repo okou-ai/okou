@@ -51,7 +51,6 @@ export function codexQuestionFormUrl(
   const schema = mcpElicitationRequestedSchema.safeParse({
     type: "object",
     properties,
-    required: Object.keys(properties),
   });
   if (!schema.success) {
     return undefined;

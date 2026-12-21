@@ -104,9 +104,9 @@ labels. Never request credentials or use forms to authorize protected actions.${
         name === "form"
           ? `
 
-Prefer choices (enum) in chat forms. Ask a single free-text question directly
-in chat without a form. Multi-question forms can mix choices and free text,
-such as an audience selection and a field for notes.`
+Prefer 3–4 useful choices (enum) per question. Web chat adds a write-in field
+below choices, so omit an Other option. Only require essential fields. Use
+free text when choices would be unhelpful. Ask a lone open question in chat.`
           : ""
       }
 

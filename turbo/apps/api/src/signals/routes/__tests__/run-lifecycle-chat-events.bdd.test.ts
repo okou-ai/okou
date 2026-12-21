@@ -684,6 +684,9 @@ describe("run-lifecycle-chat-events.bdd", () => {
             switches.body.enabled.includes(FeatureSwitchKey.ChatForms),
           ).toBe(enabled);
 
+          expect(
+            execution.appendSystemPrompt?.includes("offer 3–4 concise choices"),
+          ).toBe(enabled);
           const text = "Audience?\n- Design\n- Engineering\n\nDeadline?";
           const item = {
             type: "agent_message",
@@ -794,7 +797,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
               },
               q2: { type: "string", title: "Deadline?" },
             },
-            required: ["q1", "q2"],
           });
         });
       },

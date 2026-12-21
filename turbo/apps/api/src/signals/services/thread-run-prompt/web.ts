@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { resourceReferencesPrompt } from "../resource-references-prompt";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -19,6 +21,7 @@ import {
 } from "../web-chat-session-prompt.service";
 import {
   CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT,
+  WEB_QUESTION_GUIDANCE,
   type RunPrompt,
 } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
@@ -172,6 +175,9 @@ export function createWebThreadPrompt(
         ...((framework === "codex" || framework === "pi") &&
         pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }
+          : {}),
+        ...(isFeatureEnabled(FeatureSwitchKey.ChatForms, featureSwitchContext)
+          ? { questionGuidance: WEB_QUESTION_GUIDANCE }
           : {}),
         integrationContext: buildWebChatAppendSystemPrompt({
           threadId: pickedEvent.chatThreadId,
