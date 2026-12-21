@@ -123,6 +123,8 @@ public actor HostRuntime {
   private var presenceReady = false
   private var stopTask: Task<Void, Never>?
   private var registrationTask: (generation: Int, task: Task<Void, Error>)?
+  private var registrationRetry: Task<Void, Never>?
+  private let registrationRetryDelay: Duration
   private var state = RuntimeState()
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
@@ -133,6 +135,7 @@ public actor HostRuntime {
     version: String,
     enableWorkspaceIndexing: Bool = false,
     enableRemoteAccessSync: Bool = false,
+    registrationRetryDelay: Duration = .seconds(30),
     requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
     tokenProvider: @escaping @Sendable (Bool) async throws -> String,
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
@@ -141,6 +144,7 @@ public actor HostRuntime {
     self.node = node
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
     self.enableRemoteAccessSync = enableRemoteAccessSync
+    self.registrationRetryDelay = registrationRetryDelay
     self.requestUpdate = requestUpdate
     self.installationId = installationId
     self.hostName = hostName
@@ -225,6 +229,8 @@ public actor HostRuntime {
   private func publish() async { await onChange(state) }
   public func start() async {
     guard !running, stopTask == nil, presenceStops == 0 else { return }
+    registrationRetry?.cancel()
+    registrationRetry = nil
     generation += 1
     state.authorityFailure = nil
     let current = generation
@@ -255,8 +261,18 @@ public actor HostRuntime {
       running = false
       acceptingCommands = false
       await node.stop()
+      guard generation == current, stopTask == nil else { return }
       state.status = "error"
       state.lastError = error.localizedDescription
+      // Recover an unattended Mac without periodically refreshing its account.
+      if HostRequestDiagnostics.retryableTransportError(error) {
+        registrationRetry = Task {
+          do { try await Task.sleep(for: registrationRetryDelay) } catch { return }
+          guard generation == current, !Task.isCancelled else { return }
+          registrationRetry = nil
+          await start()
+        }
+      }
       await publish()
     }
   }
@@ -312,7 +328,8 @@ public actor HostRuntime {
         return
       }
       throw DesktopFailure(
-        "network_error", "Unable to register Computer Use host (HTTP \(response.status))")
+        HostRequestDiagnostics.retryableStatus(response.status) ? "network_error" : "invalid_response",
+        "Unable to register Computer Use host (HTTP \(response.status))")
     }
     let registration = try response.decode(ComputerUseHostRegistration.self)
     guard let connection = Connection(registration: registration) else {
@@ -343,6 +360,8 @@ public actor HostRuntime {
   }
 
   public func stop() async {
+    registrationRetry?.cancel()
+    registrationRetry = nil
     if let stopTask {
       await stopTask.value
       return
@@ -530,11 +549,17 @@ public actor HostRuntime {
       route = ApiRoutes.computerUseHostV3Access(hostId: connection.hostId)
     default: return
     }
-    let result = try? await request(
-      route, connection: connection, body: .object([:]), timeout: 10, generation: current)
-    guard generation == current, acceptingCommands, !Task.isCancelled else { return }
-    if message["route"].string == "v3-access", let result, await rejectAuthority(result) { return }
-    await node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)
+    do {
+      let result = try await request(
+        route, connection: connection, body: .object([:]), timeout: 10, generation: current)
+      guard generation == current, acceptingCommands, !Task.isCancelled else { return }
+      if await rejectAuthority(result) { return }
+      await node.respondToNode(id, body: result.status == 200 ? result.body : .null)
+    } catch {
+      guard generation == current, acceptingCommands, !Task.isCancelled else { return }
+      if await rejectAuthentication(error) { return }
+      await node.respondToNode(id, body: .null)
+    }
   }
 
   private func requestWorkspaceSync(generation current: Int, connection: Connection) {
