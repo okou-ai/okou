@@ -97,7 +97,7 @@ export async function connectNative(
             sessionId,
             method === "Target.attachToBrowserTarget" ||
               method === "Target.attachToTarget"
-              ? late
+              ? { late }
               : undefined,
             signal,
           );
