@@ -31,7 +31,7 @@ final class ShareAttachmentSelection: Sendable {
       for (index, provider) in providers.enumerated() {
         try Task.checkCancellation()
         guard
-          let identifier = provider.registeredTypeIdentifiers.first(where: {
+          let typeID = provider.registeredTypeIdentifiers.first(where: {
             guard let type = UTType($0) else { return false }
             return type.conforms(to: .data) && !type.conforms(to: .url)
           })
@@ -39,7 +39,7 @@ final class ShareAttachmentSelection: Sendable {
         let progress = Progress(totalUnitCount: 1)
         let file: File = try await withTaskCancellationHandler {
           try await withCheckedThrowingContinuation { continuation in
-            let loading = provider.loadFileRepresentation(forTypeIdentifier: identifier) {
+            let load = provider.loadFileRepresentation(forTypeIdentifier: typeID) {
               url, error in
               do {
                 if let error { throw error }
@@ -51,15 +51,15 @@ final class ShareAttachmentSelection: Sendable {
                   component: url.lastPathComponent)
                 let size = try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize
                 guard let size else { throw SelectionError.unsupported }
-                let type = UTType(filenameExtension: copy.pathExtension) ?? UTType(identifier)
+                let type = UTType(filenameExtension: copy.pathExtension) ?? UTType(typeID)
                 continuation.resume(
                   returning: File(
                     url: copy, contentType: type?.preferredMIMEType ?? "application/octet-stream",
                     size: size))
               } catch { continuation.resume(throwing: error) }
             }
-            progress.addChild(loading, withPendingUnitCount: 1)
-            if progress.isCancelled { loading.cancel() }
+            progress.addChild(load, withPendingUnitCount: 1)
+            if progress.isCancelled { load.cancel() }
           }
         } onCancel: {
           progress.cancel()

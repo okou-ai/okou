@@ -72,9 +72,7 @@ final class ShareChatFixture: Sendable {
         JSONSerialization.jsonObject(with: JSONEncoder().encode(file)) as? [String: Any])
       response["uploadUrl"] = URL(string: "/storage/object", relativeTo: url)?.absoluteString
       response["uploadHeaders"] = [String: String]()
-      return ChatHTTPResponse(
-        body: try String(
-          decoding: JSONSerialization.data(withJSONObject: response), as: UTF8.self))
+      return ChatHTTPResponse(body: try JSONSerialization.string(withJSONObject: response))
     case ("PUT", "/storage/object"):
       await upload()
       state.value.withLock { $0.uploadBytes.append(chatRequestBody(request)) }
@@ -142,10 +140,10 @@ final class ShareChatFixture: Sendable {
         return $0.accepted
       }
       let threadID = try XCTUnwrap(path.split(separator: "/").dropLast().last).description
-      let (after, limit) = try requireChatEventRowsRequest(request, threadID: threadID) {
-        sequence in
+      let bounds = try requireChatEventRowsRequest(request, threadID: threadID) { sequence in
         messages.indices.contains(sequence - 1) ? messages[sequence - 1].clientEventId : nil
       }
+      let (after, limit) = bounds
       let end = min(messages.count, after + limit)
       let rows = try (after..<end).map { index in
         let message = messages[index]
